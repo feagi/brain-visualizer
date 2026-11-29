@@ -287,6 +287,8 @@ legend and its shader-drawn dashes keep the solid width.
 
 **Dash crawl (implemented).** Dashes are 18 px on and 14 px off in screen pixels, at any zoom, so the gaps stay visible when the genome is fit to the window. They slide toward their destination, one dash and one gap every 0.9 s, linear. The schematic rebuilds only the dashed batches, and only while the view is on screen. A zoom change rebuilds them too, because the canvas length of a screen-sized dash changed. The legend sample uses the same size and clock. Circuit Builder's line shader uses the same duty and cycle. Export and reduced motion hold the pattern still. Solid lines do not move.
 
+**Creation blink (implemented).** A cortical area or mapping created while the schematic tab exists blinks for 3 seconds at 1 Hz: bright for 500 ms, dim for 500 ms, starting bright. The 3 seconds start when the tab is on screen. The circuits that hide the new area, or either end of the new mapping, open so the new box or line is the thing that blinks. A genome reload and the first time the view builds do not blink. Export does not blink. Reduced motion stays bright. The blink clock runs from the line layer, which is already redrawing.
+
 There are no per-line nodes, buttons or terminals. Line ends attach to the side of the target box
 (right edge for outputs, left edge for inputs), so no ports are needed.
 

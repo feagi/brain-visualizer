@@ -1071,6 +1071,9 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 		wm.spawn_3d_brain_monitor_tab(new_region)
 	
 	print("✅ Region '%s' created at %s" % [region_name, feagi_coords_3d])
+	await CircuitBuilder.arrange_region(parent_region)
+	if new_region:
+		await CircuitBuilder.arrange_region(new_region)
 	return FEAGI_response_data
 	
 ## Used to edit the metadata of the region
@@ -1673,6 +1676,7 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
 	print("FEAGI REQUEST: Fetched detailed properties for newly created cortical area %s" % response["cortical_id"])
+	await CircuitBuilder.arrange_region(parent_region)
 	
 	return FEAGI_response_data
 
@@ -2003,6 +2007,7 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
 	print("FEAGI REQUEST: Fetched detailed properties for newly created memory cortical area %s" % response["cortical_id"])
+	await CircuitBuilder.arrange_region(parent_region)
 	
 	return FEAGI_response_data
 
@@ -2131,6 +2136,7 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 					_call_add_cortical_area(bm, new_area_obj)
 	
 	print("FEAGI REQUEST: All newly created IOPU cortical areas for type %s, unit %d have been added to cache." % [IOPU_template.ID, unit_id])
+	await CircuitBuilder.arrange_region(root_region)
 	
 	return FEAGI_response_data
 

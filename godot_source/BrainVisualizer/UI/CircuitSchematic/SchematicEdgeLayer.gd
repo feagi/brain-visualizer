@@ -23,6 +23,8 @@ var _dash_curves: Array[PackedVector2Array] = [] ## undashed curve for dashed li
 var _line_slots: Array[int] = []
 var _line_labels: Array = [] ## per line: [position, text, length], or null
 var _lit_lines: Variant = null ## null = every line lit, else a PackedByteArray with one 0/1 per line
+var _blink_lines: PackedByteArray = PackedByteArray()
+var _blink_dim: bool = false
 var _last_zoom: float = -1.0
 var _has_dashes: bool = false
 var _drawn_phase: float = -1.0
@@ -46,6 +48,8 @@ func set_lines(model: SchematicModel, lines: Array) -> void:
 	_line_slots.clear()
 	_line_labels.clear()
 	_lit_lines = null
+	_blink_lines = PackedByteArray()
+	_blink_dim = false
 	_has_dashes = false
 	var phase: float = _dash_phase_now()
 	_drawn_phase = phase
@@ -89,6 +93,20 @@ func _is_lit(line: int) -> bool:
 	return _lit_lines == null or (_lit_lines as PackedByteArray)[line] == 1
 
 
+## Highlight and the creation blink. A blinking line is dim on the off half-second.
+func _line_is_bright(line: int) -> bool:
+	if _blink_dim and line < _blink_lines.size() and _blink_lines[line] == 1:
+		return false
+	return _is_lit(line)
+
+
+## [param lines] has one 0/1 per line. [param dimmed] is the off half of the 1 Hz blink.
+func set_blink(lines: PackedByteArray, dimmed: bool) -> void:
+	_blink_lines = lines
+	_blink_dim = dimmed
+	_rebuild_batches()
+
+
 func _rebuild_batches() -> void:
 	_batches.clear()
 	_dim_batches.clear()
@@ -97,7 +115,7 @@ func _rebuild_batches() -> void:
 			_batches.append(PackedVector2Array())
 			_dim_batches.append(PackedVector2Array())
 	for line in _line_points.size():
-		var target: Array[PackedVector2Array] = _batches if _is_lit(line) else _dim_batches
+		var target: Array[PackedVector2Array] = _batches if _line_is_bright(line) else _dim_batches
 		var slot: int = _line_slots[line]
 		var batch: PackedVector2Array = target[slot]
 		batch.append_array(_line_points[line])
@@ -106,6 +124,13 @@ func _rebuild_batches() -> void:
 
 
 func _process(_delta: float) -> void:
+	# GraphEdit forces every GraphElement to receive the mouse. This layer covers the whole
+	# canvas, so that would sit on the boxes and they would never see a hover.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var host := get_parent() as CircuitSchematic
+	if host != null:
+		host.keep_boxes_above_lines()
+		host.tick_creation_blink()
 	var zoom: float = _zoom()
 	var zoom_changed: bool = not is_equal_approx(zoom, _last_zoom)
 	if zoom_changed:
@@ -157,7 +182,7 @@ func _apply_dash_phase(phase: float) -> void:
 	for line in _line_points.size():
 		if _line_slots[line] % 2 == 0:
 			continue
-		var target: Array[PackedVector2Array] = _batches if _is_lit(line) else _dim_batches
+		var target: Array[PackedVector2Array] = _batches if _line_is_bright(line) else _dim_batches
 		var slot: int = _line_slots[line]
 		var batch: PackedVector2Array = target[slot]
 		batch.append_array(_line_points[line])
@@ -186,7 +211,7 @@ func _draw() -> void:
 		var label: Variant = _line_labels[line]
 		if label == null or label[2] * zoom < LABEL_MIN_SCREEN_LENGTH_PX:
 			continue
-		var alpha: float = 1.0 if _is_lit(line) else DIM_ALPHA
+		var alpha: float = 1.0 if _line_is_bright(line) else DIM_ALPHA
 		draw_string_outline(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(4.0 / zoom)), Color(0, 0, 0, 0.85 * alpha))
 		draw_string(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, alpha))
 
