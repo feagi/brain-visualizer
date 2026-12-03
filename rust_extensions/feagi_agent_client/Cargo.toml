@@ -40,12 +40,3 @@ panic = "abort"
 [profile.dev]
 opt-level = 0
 debug = true
-
-# Local-feagi-core-only policy: build against the workspace checkout, not crates.io.
-# The dev-only `=0.0.56` server aliases above do not match these versions, so they keep resolving from crates.io.
-[patch.crates-io]
-feagi-agent = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-agent" }
-feagi-io = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-io" }
-feagi-serialization = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-serialization" }
-feagi-structures = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-structures" }
-feagi-sensorimotor = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-sensorimotor" }

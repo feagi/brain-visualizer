@@ -35,10 +35,3 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
-
-
-# Local-feagi-core-only policy: build against the workspace checkout, not crates.io.
-[patch.crates-io]
-feagi-structures = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-structures" }
-feagi-sensorimotor = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-sensorimotor" }
-feagi-serialization = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-serialization" }

@@ -38,10 +38,3 @@ panic = "abort"
 # Faster compilation for development
 opt-level = 0
 debug = true
-
-# Local-feagi-core-only policy: build against the workspace checkout, not crates.io.
-# 0.0.69 is the release being published; the checkout is that version until the index has it.
-[patch.crates-io]
-feagi-serialization = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-serialization" }
-feagi-structures = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-structures" }
-feagi-sensorimotor = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-sensorimotor" }
