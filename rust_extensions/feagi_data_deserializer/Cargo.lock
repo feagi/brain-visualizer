@@ -294,9 +294,7 @@ dependencies = [
 
 [[package]]
 name = "feagi-sensorimotor"
-version = "0.0.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b01dd166ee5dc0cf25acf7a22c3629d90d093ab5cb6e43fe6b7fa215d81f94ed"
+version = "0.0.69"
 dependencies = [
  "feagi-serialization",
  "feagi-structures",
@@ -311,9 +309,7 @@ dependencies = [
 
 [[package]]
 name = "feagi-serialization"
-version = "0.0.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f5f0035ed4674dd0e3ec0b83a2a907631ce9ad975ad614b21ead630d62755bb"
+version = "0.0.69"
 dependencies = [
  "byteorder",
  "feagi-structures",
@@ -323,9 +319,7 @@ dependencies = [
 
 [[package]]
 name = "feagi-structures"
-version = "0.0.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ea7b331d9dc983bd76fd72723baea8d263ef46d8ca7f0639034db2815f82bd8"
+version = "0.0.69"
 dependencies = [
  "base64",
  "ndarray",

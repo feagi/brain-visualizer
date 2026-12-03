@@ -5,7 +5,11 @@ class_name CircuitSchematic
 ## (the header of an open frame closes it again); the Show all button opens every region and keeps them open
 ## (its label then flips to Hide all, which closes them all). Hovering a cortical area box dims everything not related to it: the areas upstream that reach it
 ## and downstream that it reaches through any chain of mappings, and only the mappings on those chains
-## (see [SchematicReachability]); the mouse leaving restores everything. Region frames never dim, and the
+## (see [SchematicReachability]); the mouse leaving restores everything. Hovering a legend row highlights
+## that category instead: an area row lights every box of that type (a closed region stays lit when it
+## stands for one) and dims every line; a mapping row lights every line of that kind and dims every box.
+## Area hover wins over the legend, and the legend wins over the name filter. A cortical area or mapping
+## created while this view is on screen blinks at 1 Hz for 3 seconds; a genome reload does not. Region frames never dim, and the
 ## export never shows the dimming. The Filter box at the top left matches cortical areas and regions by
 ## name (case-insensitive substring): matches stay lit, the rest dims, the regions holding a match open
 ## and the view fits the matches; clearing it restores the earlier open state and the whole-genome fit.
@@ -49,6 +53,9 @@ const FILTER_TOOLTIP: String = "Type part of a cortical area or circuit name: ma
 const MENU_GAP_META: StringName = &"schematic_menu_gap"
 ## Triangle icons have built-in padding, so they need more than the plus-icon share of the height.
 const MENU_ICON_SCALE: float = 0.6
+## A new area or mapping blinks once per second, dim for the second half of each second, for this long.
+const BLINK_PERIOD_MS: int = 1000
+const BLINK_DURATION_MS: int = 3000
 
 var model: SchematicModel:
 	get: return _model
@@ -68,6 +75,18 @@ var _reachability: SchematicReachability
 var _item_of_area: Dictionary = {} ## AbstractCorticalArea -> item index
 ## The area box under the mouse. Held as the object, not an index, so it survives rebuilds.
 var _hovered_area: AbstractCorticalArea
+## Legend row under the mouse. A key from [AreaTypeLegend], empty when none. Survives rebuilds.
+var _legend_key: String = ""
+## Creations noticed while this view is showing, promoted to a deadline on the next rebuild.
+var _pending_areas: Dictionary = {} ## cortical id String -> true
+var _pending_pairs: Dictionary = {} ## "source->destination" -> true
+var _blink_until_area: Dictionary = {} ## cortical id -> end time, msec
+var _blink_until_pair: Dictionary = {} ## pair key -> end time, msec
+var _blink_epoch_ms: int = 0
+var _blink_dim: bool = false
+## First rebuild only records what is already there. A genome replace does the same.
+var _blink_ready: bool = false
+var _blink_hold: bool = false
 ## Show all mode: while on, every region that can open is open after every rebuild, new ones included.
 var _show_all_mode: bool = false
 var _show_all_button: Button
@@ -103,7 +122,9 @@ func _ready() -> void:
 	_add_filter_box()
 	_add_export_menu()
 	_style_menu()
-	AreaTypeLegend.add_to(self, SchematicTreeBuilder.CLASSIFIER_COLOR, true)
+	var legend := AreaTypeLegend.add_to(self, SchematicTreeBuilder.CLASSIFIER_COLOR, true)
+	legend.entry_hovered.connect(_on_legend_entry_hovered)
+	legend.entry_unhovered.connect(_on_legend_entry_unhovered)
 	if BV.UI != null:
 		BV.UI.theme_changed.connect(_style_menu.unbind(1))
 	_rebuild_timer = Timer.new()
@@ -113,7 +134,7 @@ func _ready() -> void:
 	add_child(_rebuild_timer)
 	# The tab can be created inside a hidden panel; fit once it is shown at its real size.
 	resized.connect(_try_fit)
-	visibility_changed.connect(_try_fit.call_deferred)
+	visibility_changed.connect(_on_schematic_visibility)
 	_connect_cache_signals()
 	rebuild()
 
@@ -140,8 +161,11 @@ func rebuild() -> void:
 	# With Show all on, everything openable is open, unless a filter is active (it sets the open state).
 	if _show_all_mode and _filter_query.is_empty():
 		open_ids = _openable_region_ids()
-	# Rebuilds only refresh the matches and the dimming; they never re-open regions or re-fit.
+	# Rebuilds refresh the matches and the dimming. A new area or mapping also opens the circuits
+	# that hide it, so the blink is on the new box or line.
 	_recompute_filter()
+	_promote_blinks()
+	_merge_blink_region_ids(open_ids)
 	set_open_region_ids(open_ids)
 	if first_build and not export_mode:
 		request_initial_fit()
@@ -253,6 +277,8 @@ func _sync_nodes() -> void:
 	_restore_order()
 	_edge_layer.set_lines(_model, grouped.lines)
 	_apply_highlight(grouped.lines)
+	if not export_mode:
+		_apply_blink_phase(grouped.lines)
 
 
 func _on_box_hovered(item_index: int) -> void:
@@ -266,24 +292,52 @@ func _on_box_hovered(item_index: int) -> void:
 func _on_box_unhovered(item_index: int) -> void:
 	if _hovered_area == null or _item_of_area.get(_hovered_area, -1) != item_index:
 		return
+	# Reordering the line layer sends a leave even while the pointer is still inside the box.
+	var box: SchematicBox = _boxes.get(item_index) as SchematicBox
+	if box != null and is_instance_valid(box) and Rect2(Vector2.ZERO, box.size).has_point(box.get_local_mouse_position()):
+		return
 	_hovered_area = null
 	_apply_highlight(_model.group_lines(_open).lines)
 
 
-## Dims every box and line not related to the hovered area, or lights everything when none is hovered.
-## A box is lit when the item it shows (an item, or the closed region or classifier that stands for it)
-## is related. Open frames are never dimmed. [param lines] is from [method SchematicModel.group_lines].
+func _on_legend_entry_hovered(key: String) -> void:
+	_legend_key = key
+	if _model == null:
+		return
+	_apply_highlight(_model.group_lines(_open).lines)
+
+
+func _on_legend_entry_unhovered(key: String) -> void:
+	if _legend_key != key:
+		return
+	_legend_key = ""
+	if _model == null:
+		return
+	_apply_highlight(_model.group_lines(_open).lines)
+
+
+## Dims boxes and lines for the active hover, else the name filter, else lights everything.
+## Area hover wins, then a legend row, then the filter. Open frames are never dimmed.
+## [param lines] is from [method SchematicModel.group_lines].
 func _apply_highlight(lines: Array) -> void:
 	var hovered_item: int = _item_of_area.get(_hovered_area, -1) if _hovered_area != null else -1
-	if hovered_item == -1 or not _boxes.has(hovered_item):
-		_hovered_area = null
-		if _filter_items.is_empty():
-			for box: SchematicBox in _boxes.values():
-				box.set_lit(true)
-			_edge_layer.set_highlight(null)
-		else:
-			_apply_filter_highlight(lines)
+	if hovered_item != -1 and _boxes.has(hovered_item):
+		_apply_area_highlight(lines, hovered_item)
 		return
+	_hovered_area = null
+	if not _legend_key.is_empty():
+		_apply_legend_highlight(lines)
+		return
+	if _filter_items.is_empty():
+		for box: SchematicBox in _boxes.values():
+			box.set_lit(true)
+		_edge_layer.set_highlight(null)
+		return
+	_apply_filter_highlight(lines)
+
+
+## A box is lit when the item it shows (an item, or the closed region that stands for it) is related.
+func _apply_area_highlight(lines: Array, hovered_item: int) -> void:
 	var related: Dictionary = _reachability.related_to(hovered_item)
 	var lit_ends: Dictionary = {}
 	for item: int in related.items:
@@ -298,6 +352,41 @@ func _apply_highlight(lines: Array) -> void:
 				lit_lines[i] = 1
 				break
 	_edge_layer.set_highlight(lit_lines)
+
+
+## Area rows light every box of that type and dim every line. Mapping rows light every line of that
+## kind and dim every box. A closed region stays lit when it is where a matching item shows.
+func _apply_legend_highlight(lines: Array) -> void:
+	var key: String = _legend_key
+	if AreaTypeLegend.is_area_key(key):
+		var lit_ends: Dictionary = {}
+		for item_index in _model.items.size():
+			if _legend_item_matches(item_index, key):
+				lit_ends[_model.visible_end(item_index, _open)] = true
+		for index: int in _boxes:
+			(_boxes[index] as SchematicBox).set_lit(lit_ends.has(index))
+		var dim_lines := PackedByteArray()
+		dim_lines.resize(lines.size())
+		_edge_layer.set_highlight(dim_lines)
+		return
+	for index: int in _boxes:
+		(_boxes[index] as SchematicBox).set_lit(false)
+	var lit_lines := PackedByteArray()
+	lit_lines.resize(lines.size())
+	for i in lines.size():
+		var line: Array = lines[i]
+		if AreaTypeLegend.line_matches(int(line[3]), bool(line[4]), bool(line[5]), key):
+			lit_lines[i] = 1
+	_edge_layer.set_highlight(lit_lines)
+
+
+func _legend_item_matches(item_index: int, key: String) -> bool:
+	var item: Dictionary = _model.items[item_index]
+	var cortical_type: int = -1
+	var object: Object = item["object"]
+	if object is AbstractCorticalArea:
+		cortical_type = int((object as AbstractCorticalArea).cortical_type)
+	return AreaTypeLegend.item_matches(item["kind"], cortical_type, key)
 
 
 ## The filter's lit state: a box is lit when it is where some in-filter item shows (the item itself, or
@@ -317,6 +406,19 @@ func _apply_filter_highlight(lines: Array) -> void:
 				lit_lines[i] = 1
 				break
 	_edge_layer.set_highlight(lit_lines)
+
+
+## Open frames first (parents before children), then the line layer, then every other box.
+## Called when a box is raised, and while the line layer would otherwise cover the boxes.
+func keep_boxes_above_lines() -> void:
+	if _edge_layer == null or not is_instance_valid(_edge_layer):
+		return
+	_edge_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge_at: int = _edge_layer.get_index()
+	for box: SchematicBox in _boxes.values():
+		if is_instance_valid(box) and box.look != SchematicBox.LOOK.FRAME and box.get_index() < edge_at:
+			_restore_order()
+			return
 
 
 ## Open frames first (parents before children), then the line layer, then every other box.
@@ -594,13 +696,201 @@ func _connect_cache_signals() -> void:
 	if FeagiCore == null or FeagiCore.feagi_local_cache == null:
 		return
 	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
-	for cache_signal: Signal in [cache.genome_cache_replaced, cache.brain_regions_reloaded, cache.cortical_areas_reloaded,
-			cache.mappings_reloaded, cache.classifiers_reloaded, cache.cache_cleared]:
+	for cache_signal: Signal in [cache.brain_regions_reloaded, cache.cortical_areas_reloaded,
+			cache.mappings_reloaded, cache.classifiers_reloaded]:
 		cache_signal.connect(_schedule_rebuild)
-	cache.mapping_data.mapping_created.connect(_schedule_rebuild.unbind(1))
+	cache.genome_cache_replaced.connect(_on_bulk_genome_change)
+	cache.cache_cleared.connect(_on_bulk_genome_change)
+	cache.cortical_areas.cortical_area_added.connect(_on_cortical_area_added)
+	cache.mapping_data.mapping_created.connect(_on_mapping_created)
 	cache.mapping_data.mapping_updated.connect(_schedule_rebuild.unbind(1))
 
 
 func _schedule_rebuild() -> void:
 	if _rebuild_timer != null and is_inside_tree():
 		_rebuild_timer.start()
+
+
+## A genome replace fills the cache with signals for every area and mapping. Those are not new creations.
+func _on_bulk_genome_change() -> void:
+	_blink_hold = true
+	_pending_areas.clear()
+	_pending_pairs.clear()
+	_schedule_rebuild()
+
+
+func _on_cortical_area_added(area: AbstractCorticalArea) -> void:
+	if _should_notice_creation() and area != null:
+		_pending_areas[String(area.cortical_ID)] = true
+	_schedule_rebuild()
+
+
+func _on_mapping_created(mapping: InterCorticalMappingSet) -> void:
+	if _should_notice_creation() and mapping != null and mapping.source_cortical_area != null and mapping.destination_cortical_area != null:
+		var key: String = blink_pair_key(String(mapping.source_cortical_area.cortical_ID), String(mapping.destination_cortical_area.cortical_ID))
+		_pending_pairs[key] = true
+	_schedule_rebuild()
+
+
+func _should_notice_creation() -> bool:
+	# The tab counts as open even when another tab is in front. The 3 seconds start when it is shown.
+	return not export_mode and _blink_ready and not _blink_hold and is_inside_tree()
+
+
+## Dim half of the 1 Hz cycle. [param elapsed_ms] is measured from the moment the blink started, which is bright.
+static func blink_cycle_is_dim(elapsed_ms: int) -> bool:
+	if elapsed_ms < 0:
+		return false
+	return (elapsed_ms % BLINK_PERIOD_MS) >= (BLINK_PERIOD_MS / 2)
+
+
+## The dim half of a live blink. Reduced motion stays bright.
+static func blink_is_dim(now_ms: int, epoch_ms: int) -> bool:
+	if not MappingLineStyle.dash_motion_enabled():
+		return false
+	return blink_cycle_is_dim(now_ms - epoch_ms)
+
+
+static func blink_pair_key(source_id: String, destination_id: String) -> String:
+	return "%s->%s" % [source_id, destination_id]
+
+
+func _promote_blinks() -> void:
+	if export_mode:
+		return
+	if not _blink_ready or _blink_hold:
+		_blink_ready = true
+		_blink_hold = false
+		_pending_areas.clear()
+		_pending_pairs.clear()
+		return
+	# Keep the notice until this tab is actually on screen, or the 3 seconds elapse unseen.
+	if not is_visible_in_tree():
+		return
+	var now: int = Time.get_ticks_msec()
+	var was_empty: bool = _blink_until_area.is_empty() and _blink_until_pair.is_empty()
+	for area_id: String in _pending_areas:
+		_blink_until_area[area_id] = now + BLINK_DURATION_MS
+	for pair_key: String in _pending_pairs:
+		_blink_until_pair[pair_key] = now + BLINK_DURATION_MS
+	_pending_areas.clear()
+	_pending_pairs.clear()
+	if was_empty and (not _blink_until_area.is_empty() or not _blink_until_pair.is_empty()):
+		_blink_epoch_ms = now
+	_blink_dim = blink_is_dim(now, _blink_epoch_ms)
+
+
+func _on_schematic_visibility() -> void:
+	_try_fit.call_deferred()
+	if not is_visible_in_tree() or _model == null or export_mode:
+		return
+	var waiting: int = _pending_areas.size() + _pending_pairs.size()
+	_promote_blinks()
+	if waiting == 0:
+		return
+	var ids: Dictionary = open_region_ids()
+	_merge_blink_region_ids(ids)
+	set_open_region_ids(ids)
+
+
+## The line layer calls this every frame. GraphEdit does not reliably run this view's own _process.
+func tick_creation_blink() -> void:
+	_advance_creation_blink()
+
+
+func _process(_delta: float) -> void:
+	_advance_creation_blink()
+
+
+func _advance_creation_blink() -> void:
+	if export_mode or (_blink_until_area.is_empty() and _blink_until_pair.is_empty()) or _model == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	var changed: bool = _expire_blinks(now)
+	if _blink_until_area.is_empty() and _blink_until_pair.is_empty():
+		if changed:
+			_blink_dim = false
+			_apply_blink_phase(_model.group_lines(_open).lines)
+		return
+	var dim: bool = blink_is_dim(now, _blink_epoch_ms)
+	if not changed and dim == _blink_dim:
+		return
+	_blink_dim = dim
+	_apply_blink_phase(_model.group_lines(_open).lines)
+
+
+## Drops finished blinks. Returns true when a deadline was removed.
+func _expire_blinks(now: int) -> bool:
+	var changed: bool = false
+	var area_ids: Array = _blink_until_area.keys()
+	for area_id: String in area_ids:
+		if now >= int(_blink_until_area[area_id]):
+			_blink_until_area.erase(area_id)
+			changed = true
+	var pair_keys: Array = _blink_until_pair.keys()
+	for pair_key: String in pair_keys:
+		if now >= int(_blink_until_pair[pair_key]):
+			_blink_until_pair.erase(pair_key)
+			changed = true
+	return changed
+
+
+func _apply_blink_phase(lines: Array) -> void:
+	var blinking_boxes: Dictionary = {}
+	for area_id: String in _blink_until_area:
+		var item_index: int = _item_for_cortical_id(area_id)
+		if item_index < 0:
+			continue
+		var shown: int = _model.visible_end(item_index, _open)
+		if _boxes.has(shown):
+			blinking_boxes[shown] = true
+	for index: int in _boxes:
+		(_boxes[index] as SchematicBox).set_blink_dim(_blink_dim and blinking_boxes.has(index))
+	var mask: PackedByteArray = PackedByteArray()
+	mask.resize(lines.size())
+	if not _blink_until_pair.is_empty():
+		for i in lines.size():
+			for mapping_index: int in lines[i][6]:
+				var mapping: PackedInt32Array = _model.mappings[mapping_index]
+				var key: String = blink_pair_key(_cortical_id_of_item(mapping[0]), _cortical_id_of_item(mapping[1]))
+				if _blink_until_pair.has(key):
+					mask[i] = 1
+					break
+	_edge_layer.set_blink(mask, _blink_dim)
+
+
+func _item_for_cortical_id(cortical_id: String) -> int:
+	for i in _model.items.size():
+		if _cortical_id_of_item(i) == cortical_id:
+			return i
+	return -1
+
+
+## Opens every circuit that currently hides a blinking area or either end of a blinking mapping.
+func _merge_blink_region_ids(ids: Dictionary) -> void:
+	if _model == null:
+		return
+	for area_id: String in _blink_until_area:
+		_collect_open_region_ids(_item_for_cortical_id(area_id), ids)
+	for pair_key: String in _blink_until_pair:
+		var parts: PackedStringArray = String(pair_key).split("->", true, 1)
+		if parts.size() != 2:
+			continue
+		_collect_open_region_ids(_item_for_cortical_id(parts[0]), ids)
+		_collect_open_region_ids(_item_for_cortical_id(parts[1]), ids)
+
+
+func _collect_open_region_ids(item_index: int, ids: Dictionary) -> void:
+	if item_index < 0:
+		return
+	for ancestor: int in _model.ancestors[item_index]:
+		if ancestor <= 0 or not _model.is_region(ancestor) or _model.items[ancestor]["closed_only"]:
+			continue
+		ids[(_model.items[ancestor]["object"] as BrainRegion).region_ID] = true
+
+
+func _cortical_id_of_item(item_index: int) -> String:
+	var object: Object = _model.items[item_index]["object"]
+	if object is AbstractCorticalArea:
+		return String((object as AbstractCorticalArea).cortical_ID)
+	return ""

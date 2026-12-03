@@ -87,7 +87,11 @@ var _ws_recovery_in_progress: bool = false
 var _ws_retry_watchdog_generation: int = 0
 const WS_RETRY_WATCHDOG_SECONDS: float = 6.0
 
+## Web only: keeps the pagehide JS callback referenced so it is not freed.
+var _pagehide_callback: JavaScriptObject = null
+
 func _init():
+	_install_pagehide_deregistration()
 	http_API = FEAGIHTTPAPI.new()
 	http_API.name = "FEAGIHTTPAPI"
 	add_child(http_API)
@@ -116,6 +120,18 @@ func _init():
 	)
 	add_child(websocket_API)
 
+## Web only, best effort: when the page is going away, deregister the live session over its open socket
+## so FEAGI drops it now instead of waiting for the stale-heartbeat reaper.
+func _install_pagehide_deregistration() -> void:
+	if not OS.has_feature("web"):
+		return
+	_pagehide_callback = JavaScriptBridge.create_callback(_on_page_hide)
+	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	window.addEventListener("pagehide", _pagehide_callback)
+
+func _on_page_hide(_args: Array) -> void:
+	stop_heartbeat()
+
 func _on_genome_reset_request() -> void:
 	# When FEAGI requests genome reset, it deregisters all agents
 	# Clear our registration metadata to force re-registration on next connection attempt
@@ -124,6 +140,7 @@ func _on_genome_reset_request() -> void:
 		remove_meta("_registered_agent_id_b64")
 	if has_meta("_registration_ws_url"):
 		remove_meta("_registration_ws_url")
+	_clear_registration_signature()
 
 func _on_shm_visualization_enabled(_path: String) -> void:
 	# SHM is now active; BV no longer requires WebSocket connectivity for neuron visualization.
@@ -301,8 +318,10 @@ func _register_agent_via_transport() -> bool:
 		return true
 
 	# Perform transport registration through Rust extension (no REST endpoint).
-	if not ClassDB.class_exists("FeagiAgentClient"):
-		push_error("[FEAGI] [TRANSPORT] FeagiAgentClient extension unavailable.")
+	var is_web: bool = OS.has_feature("web")
+	var client_class: String = "FeagiAgentWebClient" if is_web else "FeagiAgentClient"
+	if not ClassDB.class_exists(client_class):
+		push_error("[FEAGI] [TRANSPORT] %s extension unavailable." % client_class)
 		_transport_registration_failed = true
 		return false
 
@@ -313,9 +332,10 @@ func _register_agent_via_transport() -> bool:
 		_transport_registration_failed = true
 		return false
 
-	var agent_client = ClassDB.instantiate("FeagiAgentClient")
+	# Web: the link node carries the Rust web client's bytes over a Godot WebSocketPeer (no threads, no sockets).
+	var agent_client = FeagiAgentWebLink.new() if is_web else ClassDB.instantiate("FeagiAgentClient")
 	if agent_client == null:
-		push_error("[FEAGI] [TRANSPORT] Failed to instantiate FeagiAgentClient.")
+		push_error("[FEAGI] [TRANSPORT] Failed to instantiate %s." % client_class)
 		_transport_registration_failed = true
 		return false
 
@@ -340,13 +360,23 @@ func _register_agent_via_transport() -> bool:
 	# One client per session: stop and free the previous client (worker and socket) before the new one owns the session.
 	_release_agent_client()
 	_agent_client = agent_client
-	registration_output = _agent_client.register_via_websocket(
-		registration_ws_url,
-		descriptor_b64,
-		auth_token_b64,
-		FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
-		FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
-	)
+	if is_web:
+		add_child(agent_client)
+		registration_output = await agent_client.register(
+			registration_ws_url,
+			descriptor_b64,
+			auth_token_b64,
+			FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
+			FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
+		)
+	else:
+		registration_output = _agent_client.register_via_websocket(
+			registration_ws_url,
+			descriptor_b64,
+			auth_token_b64,
+			FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
+			FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
+		)
 	var registration_elapsed_ms: int = Time.get_ticks_msec() - registration_started_ms
 	if not bool(registration_output.get("success", false)):
 		var reg_error: String = str(registration_output.get("error", "unknown registration error"))
@@ -779,13 +809,17 @@ func stop_heartbeat() -> void:
 	if registered_agent_id != "" and registration_ws_url != "" and _agent_client != null:
 		print("[FEAGI] [TRANSPORT] Attempting deregistration (may already be deregistered by FEAGI)")
 		# Deregistration may fail if FEAGI already deregistered us (genome reload) - that's okay
-		_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+		# Web: the link's stop_heartbeat (via _release_agent_client below) sends the deregistration frame
+		# on its open peer before closing it; there is no separate synchronous deregister call.
+		if not OS.has_feature("web"):
+			_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
 
 	# Always clear registration metadata to allow fresh registration
 	if has_meta("_registered_agent_id_b64"):
 		remove_meta("_registered_agent_id_b64")
 	if has_meta("_registration_ws_url"):
 		remove_meta("_registration_ws_url")
+	_clear_registration_signature()
 
 	_release_agent_client()
 
@@ -941,6 +975,43 @@ func ensure_visualization_link_connected() -> bool:
 	if websocket_API.socket_health == FEAGIWebSocketAPI.WEBSOCKET_HEALTH.NO_CONNECTION:
 		websocket_API.connect_websocket()
 	return false
+
+
+## Registration signature rule: a registration is valid for the FEAGI genome signature (feagi session id,
+## genome number) it was made under. FEAGI deregisters every agent on a genome transition, so a live
+## registration whose signature equals the reload target needs no new registration, only a stream rebind.
+## (0, 0) with a live registration means "made since the last clear, signature not yet known": the first
+## reload target adopts it. Cleared with the registration metadata (stop_heartbeat, genome reset), so those
+## paths always register again.
+var _registered_feagi_session: int = 0
+var _registered_genome_num: int = 0
+
+func _clear_registration_signature() -> void:
+	_registered_feagi_session = 0
+	_registered_genome_num = 0
+
+## Record the signature the current registration is valid for.
+func record_registration_signature(feagi_session: int, genome_num: int) -> void:
+	_registered_feagi_session = feagi_session
+	_registered_genome_num = genome_num
+
+## True when a live registration already covers the given signature (or has no signature recorded yet).
+func registration_covers_signature(feagi_session: int, genome_num: int) -> bool:
+	if not has_meta("_registered_agent_id_b64") or _agent_client == null:
+		return false
+	if _registered_feagi_session == 0 and _registered_genome_num == 0:
+		return true
+	return _registered_feagi_session == feagi_session and _registered_genome_num == genome_num
+
+## Reload paths: register again only when the registration does not cover the target signature, then
+## rebind the stream either way.
+func reregister_if_signature_changed_and_rebind(feagi_session: int, genome_num: int) -> void:
+	if registration_covers_signature(feagi_session, genome_num):
+		record_registration_signature(feagi_session, genome_num)
+		await rebind_visualization_stream()
+		return
+	await reregister_and_rebind_visualization_stream()
+	record_registration_signature(feagi_session, genome_num)
 
 
 ## Re-register the agent, then rebind the stream to the fresh registration (genome reload, FEAGI restart).

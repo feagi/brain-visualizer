@@ -14,6 +14,8 @@ linux.debug.x86_64 = "libfeagi_type_system.so"
 linux.release.x86_64 = "libfeagi_type_system.so"
 linux.debug.arm64 = "libfeagi_type_system.so"
 linux.release.arm64 = "libfeagi_type_system.so"
+web.debug.wasm32 = "feagi_type_system.wasm"
+web.release.wasm32 = "feagi_type_system.wasm"
 
 [dependencies]
 

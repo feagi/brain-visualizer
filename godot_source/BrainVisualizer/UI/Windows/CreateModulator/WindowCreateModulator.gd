@@ -64,6 +64,8 @@ var _strength_slider: HSlider
 var _strength_multiplier: SpinBox
 var _duration: LineEdit
 var _rest: LineEdit
+var _recency_window: LineEdit
+var _recency_row: VBoxContainer
 var _advanced_toggle: Button
 var _advanced_box: VBoxContainer
 var _graded: CheckBox
@@ -133,6 +135,9 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_set_strength_from_magnitude(_loaded_magnitude)
 	_duration.text = str(definition.get("effect_duration_bursts", 1))
 	_rest.text = str(definition.get("rest_bursts", 0))
+	if definition.has("recency_window_bursts"):
+		_recency_window.text = str(definition["recency_window_bursts"])
+	_recency_row.visible = raw_type == "memory.forget"
 	var graded := bool(definition.get("graded", false))
 	_graded.set_pressed_no_signal(graded)
 	_full_scale.text = str(definition.get("full_scale_potential", 1))
@@ -334,6 +339,8 @@ func _card_label(node_name: String, text: String, variation: StringName, align: 
 
 func _on_type_selected(raw_type: String) -> void:
 	_type = raw_type
+	if _recency_row != null:
+		_recency_row.visible = raw_type == "memory.forget"
 	_configure_strength_controls()
 	if not _edit_mode and not _strength_edited:
 		var magnitude: float = _Effect.default_magnitude(raw_type) if is_nan(_preset_magnitude) else _preset_magnitude
@@ -460,6 +467,12 @@ func _build_step2() -> void:
 	_rest = _line("Rest", "0")
 	_rest.text_changed.connect(func(_text: String) -> void: _refresh_summary())
 	timing.add_child(_stacked_field("Cooldown (bursts)", _rest, "Bursts the modulator waits before it can be triggered again."))
+	_recency_window = _line("RecencyWindow", "")
+	_recency_window.placeholder_text = "area initial lifespan"
+	_recency_window.text_changed.connect(func(_text: String) -> void: _refresh_summary())
+	_recency_row = _stacked_field("Recency window (bursts)", _recency_window, "memory.forget only. Long-term memories recalled within this many bursts can be demoted. Empty uses the memory area's initial lifespan.")
+	_recency_row.visible = false
+	timing.add_child(_recency_row)
 	_step2_box.add_child(timing)
 	_build_advanced_section()
 	_trigger_box = VBoxContainer.new()
@@ -769,6 +782,12 @@ func _field_error() -> String:
 		return "Lasts must be at least 1 burst"
 	if _graded.button_pressed and float(_full_scale.text) <= 0.0:
 		return "Graded modulators require full-scale charge > 0"
+	if (_type == "memory.forget" or _type == "memory.capture") and (_current_magnitude() < 1.0 or _current_magnitude() > 100.0):
+		return "Strength must be between 1 and 100"
+	if _type == "memory.freeze" and _current_magnitude() <= 0.0:
+		return "Freeze strength must be above 0"
+	if _type == "memory.forget" and not _recency_window.text.strip_edges().is_empty() and int(_recency_window.text) < 1:
+		return "Recency window must be at least 1 burst"
 	return ""
 
 
@@ -798,6 +817,8 @@ func _build_body() -> Dictionary:
 	}
 	if _graded.button_pressed:
 		body["full_scale_potential"] = float(_full_scale.text)
+	if _type == "memory.forget" and not _recency_window.text.strip_edges().is_empty():
+		body["recency_window_bursts"] = int(_recency_window.text)
 	return body
 
 

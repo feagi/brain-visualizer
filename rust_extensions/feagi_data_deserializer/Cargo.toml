@@ -5,13 +5,13 @@ edition = "2021"
 
 [dependencies]
 # Godot Rust bindings
-godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
+godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
 
-# FEAGI data serialization (crates.io). 0.0.35 rejects modulator cortical IDs
-# (prefix byte 'g', added in 0.0.42). Caret on 0.0.x does not float past 0.0.35.
-feagi-serialization = { version = "0.0.46" }
-feagi-structures = { version = "0.0.46" }
-feagi-sensorimotor = { version = "0.0.46" }
+# FEAGI data serialization (crates.io). Exact pin: a caret on 0.0.x does not float
+# to the next patch, so this moves with each feagi-core release.
+feagi-serialization = { version = "0.0.69" }
+feagi-structures = { version = "0.0.69" }
+feagi-sensorimotor = { version = "0.0.69" }
 
 # Additional dependencies for data handling
 serde = { version = "1.0", features = ["derive"] }
@@ -38,3 +38,10 @@ panic = "abort"
 # Faster compilation for development
 opt-level = 0
 debug = true
+
+# Local-feagi-core-only policy: build against the workspace checkout, not crates.io.
+# 0.0.69 is the release being published; the checkout is that version until the index has it.
+[patch.crates-io]
+feagi-serialization = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-serialization" }
+feagi-structures = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-structures" }
+feagi-sensorimotor = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-sensorimotor" }

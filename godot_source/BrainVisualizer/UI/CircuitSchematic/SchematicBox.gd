@@ -31,6 +31,8 @@ var _subtitle: String = ""
 var _badge: String = ""
 var _style: StyleBoxFlat
 var _object: Object
+var _is_lit: bool = true
+var _blink_dim: bool = false
 
 
 func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -> void:
@@ -84,7 +86,23 @@ func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -
 
 ## Dims the box (alpha 0.25) when [param lit] is false. Open frames never dim.
 func set_lit(lit: bool) -> void:
-	modulate.a = 1.0 if lit or look == LOOK.FRAME else DIM_ALPHA
+	_is_lit = lit
+	_apply_alpha()
+
+
+## The creation blink. [param dimmed] forces the dim alpha for this half-second. Open frames never dim.
+func set_blink_dim(dimmed: bool) -> void:
+	if _blink_dim == dimmed:
+		return
+	_blink_dim = dimmed
+	_apply_alpha()
+
+
+func _apply_alpha() -> void:
+	if look == LOOK.FRAME:
+		modulate.a = 1.0
+		return
+	modulate.a = 1.0 if _is_lit and not _blink_dim else DIM_ALPHA
 
 
 func _draw() -> void:

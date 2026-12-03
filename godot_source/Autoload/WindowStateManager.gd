@@ -107,6 +107,9 @@ func _load_window_state() -> void:
 	print("[WindowStateManager] Loaded window state: ", _state_data)
 
 func _save_window_state() -> void:
+	# Web: the canvas follows its container; never restore or save window geometry.
+	if OS.has_feature("web"):
+		return
 	var window = get_tree().root
 	
 	# Get current window state
@@ -147,6 +150,9 @@ func _save_window_state() -> void:
 	])
 
 func _restore_window_state() -> void:
+	# Web: the canvas follows its container; never restore or save window geometry.
+	if OS.has_feature("web"):
+		return
 	if _state_data.is_empty():
 		print("[WindowStateManager] No window state to restore, using defaults")
 		return

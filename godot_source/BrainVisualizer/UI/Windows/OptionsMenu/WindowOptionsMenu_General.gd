@@ -36,7 +36,7 @@ func apply_settings() -> void:
 		if split_strings[1] == "Dark":
 			color_setting = UIManager.THEME_COLORS.DARK
 		var zoom_value: float = split_strings[0].to_float()
-		BV.UI.request_switch_to_theme(zoom_value, color_setting)
+		BV.UI.request_user_theme_scale(zoom_value, color_setting)
 	BV.UI.set_advanced_mode(_advanced_mode.button_pressed)
 
 

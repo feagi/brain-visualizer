@@ -23,6 +23,7 @@ fn to_cortical_category(cortical_type: &CorticalAreaType) -> &'static str {
         CorticalAreaType::Memory(_) => "MEMORY",
         CorticalAreaType::BrainInput(_) => "IPU",
         CorticalAreaType::BrainOutput(_) => "OPU",
+        CorticalAreaType::Modulator => "MODULATOR",
     }
 }
 

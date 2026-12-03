@@ -5,13 +5,22 @@ edition = "2021"
 description = "FEAGI agent registration client GDExtension - uses feagi-agent SDK for standard registration and session/byte-container handling"
 
 [dependencies]
-godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
+godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
 
 # FEAGI agent SDK (crates.io; unified feagi-core release line)
-feagi-agent = { version = "^0.0.35", default-features = false, features = ["agent-client", "agent-transport-websocket-std"] }
-feagi-serialization = { version = "^0.0.35" }
-feagi-io = { version = "^0.0.35", default-features = false, features = ["feagi-client", "websocket-transport-std"] }
+feagi-serialization = { version = "^0.0.69" }
 base64 = "0.22"
+
+# Native: std WebSocket transport (tungstenite over std::net) for the threaded registration path.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+feagi-agent = { version = "^0.0.69", default-features = false, features = ["agent-client", "agent-transport-websocket-std"] }
+feagi-io = { version = "^0.0.69", default-features = false, features = ["feagi-client", "websocket-transport-std"] }
+
+# Web (emscripten): no sockets, no threads. Godot's WebSocketPeer carries the bytes (see bridge.rs);
+# feagi-io gets only the data-only `websocket-endpoint` feature (WebSocketUrl + endpoint variant).
+[target.'cfg(target_os = "emscripten")'.dependencies]
+feagi-agent = { version = "^0.0.69", default-features = false, features = ["agent-client"] }
+feagi-io = { version = "^0.0.69", default-features = false, features = ["feagi-client", "websocket-endpoint"] }
 
 # Heartbeat/session integration tests run a real FEAGI agent server of a newer feagi-core release
 # (renamed so it can sit next to the 0.0.35 client SDK above). Test-only; never part of the extension.
@@ -31,3 +40,12 @@ panic = "abort"
 [profile.dev]
 opt-level = 0
 debug = true
+
+# Local-feagi-core-only policy: build against the workspace checkout, not crates.io.
+# The dev-only `=0.0.56` server aliases above do not match these versions, so they keep resolving from crates.io.
+[patch.crates-io]
+feagi-agent = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-agent" }
+feagi-io = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-io" }
+feagi-serialization = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-serialization" }
+feagi-structures = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-structures" }
+feagi-sensorimotor = { path = "/Users/nadji/code/FEAGI-2.0/feagi-core/crates/feagi-sensorimotor" }

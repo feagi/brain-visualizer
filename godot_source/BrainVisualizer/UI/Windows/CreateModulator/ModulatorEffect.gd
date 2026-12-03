@@ -41,6 +41,15 @@ const TYPES: Array[Dictionary] = [
 	{"type": "memory.formation", "label": "Memory formation", "prefix": "memory_formation", "scope": "area", "control": CONTROL_MULTIPLIER, "default": -100.0,
 		"desc": "Stops subscribed memory areas from forming new memories.",
 		"hint": "Subscribed memory areas form no new memory neurons while the trigger fires at 0x. Existing memories still fire and age."},
+	{"type": "memory.freeze", "label": "Memory freeze", "prefix": "memory_freeze", "scope": "area", "control": CONTROL_ADJUST, "default": 100.0,
+		"desc": "Holds a memory area as a snapshot while the trigger fires.",
+		"hint": "While the trigger fires at a strength above 0, the memory area does not create, age, grow or convert memories. Existing memories still fire. Subscribe it on a memory area."},
+	{"type": "memory.capture", "label": "Memory capture", "prefix": "memory_capture", "scope": "area", "control": CONTROL_ADJUST, "default": 100.0,
+		"desc": "Records episodes in a memory area while the trigger fires.",
+		"hint": "Strength is 1 to 100. While the trigger fires, the memory area records the states it encodes as episode links. Subscribe it on a memory area."},
+	{"type": "memory.forget", "label": "Memory forget", "prefix": "memory_forget", "scope": "area", "control": CONTROL_ADJUST, "default": 100.0,
+		"desc": "Fades unused short-term memory and demotes recently recalled long-term memory.",
+		"hint": "Strength is 1 to 100. While the trigger fires, unused short-term memories fade faster, and long-term memories recalled within the recency window are demoted. 100 clears unused short-term memory on that burst. Subscribe it on a memory area."},
 ]
 
 
@@ -138,6 +147,18 @@ static func effect_sentence(raw_type: String, magnitude_percent: float, duration
 				change = "form [b]no new memories[/b]"
 			else:
 				change = "form new memories [b]as usual[/b]"
+		"memory.freeze":
+			if magnitude_percent > 0.0:
+				change = "are a [b]full snapshot[/b] (no new memories, no ageing)"
+			else:
+				change = "are [b]not frozen[/b]"
+		"memory.capture":
+			change = "record episodes at [b]%s%%[/b]" % _num(amount)
+		"memory.forget":
+			if is_equal_approx(magnitude_percent, 100.0):
+				change = "clear unused short-term memory and demote recently recalled long-term memory"
+			else:
+				change = "fade unused short-term memory by [b]%s%%[/b] and demote recently recalled long-term memory" % _num(amount)
 		"neuro.firing_threshold", "neuro.leak", "neuro.firing_probability":
 			var what := "firing threshold" if raw_type == "neuro.firing_threshold" else ("leak" if raw_type == "neuro.leak" else "firing probability")
 			if is_zero_approx(magnitude_percent):

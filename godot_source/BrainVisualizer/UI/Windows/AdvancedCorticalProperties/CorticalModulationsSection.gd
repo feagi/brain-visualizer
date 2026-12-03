@@ -9,6 +9,9 @@ const _NEURO_MODULATOR_TYPES: Array[String] = [
 	"neuro.leak",
 	"neuro.firing_probability",
 	"memory.formation",
+	"memory.freeze",
+	"memory.capture",
+	"memory.forget",
 ]
 ## Matches the dropdown and id fields already used in this window.
 const _MODULATOR_FIELD_MIN_SIZE := Vector2(150, 0)
@@ -42,7 +45,7 @@ static func build() -> VerticalCollapsibleHiding:
 	type_list.custom_minimum_size = _MODULATOR_FIELD_MIN_SIZE
 	for kind in _NEURO_MODULATOR_TYPES:
 		type_list.add_item(kind)
-	_add_property_row(rows, "Type", type_list, "Neuromodulator type used when listing or creating instances")
+	_add_property_row(rows, "Type", type_list, "Type used when listing or creating an instance. memory.freeze holds a memory area still, memory.capture records episodes, memory.forget fades unused short-term memory and demotes recently recalled long-term memory.")
 
 	var existing := OptionButton.new()
 	existing.name = "ExistingModulator"

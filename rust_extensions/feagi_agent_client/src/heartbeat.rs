@@ -12,11 +12,18 @@
 //!   how that case shows up);
 //! - a stop flag is checked on every pass, and the sleep step is a fraction of the interval.
 //!
+//! The rules live in [`HeartbeatTicker::step`], a pure state machine with no sleeping and no
+//! threads: the native worker thread calls it in a `loop { step; sleep }`, and the web build calls
+//! it once per Godot frame. Deregistration is part of the same state machine.
+//!
 //! The loop never panics: `panic = "abort"` in the release profile would take Godot down with it.
 //! The transport is reached through [`SessionLink`], so the loop is unit-tested without sockets.
 
+#![cfg_attr(target_os = "emscripten", allow(dead_code))]
+
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_os = "emscripten"))]
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -167,71 +174,172 @@ impl HeartbeatShared {
     }
 }
 
+/// Outcome of one [`HeartbeatTicker::step`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TickStatus {
+    /// Session alive, keep stepping.
+    Running,
+    /// The session died; the reason is the first failure to report.
+    Dead(String),
+    /// FEAGI confirmed a requested deregistration.
+    DeregistrationConfirmed,
+    /// A requested deregistration failed or was not answered within one interval.
+    DeregistrationFailed(String),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum DeregPhase {
+    None,
+    /// Requested by the owner; the request frame is not sent yet.
+    Requested,
+    /// Request sent; waiting for the answer until the deadline.
+    Sent { deadline: Instant },
+}
+
+/// Heartbeat and deregistration state machine. No sleeping, no threads: the caller supplies `now`.
+#[derive(Debug)]
+pub struct HeartbeatTicker {
+    config: HeartbeatConfig,
+    last_send: Instant,
+    /// Set while a heartbeat awaits its ack: the start of the current wait interval.
+    waiting_since: Option<Instant>,
+    missed: u64,
+    dereg: DeregPhase,
+}
+
+impl HeartbeatTicker {
+    /// Start ticking at `now` (the first heartbeat goes out one interval later).
+    pub fn new(config: HeartbeatConfig, now: Instant) -> Self {
+        Self {
+            config,
+            last_send: now,
+            waiting_since: None,
+            missed: 0,
+            dereg: DeregPhase::None,
+        }
+    }
+
+    /// Ask for a deregistration over the live link; the next `step` sends it.
+    pub fn request_deregistration(&mut self) {
+        if matches!(self.dereg, DeregPhase::None) {
+            self.dereg = DeregPhase::Requested;
+        }
+    }
+
+    /// Whether a deregistration was requested and is not finished.
+    pub fn deregistration_pending(&self) -> bool {
+        !matches!(self.dereg, DeregPhase::None)
+    }
+
+    /// Consecutive missed-ack intervals so far.
+    pub fn missed(&self) -> u64 {
+        self.missed
+    }
+
+    /// One non-blocking pass: poll the link, then apply the heartbeat or deregistration rules.
+    pub fn step<L: SessionLink>(&mut self, link: &mut L, now: Instant) -> TickStatus {
+        if !matches!(self.dereg, DeregPhase::None) {
+            return self.step_deregistration(link, now);
+        }
+
+        match link.poll() {
+            Err(e) => return TickStatus::Dead(format!("heartbeat link error: {e}")),
+            Ok(LinkEvent::HeartbeatAck) => {
+                self.waiting_since = None;
+                self.missed = 0;
+            }
+            Ok(LinkEvent::Deregistered) => {
+                return TickStatus::Dead("FEAGI deregistered this session".to_string());
+            }
+            Ok(LinkEvent::Idle | LinkEvent::Other) => {}
+        }
+        if !link.is_registered() {
+            return TickStatus::Dead("session is no longer registered".to_string());
+        }
+
+        match self.waiting_since {
+            None => {
+                if now.duration_since(self.last_send) >= self.config.interval() {
+                    if let Err(e) = link.send_heartbeat() {
+                        return TickStatus::Dead(format!("heartbeat send failed: {e}"));
+                    }
+                    self.last_send = now;
+                    self.waiting_since = Some(now);
+                }
+            }
+            Some(since) => {
+                if now.duration_since(since) >= self.config.interval() {
+                    self.missed += 1;
+                    self.waiting_since = Some(now);
+                    if self.missed >= self.config.max_missed_acks() {
+                        return TickStatus::Dead(format!(
+                            "no heartbeat ack for {} consecutive intervals",
+                            self.missed
+                        ));
+                    }
+                }
+            }
+        }
+        TickStatus::Running
+    }
+
+    fn step_deregistration<L: SessionLink>(&mut self, link: &mut L, now: Instant) -> TickStatus {
+        if matches!(self.dereg, DeregPhase::Requested) {
+            if let Err(e) = link.send_deregistration() {
+                return TickStatus::DeregistrationFailed(format!(
+                    "deregistration send failed: {e}"
+                ));
+            }
+            self.dereg = DeregPhase::Sent {
+                deadline: now + self.config.interval(),
+            };
+        }
+        let DeregPhase::Sent { deadline } = self.dereg else {
+            return TickStatus::Running;
+        };
+        match link.poll() {
+            Ok(LinkEvent::Deregistered) => TickStatus::DeregistrationConfirmed,
+            Err(e) => TickStatus::DeregistrationFailed(format!("deregistration poll failed: {e}")),
+            Ok(_) if now >= deadline => TickStatus::DeregistrationFailed(
+                "deregistration was not answered in time".to_string(),
+            ),
+            Ok(_) => TickStatus::Running,
+        }
+    }
+}
+
 /// Run the heartbeat loop until stop, death or a deregistration request. Marks the session not
 /// alive on exit and disconnects the link.
+#[cfg(not(target_os = "emscripten"))]
 pub fn run_heartbeat_loop<L: SessionLink>(
     link: &mut L,
     config: &HeartbeatConfig,
     shared: &HeartbeatShared,
 ) {
     let step = config.poll_step();
-    let mut last_send = Instant::now();
-    // Set while a heartbeat awaits its ack: the start of the current wait interval.
-    let mut waiting_since: Option<Instant> = None;
-    let mut missed: u64 = 0;
+    let mut ticker = HeartbeatTicker::new(*config, Instant::now());
 
     loop {
         if shared.stop_requested() {
             break;
         }
         if shared.dereg_requested.load(Ordering::SeqCst) {
-            run_deregistration(link, config, shared);
-            break;
+            ticker.request_deregistration();
         }
-
-        match link.poll() {
-            Err(e) => {
-                shared.mark_dead(&format!("heartbeat link error: {e}"));
+        match ticker.step(link, Instant::now()) {
+            TickStatus::Running => {}
+            TickStatus::Dead(reason) => {
+                shared.mark_dead(&reason);
                 break;
             }
-            Ok(LinkEvent::HeartbeatAck) => {
-                waiting_since = None;
-                missed = 0;
-            }
-            Ok(LinkEvent::Deregistered) => {
-                shared.mark_dead("FEAGI deregistered this session");
+            TickStatus::DeregistrationConfirmed => {
+                shared.dereg_state.store(DEREG_SUCCEEDED, Ordering::SeqCst);
                 break;
             }
-            Ok(LinkEvent::Idle | LinkEvent::Other) => {}
-        }
-        if !link.is_registered() {
-            shared.mark_dead("session is no longer registered");
-            break;
-        }
-
-        let now = Instant::now();
-        match waiting_since {
-            None => {
-                if now.duration_since(last_send) >= config.interval() {
-                    if let Err(e) = link.send_heartbeat() {
-                        shared.mark_dead(&format!("heartbeat send failed: {e}"));
-                        break;
-                    }
-                    last_send = now;
-                    waiting_since = Some(now);
-                }
-            }
-            Some(since) => {
-                if now.duration_since(since) >= config.interval() {
-                    missed += 1;
-                    waiting_since = Some(now);
-                    if missed >= config.max_missed_acks() {
-                        shared.mark_dead(&format!(
-                            "no heartbeat ack for {missed} consecutive intervals"
-                        ));
-                        break;
-                    }
-                }
+            TickStatus::DeregistrationFailed(reason) => {
+                shared.mark_dead(&reason);
+                shared.dereg_state.store(DEREG_FAILED, Ordering::SeqCst);
+                break;
             }
         }
         thread::sleep(step);
@@ -241,38 +349,9 @@ pub fn run_heartbeat_loop<L: SessionLink>(
     shared.alive.store(false, Ordering::SeqCst);
 }
 
-/// Deregister over the live link and publish the outcome. Bounded by one heartbeat interval.
-fn run_deregistration<L: SessionLink>(
-    link: &mut L,
-    config: &HeartbeatConfig,
-    shared: &HeartbeatShared,
-) {
-    if let Err(e) = link.send_deregistration() {
-        shared.mark_dead(&format!("deregistration send failed: {e}"));
-        shared.dereg_state.store(DEREG_FAILED, Ordering::SeqCst);
-        return;
-    }
-    let deadline = Instant::now() + config.interval();
-    while Instant::now() < deadline {
-        match link.poll() {
-            Ok(LinkEvent::Deregistered) => {
-                shared.dereg_state.store(DEREG_SUCCEEDED, Ordering::SeqCst);
-                return;
-            }
-            Err(e) => {
-                shared.mark_dead(&format!("deregistration poll failed: {e}"));
-                shared.dereg_state.store(DEREG_FAILED, Ordering::SeqCst);
-                return;
-            }
-            Ok(_) => thread::sleep(config.poll_step()),
-        }
-    }
-    shared.mark_dead("deregistration was not answered in time");
-    shared.dereg_state.store(DEREG_FAILED, Ordering::SeqCst);
-}
-
 /// Owner-side handle of a running heartbeat worker. Dropping it stops the worker the same
 /// bounded way [`HeartbeatSession::stop`] does.
+#[cfg(not(target_os = "emscripten"))]
 pub struct HeartbeatSession {
     shared: Arc<HeartbeatShared>,
     worker: Option<JoinHandle<()>>,
@@ -280,6 +359,7 @@ pub struct HeartbeatSession {
     agent_id_b64: String,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl HeartbeatSession {
     /// Wrap a spawned worker and the state it shares with this handle.
     pub fn new(
@@ -361,6 +441,7 @@ impl HeartbeatSession {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl Drop for HeartbeatSession {
     fn drop(&mut self) {
         self.stop();
@@ -605,5 +686,86 @@ mod tests {
         let (mut session, _state) = start(Behavior::PollError);
         assert!(wait_until(30, || !session.is_alive()));
         assert!(!session.deregister());
+    }
+
+    // ---- HeartbeatTicker (pure state machine, synthetic clock) ----
+
+    /// Scripted link for ticker tests: never acks unless told to.
+    #[derive(Default)]
+    struct TickLink {
+        sent: u32,
+        dereg_sent: bool,
+        answer_dereg: bool,
+    }
+
+    impl SessionLink for TickLink {
+        fn poll(&mut self) -> Result<LinkEvent, String> {
+            if self.dereg_sent && self.answer_dereg {
+                Ok(LinkEvent::Deregistered)
+            } else {
+                Ok(LinkEvent::Idle)
+            }
+        }
+        fn send_heartbeat(&mut self) -> Result<(), String> {
+            self.sent += 1;
+            Ok(())
+        }
+        fn send_deregistration(&mut self) -> Result<(), String> {
+            self.dereg_sent = true;
+            Ok(())
+        }
+        fn is_registered(&self) -> bool {
+            true
+        }
+        fn disconnect(&mut self) {}
+    }
+
+    #[test]
+    fn ticker_missed_ack_death_comes_after_max_missed_intervals() {
+        let config = HeartbeatConfig::new(1.0, 3).expect("config");
+        let t0 = Instant::now();
+        let mut ticker = HeartbeatTicker::new(config, t0);
+        let mut link = TickLink::default();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert_eq!(ticker.step(&mut link, at(500)), TickStatus::Running);
+        assert_eq!(link.sent, 0, "first heartbeat only after one interval");
+        assert_eq!(ticker.step(&mut link, at(1000)), TickStatus::Running);
+        assert_eq!(link.sent, 1);
+        assert_eq!(ticker.step(&mut link, at(1500)), TickStatus::Running);
+        assert_eq!(ticker.step(&mut link, at(2000)), TickStatus::Running);
+        assert_eq!(ticker.missed(), 1);
+        assert_eq!(ticker.step(&mut link, at(3000)), TickStatus::Running);
+        assert_eq!(ticker.missed(), 2);
+        match ticker.step(&mut link, at(4000)) {
+            TickStatus::Dead(reason) => assert!(reason.contains("no heartbeat ack for 3")),
+            other => panic!("expected death, got {other:?}"),
+        }
+        assert_eq!(link.sent, 1, "no second heartbeat while the first is unacked");
+    }
+
+    #[test]
+    fn ticker_deregistration_confirms_or_times_out_after_one_interval() {
+        let config = HeartbeatConfig::new(1.0, 3).expect("config");
+        let t0 = Instant::now();
+        let mut ticker = HeartbeatTicker::new(config, t0);
+        let mut link = TickLink {
+            answer_dereg: true,
+            ..TickLink::default()
+        };
+        ticker.request_deregistration();
+        assert_eq!(
+            ticker.step(&mut link, t0),
+            TickStatus::DeregistrationConfirmed
+        );
+        assert!(link.dereg_sent);
+
+        let mut ticker = HeartbeatTicker::new(config, t0);
+        let mut link = TickLink::default();
+        ticker.request_deregistration();
+        assert_eq!(ticker.step(&mut link, t0), TickStatus::Running);
+        match ticker.step(&mut link, t0 + Duration::from_secs(1)) {
+            TickStatus::DeregistrationFailed(reason) => assert!(reason.contains("not answered")),
+            other => panic!("expected failure, got {other:?}"),
+        }
     }
 }

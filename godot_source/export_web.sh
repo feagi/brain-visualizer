@@ -4,7 +4,7 @@ set -euo pipefail
 
 # Absolute project paths
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TMP_BASE="/tmp"
+TMP_BASE="${EXPORT_TMP_BASE:-/tmp}"
 TMP_STEM="brainviz-export--temp.$(date +%s)"
 TMP_DIR="$TMP_BASE/$TMP_STEM"
 TMP_PROJ="$TMP_DIR/project"
@@ -16,6 +16,18 @@ if [[ -z "$GODOT_BIN" ]]; then
   exit 1
 fi
 
+# Opt-in: keep the .gdextension files that have a web entry (wasm32) so the Rust
+# GDExtensions ship in the web export. Default (flag absent) strips them all.
+KEEP_WEB_EXT=0
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --keep-web-extensions) KEEP_WEB_EXT=1 ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+
 # Output path: arg1 or default matching export preset location
 OUT_PATH="${1:-$PROJECT_DIR/../../playground/public/static/godot/index.html}"
 mkdir -p "$(dirname "$OUT_PATH")"
@@ -24,17 +36,28 @@ echo "Creating clean temp export project at $TMP_PROJ (excluding native GDExtens
 
 # Create a clean temp project copy excluding native GDExtensions entirely
 mkdir -p "$TMP_PROJ"
-rsync -a --delete \
-  --exclude "addons/feagi_rust_deserializer/**" \
-  --exclude "feagi_data_deserializer.gdextension" \
-  --exclude "libfeagi_data_deserializer.*" \
-  --exclude "addons/feagi_export_filter/**" \
-  "$PROJECT_DIR/" "$TMP_PROJ/"
+RSYNC_EXCL=(--exclude "addons/feagi_rust_deserializer/**")
+if [[ $KEEP_WEB_EXT -ne 1 ]]; then
+  RSYNC_EXCL+=(--exclude "addons/feagi_export_filter/**" --exclude "feagi_data_deserializer.gdextension" --exclude "libfeagi_data_deserializer.*")
+fi
+# With --keep-web-extensions the export filter plugin stays (it keeps manifests that have a
+# web wasm32 entry and strips the rest) and the host dylibs stay so the editor can load the
+# extensions during export; Godot does not ship host libraries in a Web export.
+rsync -a --delete "${RSYNC_EXCL[@]}" "$PROJECT_DIR/" "$TMP_PROJ/"
 
 # Sanitize temp project: remove any lingering GDExtensions/libs
 echo "Sanitizing temp project (removing any *.gdextension and native libs)..."
-find "$TMP_PROJ" -type f -name "*.gdextension" -print -delete || true
+if [[ $KEEP_WEB_EXT -eq 1 ]]; then
+  echo "Keeping .gdextension files with a web entry (--keep-web-extensions)..."
+  while IFS= read -r f; do
+    if ! grep -qE '^web\.[a-z]+\.wasm32' "$f"; then echo "$f"; rm -f "$f"; fi
+  done < <(find "$TMP_PROJ" -type f -name "*.gdextension")
+else
+  find "$TMP_PROJ" -type f -name "*.gdextension" -print -delete || true
+fi
+if [[ $KEEP_WEB_EXT -ne 1 ]]; then
 find "$TMP_PROJ" -type f \( -name "libfeagi_data_deserializer.*" -o -name "feagi_data_deserializer.dll" -o -name "libfeagi_data_deserializer.so" \) -print -delete || true
+fi
 rm -rf "$TMP_PROJ/addons/feagi_rust_deserializer" 2>/dev/null || true
 
 # Copy .godot cache but sanitize GDExtension references
@@ -42,19 +65,28 @@ if [ -d "$PROJECT_DIR/.godot" ]; then
     echo "Copying and sanitizing .godot cache..."
     cp -r "$PROJECT_DIR/.godot" "$TMP_PROJ/.godot"
     # Remove GDExtension cache entries to prevent loading errors
+    if [[ $KEEP_WEB_EXT -ne 1 ]]; then
     find "$TMP_PROJ/.godot" -name "*feagi_data_deserializer*" -delete 2>/dev/null || true
     find "$TMP_PROJ/.godot" -name "*.gdextension*" -delete 2>/dev/null || true
+    fi
     # Remove extension manager cache that tracks loaded extensions
-    rm -f "$TMP_PROJ/.godot/extension_list.cfg" 2>/dev/null || true
+    if [[ $KEEP_WEB_EXT -ne 1 ]]; then rm -f "$TMP_PROJ/.godot/extension_list.cfg" 2>/dev/null || true; fi
     rm -f "$TMP_PROJ/.godot/global_script_class_cache.cfg" 2>/dev/null || true
     # Clear any cached extension data
-    find "$TMP_PROJ/.godot" -type f -name "*.cfg" -exec grep -l "feagi_data_deserializer\|FeagiDataDeserializer" {} \; -delete 2>/dev/null || true
+    if [[ $KEEP_WEB_EXT -ne 1 ]]; then
+      find "$TMP_PROJ/.godot" -type f -name "*.cfg" -exec grep -l "feagi_data_deserializer\|FeagiDataDeserializer" {} \; -delete 2>/dev/null || true
+    fi
 fi
 
 echo "Exporting to web..."
 set +e
 # Disable GDExtension loading explicitly during export
+if [[ $KEEP_WEB_EXT -eq 1 ]]; then
+  "$GODOT_BIN" --headless --path "$TMP_PROJ" --import >/dev/null 2>&1 || true
+  "$GODOT_BIN" --headless --path "$TMP_PROJ" --export-release "Web" "$OUT_PATH"
+else
 GODOT_DISABLE_GDEXTENSIONS=1 GODOT_NO_EXTENSIONS=1 "$GODOT_BIN" --headless --path "$TMP_PROJ" --export-release "Web" "$OUT_PATH"
+fi
 EXPORT_STATUS=$?
 set -e
 
