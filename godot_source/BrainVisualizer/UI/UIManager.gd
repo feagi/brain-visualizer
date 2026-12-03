@@ -72,6 +72,12 @@ var _manual_stim_pending_workers: Dictionary = {}
 var _manual_stim_timeouts: Dictionary = {}
 var _genome_confirm_retry_in_flight: bool = false
 var _startup_scale_locked_by_endpoint: bool = false
+## True once the user picked a scale by hand (scale control, options, top bar). Stops web auto re-pick.
+var _ui_scale_locked_by_user: bool = false
+## Web only: last resolution tier chosen (-1 unset) and whether the sub-compact (< 480 px) rule is active.
+var _web_res_tier: int = -1
+var _web_sub_compact: bool = false
+var _web_rescale_timer: Timer = null
 
 var _connection_inspector_stop_layer: CanvasLayer
 var _connection_inspector_stop_button: Button
@@ -114,6 +120,10 @@ const UI_STARTUP_LONG_SIDE_COMPACT: int = 1600
 const UI_STARTUP_SHORT_SIDE_COMPACT: int = 900
 const UI_STARTUP_LONG_SIDE_STANDARD: int = 1920
 const UI_STARTUP_LONG_SIDE_LARGE: int = 2560
+const WEB_RESCALE_DEBOUNCE_SEC: float = 0.25
+const WEB_SUB_COMPACT_WIDTH: int = 480
+const WEB_SUB_COMPACT_MARGIN: int = 16
+const WEB_TIER_MARGIN: int = 32
 const UI_STARTUP_FULLSCREEN_HIDPI_FALLBACK_SCALE: float = 2.0
 const UI_SCALE_SMALL: float = 0.75
 const UI_SCALE_STANDARD: float = 1.0
@@ -154,6 +164,13 @@ func _enter_tree():
 	_screen_size = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_update_screen_size)
 	_find_possible_scales()
+	if OS.has_feature("web"):
+		_web_rescale_timer = Timer.new()
+		_web_rescale_timer.one_shot = true
+		_web_rescale_timer.wait_time = WEB_RESCALE_DEBOUNCE_SEC
+		_web_rescale_timer.timeout.connect(_on_web_rescale_timeout)
+		add_child(_web_rescale_timer)
+		get_viewport().size_changed.connect(_on_web_viewport_size_changed)
 	# Select startup scale from monitor DPI + monitor resolution only.
 	_apply_startup_scale_from_display_metrics()
 	# Multi-monitor note: window state restoration can move BV to a different screen
@@ -167,7 +184,7 @@ func _apply_startup_scale_from_display_metrics() -> void:
 func _reapply_startup_scale_after_window_settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if _startup_scale_locked_by_endpoint:
+	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
 		return
 	_apply_startup_scale_from_display_metrics()
 
@@ -513,9 +530,7 @@ func _root_scene_covered_at_pointer(brain_monitor: UI_BrainMonitor_3DScene) -> b
 func _top_bar_activity_dropdown() -> ActivityVisualizationDropDown:
 	if _top_bar == null:
 		return null
-	return _top_bar.get_node_or_null(
-		"TopBarControlsPanel/MarginContainer/HBoxContainer/ActivityVisualizationDropDown"
-	) as ActivityVisualizationDropDown
+	return _top_bar.get_activity_visualization_dropdown()
 
 
 ## Hard-stops Connection inspector regardless of which toolbar instance enabled it.
@@ -2691,6 +2706,116 @@ func request_switch_to_theme(requested_scale: float, color: THEME_COLORS) -> voi
 	_load_new_theme(theme_file)
 
 
+## Scale picked by the user by hand. Locks out automatic scale selection for the session.
+func request_user_theme_scale(requested_scale: float, color: THEME_COLORS) -> void:
+	_ui_scale_locked_by_user = true
+	request_switch_to_theme(requested_scale, color)
+
+
+## Web only: restarts the debounce timer on each viewport size change.
+func _on_web_viewport_size_changed() -> void:
+	if _web_rescale_timer != null:
+		_web_rescale_timer.start()
+	_apply_splash_scale()
+
+
+## Web only: re-picks the UI scale for the new dock size, with hysteresis.
+func _on_web_rescale_timeout() -> void:
+	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
+		return
+	var window: Window = get_window()
+	var current_screen: int = _resolve_screen_for_window(window)
+	var screen_size: Vector2i = DisplayServer.screen_get_size(current_screen)
+	var dpi: int = DisplayServer.screen_get_dpi(current_screen)
+	var effective_sizes: Dictionary = _compute_effective_sizes(current_screen, screen_size, window.size, dpi)
+	var normalization_scale: float = effective_sizes.get("normalization_scale", 1.0)
+	var viewport_rect_size: Vector2 = get_viewport().get_visible_rect().size
+	var logical: Vector2i = Vector2i(
+		maxi(1, roundi(viewport_rect_size.x / normalization_scale)),
+		maxi(1, roundi(viewport_rect_size.y / normalization_scale))
+	)
+	# Sub-compact rule: down below 464, back up only above 496.
+	if _web_sub_compact:
+		if logical.x > WEB_SUB_COMPACT_WIDTH + WEB_SUB_COMPACT_MARGIN:
+			_web_sub_compact = false
+	elif logical.x < WEB_SUB_COMPACT_WIDTH - WEB_SUB_COMPACT_MARGIN:
+		_web_sub_compact = true
+	# Matrix tier with a 32 px margin past each boundary.
+	var tier: int = _classify_startup_resolution_tier(logical)
+	if _web_res_tier >= 0 and tier != _web_res_tier:
+		var shift: Vector2i = Vector2i(WEB_TIER_MARGIN, WEB_TIER_MARGIN)
+		if tier > _web_res_tier:
+			tier = maxi(_web_res_tier, _classify_startup_resolution_tier(logical - shift))
+		else:
+			tier = mini(_web_res_tier, _classify_startup_resolution_tier(logical + shift))
+	_web_res_tier = tier
+	var target: float = UI_SCALE_STANDARD if _web_sub_compact else _select_scale_from_startup_matrix(_classify_startup_dpi_tier(dpi), tier)
+	if absf(target - _loaded_theme_scale.x) < 0.0001:
+		return
+	request_switch_to_theme(target, UIManager.THEME_COLORS.DARK)
+
+
+## Splash sizes are authored for scale 1.25; scale them with the theme. Web only.
+func _apply_splash_scale() -> void:
+	if not OS.has_feature("web"):
+		return
+	var splash: Control = get_node_or_null("LoadingScreenOverlayLayer/TempLoadingScreen") as Control
+	if splash == null:
+		return
+	var k: float = _loaded_theme_scale.x / 1.25
+	var vw: float = get_viewport().get_visible_rect().size.x
+	var margin: float = minf(72.0 * k, vw * 0.05)
+	var content_w: float = minf(900.0 * k, vw - 2.0 * margin)
+	var base: String = "LoadingOverlay/"
+	var vb: String = base + "VBoxContainer/"
+	var wm: String = vb + "WarningPanel/WarningMargin/"
+	var font_sizes: Dictionary = {
+		vb + "TitleLabel": 60, vb + "Label": 40,
+		wm + "WarningVBox/WarningTitle": 34, wm + "WarningVBox/WarningBody": 24,
+		base + "Bottom_Row/StatusLabel": 24,
+		"BottomCenterOverlay/CopyrightLabel": 24,
+	}
+	for path: String in font_sizes:
+		var label: Label = splash.get_node_or_null(path) as Label
+		if label == null:
+			continue
+		label.add_theme_font_size_override("font_size", maxi(1, roundi(float(font_sizes[path]) * k)))
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for path: String in [vb + "TitleLabel", vb + "Label", vb + "WarningPanel"]:
+		var ctl: Control = splash.get_node_or_null(path) as Control
+		if ctl != null:
+			ctl.size_flags_horizontal = Control.SIZE_FILL
+	var title: Label = splash.get_node_or_null(vb + "TitleLabel") as Label
+	if title != null:
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var status: Label = splash.get_node_or_null(base + "Bottom_Row/StatusLabel") as Label
+	if status != null:
+		status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var margin_box: MarginContainer = splash.get_node_or_null(wm.trim_suffix("/")) as MarginContainer
+	if margin_box != null:
+		margin_box.add_theme_constant_override("margin_left", roundi(margin))
+		margin_box.add_theme_constant_override("margin_right", roundi(margin))
+	var warning_panel: Control = splash.get_node_or_null(vb + "WarningPanel") as Control
+	if warning_panel != null:
+		warning_panel.custom_minimum_size.x = 0.0
+	var body: Control = splash.get_node_or_null(wm + "WarningVBox/WarningBody") as Control
+	if body != null:
+		body.custom_minimum_size.x = maxf(0.0, content_w - 2.0 * margin)
+	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
+	if copyright != null:
+		var half_w: float = minf(140.0 * k, vw * 0.5 - margin)
+		copyright.offset_left = -half_w
+		copyright.offset_right = half_w
+		copyright.offset_top = -26.0 * k
+		copyright.offset_bottom = -6.0
+		# Narrow screens: the status text can be as wide as the copyright line, so lift the
+		# copyright line above the status row.
+		if vw < 1000.0 and status != null:
+			var lift: float = status.get_combined_minimum_size().y + 6.0
+			copyright.offset_bottom = -lift - 6.0
+			copyright.offset_top = copyright.offset_bottom - 20.0 * k
+
+
 ## Load a theme file without switching the active UI theme.
 func load_theme_resource(requested_scale: float, color: THEME_COLORS) -> Theme:
 	var file_list: PackedStringArray = DirAccess.get_files_at(THEME_FOLDER)
@@ -2779,6 +2904,7 @@ func _load_new_theme(theme: Theme) -> void:
 		$ScaleControl.theme = _loaded_theme
 
 	$VersionLabel.theme = theme
+	_apply_splash_scale()
 	theme_changed.emit(theme)
 
 
@@ -2812,6 +2938,11 @@ func _select_startup_scale_from_display_metrics() -> float:
 	)
 	var resolution_tier: int = _classify_startup_resolution_tier(resolution_input_size)
 	var selected_scale: float = _select_scale_from_startup_matrix(dpi_tier, resolution_tier)
+	if OS.has_feature("web"):
+		_web_res_tier = resolution_tier
+		_web_sub_compact = resolution_input_size.x < WEB_SUB_COMPACT_WIDTH
+		if _web_sub_compact:
+			return UI_SCALE_STANDARD
 	return selected_scale
 
 ## Classifies display DPI into startup scale tiers.

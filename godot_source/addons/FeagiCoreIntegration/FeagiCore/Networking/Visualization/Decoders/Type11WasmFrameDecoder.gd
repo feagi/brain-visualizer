@@ -1,6 +1,6 @@
 extends VisualizationFrameDecoder
 class_name Type11WasmFrameDecoder
-## Type 11 / FeagiByteContainer frames decoded by the WASM module (web builds, no GDExtensions).
+## Legacy raw Type 11 v1 fallback decoded by the WASM module; used only when FeagiDataDeserializer is missing. Does not parse FeagiByteContainer v4.
 
 const WASMDecoder = preload("res://Utils/WASMDecoder.gd")
 

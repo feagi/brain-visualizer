@@ -1814,6 +1814,7 @@ func _title_pixel_size_matching_top_bar(viewport: Viewport) -> float:
 	return visual_scale / float(SceneLabel3DLib.FONT_SIZE)
 
 
+
 ## Helper function to collect labels from a cortical area visualization.
 ## [param area_name_pixel_size] keeps each title's on-screen em at the top-bar header size.
 func _collect_labels_from_cortical_viz(viz: UI_BrainMonitor_CorticalArea, label_data: Array[Dictionary], viewport: Viewport, area_name_pixel_size: float) -> void:

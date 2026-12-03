@@ -4,7 +4,7 @@ extends Node
 ## feagi-desktop is the source of truth for whether the running team experiment is
 ## on the collaborative genome or an independent fork. When it launches Brain
 ## Visualizer it sets FEAGI_DESKTOP_EVENTS_WS_URL (a loopback WebSocket) and
-## FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS. Without them (web build, standalone
+## FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS. Without them (web build without the matching URL params, standalone
 ## launch) this node stays idle and no badge is shown.
 ##
 ## Messages (JSON text frames):
@@ -46,11 +46,11 @@ var _retry_in: float = 0.0
 
 
 func _ready() -> void:
-	_url = OS.get_environment(URL_ENV).strip_edges()
+	_url = JavaScriptIntegrations.get_launch_value(URL_ENV)
 	if _url == "":
 		set_process(false)
 		return
-	var raw_reconnect: String = OS.get_environment(RECONNECT_ENV).strip_edges()
+	var raw_reconnect: String = JavaScriptIntegrations.get_launch_value(RECONNECT_ENV)
 	if not raw_reconnect.is_valid_float() or float(raw_reconnect) <= 0.0:
 		push_error("[DesktopTeamEvents] %s must be a positive number when %s is set" % [RECONNECT_ENV, URL_ENV])
 		set_process(false)

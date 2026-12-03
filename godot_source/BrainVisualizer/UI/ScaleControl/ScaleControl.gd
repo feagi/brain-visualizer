@@ -14,6 +14,7 @@ func _ready():
 	_decrease_button = $Panel/VBoxContainer/DecreaseButton
 	
 	_sync_index_with_loaded_theme()
+	BV.UI.theme_changed.connect(_on_theme_changed)
 	
 	# Initialize button states
 	_update_button_states()
@@ -23,14 +24,14 @@ func _increase_scale() -> void:
 	_index_scale = mini(_index_scale, len(BV.UI.possible_UI_scales) - 1)
 	_update_button_states()
 	print("ScaleControl: Requesting scale change to " + str(BV.UI.possible_UI_scales[_index_scale]))
-	BV.UI.request_switch_to_theme(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
+	BV.UI.request_user_theme_scale(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
 
 func _decrease_scale() -> void:
 	_index_scale -= 1
 	_index_scale = maxi(_index_scale, 0)
 	_update_button_states()
 	print("ScaleControl: Requesting scale change to " + str(BV.UI.possible_UI_scales[_index_scale]))
-	BV.UI.request_switch_to_theme(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
+	BV.UI.request_user_theme_scale(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
 
 func _update_button_states() -> void:
 	_increase_button.disabled = _index_scale == len(BV.UI.possible_UI_scales) - 1
@@ -48,3 +49,7 @@ func _sync_index_with_loaded_theme() -> void:
 
 
 
+
+func _on_theme_changed(_theme: Theme) -> void:
+	_sync_index_with_loaded_theme()
+	_update_button_states()
