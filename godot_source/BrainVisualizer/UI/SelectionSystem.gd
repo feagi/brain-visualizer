@@ -73,6 +73,17 @@ func clear_all_highlighted() -> void:
 			highlighted_region_removed.emit(object as BrainRegion)
 	highlighted_objects_changed.emit(_highlighted_genome_objects)
 
+## Used on area removal: drops the area from the highlighted list and emits only SelectionSystem signals.
+## Never calls back into the dying area (no UI_set_highlighted_state).
+func drop_removed_area(area: AbstractCorticalArea) -> void:
+	var search: int = _highlighted_genome_objects.find(area)
+	if search == -1:
+		return
+	_highlighted_genome_objects.remove_at(search)
+	highlighted_object_removed.emit(area)
+	highlighted_cortical_area_removed.emit(area)
+	highlighted_objects_changed.emit(_highlighted_genome_objects)
+
 func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 	if genome_object in _highlighted_genome_objects:
 		push_warning("FEAGI Selection: Attempted to highlighted already highlighted object %s!" % genome_object.genome_ID)

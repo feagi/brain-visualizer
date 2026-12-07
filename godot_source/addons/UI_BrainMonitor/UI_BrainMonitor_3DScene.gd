@@ -245,6 +245,7 @@ func _ready() -> void:
 		if not _pancake_cam.camera_standard_view_requested.is_connected(_on_camera_standard_view_requested):
 			_pancake_cam.camera_standard_view_requested.connect(_on_camera_standard_view_requested)
 		_pancake_cam.orbit_pivot_provider = _resolve_orbit_pivot
+		_pancake_cam.pan_point_provider = _resolve_pan_point
 		# Track mouse enter/exit on this container so keyboard actions (R) are scoped to hovered tab/viewport
 		if not mouse_entered.is_connected(_on_container_mouse_entered):
 			mouse_entered.connect(_on_container_mouse_entered)
@@ -2104,6 +2105,22 @@ func _on_camera_standard_view_requested(view_id: int) -> void:
 	var center := aabb.position + (aabb.size / 2.0)
 	_place_camera_for_frame(aabb, center, orient[&"view_dir"], orient[&"up"])
 	_update_all_cortical_area_label_positions_to_camera_edge()
+
+## World point under the cursor, for grab-and-drag panning. Empty-handed when nothing is hit.
+func _resolve_pan_point(screen_pos: Vector2) -> Dictionary:
+	if _pancake_cam == null or _world_3D == null:
+		return {&"found": false}
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.from = _pancake_cam.project_ray_origin(screen_pos)
+	ray.to = ray.from + _pancake_cam.project_ray_normal(screen_pos) * UI_BrainMonitor_PancakeCamera.RAYCAST_LENGTH
+	ray.collision_mask = 0x7FFFFFFF
+	ray.collide_with_areas = true
+	ray.collide_with_bodies = true
+	var hit: Dictionary = _raycast_first_cortical_renderer_hit(_world_3D.direct_space_state, ray)
+	if hit.has(&"position"):
+		return {&"found": true, &"position": hit[&"position"] as Vector3}
+	return {&"found": false}
+
 
 ## Orbit pivot for the camera, chosen when an orbit drag starts. See [method CameraOrbitLib.choose_pivot] for the order.
 ## The isolated inspect view always revolves around that one area.

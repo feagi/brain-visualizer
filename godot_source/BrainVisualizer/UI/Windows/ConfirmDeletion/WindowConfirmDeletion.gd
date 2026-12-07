@@ -9,6 +9,30 @@ var _is_deleting_internals: bool
 var _mode: GenomeObject.ARRAY_MAKEUP
 var _scroll: ScrollSectionGeneric
 var _delete_in_progress: bool = false
+## Replay twins in the selection. FEAGI recreates them from the inbound mapping, so they are never deleted here.
+var _left_out_twins: Array[AbstractCorticalArea] = []
+var _blocked_by_twins: bool = false
+
+const TWIN_BLOCKED_TOOLTIP: String = "Replay twins can't be deleted on their own."
+
+## Splits a selection into {"others": Array[GenomeObject], "twins": Array[AbstractCorticalArea], "memory": {twin id: memory area}}.
+static func split_replay_twins(selection: Array[GenomeObject], cache: CorticalAreasCache) -> Dictionary:
+	var others: Array[GenomeObject] = []
+	var twins: Array[AbstractCorticalArea] = []
+	var memory_for: Dictionary = {}
+	for object in selection:
+		var area: AbstractCorticalArea = object as AbstractCorticalArea
+		var memory_area: AbstractCorticalArea = cache.find_memory_area_for_twin(area) if area != null else null
+		if memory_area == null:
+			others.append(object)
+		else:
+			twins.append(area)
+			memory_for[area.cortical_ID] = memory_area
+	return {"others": others, "twins": twins, "memory": memory_for}
+
+
+static func twin_block_text(twin: AbstractCorticalArea, memory_area: AbstractCorticalArea) -> String:
+	return "%s is a replay twin. FEAGI creates it for memory area %s. To remove it, delete the connection into %s." % [twin.friendly_name, memory_area.friendly_name, memory_area.friendly_name]
 
 ## Configure confirmation dialog text and targets.
 func setup(selection: Array[GenomeObject], region_deleting_internals: bool = false) -> void:
@@ -21,6 +45,23 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 	confirm_button.text = "Confirm"
 	cancel_button.tooltip_text = "Close this window without deleting anything."
 	confirm_button.tooltip_text = "Permanently delete the objects listed here in FEAGI. Pressing Enter does the same."
+	var split: Dictionary = split_replay_twins(selection, FeagiCore.feagi_local_cache.cortical_areas)
+	_left_out_twins.assign(split["twins"])
+	if not _left_out_twins.is_empty():
+		if (split["others"] as Array).is_empty():
+			# Only twins selected: nothing can be deleted. Reuse the single-twin text once per twin.
+			_blocked_by_twins = true
+			_setup_base_window(WINDOW_NAME)
+			var lines: PackedStringArray = []
+			for twin in _left_out_twins:
+				lines.append(twin_block_text(twin, split["memory"][twin.cortical_ID]))
+			_label.text = "\n".join(lines)
+			_scroll.visible = false
+			confirm_button.disabled = true
+			confirm_button.tooltip_text = TWIN_BLOCKED_TOOLTIP
+			set_process_unhandled_key_input(true)
+			return
+		selection = split["others"]
 	_deletion_targets = selection
 	_is_deleting_internals = region_deleting_internals
 	_mode = GenomeObject.get_makeup_of_array(selection)
@@ -85,7 +126,7 @@ func _scroll_show_objects(objects: Array[GenomeObject]) -> void:
 		_scroll.add_text_button(object, object.friendly_name, Callable())
 
 func _yes_pressed() -> void:
-	if _delete_in_progress:
+	if _delete_in_progress or _blocked_by_twins:
 		return
 	_delete_in_progress = true
 	var deleted := true
@@ -110,6 +151,11 @@ func _yes_pressed() -> void:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
 	_delete_in_progress = false
 	if deleted:
+		if not _left_out_twins.is_empty():
+			var names: PackedStringArray = []
+			for twin in _left_out_twins:
+				names.append(String(twin.friendly_name))
+			BV.NOTIF.add_notification("Replay twins were left out: %s. Delete the connection into their memory area to remove them." % ", ".join(names))
 		close_window()
 
 

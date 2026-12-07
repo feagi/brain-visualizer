@@ -234,6 +234,8 @@ var _direct_neural_points: PackedByteArray = []
 ## Parsed from flattened cortical area API (including nested [properties]).
 var _rate_modulated_leak: Variant = null
 var _scan_twin: bool = false
+## FEAGI's memory_twin_areas on a memory area: {upstream area id: replay twin area id}.
+var _memory_twin_areas: Dictionary = {}
 var _classifier_role: StringName = &""
 var _temporal_depth: int = 0
 
@@ -507,6 +509,14 @@ func is_classifier_internal_memory() -> bool:
 	return is_classifier_sample_memory() or is_classifier_class_memory()
 
 
+## Ids of the replay twins FEAGI keeps for this memory area (empty for other areas).
+func memory_twin_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for upstream_id in _memory_twin_areas.keys():
+		ids.append(StringName(str(_memory_twin_areas[upstream_id])))
+	return ids
+
+
 func temporal_depth() -> int:
 	return _temporal_depth
 
@@ -750,10 +760,14 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 		_classifier_role = StringName(str(data["classifier_role"]))
 	if "temporal_depth" in data.keys() and data["temporal_depth"] != null:
 		_temporal_depth = int(data["temporal_depth"])
+	if data.get("memory_twin_areas", null) is Dictionary:
+		_memory_twin_areas = (data["memory_twin_areas"] as Dictionary).duplicate()
 	if "properties" in data.keys() and data["properties"] is Dictionary:
 		var nested_props: Dictionary = data["properties"]
 		if nested_props.get("scan_twin", false):
 			_scan_twin = true
+		if nested_props.get("memory_twin_areas", null) is Dictionary:
+			_memory_twin_areas = (nested_props["memory_twin_areas"] as Dictionary).duplicate()
 		if nested_props.get("classifier_role", null) != null:
 			_classifier_role = StringName(str(nested_props["classifier_role"]))
 		if nested_props.get("temporal_depth", null) != null:

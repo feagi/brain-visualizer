@@ -43,8 +43,8 @@ Jump to an object from the top bar:
 Pan, zoom, and rotate for exploration:
 
 **In Circuit Builder (2D):**
-- **Pan**: Middle-drag or Shift+Left-drag
-- **Zoom**: Mouse wheel
+- **Pan**: Left-drag on empty space, or middle-drag
+- **Zoom**: Mouse wheel or two-finger trackpad drag
 - **Reset**: Fit All (right-click → Fit All)
 
 **In Brain Monitor (3D):**
@@ -415,8 +415,8 @@ See [Split View](split_view.md) for more details.
 ### Mouse Shortcuts
 
 - **Left Click**: Select object
-- **Left Drag**: Pan camera (3D) or move object (2D)
-- **Shift + Left Drag**: Box-select cortical areas (3D) or pan view (2D)
+- **Left Drag**: Pan camera (3D), move a node, or pan on empty space (2D)
+- **Shift + Left Drag**: Box-select (3D and Circuit Builder)
 - **Middle Drag**: Pan view (2D) or orbit around the selection (3D)
 - **Option/Alt + Left Drag**: Orbit around the selection (3D)
 - **Wheel**: Zoom in/out

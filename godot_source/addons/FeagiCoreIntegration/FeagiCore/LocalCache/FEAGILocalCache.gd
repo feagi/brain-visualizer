@@ -147,7 +147,18 @@ func FEAGI_mass_update_2D_positions(genome_objects_to_locations: Dictionary) -> 
 	cortical_areas.FEAGI_mass_update_2D_positions(corticals)
 
 ## Deletes all mappings involving a cortical area before deleting the area itself
+## FEAGI may have recreated the area (same ID, new object) while the caller awaited HTTP; the cached
+## instance is then the one whose mappings must be cleared.
 func FEAGI_delete_all_mappings_involving_area_and_area(deleting: AbstractCorticalArea) -> void:
+	var cached: AbstractCorticalArea = cortical_areas.available_cortical_areas.get(deleting.cortical_ID)
+	if cached == null:
+		for cache_id in cortical_areas.available_cortical_areas.keys():
+			if String(cache_id) == String(deleting.cortical_ID):
+				cached = cortical_areas.available_cortical_areas[cache_id]
+				break
+	if cached != null and cached != deleting:
+		push_warning("FEAGI CACHE: Delete requested through stale object for %s; using the cached instance" % deleting.cortical_ID)
+		deleting = cached
 	for recursive in deleting.recursive_mappings.keys():
 		mapping_data.FEAGI_delete_mappings(deleting, deleting)
 	for efferent in deleting.efferent_mappings.keys():

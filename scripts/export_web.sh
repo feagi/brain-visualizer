@@ -10,7 +10,8 @@
 #   4. copies the result into the Studio resource folder served by the studio-web:// scheme
 #
 # Usage: scripts/export_web.sh [--skip-rust] [--out DIR] [--no-studio-copy]
-# Env:   GODOT_BIN        Godot 4.7 binary (default: /Applications/Godot 4.7.app/...)
+# Env:   BV_WEB_RUST_TOOLCHAIN  rustup toolchain for the wasm builds (default: nightly; CI pins a dated one)
+#        GODOT_BIN        Godot 4.7 binary (default: /Applications/Godot 4.7.app/...)
 #        EMSDK            emsdk folder (default: ~/emsdk)
 #        EXPORT_TMP_BASE  where the temp export project is made (default: $TMPDIR)
 #        STUDIO_WEB_DIR   Studio resource folder (default: feagi-desktop/src-tauri/resources/brain-visualizer-web)
@@ -55,7 +56,7 @@ if [[ $SKIP_RUST -eq 0 ]]; then
     # Each crate's .cargo/config.toml sets the side-module link args; nightly is needed for -Z flags.
     # -Zbuild-std is required: an extension built against the prebuilt std loads but its page
     # stops heartbeating (measured: FEAGI deregistered the agent on a 30 s stale heartbeat).
-    (cd "$EXT_SRC/$ext" && cargo +nightly build --release --target wasm32-unknown-emscripten -Zbuild-std)
+    (cd "$EXT_SRC/$ext" && cargo "+${BV_WEB_RUST_TOOLCHAIN:-nightly}" build --release --target wasm32-unknown-emscripten -Zbuild-std)
     cp -f "$EXT_SRC/$ext/target/wasm32-unknown-emscripten/release/$ext.wasm" "$EXT_DST/$ext.wasm"
   done
 fi

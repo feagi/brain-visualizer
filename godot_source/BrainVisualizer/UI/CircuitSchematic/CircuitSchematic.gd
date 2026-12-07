@@ -101,8 +101,21 @@ var _fit_target: Rect2 = Rect2() ## zero size = the whole canvas
 var _fit_generation: int = 0
 
 
+const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
+var _nav: GraphEditNavScript = GraphEditNavScript.new()
+
+
+func _gui_input(event: InputEvent) -> void:
+	# Left-drag pans (boxes are read-only, so it starts anywhere), wheel / two-finger drag zoom.
+	# The view has no selection, so Shift+left-drag on empty space does nothing.
+	if _nav.handle_input(self, event):
+		accept_event()
+
+
 func _ready() -> void:
 	name = TAB_TITLE
+	_nav.pan_from_anywhere = true
+	_nav.shift_box_enabled = false
 	minimap_enabled = not export_mode
 	# The top-left menu holds only the Show all / Hide all button, the filter and the Export button, in that order.
 	show_zoom_label = false
