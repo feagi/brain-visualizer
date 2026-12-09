@@ -536,6 +536,13 @@ func _world_units_per_pixel(depth: float) -> float:
 	return 2.0 * depth * tan(deg_to_rad(fov) / 2.0) / extent_px
 
 
+## World units one screen pixel spans at [param world_pos] (view depth along camera forward, at least [member near]).
+func world_units_per_pixel_at(world_pos: Vector3) -> float:
+	var forward: Vector3 = -global_transform.basis.z.normalized()
+	var depth: float = maxf((world_pos - global_position).dot(forward), near)
+	return _world_units_per_pixel(depth)
+
+
 func point_camera_at(position_to_look_at: Vector3) -> void:
 	look_at(position_to_look_at, Vector3.UP)
 

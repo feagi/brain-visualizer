@@ -8,6 +8,7 @@ signal region_hover_changed(brain_region: BrainRegion, is_hovered: bool)
 
 const SceneLabel3D = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const GenomeClassifierLib = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/GenomeClassifier.gd")
 const FRAME_THICKNESS: float = 0.2
 const FRAME_PADDING: Vector3 = Vector3(1.0, 1.0, 0.5)
@@ -66,6 +67,8 @@ var _region_label_click_area: StaticBody3D
 var _stored_collision_state: Dictionary = {}  # int (instance_id) -> {layer: int, mask: int}
 ## Fixed input and output plates for areas outside this view. No base plate and no region title.
 var _external_io_anchor: bool = false
+## Non-empty on a root-scene agent or Unassigned IO pair. See IOPlates.parse_response for the keys.
+var _io_pair_spec: Dictionary = {}
 
 func _region_reload_debug_enabled() -> bool:
 	var val := String(OS.get_environment("BV_REGION_RELOAD_DEBUG")).strip_edges().to_lower()
@@ -395,8 +398,57 @@ func is_external_io_anchor() -> bool:
 	return _external_io_anchor
 
 
+## One root-scene IO plate pair (an agent's, or the Unassigned one). Same builders and look as
+## the external plates; areas, anchor and title come from [param spec].
+func setup_io_pair(host_region: BrainRegion, spec: Dictionary) -> void:
+	_io_pair_spec = spec
+	_external_io_anchor = true
+	_representing_region = host_region
+	var suffix: String = String(spec.get("uuid", "")) if spec.get("kind") == IOPlatesLib.KIND_AGENT else "Unassigned"
+	name = "IOPlates_" + suffix
+	_generated_io_coordinates = generate_io_coordinates_for_brain_region(host_region)
+	_create_3d_plate()
+	_create_containers()
+	_populate_cortical_areas()
+	_start_connection_monitoring()
+	_update_position(_plate_anchor_feagi())
+	call_deferred("_post_initial_build_sync")
+
+
+func has_io_pair_spec() -> bool:
+	return not _io_pair_spec.is_empty()
+
+
+func io_pair_spec() -> Dictionary:
+	return _io_pair_spec
+
+
+## Hover text for [param plate_kind] ("Input plate" / "Output plate"); "" for any other part.
+func io_pair_hover_text(plate_kind: String) -> String:
+	if _io_pair_spec.is_empty():
+		return ""
+	match plate_kind:
+		"Input plate": return IOPlatesLib.hover_text(_io_pair_spec, IOPlatesLib.TAG_INPUT)
+		"Output plate": return IOPlatesLib.hover_text(_io_pair_spec, IOPlatesLib.TAG_OUTPUT)
+	return ""
+
+
+func _io_pair_areas(ids: Array) -> Array[AbstractCorticalArea]:
+	var areas: Array[AbstractCorticalArea] = []
+	if FeagiCore == null or FeagiCore.feagi_local_cache == null or FeagiCore.feagi_local_cache.cortical_areas == null:
+		return areas
+	var available: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	for cortical_id in ids:
+		var area: Variant = available.get(StringName(cortical_id))
+		if area is AbstractCorticalArea:
+			areas.append(area as AbstractCorticalArea)
+	return areas
+
+
 ## FEAGI front-left of the input plate. Region plates follow the region. External plates do not.
 func _plate_anchor_feagi() -> Vector3i:
+	if not _io_pair_spec.is_empty():
+		return _io_pair_spec["anchor"]
 	if _external_io_anchor:
 		return ExternalRegionIOLib.ANCHOR_FEAGI
 	if _representing_region == null:
@@ -1361,6 +1413,12 @@ func _get_plate_hover_warning(plate_name: String) -> Label3D:
 func _show_plate_hover(plate_label: String) -> void:
 	if _representing_region == null:
 		return
+	if not _io_pair_spec.is_empty():
+		var io_text: String = io_pair_hover_text(plate_label)
+		var io_bm: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
+		if io_text != "" and io_bm and io_bm._UI_layer_for_BM:
+			io_bm._UI_layer_for_BM.show_io_plate_hover(io_text)
+		return
 	var bm: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
 	if bm and bm._UI_layer_for_BM:
 		bm._UI_layer_for_BM.show_plate_hover(_representing_region.friendly_name, plate_label)
@@ -2234,6 +2292,8 @@ func _get_input_cortical_areas_raw() -> Array[AbstractCorticalArea]:
 
 ## Gets input cortical areas based on connection chain links or direct areas (INTERNAL)
 func _get_input_cortical_areas_internal() -> Array[AbstractCorticalArea]:
+	if not _io_pair_spec.is_empty():
+		return _io_pair_areas(_io_pair_spec["input_ids"])
 	if _external_io_anchor:
 		var classified: Dictionary = _classify_external_partners()
 		var external_inputs: Array[AbstractCorticalArea] = []
@@ -2274,6 +2334,8 @@ func _get_output_cortical_areas_raw() -> Array[AbstractCorticalArea]:
 
 ## Gets output cortical areas based on connection chain links or direct areas (INTERNAL)
 func _get_output_cortical_areas_internal() -> Array[AbstractCorticalArea]:
+	if not _io_pair_spec.is_empty():
+		return _io_pair_areas(_io_pair_spec["output_ids"])
 	if _external_io_anchor:
 		var classified: Dictionary = _classify_external_partners()
 		var external_outputs: Array[AbstractCorticalArea] = []
@@ -2884,7 +2946,7 @@ func _place_external_io_label() -> void:
 	if label_missing:
 		_region_name_label = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"ExternalIOLabel")
 		_frame_container.add_child(_region_name_label)
-	_region_name_label.text = EXTERNAL_IO_LABEL_TEXT
+	_region_name_label.text = String(_io_pair_spec["title"]) if not _io_pair_spec.is_empty() else EXTERNAL_IO_LABEL_TEXT
 	var input_areas: Array[AbstractCorticalArea] = _get_input_cortical_areas()
 	var output_areas: Array[AbstractCorticalArea] = _get_output_cortical_areas()
 	var input_plate_size: Vector3 = _calculate_plate_size_for_areas(input_areas, "INPUT")

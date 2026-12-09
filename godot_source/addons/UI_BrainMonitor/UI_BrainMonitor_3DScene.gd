@@ -12,6 +12,7 @@ const IsolatedAreaInspectLib = preload("res://addons/UI_BrainMonitor/IsolatedAre
 const GenomeClassifierLib = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/GenomeClassifier.gd")
 const MappingHoverHold = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingHoverHold.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 
 @export var multi_select_key: Key = KEY_SHIFT
 
@@ -89,6 +90,12 @@ var _cortical_visualizations_by_ID: Dictionary[StringName, UI_BrainMonitor_Corti
 var _cortical_visualization_twins_by_ID: Dictionary = {}
 var _brain_region_visualizations_by_ID: Dictionary  # Dictionary[StringName, UI_BrainMonitor_BrainRegion3D]
 var _external_io_plates: UI_BrainMonitor_BrainRegion3D = null
+## Root-scene agent and Unassigned IO plate pairs. Empty when FEAGI does not offer the feature.
+var _io_plate_pairs: Array[UI_BrainMonitor_BrainRegion3D] = []
+var _io_plates_parsed: Dictionary = {}
+var _io_plates_signature: String = ""
+var _io_plates_request_in_flight: bool = false
+var _io_plates_request_again: bool = false
 var _active_previews: Array[UI_BrainMonitor_InteractivePreview] = []
 var _restrict_neuron_selection_to: AbstractCorticalArea = null
 
@@ -997,6 +1004,7 @@ func _process(delta: float) -> void:
 	# Update label visibility to prevent overlaps (throttled for performance)
 	_update_label_overlap_visibility()
 	if _manipulation_active:
+		_update_manipulation_gizmo_transform() # screen-constant size follows camera, viewport and UI scale
 		_update_manipulation_position_label()
 		var enter_down := Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER)
 		if enter_down and not _enter_key_latched:
@@ -2734,7 +2742,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						_:
 							plate_kind = "Plate"
 					if region_frame != null and region_frame.has_method("is_external_io_anchor") and region_frame.is_external_io_anchor():
-						_UI_layer_for_BM.show_plate_hover("External", plate_kind)
+						_show_plate_frame_hover(region_frame, plate_kind, "External")
 					else:
 						var region_name: String = "Region"
 						if region_frame and region_frame.get("representing_region") != null:
@@ -2807,7 +2815,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 									var local: Vector3 = plate.global_transform.affine_inverse() * projected
 									if abs(local.x) <= half_x and abs(local.z) <= half_z:
 										var hover_name: String = "External" if region_frame.is_external_io_anchor() else region_frame.representing_region.friendly_name
-										_UI_layer_for_BM.show_plate_hover(hover_name, plate_label)
+										_show_plate_frame_hover(region_frame, plate_label, hover_name)
 										break
 			# Check if we hit a plate click area (input/output/mother) or region title
 			elif _is_region_plate_or_label_click_area(hit_body):
@@ -2821,7 +2829,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						_:
 							plate_kind = "Plate"
 					if region_frame.has_method("is_external_io_anchor") and region_frame.is_external_io_anchor():
-						_UI_layer_for_BM.show_plate_hover("External", plate_kind)
+						_show_plate_frame_hover(region_frame, plate_kind, "External")
 					else:
 						var region_name := "Region"
 						if region_frame.representing_region:
@@ -3127,6 +3135,9 @@ func _process_scene_pick_click(
 			)
 	elif hit_body.get_parent() and hit_body.get_parent().get_script() and hit_body.get_parent().get_script().get_global_name() == "UI_BrainMonitor_BrainRegion3D":
 		var picked_frame: UI_BrainMonitor_BrainRegion3D = hit_body.get_parent() as UI_BrainMonitor_BrainRegion3D
+		if picked_frame != null and picked_frame.has_io_pair_spec():
+			_on_io_plate_clicked(picked_frame, bm_input_event)
+			return
 		if picked_frame != null and picked_frame.is_external_io_anchor():
 			return
 		_activate_region_frame_click(picked_frame, bm_input_event)
@@ -3679,15 +3690,20 @@ func _update_manipulation_gizmo_transform() -> void:
 	var body := _get_preview_static_body(_manipulation_preview)
 	if body == null:
 		return
+	var base_axis_len: float = _manipulation_gizmo.get_axis_length() if _manipulation_gizmo.has_method("get_axis_length") else 0.0
 	var gizmo_scale: float = _get_gizmo_scale_for_camera(body.global_position)
-	_manipulation_gizmo.scale = Vector3.ONE * gizmo_scale
-	var axis_len: float = _manipulation_gizmo.get_axis_length() if _manipulation_gizmo.has_method("get_axis_length") else 0.0
-	axis_len *= gizmo_scale
-	if _is_classifier_stamp_manipulation():
-		_manipulation_gizmo.global_position = _classifier_stamp_manipulation_gizmo_global_pos(body, axis_len)
-	else:
-		var offset_x: float = (body.scale.x * 0.5) + (axis_len * 0.5)
-		_manipulation_gizmo.global_position = body.global_position + Vector3(offset_x, 0.0, 0.0)
+	var axis_len: float = base_axis_len * gizmo_scale
+	# Two passes: placement depends on axis_len, so rescale at the placed position.
+	for _pass in range(2):
+		_manipulation_gizmo.scale = Vector3.ONE * gizmo_scale
+		axis_len = base_axis_len * gizmo_scale
+		if _is_classifier_stamp_manipulation():
+			_manipulation_gizmo.global_position = _classifier_stamp_manipulation_gizmo_global_pos(body, axis_len)
+		else:
+			var offset_x: float = (body.scale.x * 0.5) + (axis_len * 0.5)
+			_manipulation_gizmo.global_position = body.global_position + Vector3(offset_x, 0.0, 0.0)
+		if _pass == 0:
+			gizmo_scale = _get_gizmo_scale_for_camera(_manipulation_gizmo.global_position)
 	if _pancake_cam != null and _manipulation_gizmo.has_method("update_close_handle"):
 		_update_gizmo_action_handles(axis_len)
 
@@ -3715,9 +3731,15 @@ func _update_gizmo_action_handles(axis_len: float) -> void:
 func _get_gizmo_scale_for_camera(target_pos: Vector3) -> float:
 	if _pancake_cam == null:
 		return 1.0
-	var dist: float = _pancake_cam.global_position.distance_to(target_pos)
-	var scale := dist / 25.0
-	return clamp(scale, 0.6, 4.0)
+	var ui_scale: float = 1.0
+	if BV != null and BV.UI != null and BV.UI.loaded_theme_scale.x > 0.0:
+		ui_scale = BV.UI.loaded_theme_scale.x
+	return UI_BrainMonitor_RuntimeTransformGizmo.screen_constant_scale(
+		_manipulation_gizmo.get_axis_length() if _manipulation_gizmo != null else 0.0,
+		UI_BrainMonitor_RuntimeTransformGizmo.AXIS_SCREEN_LENGTH_PX,
+		ui_scale,
+		_pancake_cam.world_units_per_pixel_at(target_pos)
+	)
 
 func _update_manipulation_capacity_warning() -> void:
 	if not _manipulation_active or _manipulation_preview == null:
@@ -4853,6 +4875,8 @@ func _monitor_is_root_scene() -> bool:
 func _should_show_root_io_volume(area: AbstractCorticalArea) -> bool:
 	if area == null:
 		return false
+	if IOPlatesLib.is_hosted(_io_plates_parsed, String(area.cortical_ID)):
+		return false
 	var is_io := (
 		area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU
 		or area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
@@ -5359,6 +5383,7 @@ func _ensure_external_io_plates() -> void:
 		_clear_external_io_plates()
 		if _node_3D_root != null and _monitor_is_root_scene():
 			_add_root_io_volumes_from_cache()
+			_request_io_plates_refresh()
 		return
 	if _external_io_plates != null and is_instance_valid(_external_io_plates):
 		var bound: BrainRegion = _external_io_plates.representing_region
@@ -5370,6 +5395,116 @@ func _ensure_external_io_plates() -> void:
 	_external_io_plates = region_script.new()
 	_node_3D_root.add_child(_external_io_plates)
 	_external_io_plates.setup_external_io(_representing_region)
+
+
+## Asks FEAGI for the per-agent IO plate layout. An error or 404 means the feature is absent:
+## the root scene then keeps today's free IPU and OPU volumes.
+func _request_io_plates_refresh() -> void:
+	if not _monitor_is_root_scene():
+		return
+	if FeagiCore == null or FeagiCore.requests == null or not FeagiCore.can_interact_with_feagi():
+		return
+	if _io_plates_request_in_flight:
+		_io_plates_request_again = true
+		return
+	_io_plates_request_in_flight = true
+	var output: FeagiRequestOutput = await FeagiCore.requests.get_io_plates()
+	_io_plates_request_in_flight = false
+	if not is_instance_valid(self) or not is_inside_tree():
+		return
+	var body: Variant = null
+	if output != null and output.success:
+		var text: String = output.decode_response_as_string().replace("\u0000", "").strip_edges()
+		if not text.is_empty():
+			var json := JSON.new()
+			if json.parse(text) == OK:
+				body = json.data
+	apply_io_plates_response(body)
+	if _io_plates_request_again:
+		_io_plates_request_again = false
+		_request_io_plates_refresh()
+
+
+## Builds one plate pair per agent plus the single Unassigned pair from a response body.
+## A null or malformed body (404, error) removes every pair and restores the free IO volumes.
+func apply_io_plates_response(body: Variant) -> void:
+	var parsed: Dictionary = IOPlatesLib.parse_response(body)
+	IOPlatesLib.register_owners(parsed)
+	var was_active: bool = bool(_io_plates_parsed.get("valid", false))
+	var signature: String = IOPlatesLib.signature(parsed)
+	if not bool(parsed.get("valid", false)):
+		_io_plates_parsed = {}
+		_io_plates_signature = ""
+		_clear_io_plate_pairs()
+		if was_active and _node_3D_root != null:
+			_add_root_io_volumes_from_cache()
+		return
+	if signature == _io_plates_signature and not _io_plate_pairs.is_empty():
+		return
+	_clear_io_plate_pairs()
+	_io_plates_parsed = parsed
+	_io_plates_signature = signature
+	if _node_3D_root == null or _representing_region == null or not _monitor_is_root_scene():
+		return
+	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
+	for spec in parsed["pairs"]:
+		var pair: UI_BrainMonitor_BrainRegion3D = region_script.new()
+		_node_3D_root.add_child(pair)
+		pair.setup_io_pair(_representing_region, spec)
+		_io_plate_pairs.append(pair)
+
+
+func get_io_plate_pair_count() -> int:
+	return _io_plate_pairs.size()
+
+
+func _clear_io_plate_pairs() -> void:
+	for pair in _io_plate_pairs:
+		if pair == null or not is_instance_valid(pair):
+			continue
+		if pair.has_method("detach_shared_cortical_visualizations"):
+			pair.detach_shared_cortical_visualizations()
+		pair.queue_free()
+	_io_plate_pairs.clear()
+
+
+func _io_plate_pair_holds_area(area: AbstractCorticalArea) -> bool:
+	for pair in _io_plate_pairs:
+		if pair != null and is_instance_valid(pair) and pair.holds_external_area(area):
+			return true
+	return false
+
+
+## Click on an agent plate: quick menu with Unlock. Unassigned plates have no menu.
+func _on_io_plate_clicked(pair: UI_BrainMonitor_BrainRegion3D, bm_input_event: UI_BrainMonitor_InputEvent_Click) -> void:
+	if not bm_input_event.button_pressed:
+		return
+	if bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY:
+		return
+	var spec: Dictionary = pair.io_pair_spec()
+	if spec.get("kind") != IOPlatesLib.KIND_AGENT or BV == null or BV.WM == null:
+		return
+	BV.WM.spawn_io_plate_menu(spec, _unlock_io_plates.bind(String(spec["uuid"])))
+
+
+func _unlock_io_plates(owner_agent_uuid: String) -> void:
+	if FeagiCore == null or FeagiCore.requests == null:
+		return
+	await FeagiCore.requests.unlock_io_plates(owner_agent_uuid)
+	if is_instance_valid(self) and is_inside_tree():
+		_request_io_plates_refresh()
+
+
+## Hover text for any plate frame: agent/Unassigned pairs use the approved wording.
+func _show_plate_frame_hover(region_frame: Node, plate_kind: String, fallback_name: String) -> void:
+	if _UI_layer_for_BM == null:
+		return
+	if region_frame != null and region_frame.has_method("has_io_pair_spec") and region_frame.has_io_pair_spec():
+		var io_text: String = region_frame.io_pair_hover_text(plate_kind)
+		if io_text != "":
+			_UI_layer_for_BM.show_io_plate_hover(io_text)
+			return
+	_UI_layer_for_BM.show_plate_hover(fallback_name, plate_kind)
 
 
 func _clear_external_io_plates() -> void:
@@ -5865,7 +6000,7 @@ func _add_missing_cortical_area_visualizations() -> void:
 		var is_io_self = _is_area_input_output_of_region(area)
 		var is_reserved_core: bool = _should_show_feagi_invariant_core_in_this_monitor(area)
 		var is_root_io_volume: bool = _should_show_root_io_volume(area)
-		var kept_on_external_plates: bool = _external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)
+		var kept_on_external_plates: bool = (_external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)) or _io_plate_pair_holds_area(area)
 		if not subtree_keeps_viz and not is_io_child and not is_io_self and not is_reserved_core and not is_root_io_volume and not kept_on_external_plates:
 			_remove_cortical_area(area)
 
