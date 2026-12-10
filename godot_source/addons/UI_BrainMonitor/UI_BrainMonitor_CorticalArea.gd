@@ -21,6 +21,11 @@ var is_volume_moused_over: bool:
 var focus_indicator_holds_title: bool:
 	get: return _focus_title_holds > 0
 
+## True while the screen layout has no free spot for this area's title. Set only by the 3D scene's label layout.
+## The title is drawn when [method friendly_name_label_should_show] holds and this is false.
+var layout_hidden: bool:
+	get: return _layout_hidden
+
 ## True for the Outputs-plate copy of a both-way area. The Inputs-plate copy is the scene's primary copy.
 ## Both copies are full, live instances of the same area. Set before [method setup].
 var is_output_twin: bool = false
@@ -30,6 +35,7 @@ var _dda_renderer: UI_BrainMonitor_AbstractCorticalAreaRenderer  # For transluce
 var _directpoints_renderer: UI_BrainMonitor_AbstractCorticalAreaRenderer  # For individual neuron firing
 
 var _is_volume_moused_over: bool
+var _layout_hidden: bool = false
 var _focus_title_holds: int = 0
 var _hovered_neuron_coordinates: Array[Vector3i] = [] # wouldnt a dictionary be faster?
 var _selected_neuron_coordinates: Array[Vector3i] = [] #TODO we should clear this and the hover on dimension changes!
@@ -498,6 +504,40 @@ func _update_io_direction_indicator_transform(mode: StringName) -> void:
 		# Bidirectional indicator is symmetric; keep upright.
 		_io_direction_indicator.rotation = Vector3.ZERO
 
+## The one writer of the area-name label position while the 3D scene lays names out. [param world] is the point the label is
+## drawn at (the scene computes it from the screen slot). Converted to the label's parent space and written at once;
+## the renderers stop lerping and applying their own rule until [method clear_name_layout_target].
+func set_name_layout_target(world: Vector3) -> void:
+	for renderer in [_dda_renderer, _directpoints_renderer]:
+		if renderer != null:
+			renderer.name_layout_owned = true
+	var label := _get_friendly_name_label()
+	if label == null:
+		return
+	var parent := label.get_parent() as Node3D
+	label.position = world if parent == null else parent.global_transform.affine_inverse() * world
+
+
+## Gives the label back to the renderer's own rule (hover-only name with no layout).
+func clear_name_layout_target() -> void:
+	for renderer in [_dda_renderer, _directpoints_renderer]:
+		if renderer != null:
+			renderer.name_layout_owned = false
+
+
+func has_name_layout_target() -> bool:
+	return (_dda_renderer != null and _dda_renderer.name_layout_owned) or (_directpoints_renderer != null and _directpoints_renderer.name_layout_owned)
+
+
+## Writes the label position in its parent's space, unless the scene layout owns it (then the layout's next pass decides).
+func set_friendly_name_label_local_position(local_position: Vector3) -> void:
+	if has_name_layout_target():
+		return
+	for renderer in [_dda_renderer, _directpoints_renderer]:
+		if renderer != null and renderer.get("_friendly_name_label") != null:
+			(renderer._friendly_name_label as Label3D).position = local_position
+
+
 func _get_friendly_name_label() -> Label3D:
 	# These renderer members are used elsewhere (e.g., UI_BrainMonitor_3DScene), so it's safe to reference.
 	if _dda_renderer != null and _dda_renderer.get("_friendly_name_label") != null:
@@ -834,15 +874,15 @@ func bv_update_friendly_name_label_positions() -> void:
 		_directpoints_renderer.bv_update_friendly_name_label_position()
 
 
-## Every area title, including invariant cores, stays hidden until hover, a focus arrow, or a Shift hold over this view.
+## Every area title, including invariant cores, stays hidden until hover, a focus arrow, or a Ctrl hold over this view.
 static func friendly_name_label_always_visible_for(_area: AbstractCorticalArea) -> bool:
 	return AreaNameLabelVisibility.always_visible()
 
 
 ## True when the 3D area title should be drawn.
-## [param reveal_all] draws every title in the view the pointer is over while Shift is held.
-static func friendly_name_label_should_show(_area: AbstractCorticalArea, volume_moused_over: bool, matches_bottom_hover_line: bool, focus_indicator_holding: bool = false, reveal_all: bool = false) -> bool:
-	return AreaNameLabelVisibility.should_show(volume_moused_over, matches_bottom_hover_line, focus_indicator_holding, reveal_all)
+## Every area is a candidate; the scene's label layout decides which names fit.
+static func friendly_name_label_should_show(_area: AbstractCorticalArea) -> bool:
+	return AreaNameLabelVisibility.should_show()
 
 
 ## Shows the area title for as long as one focus arrow points here.
@@ -864,25 +904,40 @@ func bv_friendly_name_label_always_visible() -> bool:
 ## Toggles the 3D cortical area name label (not the brain region title).
 func _update_friendly_name_label_visibility_for_hover() -> void:
 	_friendly_name_refresh_pending = false
-	var show_from_bottom_line := false
-	var reveal_all := false
-	if _representing_cortial_area != null:
-		var bm_scene := get_parent()
-		while bm_scene != null:
-			if bm_scene is UI_BrainMonitor_3DScene:
-				var s := bm_scene as UI_BrainMonitor_3DScene
-				show_from_bottom_line = s.brain_monitor_mouse_context_cortical_id() == _representing_cortial_area.cortical_ID
-				reveal_all = s.reveals_all_area_name_labels()
-				break
-			bm_scene = bm_scene.get_parent()
-	var show_area_name := friendly_name_label_should_show(_representing_cortial_area, _is_volume_moused_over, show_from_bottom_line, focus_indicator_holds_title, reveal_all)
+	# The single writer of title visibility: the wanted state, unless the screen layout found no free spot.
+	var show_area_name := friendly_name_label_should_show(_representing_cortial_area) and not _layout_hidden
 	if _dda_renderer != null and _dda_renderer.get("_friendly_name_label") != null:
-		(_dda_renderer.get("_friendly_name_label") as Label3D).visible = show_area_name
+		AreaNameLabelVisibility.fade_label(_dda_renderer.get("_friendly_name_label") as Label3D, show_area_name)
 	if _directpoints_renderer != null and _directpoints_renderer.get("_friendly_name_label") != null:
 		var dp_label := _directpoints_renderer.get("_friendly_name_label") as Label3D
 		# Dual-renderer areas use the DDA label only; keep DirectPoints label hidden.
-		dp_label.visible = show_area_name if _dda_renderer == null else false
+		AreaNameLabelVisibility.fade_label(dp_label, show_area_name if _dda_renderer == null else false)
 	_apply_friendly_name_label_depth_policy()
+
+
+## Called by the 3D scene when a scene-level input of the title rule changed (mouse-context area).
+func refresh_area_name_visibility() -> void:
+	_update_friendly_name_label_visibility_for_hover()
+
+
+## Called by the 3D scene's label layout. Refreshes the title's visibility only when the flag changes.
+func set_layout_hidden(hidden: bool) -> void:
+	if hidden == _layout_hidden:
+		return
+	_layout_hidden = hidden
+	_update_friendly_name_label_visibility_for_hover()
+
+
+## The title label that is on screen for this area (the DDA one when both renderers exist), or null.
+func get_area_name_label() -> Label3D:
+	return _get_friendly_name_label()
+
+
+## Seconds since the DirectPoints renderer last saw this area fire, or a large number when it never has.
+func seconds_since_last_firing() -> float:
+	if _directpoints_renderer == null or not _directpoints_renderer.has_meta("_last_fire_time"):
+		return 1.0e9
+	return Time.get_ticks_msec() / 1000.0 - float(_directpoints_renderer.get_meta("_last_fire_time"))
 
 
 ## Plate meshes occlude labels unless depth test is disabled; genome scene keeps normal depth on titles.

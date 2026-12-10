@@ -2696,14 +2696,14 @@ func _update_io_area_positions_DISABLED() -> void:
 			if cortical_viz._dda_renderer._friendly_name_label != null:
 				# Label positioned 2.0 units below the bottom of the cortical area
 				var label_y = -(cortical_viz._dda_renderer._static_body.scale.y / 2.0 + 2.0)
-				cortical_viz._dda_renderer._friendly_name_label.position = new_position + Vector3(0.0, label_y, 0.0)
+				cortical_viz.set_friendly_name_label_local_position(new_position + Vector3(0.0, label_y, 0.0))
 		
 		if cortical_viz._directpoints_renderer != null and cortical_viz._directpoints_renderer._static_body != null:
 			cortical_viz._directpoints_renderer._static_body.position = new_position
 			if cortical_viz._directpoints_renderer._friendly_name_label != null:
 				# Label positioned 2.0 units below the bottom of the cortical area
 				var label_y = -(cortical_viz._directpoints_renderer._static_body.scale.y / 2.0 + 2.0)
-				cortical_viz._directpoints_renderer._friendly_name_label.position = new_position + Vector3(0.0, label_y, 0.0)
+				cortical_viz.set_friendly_name_label_local_position(new_position + Vector3(0.0, label_y, 0.0))
 	
 	# print("    ✅ I/O cortical area repositioning complete")
 

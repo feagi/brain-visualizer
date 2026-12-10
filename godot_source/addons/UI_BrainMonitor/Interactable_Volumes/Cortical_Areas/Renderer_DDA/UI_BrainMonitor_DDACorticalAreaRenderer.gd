@@ -52,6 +52,9 @@ var _visualization_settings: VisualizationSettings = null
 var _last_label_outside_dir_xz: Vector2 = Vector2(0.0, 1.0)
 var _friendly_name_label_target_position: Vector3 = Vector3.ZERO
 var _has_friendly_name_label_target_position: bool = false
+## True while the 3D scene layout sets this name's world position (UI_BrainMonitor_CorticalArea.set_name_layout_target).
+## The renderer then neither lerps nor applies its own rule; it only keeps its own target current.
+var name_layout_owned: bool = false
 
 func setup(area: AbstractCorticalArea) -> void:
 	if ResourceLoader.exists("res://BrainVisualizer/Configs/visualization_settings.tres"):
@@ -250,6 +253,8 @@ func _process(delta: float) -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
 		return
+	if name_layout_owned:
+		return
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
 		return
@@ -261,6 +266,8 @@ func _process(delta: float) -> void:
 func bv_update_friendly_name_label_position() -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
+		return
+	if name_layout_owned:
 		return
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position

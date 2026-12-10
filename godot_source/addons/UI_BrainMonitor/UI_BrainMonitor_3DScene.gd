@@ -27,6 +27,8 @@ enum MANIPULATION_MODE { MOVE, RESIZE }
 
 const SceneLabel3DLib = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
 const AreaNameLabelVisibility = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameLabelVisibility.gd")
+const AreaNameLabelLayout = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameLabelLayout.gd")
+const AreaNameEntryMath = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameEntryMath.gd")
 const DirectPointsRendererLib = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/UI_BrainMonitor_DirectPointsCorticalAreaRenderer.gd")
 ## Match brain-region preview gizmo placement below titles.
 const CLASSIFIER_STAMP_GIZMO_CLEARANCE_BELOW_LABEL: float = 0.75
@@ -208,6 +210,21 @@ var _dbg_partial_reconcile_count: int = 0
 var _active_preview_indicators: Array[Node3D] = []
 var _last_scene_center: Vector3 = Vector3.ZERO
 var _is_mouse_hovering_viewport: bool = false
+## An area that fired within this many seconds ranks above quiet areas when titles compete for space.
+const AREA_NAME_FIRING_WINDOW_SEC: float = 1.0
+## What the last title layout saw. A new frame re-lays out only when this differs.
+var _name_layout_signature: PackedFloat64Array = PackedFloat64Array()
+var _name_prev_context_id: StringName = &""
+## Label instance id -> { viz, label } for every title the layout currently owns (offset or hidden).
+var _name_layout_active: Dictionary = {}
+## Label instance id -> slot held last layout. Keeps a title where it is while that spot stays free.
+var _name_layout_prev_slots: Dictionary = {}
+## Group labels ("12 input areas"): one Label3D per group key, reused between layouts and freed with this view.
+var _area_group_labels: Dictionary = {}
+var _area_group_prev_slots: Dictionary = {}
+var _name_title_pixel_size: float = 0.0
+var _name_scan_geometry: float = 0.0
+var _name_scan_count: int = 0
 ## Backtick or the inspector control is drawing every mapping in this scene.
 var _connection_inspector_latched: bool = false
 var _box_select = BoxSelectLib.new()
@@ -233,6 +250,9 @@ static func create_uninitialized_brain_monitor() -> UI_BrainMonitor_3DScene:
 	return load(SCENE_BRAIN_MONITOR_PATH).instantiate()
 
 func _ready() -> void:
+	# Area names are laid out in _process from the drawn camera. The camera moves in its own _process (and the renderers lerp),
+	# so run after every default-priority node: the name's world point then matches the camera that is drawn this frame.
+	process_priority = AreaNameEntryMath.LAYOUT_PROCESS_PRIORITY
 	_node_3D_root = $SubViewport/Center
 	_UI_layer_for_BM = $SubViewport/UI_Canvas/BM_UI
 	# Keep SubViewport size in sync with container for consistent UI scaling.
@@ -969,7 +989,6 @@ func _compute_world_aabb(node: Node) -> AABB:
 	return aabb
 
 var _scroll_fast_modifier_held: bool = false
-var _area_name_reveal_modifier_held: bool = false
 var _mapping_shift_was_held: bool = false
 var _mapping_pinned_cortical_id: StringName = &""
 var _mapping_count_buttons_active: bool = false
@@ -980,17 +999,9 @@ func is_scroll_fast_modifier_held() -> bool:
 	return _scroll_fast_modifier_held
 
 
-## True while Ctrl is held and the pointer is inside this 3D view.
-## Other Brain Monitor views keep their titles hidden.
-func reveals_all_area_name_labels() -> bool:
-	return AreaNameLabelVisibility.shift_reveals_titles_in_this_view(_area_name_reveal_modifier_held, _is_mouse_hovering_viewport)
-
-
 ## While the intro is running, keep the camera aimed at the scene center as it moves
 func _process(delta: float) -> void:
 	_scroll_fast_modifier_held = ModifierKeys.shift_held()
-	# Ctrl alone reveals titles; Ctrl with Cmd is an OS shortcut.
-	_area_name_reveal_modifier_held = ModifierKeys.ctrl_held() and not ModifierKeys.meta_held()
 	_sync_tab_menu_visibility()
 	if _startup_intro_animating and _pancake_cam != null:
 		_pancake_cam.look_at(_startup_intro_center, Vector3.UP)
@@ -1005,8 +1016,8 @@ func _process(delta: float) -> void:
 			_debug_log_large_meshes()
 	
 	
-	# Update label visibility to prevent overlaps (throttled for performance)
-	_update_label_overlap_visibility()
+	# Keep area titles at the top-bar size; lay them out only when the view or the title set changed.
+	_update_area_name_labels()
 	if _manipulation_active:
 		_update_manipulation_gizmo_transform() # screen-constant size follows camera, viewport and UI scale
 		_update_manipulation_position_label()
@@ -1828,212 +1839,321 @@ func _title_pixel_size_matching_top_bar(viewport: Viewport) -> float:
 
 
 
-## Helper function to collect labels from a cortical area visualization.
-## [param area_name_pixel_size] keeps each title's on-screen em at the top-bar header size.
-func _collect_labels_from_cortical_viz(viz: UI_BrainMonitor_CorticalArea, label_data: Array[Dictionary], viewport: Viewport, area_name_pixel_size: float) -> void:
-	if viz == null or not is_instance_valid(viz):
-		return
-	
-	# Helper function to check if a label is on a brain region plate
-	var is_label_on_plate = func(label: Label3D) -> bool:
-		var current_parent = label.get_parent()
-		var depth = 0
-		while current_parent != null and depth < 10:
-			if current_parent.name == "InputAreas" or current_parent.name == "OutputAreas":
-				return true
-			current_parent = current_parent.get_parent()
-			depth += 1
-		return false
-	
-	# Helper to add a label with screen position calculation
-	# Returns the index of the added label entry, or -1 if not added
-	var add_label = func(label: Label3D, area_id: StringName, should_be_visible: bool) -> int:
-		if label.text == "":
-			return -1
-		# Skip sub-2% changes so a FOV tween does not rebuild every title mesh each frame.
-		if area_name_pixel_size > 0.0:
-			var current_pixel_size: float = label.pixel_size
-			if current_pixel_size <= 0.0 or absf(current_pixel_size - area_name_pixel_size) / current_pixel_size > 0.02:
-				label.pixel_size = area_name_pixel_size
-		
-		var on_plate = is_label_on_plate.call(label)
-		
-		var label_pos = label.global_position
-		var distance_to_cam = _pancake_cam.global_position.distance_to(label_pos)
-		# Check if label is in front of camera
-		var cam_forward = -_pancake_cam.global_transform.basis.z
-		var to_label = (label_pos - _pancake_cam.global_position).normalized()
-		if cam_forward.dot(to_label) > 0:  # In front of camera
-			# Project to screen space for overlap detection
-			var viewport_size = viewport.get_visible_rect().size
-			var viewport_cam = viewport.get_camera_3d()
-			var screen_pos = Vector2.ZERO
-			var projection_success = false
-			if viewport_cam != null:
-				# Calculate screen position using camera transform and projection
-				var local_pos = viewport_cam.global_transform.affine_inverse() * label_pos
-				if local_pos.z < 0:  # In front of camera
-					var fov = deg_to_rad(viewport_cam.fov)
-					var aspect = viewport_size.x / max(viewport_size.y, 1.0)
-					var y_scale = tan(fov * 0.5)
-					var x_scale = y_scale * aspect
-					screen_pos = Vector2(
-						viewport_size.x * 0.5 * (1.0 + local_pos.x / (-local_pos.z * x_scale)),
-						viewport_size.y * 0.5 * (1.0 - local_pos.y / (-local_pos.z * y_scale))
-					)
-					# Check if on screen (with some margin for labels near edges)
-					if screen_pos.x >= -100 and screen_pos.x <= viewport_size.x + 100 and screen_pos.y >= -100 and screen_pos.y <= viewport_size.y + 100:
-						projection_success = true
-			
-			var entry_index = label_data.size()
-			label_data.append({
-				"label": label,
-				"position": label_pos,
-				"screen_pos": screen_pos,
-				"distance": distance_to_cam,
-				"area_id": area_id,
-				"original_visible": should_be_visible,
-				"projection_success": projection_success,
-				"on_plate": on_plate
-			})
-			return entry_index
-		return -1
-	
-	var ctx_matches_bottom_hover := viz.cortical_area != null and viz.cortical_area.cortical_ID == _mouse_context_cortical_id
-	# Every area, including invariant cores, shows its title while hovered, while the focus arrow points at it, or while Shift is held over this view.
-	var show_name := UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(
-		viz.cortical_area,
-		viz.is_volume_moused_over,
-		ctx_matches_bottom_hover,
-		viz.focus_indicator_holds_title,
-		reveals_all_area_name_labels()
-	)
-	if viz._dda_renderer != null and viz._dda_renderer._friendly_name_label != null:
-		var label = viz._dda_renderer._friendly_name_label
-		var area_id = viz.cortical_area.cortical_ID if viz.cortical_area else &""
-		add_label.call(label, area_id, show_name)
-	
-	# DirectPoints: same rules; hidden when DDA owns the visible label
-	if viz._directpoints_renderer != null and viz._directpoints_renderer._friendly_name_label != null:
-		var label = viz._directpoints_renderer._friendly_name_label
-		# Check if we already added this label (same as DDA)
-		var already_added = false
-		for data in label_data:
-			if data.label == label:
-				already_added = true
-				break
-		if not already_added:
-			var area_id = viz.cortical_area.cortical_ID if viz.cortical_area else &""
-			var should_be_visible := show_name and viz._dda_renderer == null
-			add_label.call(label, area_id, should_be_visible)
-
-## Updates label visibility to prevent overlaps when cortical areas are close together
-## Uses 3D distance-based detection: if labels are very close in 3D space, hide the one farther from camera
-func _update_label_overlap_visibility() -> void:
+## Per-frame label pass: keeps every area title at the top-bar size, then lays titles out only when something changed.
+## Replaces the old per-frame O(N^2) overlap hiding. Titles are placed by [UI_BrainMonitor_AreaNameLabelLayout];
+## this function never writes [member Label3D.visible]. The cortical area does, from should_show and layout_hidden.
+func _update_area_name_labels() -> void:
 	if _pancake_cam == null or not _pancake_cam.current:
 		return
-	
 	var viewport := _pancake_cam.get_viewport()
 	if viewport == null:
 		return
-	
-	# Threshold distance in screen space (pixels) - if two labels are closer than this, they overlap
-	const OVERLAP_SCREEN_DISTANCE_THRESHOLD = 80.0  # pixels
-	
-	# Collect all labels (including hidden ones) with their screen positions
-	# We need to check all labels to restore visibility when they no longer overlap
-	var label_data: Array[Dictionary] = []
 	var title_pixel_size := _title_pixel_size_matching_top_bar(viewport)
-	
-	# Collect labels from main scene cortical visualizations
+	var candidates: Array = []
+	_name_scan_geometry = 0.0
+	_name_scan_count = 0
+	var ctx_id: StringName = _mouse_context_cortical_id
+	_notify_area_name_inputs_changed(ctx_id)
 	for viz in _all_cortical_visualizations():
-		if viz != null and is_instance_valid(viz):
-			_collect_labels_from_cortical_viz(viz, label_data, viewport, title_pixel_size)
-	
-	# Also collect labels from cortical areas within brain region frames (plates)
+		_scan_area_name_viz(viz, title_pixel_size, candidates)
 	for region_viz in _brain_region_visualizations_by_ID.values():
 		if region_viz == null or not is_instance_valid(region_viz):
 			continue
 		if region_viz.has_method("apply_region_title_pixel_size"):
 			region_viz.apply_region_title_pixel_size(title_pixel_size)
-		# Brain region frames have cortical area visualizations stored in _cortical_area_visualizations
-		# Access the property directly - it will be null if it doesn't exist
+		var region_label: Variant = region_viz.get("_region_name_label")
+		if region_label is Label3D and is_instance_valid(region_label):
+			var rl := region_label as Label3D
+			_name_scan_geometry += rl.global_position.dot(Vector3(2.3, 1.1, 5.9)) + float(rl.text.hash() % 997) + (1.0 if rl.visible else 0.0)
 		if region_viz.get("_cortical_area_visualizations") != null:
-			var cortical_visualizations = region_viz._cortical_area_visualizations
-			if cortical_visualizations != null:
-				for cortical_viz in cortical_visualizations.values():
-					if cortical_viz != null and is_instance_valid(cortical_viz):
-						_collect_labels_from_cortical_viz(cortical_viz, label_data, viewport, title_pixel_size)
-	
-	# If no labels found, exit early
-	if label_data.is_empty():
-		return
-	
-	# Detect overlaps based on screen-space distance and hide overlapping labels (keep closest to camera)
-	# First, restore all labels to their original visibility state
-	# This ensures labels that were hidden due to previous overlap checks can become visible again
-	for label_info in label_data:
-		label_info.label.visible = label_info.original_visible
+			for cortical_viz in region_viz._cortical_area_visualizations.values():
+				_scan_area_name_viz(cortical_viz, title_pixel_size, candidates)
 
-	# Shift over this view shows every title here, including ones that would otherwise overlap.
-	if reveals_all_area_name_labels():
+	var signature := _area_name_layout_signature(viewport, title_pixel_size, candidates)
+	if signature == _name_layout_signature:
 		return
-	
-	# Track which labels to hide (use an array to avoid double-hiding)
-	var labels_to_hide: Array[Label3D] = []
-	
-	# Then hide labels that overlap (check all labels that should be visible, including plate labels)
-	# Plate labels can overlap too, so we need to check them
-	for i in range(label_data.size()):
-		var label1 = label_data[i]
-		if not label1.original_visible:
+	_name_layout_signature = signature
+	_name_title_pixel_size = title_pixel_size
+	_layout_area_name_labels(candidates, viewport)
+
+
+## The area is the only writer of label.visible. When the mouse-context id changes, tell the affected areas to re-run it.
+func _notify_area_name_inputs_changed(ctx_id: StringName) -> void:
+	var targets: Dictionary = AreaNameLabelVisibility.refresh_targets(_name_prev_context_id, ctx_id)
+	_name_prev_context_id = ctx_id
+	if (targets["ids"] as Array).is_empty():
+		return
+	var vizs: Array = _all_cortical_visualizations()
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.get("_cortical_area_visualizations") != null:
+			vizs.append_array(region_viz._cortical_area_visualizations.values())
+	for viz in vizs:
+		if viz == null or not is_instance_valid(viz) or viz.cortical_area == null:
 			continue
-		
-		# No screen position: skip pairwise overlap (label keeps restored visibility)
-		if label1.on_plate and not label1.projection_success:
+		if (targets["ids"] as Array).has(viz.cortical_area.cortical_ID):
+			viz.refresh_area_name_visibility()
+
+
+## Holds a title at the top-bar size and notes whether it wants to be drawn. Skips sub-2% size changes
+## so a FOV tween does not rebuild every title mesh each frame.
+func _scan_area_name_viz(viz: UI_BrainMonitor_CorticalArea, title_pixel_size: float, candidates: Array) -> void:
+	if viz == null or not is_instance_valid(viz) or viz.cortical_area == null:
+		return
+	if title_pixel_size > 0.0:
+		for renderer in [viz._dda_renderer, viz._directpoints_renderer]:
+			if renderer == null:
+				continue
+			var renderer_label: Label3D = renderer._friendly_name_label
+			if renderer_label == null or renderer_label.text == "":
+				continue
+			var current: float = renderer_label.pixel_size
+			if current <= 0.0 or absf(current - title_pixel_size) / current > 0.02:
+				renderer_label.pixel_size = title_pixel_size
+	var body: StaticBody3D = viz._volume_static_body()
+	if body != null:
+		_name_scan_geometry += body.global_position.dot(Vector3(1.0, 3.1, 7.3)) + body.scale.dot(Vector3(0.7, 1.3, 2.1))
+		_name_scan_count += 1
+	var wants_title := UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(viz.cortical_area)
+	if not wants_title:
+		return
+	var label := viz.get_area_name_label()
+	if label != null and label.text != "":
+		candidates.append(viz)
+
+
+func _area_name_layout_signature(viewport: Viewport, title_pixel_size: float, candidates: Array) -> PackedFloat64Array:
+	var sig := PackedFloat64Array()
+	var xf: Transform3D = _pancake_cam.global_transform
+	for v in [xf.origin, xf.basis.x, xf.basis.y, xf.basis.z]:
+		sig.append(v.x)
+		sig.append(v.y)
+		sig.append(v.z)
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	sig.append_array(PackedFloat64Array([
+		float(_pancake_cam.projection), _pancake_cam.fov, _pancake_cam.size, float(_pancake_cam.keep_aspect),
+		vp_size.x, vp_size.y, title_pixel_size,
+		_name_scan_geometry, float(_name_scan_count), float(candidates.size()),
+	]))
+	var selected_ids: Dictionary = _selected_area_name_ids()
+	var hovered_ids: Dictionary = _real_hover_area_ids()
+	for viz in candidates:
+		var label: Label3D = viz.get_area_name_label()
+		var box: AABB = viz.get_volume_world_aabb()
+		sig.append(float(String(viz.cortical_area.cortical_ID).hash() % 100003))
+		sig.append(float(label.text.hash() % 100003))
+		for v in [box.position, box.size]:
+			sig.append(v.x)
+			sig.append(v.y)
+			sig.append(v.z)
+		var tier: int = 0 if _area_name_is_always(viz.cortical_area.cortical_ID, hovered_ids, selected_ids) else (1 if viz.focus_indicator_holds_title else 2)
+		sig.append(float(tier))
+	return sig
+
+
+## Screen pixels one world unit spans at "unit distance" for a fixed-size label.
+## Godot draws fixed-size labels as if 1 unit from a perspective camera; orthographic uses the 90 degree equivalent.
+func _fixed_size_unit_px(cam: Camera3D, viewport_size: Vector2) -> float:
+	return AreaNameEntryMath.fixed_size_unit_px(cam, viewport_size)
+
+
+## Screen rect of a world box; empty when the whole box is behind the camera.
+func _project_world_aabb_rect(cam: Camera3D, box: AABB) -> Rect2:
+	return AreaNameEntryMath.project_world_aabb_rect(cam, box)
+
+
+## Cortical ids under the real pointer. [member _previously_moused_over_volumes] only holds what the pointer is over;
+## the Connection Inspector latch sets the hover flag on every area but never touches this list.
+func _real_hover_area_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	for volume in _previously_moused_over_volumes:
+		if volume != null and is_instance_valid(volume) and volume.cortical_area != null:
+			ids[volume.cortical_area.cortical_ID] = true
+	return ids
+
+
+## ALWAYS priority (the name is never hidden): real pointer hover, the bottom-line context area, or a selected area.
+func _area_name_is_always(area_id: StringName, hovered_ids: Dictionary, selected_ids: Dictionary) -> bool:
+	return AreaNameLabelVisibility.name_is_always(hovered_ids.has(area_id), area_id == _mouse_context_cortical_id, selected_ids.has(area_id))
+
+
+## The plate or region an area sits on, or -1 for the main scene. Groups are per (kind, container).
+func _area_name_container(viz: UI_BrainMonitor_CorticalArea) -> int:
+	var node: Node = viz.get_parent()
+	while node != null and node != self:
+		if node is UI_BrainMonitor_BrainRegion3D:
+			return node.get_instance_id()
+		node = node.get_parent()
+	return -1
+
+
+func _area_name_group_kind(viz: UI_BrainMonitor_CorticalArea) -> int:
+	var t: AbstractCorticalArea.CORTICAL_AREA_TYPE = viz.cortical_area.cortical_type
+	return AreaNameLabelLayout.kind_of(t == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, t == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU, viz.is_output_twin)
+
+
+## Cortical ids of the selected areas. Their names are never hidden by the layout.
+func _selected_area_name_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	if BV != null and BV.UI != null and BV.UI.selection_system != null:
+		for selected_area in BV.UI.selection_system.get_highlighted_cortical_areas():
+			if selected_area != null:
+				ids[selected_area.cortical_ID] = true
+	return ids
+
+
+func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
+	var cam: Camera3D = _pancake_cam
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	var vp_rect := Rect2(Vector2.ZERO, vp_size)
+	var unit_px := _fixed_size_unit_px(cam, vp_size)
+	var selected_ids: Dictionary = _selected_area_name_ids()
+	var hovered_ids: Dictionary = _real_hover_area_ids()
+
+	var entries: Array = []
+	var meta: Dictionary = {}
+	var next_active: Dictionary = {}
+	for viz in candidates:
+		var label: Label3D = viz.get_area_name_label()
+		var key: int = label.get_instance_id()
+		next_active[key] = {"viz": viz, "label": label}
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+		# Off-screen rule: an area whose box is entirely outside the viewport is not a candidate and is not counted in a group.
+		if m["unplaced"] or not m["on_screen"]:
+			meta[key] = {"viz": viz, "label": label, "unplaced": true}
+			viz.clear_name_layout_target()
 			continue
-		
-		# Skip if already marked to hide
-		if label1.label in labels_to_hide:
+		var default_center: Vector2 = m["default_center_px"]
+		var anchor_rect: Rect2 = m["anchor_rect_px"]
+		var size_px: Vector2 = m["label_size_px"]
+		var area_id: StringName = viz.cortical_area.cortical_ID
+		var priority: int = AreaNameLabelLayout.PRIORITY_OTHER
+		if _area_name_is_always(area_id, hovered_ids, selected_ids):
+			priority = AreaNameLabelLayout.PRIORITY_ALWAYS
+		elif viz.focus_indicator_holds_title:
+			priority = AreaNameLabelLayout.PRIORITY_HELD
+		elif viz.seconds_since_last_firing() < AREA_NAME_FIRING_WINDOW_SEC:
+			priority = AreaNameLabelLayout.PRIORITY_FIRING
+		entries.append({
+			"key": key,
+			"anchor_rect_px": anchor_rect,
+			"default_center_px": default_center,
+			"label_size_px": size_px,
+			"priority": priority,
+			"depth": m["depth"],
+			"prev_slot": int(_name_layout_prev_slots.get(key, AreaNameLabelLayout.SLOT_NONE)),
+			"kind": _area_name_group_kind(viz),
+			"container": _area_name_container(viz),
+		})
+		meta[key] = {"viz": viz, "label": label, "default_center_px": default_center, "depth": m["depth"]}
+
+	# Obstacles: region titles. The I/O arrows are not obstacles: names may cover them.
+	var obstacles: Array = []
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.has_method("get_region_title_screen_rect"):
+			var title_rect: Rect2 = region_viz.get_region_title_screen_rect(cam)
+			if title_rect.size != Vector2.ZERO:
+				obstacles.append(title_rect)
+
+	var group_pixel_size: float = _name_title_pixel_size if _name_title_pixel_size > 0.0 else SceneLabel3DLib.AREA_NAME_PIXEL_SIZE
+	var measure_group := func(text: String) -> Vector2:
+		return AreaNameEntryMath.measure_text_px(text, group_pixel_size, unit_px)
+	var laid_out := AreaNameLabelLayout.layout_with_groups(entries, obstacles, vp_rect, measure_group, _area_group_prev_slots)
+	var result: Dictionary = laid_out["names"]
+
+	var next_slots: Dictionary = {}
+	for key in meta.keys():
+		var m: Dictionary = meta[key]
+		var viz: UI_BrainMonitor_CorticalArea = m["viz"]
+		var label: Label3D = m["label"]
+		if m.has("unplaced"):
+			viz.set_layout_hidden(true)
 			continue
-		
-		for j in range(i + 1, label_data.size()):
-			var label2 = label_data[j]
-			if not label2.original_visible:
-				continue
-			
-			if label2.on_plate and not label2.projection_success:
-				continue
-			
-			# Skip if already marked to hide
-			if label2.label in labels_to_hide:
-				continue
-			
-			# Both labels must have valid screen positions to check overlap
-			if not label1.projection_success or not label2.projection_success:
-				continue
-			
-			# Calculate screen-space distance between labels
-			var screen_dist = label1.screen_pos.distance_to(label2.screen_pos)
-			
-			# If labels are too close in screen space (overlapping), hide the one farther from camera
-			if screen_dist < OVERLAP_SCREEN_DISTANCE_THRESHOLD:
-				if label1.distance > label2.distance:
-					# Label1 is farther, mark it to hide
-					var immune1: bool = label1.original_visible and label1.area_id == _mouse_context_cortical_id
-					if not immune1 and label1.label not in labels_to_hide:
-						labels_to_hide.append(label1.label)
-					break
-				else:
-					# Label2 is farther, mark it to hide
-					var immune2: bool = label2.original_visible and label2.area_id == _mouse_context_cortical_id
-					if not immune2 and label2.label not in labels_to_hide:
-						labels_to_hide.append(label2.label)
-	
-	# Apply overlap hiding on top of restored visibility
-	for label_info in label_data:
-		if label_info.label in labels_to_hide:
-			label_info.label.visible = false
+		var placed: Dictionary = result[key]
+		viz.set_layout_hidden(not placed["visible"])
+		if not placed["visible"]:
+			continue
+		next_slots[key] = placed["slot"]
+		# Screen-first: the slot center is a screen point; the name is drawn at the world point that projects there.
+		var slot_center: Vector2 = (m["default_center_px"] as Vector2) + (placed["offset_px"] as Vector2)
+		viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, slot_center, float(m["depth"])))
+		if label.offset != Vector2.ZERO:
+			label.offset = Vector2.ZERO
+
+	# Titles that left the candidate set go back to the default slot.
+	for old_key in _name_layout_active.keys():
+		if next_active.has(old_key):
+			continue
+		var old: Dictionary = _name_layout_active[old_key]
+		var old_label: Label3D = old["label"] as Label3D
+		if old_label != null and is_instance_valid(old_label) and old_label.offset != Vector2.ZERO:
+			old_label.offset = Vector2.ZERO
+		var old_viz: UI_BrainMonitor_CorticalArea = old["viz"] as UI_BrainMonitor_CorticalArea
+		if old_viz != null and is_instance_valid(old_viz):
+			old_viz.clear_name_layout_target()
+			old_viz.set_layout_hidden(false)
+	_name_layout_active = next_active
+	_name_layout_prev_slots = next_slots
+	_apply_area_group_labels(laid_out["groups"], meta, cam)
+
+
+## Group labels sit a touch quieter than names: the same font, size and depth policy, a cool light grey instead of white.
+const AREA_GROUP_LABEL_COLOR: Color = Color(0.72, 0.78, 0.86, 1.0)
+## Above this many pooled group labels, the ones that are hidden get freed.
+const AREA_GROUP_POOL_LIMIT: int = 32
+
+
+## Writes the group labels ("12 input areas") for the placed groups. The only writer of their visibility:
+## the same fade as names, and a count change rewrites the text without fading again.
+func _apply_area_group_labels(groups: Dictionary, meta: Dictionary, cam: Camera3D) -> void:
+	var parent: Node = _pancake_cam.get_parent()
+	var next_slots: Dictionary = {}
+	for gkey in groups.keys():
+		var g: Dictionary = groups[gkey]
+		if not g["visible"]:
+			continue
+		var depth: float = INF
+		var first_viz: UI_BrainMonitor_CorticalArea = null
+		for member in g["members"]:
+			var mm: Dictionary = meta.get(member, {})
+			if mm.has("depth"):
+				depth = minf(depth, float(mm["depth"]))
+				if first_viz == null:
+					first_viz = mm["viz"]
+		if depth == INF or first_viz == null:
+			continue
+		var label: Label3D = _area_group_labels.get(gkey) as Label3D
+		if label == null or not is_instance_valid(label):
+			label = SceneLabel3DLib.create(SceneLabel3DLib.ROLE.AREA_NAME, &"AreaGroupName")
+			label.modulate = AREA_GROUP_LABEL_COLOR
+			label.visible = false
+			parent.add_child(label)
+			_area_group_labels[gkey] = label
+		var text: String = g["text"]
+		if label.text != text:
+			label.text = text
+		if _name_title_pixel_size > 0.0 and absf(label.pixel_size - _name_title_pixel_size) / maxf(label.pixel_size, 1e-9) > 0.02:
+			label.pixel_size = _name_title_pixel_size
+		# Plate names draw over everything on the plate; groups follow the first area they count.
+		var on_plate: bool = first_viz._is_on_brain_region_plate()
+		label.no_depth_test = on_plate
+		SceneLabel3DLib.apply_render_priority(label, 2 if on_plate else 1)
+		# Fixed-size billboard: its world point only has to project to the middle of the placed rect.
+		var center: Vector2 = (g["rect_px"] as Rect2).get_center()
+		label.global_position = cam.project_position(center, depth)
+		next_slots[gkey] = g["slot"]
+		AreaNameLabelVisibility.fade_label(label, true)
+	for gkey in _area_group_labels.keys():
+		if next_slots.has(gkey):
+			continue
+		var stale: Label3D = _area_group_labels[gkey] as Label3D
+		if stale == null or not is_instance_valid(stale):
+			_area_group_labels.erase(gkey)
+			continue
+		AreaNameLabelVisibility.fade_label(stale, false)
+		if _area_group_labels.size() > AREA_GROUP_POOL_LIMIT and not stale.visible:
+			_area_group_labels.erase(gkey)
+			stale.queue_free()
+	_area_group_prev_slots = next_slots
 
 ## Debug helper: logs which major objects are in front of vs behind the camera based on dot product with camera forward
 func _log_objects_relative_to_camera(context: String = "") -> void:
@@ -2185,6 +2305,8 @@ func set_connection_inspector_latched(enabled: bool) -> void:
 			continue
 		if enabled or viz not in _previously_moused_over_volumes:
 			viz.set_hover_over_volume_state(enabled)
+	# The latch changes hover flags: run the notify and layout path now, not on the next idle frame.
+	_update_area_name_labels()
 
 
 ## Keeps this scene's tab-strip inspector button matched to [param enabled].

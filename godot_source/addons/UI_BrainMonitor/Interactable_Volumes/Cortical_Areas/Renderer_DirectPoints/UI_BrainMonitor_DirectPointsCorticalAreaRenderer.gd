@@ -67,6 +67,9 @@ var _warning_threshold: int = 50000  # Warn if exceeding this many neurons
 var _last_label_outside_dir_xz: Vector2 = Vector2(0.0, 1.0)
 var _friendly_name_label_target_position: Vector3 = Vector3.ZERO
 var _has_friendly_name_label_target_position: bool = false
+## True while the 3D scene layout sets this name's world position (UI_BrainMonitor_CorticalArea.set_name_layout_target).
+## The renderer then neither lerps nor applies its own rule; it only keeps its own target current.
+var name_layout_owned: bool = false
 
 # Rust processing (required - no fallback!)
 var _rust_processor: Object = null  # FeagiDataDeserializer instance
@@ -532,6 +535,8 @@ func _process(delta: float) -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
 		return
+	if name_layout_owned:
+		return
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
 		return
@@ -544,6 +549,8 @@ func bv_update_friendly_name_label_position() -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
 		return
+	if name_layout_owned:
+		return
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
 
@@ -555,6 +562,20 @@ static func friendly_name_label_center_y_from_volume_center(volume_center_y: flo
 		FRIENDLY_NAME_LABEL_BOTTOM_GAP_MAX
 	)
 	return volume_center_y - (half_extent_y + bottom_gap)
+
+
+## Label target (renderer parent space) for a volume: below its bottom, out toward the camera side by [param outside_dir_xz].
+## Shared with the render harness so tests use the live placement rule.
+static func friendly_name_label_target(body_position: Vector3, half_extent: Vector3, min_xz_scale: float, outside_dir_xz: Vector2) -> Vector3:
+	var label_center_y: float = friendly_name_label_center_y_from_volume_center(body_position.y, half_extent.y)
+	var y_offset: float = label_center_y - body_position.y
+	var edge_margin: float = maxf(0.75, min_xz_scale * 0.15)
+	var edge_distance: float = absf(outside_dir_xz.x) * half_extent.x + absf(outside_dir_xz.y) * half_extent.z
+	return Vector3(
+		body_position.x + outside_dir_xz.x * (edge_distance + edge_margin),
+		body_position.y + y_offset,
+		body_position.z + outside_dir_xz.y * (edge_distance + edge_margin)
+	)
 
 
 func _update_friendly_name_label_target_position() -> bool:
@@ -579,23 +600,12 @@ func _update_friendly_name_label_target_position() -> bool:
 	elif _should_use_png_icon_by_id(_cortical_area_id):
 		half_x = maxf(half_x, BILLBOARD_QUAD_MESH_HALF_EXTENT * absf(_static_body.scale.x))
 		half_z = maxf(half_z, BILLBOARD_QUAD_MESH_HALF_EXTENT * absf(_static_body.scale.z))
-	var label_center_y: float = friendly_name_label_center_y_from_volume_center(_static_body.position.y, half_y)
-	var y_offset: float = label_center_y - _static_body.position.y
-	var edge_margin: float = maxf(0.75, minf(_static_body.scale.x, _static_body.scale.z) * 0.15)
 	# Renderer base class extends Node (not Node3D), so compute camera relation in StaticBody3D space.
 	var cam_in_body_local: Vector3 = _static_body.to_local(cam.global_position)
 	var cam_dir_xz := Vector2(cam_in_body_local.x, cam_in_body_local.z)
 	if cam_dir_xz.length_squared() > 0.0001:
 		_last_label_outside_dir_xz = cam_dir_xz.normalized()
-
-	var dir_xz: Vector2 = _last_label_outside_dir_xz
-	# Support distance to rectangle boundary along direction (continuous, no axis snapping).
-	var edge_distance: float = absf(dir_xz.x) * half_x + absf(dir_xz.y) * half_z
-	var center_x: float = _static_body.position.x
-	var center_z: float = _static_body.position.z
-	var label_x: float = center_x + dir_xz.x * (edge_distance + edge_margin)
-	var label_z: float = center_z + dir_xz.y * (edge_distance + edge_margin)
-	_friendly_name_label_target_position = Vector3(label_x, _static_body.position.y + y_offset, label_z)
+	_friendly_name_label_target_position = friendly_name_label_target(_static_body.position, Vector3(half_x, half_y, half_z), minf(_static_body.scale.x, _static_body.scale.z), _last_label_outside_dir_xz)
 	_has_friendly_name_label_target_position = true
 	return true
 
