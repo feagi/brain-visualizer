@@ -70,7 +70,6 @@ Neural activity is visualized through:
 - **L**: Left view
 - **R**: Right view
 - **Home**: Frame the whole brain from the front
-- **Hold Shift**: Show every cortical area title in the 3D view the pointer is over. Other views stay unlabeled. Titles hide again when Shift is released or the pointer leaves that view
 - **Hold Shift** over a cortical area: Keep its incoming and outgoing mapping lines after the pointer leaves. A button in the middle of each line shows how many mappings connect the two areas. Click that button to open the mapping editor. Release Shift and the lines hide, unless the pointer is still over the area
 - **Shift + Click**: Toggle voxel selection inside a cortical volume
 - **Shift + Left Drag**: Draw a rectangle to select multiple cortical areas
@@ -99,14 +98,11 @@ Each cortical area appears as a 3D box with:
 
 ### Area Titles
 
-Cortical area names stay off the volumes so the view stays readable.
+Each cortical area that has room shows its name just below its volume, or just above when the space below is taken. Zoom in and more names appear; zoom out and they hide again.
 
-A title appears for one area when:
-- The pointer is over that area
-- The line at the bottom left names that area
-- A red focus arrow is pointing at that area
+Names that don't fit are counted instead, one label per kind on each plate: "6 input areas", "4 output areas" or "5 areas". Areas off screen are not counted.
 
-**Hold Shift** while the pointer is inside one Brain Monitor view to show every title in that view, including titles that sit on top of each other. Other Brain Monitor views stay unlabeled. That includes other tabs and the floating inspect window. Release Shift, or move the pointer out of that view, and those titles hide again.
+The area under the pointer, the area named in the bottom-left line, and selected areas always show their name. An area a red focus arrow points at gets its name before others when space is short.
 
 ### Connection Lines
 

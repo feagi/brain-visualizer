@@ -185,17 +185,17 @@ func _test_camera_orbit_press_never_reaches_the_scene() -> int:
 func _test_camera_orbit_turns_three_times_the_in_place_rate() -> int:
 	var scene_events: Array = []
 	var cam := _make_camera(scene_events)
-	var drag_pixels: float = 200.0
+	var drag_pixels: float = cam._view_height_px() * 0.1
 	var start_offset: Vector3 = cam.global_position - PIVOT
 	cam._unhandled_input(_mouse_button(MOUSE_BUTTON_MIDDLE, true, false))
 	cam._unhandled_input(_mouse_motion(Vector2(drag_pixels, 0), MOUSE_BUTTON_MASK_MIDDLE))
 	cam._unhandled_input(_mouse_button(MOUSE_BUTTON_MIDDLE, false, false))
 	var end_offset: Vector3 = cam.global_position - PIVOT
 	var turned: float = absf(Vector2(start_offset.x, start_offset.z).angle_to(Vector2(end_offset.x, end_offset.z)))
-	var expected: float = drag_pixels * UI_BrainMonitor_PancakeCamera.TANK_CAMERA_ROTATION_SPEED * 3.0
+	var expected: float = drag_pixels / cam._view_height_px() * UI_BrainMonitor_PancakeCamera.ORBIT_ANGLE_PER_VIEW_HEIGHT
 	cam.queue_free()
 	if not is_equal_approx(turned, expected):
-		push_error("A horizontal orbit drag must turn three times the in-place turn rate (got %f, want %f)" % [turned, expected])
+		push_error("A horizontal orbit drag must turn TAU per view height (got %f, want %f)" % [turned, expected])
 		return 1
 	return 0
 

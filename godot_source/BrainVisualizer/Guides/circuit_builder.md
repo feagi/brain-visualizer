@@ -111,18 +111,18 @@ See [Mapping Connections](mapping_connections.md) for more details.
 
 - **Single select**: Click on an object
 - **Multi-select**: Ctrl + Click to add/remove from selection
-- **Box select**: Click and drag in empty space (if enabled)
+- **Box select**: Shift + left-drag in empty space
 - **Clear selection**: Click on empty space
 
 ## Navigation
 
 ### Pan (Move the View)
+- **Left mouse drag**: Click and drag on empty space
 - **Middle mouse drag**: Click and hold middle mouse button while moving
-- **Shift + Left mouse drag**: Hold Shift, then click and drag with left mouse
 - **Keyboard**: Arrow keys to move in that direction
 
 ### Zoom
-- **Mouse wheel**: Scroll up to zoom in, down to zoom out
+- **Mouse wheel or two-finger trackpad drag**: Scroll up to zoom in, down to zoom out
 - **Keyboard**: Page Up/Down keys
 - **Zoom to fit**: Right-click empty space, select "Fit All"
 

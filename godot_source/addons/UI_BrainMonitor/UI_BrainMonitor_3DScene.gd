@@ -12,6 +12,8 @@ const IsolatedAreaInspectLib = preload("res://addons/UI_BrainMonitor/IsolatedAre
 const GenomeClassifierLib = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/GenomeClassifier.gd")
 const MappingHoverHold = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingHoverHold.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
+const SceneSummaryLib = preload("res://addons/UI_BrainMonitor/SceneSummary.gd")
 
 @export var multi_select_key: Key = KEY_SHIFT
 
@@ -25,6 +27,8 @@ enum MANIPULATION_MODE { MOVE, RESIZE }
 
 const SceneLabel3DLib = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
 const AreaNameLabelVisibility = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameLabelVisibility.gd")
+const AreaNameLabelLayout = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameLabelLayout.gd")
+const AreaNameEntryMath = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNameEntryMath.gd")
 const DirectPointsRendererLib = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/UI_BrainMonitor_DirectPointsCorticalAreaRenderer.gd")
 ## Match brain-region preview gizmo placement below titles.
 const CLASSIFIER_STAMP_GIZMO_CLEARANCE_BELOW_LABEL: float = 0.75
@@ -34,6 +38,9 @@ var _manipulation_active: bool = false
 var _manipulation_mode: MANIPULATION_MODE = MANIPULATION_MODE.MOVE
 var _manipulation_area: AbstractCorticalArea = null
 var _manipulation_region: BrainRegion = null
+var _manipulation_plate_pair: UI_BrainMonitor_BrainRegion3D = null  # agent IO plate pair being relocated
+var _manipulation_plate_uuid: String = ""
+var _manipulation_plate_start: Vector3i = Vector3i.ZERO
 var _manipulation_preview: UI_BrainMonitor_InteractivePreview = null
 var _manipulation_region_preview: UI_BrainMonitor_BrainRegionPreview = null
 var _manipulation_gizmo: UI_BrainMonitor_RuntimeTransformGizmo = null
@@ -89,6 +96,12 @@ var _cortical_visualizations_by_ID: Dictionary[StringName, UI_BrainMonitor_Corti
 var _cortical_visualization_twins_by_ID: Dictionary = {}
 var _brain_region_visualizations_by_ID: Dictionary  # Dictionary[StringName, UI_BrainMonitor_BrainRegion3D]
 var _external_io_plates: UI_BrainMonitor_BrainRegion3D = null
+## Root-scene agent and Unassigned IO plate pairs. Empty when FEAGI does not offer the feature.
+var _io_plate_pairs: Array[UI_BrainMonitor_BrainRegion3D] = []
+var _io_plates_parsed: Dictionary = {}
+var _io_plates_signature: String = ""
+var _io_plates_request_in_flight: bool = false
+var _io_plates_request_again: bool = false
 var _active_previews: Array[UI_BrainMonitor_InteractivePreview] = []
 var _restrict_neuron_selection_to: AbstractCorticalArea = null
 
@@ -197,6 +210,21 @@ var _dbg_partial_reconcile_count: int = 0
 var _active_preview_indicators: Array[Node3D] = []
 var _last_scene_center: Vector3 = Vector3.ZERO
 var _is_mouse_hovering_viewport: bool = false
+## An area that fired within this many seconds ranks above quiet areas when titles compete for space.
+const AREA_NAME_FIRING_WINDOW_SEC: float = 1.0
+## What the last title layout saw. A new frame re-lays out only when this differs.
+var _name_layout_signature: PackedFloat64Array = PackedFloat64Array()
+var _name_prev_context_id: StringName = &""
+## Label instance id -> { viz, label } for every title the layout currently owns (offset or hidden).
+var _name_layout_active: Dictionary = {}
+## Label instance id -> slot held last layout. Keeps a title where it is while that spot stays free.
+var _name_layout_prev_slots: Dictionary = {}
+## Group labels ("12 input areas"): one Label3D per group key, reused between layouts and freed with this view.
+var _area_group_labels: Dictionary = {}
+var _area_group_prev_slots: Dictionary = {}
+var _name_title_pixel_size: float = 0.0
+var _name_scan_geometry: float = 0.0
+var _name_scan_count: int = 0
 ## Backtick or the inspector control is drawing every mapping in this scene.
 var _connection_inspector_latched: bool = false
 var _box_select = BoxSelectLib.new()
@@ -222,6 +250,9 @@ static func create_uninitialized_brain_monitor() -> UI_BrainMonitor_3DScene:
 	return load(SCENE_BRAIN_MONITOR_PATH).instantiate()
 
 func _ready() -> void:
+	# Area names are laid out in _process from the drawn camera. The camera moves in its own _process (and the renderers lerp),
+	# so run after every default-priority node: the name's world point then matches the camera that is drawn this frame.
+	process_priority = AreaNameEntryMath.LAYOUT_PROCESS_PRIORITY
 	_node_3D_root = $SubViewport/Center
 	_UI_layer_for_BM = $SubViewport/UI_Canvas/BM_UI
 	# Keep SubViewport size in sync with container for consistent UI scaling.
@@ -245,6 +276,7 @@ func _ready() -> void:
 		if not _pancake_cam.camera_standard_view_requested.is_connected(_on_camera_standard_view_requested):
 			_pancake_cam.camera_standard_view_requested.connect(_on_camera_standard_view_requested)
 		_pancake_cam.orbit_pivot_provider = _resolve_orbit_pivot
+		_pancake_cam.pan_point_provider = _resolve_pan_point
 		# Track mouse enter/exit on this container so keyboard actions (R) are scoped to hovered tab/viewport
 		if not mouse_entered.is_connected(_on_container_mouse_entered):
 			mouse_entered.connect(_on_container_mouse_entered)
@@ -957,7 +989,6 @@ func _compute_world_aabb(node: Node) -> AABB:
 	return aabb
 
 var _scroll_fast_modifier_held: bool = false
-var _area_name_reveal_modifier_held: bool = false
 var _mapping_shift_was_held: bool = false
 var _mapping_pinned_cortical_id: StringName = &""
 var _mapping_count_buttons_active: bool = false
@@ -968,21 +999,13 @@ func is_scroll_fast_modifier_held() -> bool:
 	return _scroll_fast_modifier_held
 
 
-## True while Ctrl is held and the pointer is inside this 3D view.
-## Other Brain Monitor views keep their titles hidden.
-func reveals_all_area_name_labels() -> bool:
-	return AreaNameLabelVisibility.shift_reveals_titles_in_this_view(_area_name_reveal_modifier_held, _is_mouse_hovering_viewport)
-
-
 ## While the intro is running, keep the camera aimed at the scene center as it moves
 func _process(delta: float) -> void:
 	_scroll_fast_modifier_held = ModifierKeys.shift_held()
-	# Ctrl alone reveals titles; Ctrl with Cmd is an OS shortcut.
-	_area_name_reveal_modifier_held = ModifierKeys.ctrl_held() and not ModifierKeys.meta_held()
 	_sync_tab_menu_visibility()
 	if _startup_intro_animating and _pancake_cam != null:
 		_pancake_cam.look_at(_startup_intro_center, Vector3.UP)
-	var has_preview := _manipulation_preview != null or (_manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview))
+	var has_preview := _manipulation_has_target()
 	if _manipulation_active and (_manipulation_gizmo == null or not has_preview):
 		_manipulation_active = false
 	_emit_tab_hover_event()
@@ -993,9 +1016,10 @@ func _process(delta: float) -> void:
 			_debug_log_large_meshes()
 	
 	
-	# Update label visibility to prevent overlaps (throttled for performance)
-	_update_label_overlap_visibility()
+	# Keep area titles at the top-bar size; lay them out only when the view or the title set changed.
+	_update_area_name_labels()
 	if _manipulation_active:
+		_update_manipulation_gizmo_transform() # screen-constant size follows camera, viewport and UI scale
 		_update_manipulation_position_label()
 		var enter_down := Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER)
 		if enter_down and not _enter_key_latched:
@@ -1815,212 +1839,321 @@ func _title_pixel_size_matching_top_bar(viewport: Viewport) -> float:
 
 
 
-## Helper function to collect labels from a cortical area visualization.
-## [param area_name_pixel_size] keeps each title's on-screen em at the top-bar header size.
-func _collect_labels_from_cortical_viz(viz: UI_BrainMonitor_CorticalArea, label_data: Array[Dictionary], viewport: Viewport, area_name_pixel_size: float) -> void:
-	if viz == null or not is_instance_valid(viz):
-		return
-	
-	# Helper function to check if a label is on a brain region plate
-	var is_label_on_plate = func(label: Label3D) -> bool:
-		var current_parent = label.get_parent()
-		var depth = 0
-		while current_parent != null and depth < 10:
-			if current_parent.name == "InputAreas" or current_parent.name == "OutputAreas":
-				return true
-			current_parent = current_parent.get_parent()
-			depth += 1
-		return false
-	
-	# Helper to add a label with screen position calculation
-	# Returns the index of the added label entry, or -1 if not added
-	var add_label = func(label: Label3D, area_id: StringName, should_be_visible: bool) -> int:
-		if label.text == "":
-			return -1
-		# Skip sub-2% changes so a FOV tween does not rebuild every title mesh each frame.
-		if area_name_pixel_size > 0.0:
-			var current_pixel_size: float = label.pixel_size
-			if current_pixel_size <= 0.0 or absf(current_pixel_size - area_name_pixel_size) / current_pixel_size > 0.02:
-				label.pixel_size = area_name_pixel_size
-		
-		var on_plate = is_label_on_plate.call(label)
-		
-		var label_pos = label.global_position
-		var distance_to_cam = _pancake_cam.global_position.distance_to(label_pos)
-		# Check if label is in front of camera
-		var cam_forward = -_pancake_cam.global_transform.basis.z
-		var to_label = (label_pos - _pancake_cam.global_position).normalized()
-		if cam_forward.dot(to_label) > 0:  # In front of camera
-			# Project to screen space for overlap detection
-			var viewport_size = viewport.get_visible_rect().size
-			var viewport_cam = viewport.get_camera_3d()
-			var screen_pos = Vector2.ZERO
-			var projection_success = false
-			if viewport_cam != null:
-				# Calculate screen position using camera transform and projection
-				var local_pos = viewport_cam.global_transform.affine_inverse() * label_pos
-				if local_pos.z < 0:  # In front of camera
-					var fov = deg_to_rad(viewport_cam.fov)
-					var aspect = viewport_size.x / max(viewport_size.y, 1.0)
-					var y_scale = tan(fov * 0.5)
-					var x_scale = y_scale * aspect
-					screen_pos = Vector2(
-						viewport_size.x * 0.5 * (1.0 + local_pos.x / (-local_pos.z * x_scale)),
-						viewport_size.y * 0.5 * (1.0 - local_pos.y / (-local_pos.z * y_scale))
-					)
-					# Check if on screen (with some margin for labels near edges)
-					if screen_pos.x >= -100 and screen_pos.x <= viewport_size.x + 100 and screen_pos.y >= -100 and screen_pos.y <= viewport_size.y + 100:
-						projection_success = true
-			
-			var entry_index = label_data.size()
-			label_data.append({
-				"label": label,
-				"position": label_pos,
-				"screen_pos": screen_pos,
-				"distance": distance_to_cam,
-				"area_id": area_id,
-				"original_visible": should_be_visible,
-				"projection_success": projection_success,
-				"on_plate": on_plate
-			})
-			return entry_index
-		return -1
-	
-	var ctx_matches_bottom_hover := viz.cortical_area != null and viz.cortical_area.cortical_ID == _mouse_context_cortical_id
-	# Every area, including invariant cores, shows its title while hovered, while the focus arrow points at it, or while Shift is held over this view.
-	var show_name := UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(
-		viz.cortical_area,
-		viz.is_volume_moused_over,
-		ctx_matches_bottom_hover,
-		viz.focus_indicator_holds_title,
-		reveals_all_area_name_labels()
-	)
-	if viz._dda_renderer != null and viz._dda_renderer._friendly_name_label != null:
-		var label = viz._dda_renderer._friendly_name_label
-		var area_id = viz.cortical_area.cortical_ID if viz.cortical_area else &""
-		add_label.call(label, area_id, show_name)
-	
-	# DirectPoints: same rules; hidden when DDA owns the visible label
-	if viz._directpoints_renderer != null and viz._directpoints_renderer._friendly_name_label != null:
-		var label = viz._directpoints_renderer._friendly_name_label
-		# Check if we already added this label (same as DDA)
-		var already_added = false
-		for data in label_data:
-			if data.label == label:
-				already_added = true
-				break
-		if not already_added:
-			var area_id = viz.cortical_area.cortical_ID if viz.cortical_area else &""
-			var should_be_visible := show_name and viz._dda_renderer == null
-			add_label.call(label, area_id, should_be_visible)
-
-## Updates label visibility to prevent overlaps when cortical areas are close together
-## Uses 3D distance-based detection: if labels are very close in 3D space, hide the one farther from camera
-func _update_label_overlap_visibility() -> void:
+## Per-frame label pass: keeps every area title at the top-bar size, then lays titles out only when something changed.
+## Replaces the old per-frame O(N^2) overlap hiding. Titles are placed by [UI_BrainMonitor_AreaNameLabelLayout];
+## this function never writes [member Label3D.visible]. The cortical area does, from should_show and layout_hidden.
+func _update_area_name_labels() -> void:
 	if _pancake_cam == null or not _pancake_cam.current:
 		return
-	
 	var viewport := _pancake_cam.get_viewport()
 	if viewport == null:
 		return
-	
-	# Threshold distance in screen space (pixels) - if two labels are closer than this, they overlap
-	const OVERLAP_SCREEN_DISTANCE_THRESHOLD = 80.0  # pixels
-	
-	# Collect all labels (including hidden ones) with their screen positions
-	# We need to check all labels to restore visibility when they no longer overlap
-	var label_data: Array[Dictionary] = []
 	var title_pixel_size := _title_pixel_size_matching_top_bar(viewport)
-	
-	# Collect labels from main scene cortical visualizations
+	var candidates: Array = []
+	_name_scan_geometry = 0.0
+	_name_scan_count = 0
+	var ctx_id: StringName = _mouse_context_cortical_id
+	_notify_area_name_inputs_changed(ctx_id)
 	for viz in _all_cortical_visualizations():
-		if viz != null and is_instance_valid(viz):
-			_collect_labels_from_cortical_viz(viz, label_data, viewport, title_pixel_size)
-	
-	# Also collect labels from cortical areas within brain region frames (plates)
+		_scan_area_name_viz(viz, title_pixel_size, candidates)
 	for region_viz in _brain_region_visualizations_by_ID.values():
 		if region_viz == null or not is_instance_valid(region_viz):
 			continue
 		if region_viz.has_method("apply_region_title_pixel_size"):
 			region_viz.apply_region_title_pixel_size(title_pixel_size)
-		# Brain region frames have cortical area visualizations stored in _cortical_area_visualizations
-		# Access the property directly - it will be null if it doesn't exist
+		var region_label: Variant = region_viz.get("_region_name_label")
+		if region_label is Label3D and is_instance_valid(region_label):
+			var rl := region_label as Label3D
+			_name_scan_geometry += rl.global_position.dot(Vector3(2.3, 1.1, 5.9)) + float(rl.text.hash() % 997) + (1.0 if rl.visible else 0.0)
 		if region_viz.get("_cortical_area_visualizations") != null:
-			var cortical_visualizations = region_viz._cortical_area_visualizations
-			if cortical_visualizations != null:
-				for cortical_viz in cortical_visualizations.values():
-					if cortical_viz != null and is_instance_valid(cortical_viz):
-						_collect_labels_from_cortical_viz(cortical_viz, label_data, viewport, title_pixel_size)
-	
-	# If no labels found, exit early
-	if label_data.is_empty():
-		return
-	
-	# Detect overlaps based on screen-space distance and hide overlapping labels (keep closest to camera)
-	# First, restore all labels to their original visibility state
-	# This ensures labels that were hidden due to previous overlap checks can become visible again
-	for label_info in label_data:
-		label_info.label.visible = label_info.original_visible
+			for cortical_viz in region_viz._cortical_area_visualizations.values():
+				_scan_area_name_viz(cortical_viz, title_pixel_size, candidates)
 
-	# Shift over this view shows every title here, including ones that would otherwise overlap.
-	if reveals_all_area_name_labels():
+	var signature := _area_name_layout_signature(viewport, title_pixel_size, candidates)
+	if signature == _name_layout_signature:
 		return
-	
-	# Track which labels to hide (use an array to avoid double-hiding)
-	var labels_to_hide: Array[Label3D] = []
-	
-	# Then hide labels that overlap (check all labels that should be visible, including plate labels)
-	# Plate labels can overlap too, so we need to check them
-	for i in range(label_data.size()):
-		var label1 = label_data[i]
-		if not label1.original_visible:
+	_name_layout_signature = signature
+	_name_title_pixel_size = title_pixel_size
+	_layout_area_name_labels(candidates, viewport)
+
+
+## The area is the only writer of label.visible. When the mouse-context id changes, tell the affected areas to re-run it.
+func _notify_area_name_inputs_changed(ctx_id: StringName) -> void:
+	var targets: Dictionary = AreaNameLabelVisibility.refresh_targets(_name_prev_context_id, ctx_id)
+	_name_prev_context_id = ctx_id
+	if (targets["ids"] as Array).is_empty():
+		return
+	var vizs: Array = _all_cortical_visualizations()
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.get("_cortical_area_visualizations") != null:
+			vizs.append_array(region_viz._cortical_area_visualizations.values())
+	for viz in vizs:
+		if viz == null or not is_instance_valid(viz) or viz.cortical_area == null:
 			continue
-		
-		# No screen position: skip pairwise overlap (label keeps restored visibility)
-		if label1.on_plate and not label1.projection_success:
+		if (targets["ids"] as Array).has(viz.cortical_area.cortical_ID):
+			viz.refresh_area_name_visibility()
+
+
+## Holds a title at the top-bar size and notes whether it wants to be drawn. Skips sub-2% size changes
+## so a FOV tween does not rebuild every title mesh each frame.
+func _scan_area_name_viz(viz: UI_BrainMonitor_CorticalArea, title_pixel_size: float, candidates: Array) -> void:
+	if viz == null or not is_instance_valid(viz) or viz.cortical_area == null:
+		return
+	if title_pixel_size > 0.0:
+		for renderer in [viz._dda_renderer, viz._directpoints_renderer]:
+			if renderer == null:
+				continue
+			var renderer_label: Label3D = renderer._friendly_name_label
+			if renderer_label == null or renderer_label.text == "":
+				continue
+			var current: float = renderer_label.pixel_size
+			if current <= 0.0 or absf(current - title_pixel_size) / current > 0.02:
+				renderer_label.pixel_size = title_pixel_size
+	var body: StaticBody3D = viz._volume_static_body()
+	if body != null:
+		_name_scan_geometry += body.global_position.dot(Vector3(1.0, 3.1, 7.3)) + body.scale.dot(Vector3(0.7, 1.3, 2.1))
+		_name_scan_count += 1
+	var wants_title := UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(viz.cortical_area)
+	if not wants_title:
+		return
+	var label := viz.get_area_name_label()
+	if label != null and label.text != "":
+		candidates.append(viz)
+
+
+func _area_name_layout_signature(viewport: Viewport, title_pixel_size: float, candidates: Array) -> PackedFloat64Array:
+	var sig := PackedFloat64Array()
+	var xf: Transform3D = _pancake_cam.global_transform
+	for v in [xf.origin, xf.basis.x, xf.basis.y, xf.basis.z]:
+		sig.append(v.x)
+		sig.append(v.y)
+		sig.append(v.z)
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	sig.append_array(PackedFloat64Array([
+		float(_pancake_cam.projection), _pancake_cam.fov, _pancake_cam.size, float(_pancake_cam.keep_aspect),
+		vp_size.x, vp_size.y, title_pixel_size,
+		_name_scan_geometry, float(_name_scan_count), float(candidates.size()),
+	]))
+	var selected_ids: Dictionary = _selected_area_name_ids()
+	var hovered_ids: Dictionary = _real_hover_area_ids()
+	for viz in candidates:
+		var label: Label3D = viz.get_area_name_label()
+		var box: AABB = viz.get_volume_world_aabb()
+		sig.append(float(String(viz.cortical_area.cortical_ID).hash() % 100003))
+		sig.append(float(label.text.hash() % 100003))
+		for v in [box.position, box.size]:
+			sig.append(v.x)
+			sig.append(v.y)
+			sig.append(v.z)
+		var tier: int = 0 if _area_name_is_always(viz.cortical_area.cortical_ID, hovered_ids, selected_ids) else (1 if viz.focus_indicator_holds_title else 2)
+		sig.append(float(tier))
+	return sig
+
+
+## Screen pixels one world unit spans at "unit distance" for a fixed-size label.
+## Godot draws fixed-size labels as if 1 unit from a perspective camera; orthographic uses the 90 degree equivalent.
+func _fixed_size_unit_px(cam: Camera3D, viewport_size: Vector2) -> float:
+	return AreaNameEntryMath.fixed_size_unit_px(cam, viewport_size)
+
+
+## Screen rect of a world box; empty when the whole box is behind the camera.
+func _project_world_aabb_rect(cam: Camera3D, box: AABB) -> Rect2:
+	return AreaNameEntryMath.project_world_aabb_rect(cam, box)
+
+
+## Cortical ids under the real pointer. [member _previously_moused_over_volumes] only holds what the pointer is over;
+## the Connection Inspector latch sets the hover flag on every area but never touches this list.
+func _real_hover_area_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	for volume in _previously_moused_over_volumes:
+		if volume != null and is_instance_valid(volume) and volume.cortical_area != null:
+			ids[volume.cortical_area.cortical_ID] = true
+	return ids
+
+
+## ALWAYS priority (the name is never hidden): real pointer hover, the bottom-line context area, or a selected area.
+func _area_name_is_always(area_id: StringName, hovered_ids: Dictionary, selected_ids: Dictionary) -> bool:
+	return AreaNameLabelVisibility.name_is_always(hovered_ids.has(area_id), area_id == _mouse_context_cortical_id, selected_ids.has(area_id))
+
+
+## The plate or region an area sits on, or -1 for the main scene. Groups are per (kind, container).
+func _area_name_container(viz: UI_BrainMonitor_CorticalArea) -> int:
+	var node: Node = viz.get_parent()
+	while node != null and node != self:
+		if node is UI_BrainMonitor_BrainRegion3D:
+			return node.get_instance_id()
+		node = node.get_parent()
+	return -1
+
+
+func _area_name_group_kind(viz: UI_BrainMonitor_CorticalArea) -> int:
+	var t: AbstractCorticalArea.CORTICAL_AREA_TYPE = viz.cortical_area.cortical_type
+	return AreaNameLabelLayout.kind_of(t == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, t == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU, viz.is_output_twin)
+
+
+## Cortical ids of the selected areas. Their names are never hidden by the layout.
+func _selected_area_name_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	if BV != null and BV.UI != null and BV.UI.selection_system != null:
+		for selected_area in BV.UI.selection_system.get_highlighted_cortical_areas():
+			if selected_area != null:
+				ids[selected_area.cortical_ID] = true
+	return ids
+
+
+func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
+	var cam: Camera3D = _pancake_cam
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	var vp_rect := Rect2(Vector2.ZERO, vp_size)
+	var unit_px := _fixed_size_unit_px(cam, vp_size)
+	var selected_ids: Dictionary = _selected_area_name_ids()
+	var hovered_ids: Dictionary = _real_hover_area_ids()
+
+	var entries: Array = []
+	var meta: Dictionary = {}
+	var next_active: Dictionary = {}
+	for viz in candidates:
+		var label: Label3D = viz.get_area_name_label()
+		var key: int = label.get_instance_id()
+		next_active[key] = {"viz": viz, "label": label}
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+		# Off-screen rule: an area whose box is entirely outside the viewport is not a candidate and is not counted in a group.
+		if m["unplaced"] or not m["on_screen"]:
+			meta[key] = {"viz": viz, "label": label, "unplaced": true}
+			viz.clear_name_layout_target()
 			continue
-		
-		# Skip if already marked to hide
-		if label1.label in labels_to_hide:
+		var default_center: Vector2 = m["default_center_px"]
+		var anchor_rect: Rect2 = m["anchor_rect_px"]
+		var size_px: Vector2 = m["label_size_px"]
+		var area_id: StringName = viz.cortical_area.cortical_ID
+		var priority: int = AreaNameLabelLayout.PRIORITY_OTHER
+		if _area_name_is_always(area_id, hovered_ids, selected_ids):
+			priority = AreaNameLabelLayout.PRIORITY_ALWAYS
+		elif viz.focus_indicator_holds_title:
+			priority = AreaNameLabelLayout.PRIORITY_HELD
+		elif viz.seconds_since_last_firing() < AREA_NAME_FIRING_WINDOW_SEC:
+			priority = AreaNameLabelLayout.PRIORITY_FIRING
+		entries.append({
+			"key": key,
+			"anchor_rect_px": anchor_rect,
+			"default_center_px": default_center,
+			"label_size_px": size_px,
+			"priority": priority,
+			"depth": m["depth"],
+			"prev_slot": int(_name_layout_prev_slots.get(key, AreaNameLabelLayout.SLOT_NONE)),
+			"kind": _area_name_group_kind(viz),
+			"container": _area_name_container(viz),
+		})
+		meta[key] = {"viz": viz, "label": label, "default_center_px": default_center, "depth": m["depth"]}
+
+	# Obstacles: region titles. The I/O arrows are not obstacles: names may cover them.
+	var obstacles: Array = []
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.has_method("get_region_title_screen_rect"):
+			var title_rect: Rect2 = region_viz.get_region_title_screen_rect(cam)
+			if title_rect.size != Vector2.ZERO:
+				obstacles.append(title_rect)
+
+	var group_pixel_size: float = _name_title_pixel_size if _name_title_pixel_size > 0.0 else SceneLabel3DLib.AREA_NAME_PIXEL_SIZE
+	var measure_group := func(text: String) -> Vector2:
+		return AreaNameEntryMath.measure_text_px(text, group_pixel_size, unit_px)
+	var laid_out := AreaNameLabelLayout.layout_with_groups(entries, obstacles, vp_rect, measure_group, _area_group_prev_slots)
+	var result: Dictionary = laid_out["names"]
+
+	var next_slots: Dictionary = {}
+	for key in meta.keys():
+		var m: Dictionary = meta[key]
+		var viz: UI_BrainMonitor_CorticalArea = m["viz"]
+		var label: Label3D = m["label"]
+		if m.has("unplaced"):
+			viz.set_layout_hidden(true)
 			continue
-		
-		for j in range(i + 1, label_data.size()):
-			var label2 = label_data[j]
-			if not label2.original_visible:
-				continue
-			
-			if label2.on_plate and not label2.projection_success:
-				continue
-			
-			# Skip if already marked to hide
-			if label2.label in labels_to_hide:
-				continue
-			
-			# Both labels must have valid screen positions to check overlap
-			if not label1.projection_success or not label2.projection_success:
-				continue
-			
-			# Calculate screen-space distance between labels
-			var screen_dist = label1.screen_pos.distance_to(label2.screen_pos)
-			
-			# If labels are too close in screen space (overlapping), hide the one farther from camera
-			if screen_dist < OVERLAP_SCREEN_DISTANCE_THRESHOLD:
-				if label1.distance > label2.distance:
-					# Label1 is farther, mark it to hide
-					var immune1: bool = label1.original_visible and label1.area_id == _mouse_context_cortical_id
-					if not immune1 and label1.label not in labels_to_hide:
-						labels_to_hide.append(label1.label)
-					break
-				else:
-					# Label2 is farther, mark it to hide
-					var immune2: bool = label2.original_visible and label2.area_id == _mouse_context_cortical_id
-					if not immune2 and label2.label not in labels_to_hide:
-						labels_to_hide.append(label2.label)
-	
-	# Apply overlap hiding on top of restored visibility
-	for label_info in label_data:
-		if label_info.label in labels_to_hide:
-			label_info.label.visible = false
+		var placed: Dictionary = result[key]
+		viz.set_layout_hidden(not placed["visible"])
+		if not placed["visible"]:
+			continue
+		next_slots[key] = placed["slot"]
+		# Screen-first: the slot center is a screen point; the name is drawn at the world point that projects there.
+		var slot_center: Vector2 = (m["default_center_px"] as Vector2) + (placed["offset_px"] as Vector2)
+		viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, slot_center, float(m["depth"])))
+		if label.offset != Vector2.ZERO:
+			label.offset = Vector2.ZERO
+
+	# Titles that left the candidate set go back to the default slot.
+	for old_key in _name_layout_active.keys():
+		if next_active.has(old_key):
+			continue
+		var old: Dictionary = _name_layout_active[old_key]
+		var old_label: Label3D = old["label"] as Label3D
+		if old_label != null and is_instance_valid(old_label) and old_label.offset != Vector2.ZERO:
+			old_label.offset = Vector2.ZERO
+		var old_viz: UI_BrainMonitor_CorticalArea = old["viz"] as UI_BrainMonitor_CorticalArea
+		if old_viz != null and is_instance_valid(old_viz):
+			old_viz.clear_name_layout_target()
+			old_viz.set_layout_hidden(false)
+	_name_layout_active = next_active
+	_name_layout_prev_slots = next_slots
+	_apply_area_group_labels(laid_out["groups"], meta, cam)
+
+
+## Group labels sit a touch quieter than names: the same font, size and depth policy, a cool light grey instead of white.
+const AREA_GROUP_LABEL_COLOR: Color = Color(0.72, 0.78, 0.86, 1.0)
+## Above this many pooled group labels, the ones that are hidden get freed.
+const AREA_GROUP_POOL_LIMIT: int = 32
+
+
+## Writes the group labels ("12 input areas") for the placed groups. The only writer of their visibility:
+## the same fade as names, and a count change rewrites the text without fading again.
+func _apply_area_group_labels(groups: Dictionary, meta: Dictionary, cam: Camera3D) -> void:
+	var parent: Node = _pancake_cam.get_parent()
+	var next_slots: Dictionary = {}
+	for gkey in groups.keys():
+		var g: Dictionary = groups[gkey]
+		if not g["visible"]:
+			continue
+		var depth: float = INF
+		var first_viz: UI_BrainMonitor_CorticalArea = null
+		for member in g["members"]:
+			var mm: Dictionary = meta.get(member, {})
+			if mm.has("depth"):
+				depth = minf(depth, float(mm["depth"]))
+				if first_viz == null:
+					first_viz = mm["viz"]
+		if depth == INF or first_viz == null:
+			continue
+		var label: Label3D = _area_group_labels.get(gkey) as Label3D
+		if label == null or not is_instance_valid(label):
+			label = SceneLabel3DLib.create(SceneLabel3DLib.ROLE.AREA_NAME, &"AreaGroupName")
+			label.modulate = AREA_GROUP_LABEL_COLOR
+			label.visible = false
+			parent.add_child(label)
+			_area_group_labels[gkey] = label
+		var text: String = g["text"]
+		if label.text != text:
+			label.text = text
+		if _name_title_pixel_size > 0.0 and absf(label.pixel_size - _name_title_pixel_size) / maxf(label.pixel_size, 1e-9) > 0.02:
+			label.pixel_size = _name_title_pixel_size
+		# Plate names draw over everything on the plate; groups follow the first area they count.
+		var on_plate: bool = first_viz._is_on_brain_region_plate()
+		label.no_depth_test = on_plate
+		SceneLabel3DLib.apply_render_priority(label, 2 if on_plate else 1)
+		# Fixed-size billboard: its world point only has to project to the middle of the placed rect.
+		var center: Vector2 = (g["rect_px"] as Rect2).get_center()
+		label.global_position = cam.project_position(center, depth)
+		next_slots[gkey] = g["slot"]
+		AreaNameLabelVisibility.fade_label(label, true)
+	for gkey in _area_group_labels.keys():
+		if next_slots.has(gkey):
+			continue
+		var stale: Label3D = _area_group_labels[gkey] as Label3D
+		if stale == null or not is_instance_valid(stale):
+			_area_group_labels.erase(gkey)
+			continue
+		AreaNameLabelVisibility.fade_label(stale, false)
+		if _area_group_labels.size() > AREA_GROUP_POOL_LIMIT and not stale.visible:
+			_area_group_labels.erase(gkey)
+			stale.queue_free()
+	_area_group_prev_slots = next_slots
 
 ## Debug helper: logs which major objects are in front of vs behind the camera based on dot product with camera forward
 func _log_objects_relative_to_camera(context: String = "") -> void:
@@ -2105,6 +2238,22 @@ func _on_camera_standard_view_requested(view_id: int) -> void:
 	_place_camera_for_frame(aabb, center, orient[&"view_dir"], orient[&"up"])
 	_update_all_cortical_area_label_positions_to_camera_edge()
 
+## World point under the cursor, for grab-and-drag panning. Empty-handed when nothing is hit.
+func _resolve_pan_point(screen_pos: Vector2) -> Dictionary:
+	if _pancake_cam == null or _world_3D == null:
+		return {&"found": false}
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.from = _pancake_cam.project_ray_origin(screen_pos)
+	ray.to = ray.from + _pancake_cam.project_ray_normal(screen_pos) * UI_BrainMonitor_PancakeCamera.RAYCAST_LENGTH
+	ray.collision_mask = 0x7FFFFFFF
+	ray.collide_with_areas = true
+	ray.collide_with_bodies = true
+	var hit: Dictionary = _raycast_first_cortical_renderer_hit(_world_3D.direct_space_state, ray)
+	if hit.has(&"position"):
+		return {&"found": true, &"position": hit[&"position"] as Vector3}
+	return {&"found": false}
+
+
 ## Orbit pivot for the camera, chosen when an orbit drag starts. See [method CameraOrbitLib.choose_pivot] for the order.
 ## The isolated inspect view always revolves around that one area.
 func _resolve_orbit_pivot() -> Dictionary:
@@ -2156,6 +2305,8 @@ func set_connection_inspector_latched(enabled: bool) -> void:
 			continue
 		if enabled or viz not in _previously_moused_over_volumes:
 			viz.set_hover_over_volume_state(enabled)
+	# The latch changes hover flags: run the notify and layout path now, not on the next idle frame.
+	_update_area_name_labels()
 
 
 ## Keeps this scene's tab-strip inspector button matched to [param enabled].
@@ -2717,7 +2868,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						_:
 							plate_kind = "Plate"
 					if region_frame != null and region_frame.has_method("is_external_io_anchor") and region_frame.is_external_io_anchor():
-						_UI_layer_for_BM.show_plate_hover("External", plate_kind)
+						_show_plate_frame_hover(region_frame, plate_kind, "External")
 					else:
 						var region_name: String = "Region"
 						if region_frame and region_frame.get("representing_region") != null:
@@ -2790,7 +2941,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 									var local: Vector3 = plate.global_transform.affine_inverse() * projected
 									if abs(local.x) <= half_x and abs(local.z) <= half_z:
 										var hover_name: String = "External" if region_frame.is_external_io_anchor() else region_frame.representing_region.friendly_name
-										_UI_layer_for_BM.show_plate_hover(hover_name, plate_label)
+										_show_plate_frame_hover(region_frame, plate_label, hover_name)
 										break
 			# Check if we hit a plate click area (input/output/mother) or region title
 			elif _is_region_plate_or_label_click_area(hit_body):
@@ -2804,7 +2955,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						_:
 							plate_kind = "Plate"
 					if region_frame.has_method("is_external_io_anchor") and region_frame.is_external_io_anchor():
-						_UI_layer_for_BM.show_plate_hover("External", plate_kind)
+						_show_plate_frame_hover(region_frame, plate_kind, "External")
 					else:
 						var region_name := "Region"
 						if region_frame.representing_region:
@@ -3110,6 +3261,9 @@ func _process_scene_pick_click(
 			)
 	elif hit_body.get_parent() and hit_body.get_parent().get_script() and hit_body.get_parent().get_script().get_global_name() == "UI_BrainMonitor_BrainRegion3D":
 		var picked_frame: UI_BrainMonitor_BrainRegion3D = hit_body.get_parent() as UI_BrainMonitor_BrainRegion3D
+		if picked_frame != null and picked_frame.has_io_pair_spec():
+			_on_io_plate_clicked(picked_frame, bm_input_event)
+			return
 		if picked_frame != null and picked_frame.is_external_io_anchor():
 			return
 		_activate_region_frame_click(picked_frame, bm_input_event)
@@ -3517,6 +3671,12 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 	_manipulation_active = false
 	_manipulation_mode = MANIPULATION_MODE.MOVE
 	var region_to_restore: BrainRegion = _manipulation_region
+	var plate_to_restore: UI_BrainMonitor_BrainRegion3D = _manipulation_plate_pair
+	var plate_start: Vector3i = _manipulation_plate_start
+	_manipulation_plate_pair = null
+	_manipulation_plate_uuid = ""
+	if clear_nodes and plate_to_restore != null and is_instance_valid(plate_to_restore):
+		plate_to_restore.move_io_pair_anchor(plate_start)
 	_manipulation_area = null
 	_manipulation_region = null
 	_clear_manipulation_group_previews()
@@ -3645,6 +3805,16 @@ func _classifier_stamp_manipulation_gizmo_global_pos(body: StaticBody3D, axis_le
 func _update_manipulation_gizmo_transform() -> void:
 	if not _manipulation_active or _manipulation_gizmo == null:
 		return
+	if _manipulation_plate_pair != null and is_instance_valid(_manipulation_plate_pair):
+		var plate_anchor: Vector3 = _manipulation_plate_pair.global_position
+		var plate_scale: float = _get_gizmo_scale_for_camera(plate_anchor)
+		_manipulation_gizmo.scale = Vector3.ONE * plate_scale
+		var plate_axis_len: float = _manipulation_gizmo.get_axis_length() if _manipulation_gizmo.has_method("get_axis_length") else 0.0
+		plate_axis_len *= plate_scale
+		_manipulation_gizmo.global_position = plate_anchor
+		if _pancake_cam != null and _manipulation_gizmo.has_method("update_close_handle"):
+			_update_gizmo_action_handles(plate_axis_len)
+		return
 	# Brain region path (shared gizmo logic; different anchor source)
 	if _manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview):
 		var anchor: Vector3 = _manipulation_region_preview.get_manipulation_gizmo_anchor_global()
@@ -3662,15 +3832,20 @@ func _update_manipulation_gizmo_transform() -> void:
 	var body := _get_preview_static_body(_manipulation_preview)
 	if body == null:
 		return
+	var base_axis_len: float = _manipulation_gizmo.get_axis_length() if _manipulation_gizmo.has_method("get_axis_length") else 0.0
 	var gizmo_scale: float = _get_gizmo_scale_for_camera(body.global_position)
-	_manipulation_gizmo.scale = Vector3.ONE * gizmo_scale
-	var axis_len: float = _manipulation_gizmo.get_axis_length() if _manipulation_gizmo.has_method("get_axis_length") else 0.0
-	axis_len *= gizmo_scale
-	if _is_classifier_stamp_manipulation():
-		_manipulation_gizmo.global_position = _classifier_stamp_manipulation_gizmo_global_pos(body, axis_len)
-	else:
-		var offset_x: float = (body.scale.x * 0.5) + (axis_len * 0.5)
-		_manipulation_gizmo.global_position = body.global_position + Vector3(offset_x, 0.0, 0.0)
+	var axis_len: float = base_axis_len * gizmo_scale
+	# Two passes: placement depends on axis_len, so rescale at the placed position.
+	for _pass in range(2):
+		_manipulation_gizmo.scale = Vector3.ONE * gizmo_scale
+		axis_len = base_axis_len * gizmo_scale
+		if _is_classifier_stamp_manipulation():
+			_manipulation_gizmo.global_position = _classifier_stamp_manipulation_gizmo_global_pos(body, axis_len)
+		else:
+			var offset_x: float = (body.scale.x * 0.5) + (axis_len * 0.5)
+			_manipulation_gizmo.global_position = body.global_position + Vector3(offset_x, 0.0, 0.0)
+		if _pass == 0:
+			gizmo_scale = _get_gizmo_scale_for_camera(_manipulation_gizmo.global_position)
 	if _pancake_cam != null and _manipulation_gizmo.has_method("update_close_handle"):
 		_update_gizmo_action_handles(axis_len)
 
@@ -3698,9 +3873,15 @@ func _update_gizmo_action_handles(axis_len: float) -> void:
 func _get_gizmo_scale_for_camera(target_pos: Vector3) -> float:
 	if _pancake_cam == null:
 		return 1.0
-	var dist: float = _pancake_cam.global_position.distance_to(target_pos)
-	var scale := dist / 25.0
-	return clamp(scale, 0.6, 4.0)
+	var ui_scale: float = 1.0
+	if BV != null and BV.UI != null and BV.UI.loaded_theme_scale.x > 0.0:
+		ui_scale = BV.UI.loaded_theme_scale.x
+	return UI_BrainMonitor_RuntimeTransformGizmo.screen_constant_scale(
+		_manipulation_gizmo.get_axis_length() if _manipulation_gizmo != null else 0.0,
+		UI_BrainMonitor_RuntimeTransformGizmo.AXIS_SCREEN_LENGTH_PX,
+		ui_scale,
+		_pancake_cam.world_units_per_pixel_at(target_pos)
+	)
 
 func _update_manipulation_capacity_warning() -> void:
 	if not _manipulation_active or _manipulation_preview == null:
@@ -4010,7 +4191,7 @@ func _brain_region_preview_closing():
 
 
 func _start_manipulation_drag(hit_body: StaticBody3D, bm_input_event: UI_BrainMonitor_InputEvent_Click) -> void:
-	var has_preview := _manipulation_preview != null or (_manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview))
+	var has_preview := _manipulation_has_target()
 	if not _manipulation_active or not has_preview or _manipulation_gizmo == null:
 		return
 	# Prevent camera pan (left-drag) while user is dragging gizmo.
@@ -4043,7 +4224,7 @@ func _start_manipulation_drag(hit_body: StaticBody3D, bm_input_event: UI_BrainMo
 		_manipulation_gizmo.set_axis_hovered(_manipulation_axis)
 
 func _process_manipulation_drag(bm_hover_event: UI_BrainMonitor_InputEvent_Hover) -> void:
-	var has_preview := _manipulation_preview != null or (_manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview))
+	var has_preview := _manipulation_has_target()
 	if not _manipulation_active or not _manipulation_dragging or not has_preview or _manipulation_gizmo == null:
 		return
 	var axis_dir := _axis_dir_world(_manipulation_axis)
@@ -4079,7 +4260,9 @@ func _process_manipulation_drag(bm_hover_event: UI_BrainMonitor_InputEvent_Hover
 			UI_BrainMonitor_RuntimeTransformGizmo.AXIS.Z:
 				new_pos.z += step_delta
 		_manipulation_current_pos = new_pos
-		if _manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview):
+		if _manipulation_plate_pair != null and is_instance_valid(_manipulation_plate_pair):
+			_manipulation_plate_pair.move_io_pair_anchor(new_pos)
+		elif _manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview):
 			_manipulation_region_preview.update_position_with_new_FEAGI_coordinate(new_pos)
 		else:
 			_manipulation_preview.set_new_position(new_pos)
@@ -4139,6 +4322,15 @@ func _finish_manipulation_drag_and_confirm(force_commit: bool = false) -> void:
 			_manipulation_external_position_changed = Callable()
 			if _UI_layer_for_BM and _UI_layer_for_BM.has_method("clear_manipulation_position"):
 				_UI_layer_for_BM.clear_manipulation_position()
+		return
+	if _manipulation_plate_pair != null:
+		if not is_instance_valid(_manipulation_plate_pair) or FeagiCore == null or FeagiCore.requests == null:
+			_end_manipulation_session(true)
+			return
+		if _manipulation_current_pos == _manipulation_plate_start and not force_commit:
+			_end_manipulation_session(true)
+			return
+		_apply_io_plate_move(_manipulation_current_pos)
 		return
 	# Cortical area: original guards. Brain region: separate guards.
 	if _manipulation_region != null:
@@ -4213,6 +4405,65 @@ func _apply_move(new_pos: Vector3i) -> void:
 			[new_pos] as Array[Vector3i]
 		))
 	_end_manipulation_session(true)
+
+func _manipulation_has_target() -> bool:
+	return _manipulation_preview != null \
+		or (_manipulation_region_preview != null and is_instance_valid(_manipulation_region_preview)) \
+		or (_manipulation_plate_pair != null and is_instance_valid(_manipulation_plate_pair))
+
+## Relocate gizmo for an agent IO plate pair. The plate and its areas follow the gizmo live.
+func start_io_plate_relocation(pair: UI_BrainMonitor_BrainRegion3D) -> void:
+	if pair == null or not pair.has_io_pair_spec():
+		return
+	var spec: Dictionary = pair.io_pair_spec()
+	if not IOPlatesLib.move_available(spec):
+		return
+	if _manipulation_active:
+		_end_manipulation_session(true)
+	_manipulation_active = true
+	_manipulation_mode = MANIPULATION_MODE.MOVE
+	_manipulation_region = null
+	_manipulation_area = null
+	_manipulation_preview = null
+	_manipulation_region_preview = null
+	_manipulation_plate_pair = pair
+	_manipulation_plate_uuid = String(spec.get("uuid", ""))
+	_manipulation_plate_start = spec["anchor"]
+	_manipulation_start_pos = _manipulation_plate_start
+	_manipulation_current_pos = _manipulation_plate_start
+	_manipulation_group_anchor_pos = _manipulation_plate_start
+	if _pancake_cam != null:
+		_pancake_cam.current = true
+	_manipulation_gizmo = UI_BrainMonitor_RuntimeTransformGizmo.new()
+	_manipulation_gizmo.setup(UI_BrainMonitor_RuntimeTransformGizmo.MODE.MOVE)
+	_node_3D_root.add_child(_manipulation_gizmo)
+	_update_manipulation_gizmo_transform()
+	if _pancake_cam != null and not _pancake_cam.camera_user_moved.is_connected(_update_manipulation_gizmo_transform):
+		_pancake_cam.camera_user_moved.connect(_update_manipulation_gizmo_transform)
+
+func _apply_io_plate_move(new_pos: Vector3i) -> void:
+	var uuid: String = _manipulation_plate_uuid
+	var result: FeagiRequestOutput = await FeagiCore.requests.move_io_plates(uuid, new_pos)
+	if result.has_errored:
+		var details = result.decode_response_as_generic_error_code()
+		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
+			"Move failed",
+			"FEAGI rejected the plate move.\n\n%s\n%s" % [details[0], details[1]]
+		))
+		_end_manipulation_session(true)
+		return
+	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
+	if save_result.has_errored:
+		var save_details = save_result.decode_response_as_generic_error_code()
+		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
+			"Save failed",
+			"Saved position but failed to save genome.\n\n%s\n%s" % [save_details[0], save_details[1]]
+		))
+	# The pair already sits at new_pos; keep it there and re-read the plates from FEAGI.
+	_manipulation_plate_start = new_pos
+	_end_manipulation_session(true)
+	if is_instance_valid(self) and is_inside_tree():
+		_request_io_plates_refresh()
 
 func _apply_region_move(new_pos: Vector3i) -> void:
 	if _manipulation_region == null or _manipulation_region.current_parent_region == null:
@@ -4836,6 +5087,8 @@ func _monitor_is_root_scene() -> bool:
 func _should_show_root_io_volume(area: AbstractCorticalArea) -> bool:
 	if area == null:
 		return false
+	if IOPlatesLib.is_hosted(_io_plates_parsed, String(area.cortical_ID)):
+		return false
 	var is_io := (
 		area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU
 		or area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
@@ -5031,6 +5284,11 @@ func _ensure_modulator_plate() -> void:
 
 ## Root: the core plate spans the core row plus the modulator row. Subregion tab: its own modulator row gets a separate plate.
 func _update_core_cluster_plate_transform() -> void:
+	_update_core_cluster_plate_transform_inner()
+	_place_unassigned_pair_by_core_plate()
+
+
+func _update_core_cluster_plate_transform_inner() -> void:
 	if _node_3D_root == null:
 		return
 	var modulators: Array[AbstractCorticalArea] = _collect_modulator_row_areas()
@@ -5342,6 +5600,7 @@ func _ensure_external_io_plates() -> void:
 		_clear_external_io_plates()
 		if _node_3D_root != null and _monitor_is_root_scene():
 			_add_root_io_volumes_from_cache()
+			_request_io_plates_refresh()
 		return
 	if _external_io_plates != null and is_instance_valid(_external_io_plates):
 		var bound: BrainRegion = _external_io_plates.representing_region
@@ -5353,6 +5612,184 @@ func _ensure_external_io_plates() -> void:
 	_external_io_plates = region_script.new()
 	_node_3D_root.add_child(_external_io_plates)
 	_external_io_plates.setup_external_io(_representing_region)
+
+
+## Asks FEAGI for the per-agent IO plate layout. An error or 404 means the feature is absent:
+## the root scene then keeps today's free IPU and OPU volumes.
+func _request_io_plates_refresh() -> void:
+	if not _monitor_is_root_scene():
+		return
+	if FeagiCore == null or FeagiCore.requests == null or not FeagiCore.can_interact_with_feagi():
+		return
+	if _io_plates_request_in_flight:
+		_io_plates_request_again = true
+		return
+	_io_plates_request_in_flight = true
+	var output: FeagiRequestOutput = await FeagiCore.requests.get_io_plates()
+	_io_plates_request_in_flight = false
+	if not is_instance_valid(self) or not is_inside_tree():
+		return
+	var body: Variant = null
+	if output != null and output.success:
+		var text: String = output.decode_response_as_string().replace("\u0000", "").strip_edges()
+		if not text.is_empty():
+			var json := JSON.new()
+			if json.parse(text) == OK:
+				body = json.data
+	apply_io_plates_response(body)
+	if _io_plates_request_again:
+		_io_plates_request_again = false
+		_request_io_plates_refresh()
+
+
+## Builds one plate pair per agent plus the single Unassigned pair from a response body.
+## A null or malformed body (404, error) removes every pair and restores the free IO volumes.
+func apply_io_plates_response(body: Variant) -> void:
+	var parsed: Dictionary = IOPlatesLib.parse_response(body)
+	IOPlatesLib.register_owners(parsed)
+	var was_active: bool = bool(_io_plates_parsed.get("valid", false))
+	var signature: String = IOPlatesLib.signature(parsed)
+	if not bool(parsed.get("valid", false)):
+		_io_plates_parsed = {}
+		_io_plates_signature = ""
+		_clear_io_plate_pairs()
+		if was_active and _node_3D_root != null:
+			_add_root_io_volumes_from_cache()
+		return
+	if signature == _io_plates_signature and not _io_plate_pairs.is_empty():
+		return
+	_clear_io_plate_pairs()
+	_io_plates_parsed = parsed
+	_io_plates_signature = signature
+	_build_io_plate_pairs(parsed)
+
+
+func _build_io_plate_pairs(parsed: Dictionary) -> void:
+	if _node_3D_root == null or _representing_region == null or not _monitor_is_root_scene():
+		return
+	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
+	for spec in parsed["pairs"]:
+		var pair: UI_BrainMonitor_BrainRegion3D = region_script.new()
+		_node_3D_root.add_child(pair)
+		pair.setup_io_pair(_representing_region, spec)
+		_io_plate_pairs.append(pair)
+	_place_unassigned_pair_by_core_plate()
+
+
+## The Unassigned pair follows the core plate: left of it with a gap, set back so it never overlaps.
+## Until the core plate exists the pair keeps its fallback anchor; this runs again when the core
+## plate is (re)fitted.
+func _place_unassigned_pair_by_core_plate() -> void:
+	if _core_cluster_plate == null or not is_instance_valid(_core_cluster_plate) or not _core_cluster_plate.visible:
+		return
+	var mesh := _core_cluster_plate.mesh as BoxMesh
+	if mesh == null:
+		return
+	for pair in _io_plate_pairs:
+		if pair == null or not is_instance_valid(pair) or not pair.has_io_pair_spec():
+			continue
+		if pair.io_pair_spec().get("kind") != IOPlatesLib.KIND_UNASSIGNED:
+			continue
+		var anchor: Vector3i = IOPlatesLib.unassigned_anchor_feagi(_core_cluster_plate.global_position, mesh.size, pair.io_pair_total_width())
+		if anchor != pair.io_pair_spec().get("anchor"):
+			pair.move_io_pair_anchor(anchor)
+
+
+## What this monitor has drawn right now (see SceneSummary.gd). Read-only.
+func scene_summary(include_area_ids: bool) -> Dictionary:
+	var region_frames: Array = _brain_region_visualizations_by_ID.values()
+	var area_ids: Array = []
+	for cortical_id in _cortical_visualizations_by_ID.keys():
+		area_ids.append(String(cortical_id))
+	return SceneSummaryLib.summarize(_io_plate_pairs, region_frames, area_ids, include_area_ids)
+
+
+func get_io_plate_pair_count() -> int:
+	return _io_plate_pairs.size()
+
+
+func _clear_io_plate_pairs() -> void:
+	for pair in _io_plate_pairs:
+		if pair == null or not is_instance_valid(pair):
+			continue
+		if pair.has_method("detach_shared_cortical_visualizations"):
+			pair.detach_shared_cortical_visualizations()
+		pair.queue_free()
+	_io_plate_pairs.clear()
+
+
+## A cache rebuild or reconcile can free or replace the volumes the plate pairs host (the area is
+## drawn again at its own FEAGI coordinates, off its plate). The plan did not change, so the
+## signature check would skip a rebuild. Re-host every pair when any hosted volume is no longer the
+## scene's current one.
+func _rebuild_io_plate_pairs_if_volumes_replaced() -> void:
+	if _io_plate_pairs.is_empty() or not bool(_io_plates_parsed.get("valid", false)):
+		return
+	if _node_3D_root == null or _representing_region == null or not _monitor_is_root_scene():
+		return
+	var cache_areas: Dictionary = {}
+	if FeagiCore != null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.cortical_areas != null:
+		cache_areas = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var stale := false
+	for pair in _io_plate_pairs:
+		if pair == null or not is_instance_valid(pair):
+			stale = true
+			break
+		var spec: Dictionary = pair.io_pair_spec()
+		for id in spec.get("input_ids", []) + spec.get("output_ids", []):
+			var key := StringName(id)
+			if not cache_areas.has(key):
+				continue
+			var scene_viz: Variant = _read_cortical_visualization(key)
+			if scene_viz == null or pair.io_pair_volume(key) != scene_viz:
+				stale = true
+				break
+		if stale:
+			break
+	if not stale:
+		return
+	var parsed: Dictionary = _io_plates_parsed
+	_clear_io_plate_pairs()
+	_build_io_plate_pairs(parsed)
+
+
+func _io_plate_pair_holds_area(area: AbstractCorticalArea) -> bool:
+	for pair in _io_plate_pairs:
+		if pair != null and is_instance_valid(pair) and pair.holds_external_area(area):
+			return true
+	return false
+
+
+## Click on an agent plate: quick menu with Forget agent. Unassigned plates have no menu.
+func _on_io_plate_clicked(pair: UI_BrainMonitor_BrainRegion3D, bm_input_event: UI_BrainMonitor_InputEvent_Click) -> void:
+	if not bm_input_event.button_pressed:
+		return
+	if bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY:
+		return
+	var spec: Dictionary = pair.io_pair_spec()
+	if spec.get("kind") != IOPlatesLib.KIND_AGENT or BV == null or BV.WM == null:
+		return
+	BV.WM.spawn_io_plate_menu(spec, _unlock_io_plates.bind(String(spec["uuid"])), start_io_plate_relocation.bind(pair))
+
+
+func _unlock_io_plates(owner_agent_uuid: String) -> void:
+	if FeagiCore == null or FeagiCore.requests == null:
+		return
+	await FeagiCore.requests.unlock_io_plates(owner_agent_uuid)
+	if is_instance_valid(self) and is_inside_tree():
+		_request_io_plates_refresh()
+
+
+## Hover text for any plate frame: agent/Unassigned pairs use the approved wording.
+func _show_plate_frame_hover(region_frame: Node, plate_kind: String, fallback_name: String) -> void:
+	if _UI_layer_for_BM == null:
+		return
+	if region_frame != null and region_frame.has_method("has_io_pair_spec") and region_frame.has_io_pair_spec():
+		var io_text: String = region_frame.io_pair_hover_text(plate_kind)
+		if io_text != "":
+			_UI_layer_for_BM.show_io_plate_hover(io_text)
+			return
+	_UI_layer_for_BM.show_plate_hover(fallback_name, plate_kind)
 
 
 func _clear_external_io_plates() -> void:
@@ -5797,6 +6234,7 @@ func _perform_coalesced_cache_rebuild() -> void:
 	if visuals_changed:
 		_refresh_existing_region_plates_after_cortical_rebuild()
 	_ensure_external_io_plates()
+	_rebuild_io_plate_pairs_if_volumes_replaced()
 	# Force refresh connections for hovered areas and any Shift-held mapping lines.
 	for cortical_viz in _all_cortical_visualizations():
 		if cortical_viz != null and is_instance_valid(cortical_viz):
@@ -5848,7 +6286,7 @@ func _add_missing_cortical_area_visualizations() -> void:
 		var is_io_self = _is_area_input_output_of_region(area)
 		var is_reserved_core: bool = _should_show_feagi_invariant_core_in_this_monitor(area)
 		var is_root_io_volume: bool = _should_show_root_io_volume(area)
-		var kept_on_external_plates: bool = _external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)
+		var kept_on_external_plates: bool = (_external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)) or _io_plate_pair_holds_area(area)
 		if not subtree_keeps_viz and not is_io_child and not is_io_self and not is_reserved_core and not is_root_io_volume and not kept_on_external_plates:
 			_remove_cortical_area(area)
 

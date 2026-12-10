@@ -171,6 +171,8 @@ func _enter_tree():
 		_web_rescale_timer.timeout.connect(_on_web_rescale_timeout)
 		add_child(_web_rescale_timer)
 		get_viewport().size_changed.connect(_on_web_viewport_size_changed)
+	else:
+		get_viewport().size_changed.connect(_apply_splash_scale)
 	# Select startup scale from monitor DPI + monitor resolution only.
 	_apply_startup_scale_from_display_metrics()
 	# Multi-monitor note: window state restoration can move BV to a different screen
@@ -200,8 +202,9 @@ func _ready():
 	_version_label = $VersionLabel
 	_root_UI_view = $CB_Holder/UIView
 	_selection_system = SelectionSystem.new()
+	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(_selection_system.drop_removed_area)
 	_selection_system.highlighted_objects_changed.connect(_on_selection_highlighted_objects_changed)
-	_loading_status_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/Bottom_Row/StatusLabel
+	_loading_status_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/StatusLabel
 	
 	_version_label.text = Time.get_datetime_string_from_unix_time(BVVersion.brain_visualizer_timestamp)
 	_top_bar.resized.connect(_top_bar_resized)
@@ -2557,6 +2560,7 @@ func show_shutdown_screen() -> void:
 	var loading_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/Label
 	if loading_label:
 		loading_label.text = "Shutting down..."
+		loading_label.visible = true
 	
 	# Show the screen
 	toggle_loading_screen(true)
@@ -2755,65 +2759,84 @@ func _on_web_rescale_timeout() -> void:
 	request_switch_to_theme(target, UIManager.THEME_COLORS.DARK)
 
 
-## Splash sizes are authored for scale 1.25; scale them with the theme. Web only.
+## Splash layout: one centered card (max SPLASH_CARD_MAX_W wide, SPLASH_GUTTER from the panel edges).
+## Font sizes and spacing follow the smaller of the viewport's width and height. On short panels spacing
+## tightens first, then the copyright line is hidden; the warning is always shown.
+const SPLASH_CARD_MAX_W: float = 560.0
+const SPLASH_GUTTER: float = 20.0
+
 func _apply_splash_scale() -> void:
-	if not OS.has_feature("web"):
-		return
 	var splash: Control = get_node_or_null("LoadingScreenOverlayLayer/TempLoadingScreen") as Control
 	if splash == null:
 		return
-	var k: float = _loaded_theme_scale.x / 1.25
-	var vw: float = get_viewport().get_visible_rect().size.x
-	var margin: float = minf(72.0 * k, vw * 0.05)
-	var content_w: float = minf(900.0 * k, vw - 2.0 * margin)
-	var base: String = "LoadingOverlay/"
-	var vb: String = base + "VBoxContainer/"
+	# k = display scale (device px per logical/CSS px); the viewport is in device px.
+	var k: float = _splash_display_scale()
+	var vp: Vector2 = get_viewport().get_visible_rect().size / k
+	var s: float = clampf(minf(vp.x, vp.y) / 700.0, 0.5, 1.2)
+	var gutter: float = SPLASH_GUTTER
+	var card_w: float = maxf(1.0, minf(SPLASH_CARD_MAX_W, vp.x - 2.0 * gutter))
+	var vb: String = "LoadingOverlay/VBoxContainer/"
 	var wm: String = vb + "WarningPanel/WarningMargin/"
+	# path -> [base size, min size, max size] in logical px; text stays readable on short panels
 	var font_sizes: Dictionary = {
-		vb + "TitleLabel": 60, vb + "Label": 40,
-		wm + "WarningVBox/WarningTitle": 34, wm + "WarningVBox/WarningBody": 24,
-		base + "Bottom_Row/StatusLabel": 24,
-		"BottomCenterOverlay/CopyrightLabel": 24,
+		vb + "TitleLabel": [34, 22, 34], vb + "Label": [18, 14, 16], vb + "StatusLabel": [18, 14, 16],
+		wm + "WarningVBox/WarningTitle": [22, 18, 22], wm + "WarningVBox/WarningBody": [16, 14, 16],
+		"BottomCenterOverlay/CopyrightLabel": [14, 12, 14],
 	}
 	for path: String in font_sizes:
 		var label: Label = splash.get_node_or_null(path) as Label
 		if label == null:
 			continue
-		label.add_theme_font_size_override("font_size", maxi(1, roundi(float(font_sizes[path]) * k)))
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for path: String in [vb + "TitleLabel", vb + "Label", vb + "WarningPanel"]:
-		var ctl: Control = splash.get_node_or_null(path) as Control
-		if ctl != null:
-			ctl.size_flags_horizontal = Control.SIZE_FILL
-	var title: Label = splash.get_node_or_null(vb + "TitleLabel") as Label
-	if title != null:
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var status: Label = splash.get_node_or_null(base + "Bottom_Row/StatusLabel") as Label
-	if status != null:
-		status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.add_theme_font_size_override("font_size", roundi(clampf(float(font_sizes[path][0]) * s, float(font_sizes[path][1]), float(font_sizes[path][2])) * k))
+	var card: VBoxContainer = splash.get_node_or_null(vb.trim_suffix("/")) as VBoxContainer
+	if card != null:
+		card.custom_minimum_size.x = card_w * k
+		var short: bool = vp.y < 480.0
+		card.add_theme_constant_override("separation", roundi(18.0 * s * k * (0.5 if short else 1.0)))
 	var margin_box: MarginContainer = splash.get_node_or_null(wm.trim_suffix("/")) as MarginContainer
 	if margin_box != null:
-		margin_box.add_theme_constant_override("margin_left", roundi(margin))
-		margin_box.add_theme_constant_override("margin_right", roundi(margin))
-	var warning_panel: Control = splash.get_node_or_null(vb + "WarningPanel") as Control
-	if warning_panel != null:
-		warning_panel.custom_minimum_size.x = 0.0
-	var body: Control = splash.get_node_or_null(wm + "WarningVBox/WarningBody") as Control
-	if body != null:
-		body.custom_minimum_size.x = maxf(0.0, content_w - 2.0 * margin)
+		var mh: int = roundi(20.0 * s * k)
+		var mv: int = roundi((10.0 if vp.y >= 480.0 else 6.0) * s * k)
+		margin_box.add_theme_constant_override("margin_left", mh)
+		margin_box.add_theme_constant_override("margin_right", mh)
+		margin_box.add_theme_constant_override("margin_top", mv)
+		margin_box.add_theme_constant_override("margin_bottom", mv)
+	var shutdown_label: Label = splash.get_node_or_null(vb + "Label") as Label
+	if shutdown_label != null:
+		shutdown_label.visible = not shutdown_label.text.strip_edges().is_empty()
 	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
 	if copyright != null:
-		var half_w: float = minf(140.0 * k, vw * 0.5 - margin)
-		copyright.offset_left = -half_w
-		copyright.offset_right = half_w
-		copyright.offset_top = -26.0 * k
-		copyright.offset_bottom = -6.0
-		# Narrow screens: the status text can be as wide as the copyright line, so lift the
-		# copyright line above the status row.
-		if vw < 1000.0 and status != null:
-			var lift: float = status.get_combined_minimum_size().y + 6.0
-			copyright.offset_bottom = -lift - 6.0
-			copyright.offset_top = copyright.offset_bottom - 20.0 * k
+		var h: float = copyright.get_combined_minimum_size().y
+		copyright.offset_bottom = -gutter * 0.6 * k
+		copyright.offset_top = copyright.offset_bottom - h
+	_update_splash_copyright_visibility.call_deferred()
+
+
+## Display scale: device px per logical (CSS) px. Web reads window.devicePixelRatio; native uses the engine screen scale.
+func _splash_display_scale() -> float:
+	var d: float = 1.0
+	if OS.has_feature("web"):
+		var v: Variant = JavaScriptBridge.eval("window.devicePixelRatio")
+		if v != null and float(v) > 0.0:
+			d = float(v)
+	else:
+		d = DisplayServer.screen_get_scale(get_window().current_screen)
+	return maxf(d, 0.25)
+
+
+## Hides the copyright line when the card plus that line do not fit the panel height.
+func _update_splash_copyright_visibility() -> void:
+	await get_tree().process_frame
+	var splash: Control = get_node_or_null("LoadingScreenOverlayLayer/TempLoadingScreen") as Control
+	if splash == null:
+		return
+	var card: Control = splash.get_node_or_null("LoadingOverlay/VBoxContainer") as Control
+	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
+	if card == null or copyright == null:
+		return
+	var k: float = _splash_display_scale()
+	var strip: float = copyright.get_combined_minimum_size().y + SPLASH_GUTTER * k
+	copyright.visible = card.get_combined_minimum_size().y + 2.0 * strip <= splash.size.y
 
 
 ## Load a theme file without switching the active UI theme.

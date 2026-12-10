@@ -2,6 +2,7 @@ extends BaseDraggableWindow
 class_name QuickCorticalMenu
 
 const WINDOW_NAME: StringName = "quick_menu"
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const _ICON_TOOLTIP_TRIGGER_SCRIPT: Script = preload("res://BrainVisualizer/UI/GenericElements/CustomTooltip/CustomTooltipTrigger.gd")
 ## Native tooltips draw under FloatingWindowsLayer. This manager draws above it.
 const _TOP_BAR_TOOLTIP_MANAGER_PATH: NodePath = ^"/root/BrainVisualizer/UIManager/TopBar/CustomTooltipManager"
@@ -15,6 +16,8 @@ var _btn_relocate_2d: TextureButton
 var _btn_arrange: ArrangeDropDown
 var _btn_reset_weights: TextureButton
 var _arrange_in_progress: bool = false
+## Set only for an agent IO plate menu: runs the plate relocate session instead of a selection move.
+var _on_move_io_plate: Callable = Callable()
 var _close_requested_during_arrange: bool = false
 var _close_requested_clear_selection: bool = true
 
@@ -28,6 +31,58 @@ func _ready() -> void:
 	_apply_toolbar_icon_size()
 	if BV.UI != null and not BV.UI.theme_changed.is_connected(_apply_toolbar_icon_size):
 		BV.UI.theme_changed.connect(_apply_toolbar_icon_size)
+
+
+## Menu for a root-scene agent IO plate: one Forget agent button. [param on_unlock] runs after the user confirms.
+func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable()) -> void:
+	_mode = GenomeObject.ARRAY_MAKEUP.UNKNOWN
+	_selection = []
+	_selection_context = SelectionSystem.SOURCE_CONTEXT.UNKNOWN
+	var grid: Control = _window_internals.get_node_or_null("ToolbarGrid") as Control
+	if grid != null:
+		for child in grid.get_children():
+			if child is CanvasItem:
+				(child as CanvasItem).visible = false
+	_setup_base_window(WINDOW_NAME)
+	_titlebar.title = String(spec.get("title", ""))
+	show_io_plate_move_button(spec, on_move)
+	focus_exited.connect(_on_focus_lost)
+	var unlock_button: Button = Button.new()
+	unlock_button.name = "UnlockIOPlates"
+	unlock_button.text = IOPlatesLib.FORGET_MENU_TEXT
+	unlock_button.tooltip_text = IOPlatesLib.FORGET_TOOLTIP
+	unlock_button.custom_minimum_size = Vector2(88, 32)
+	unlock_button.pressed.connect(_on_unlock_io_plate_pressed.bind(spec, on_unlock))
+	if grid != null:
+		grid.add_child(unlock_button)
+	else:
+		_window_internals.add_child(unlock_button)
+	_reposition_near_mouse_after_layout()
+
+
+## Shows the circuit Move3D button for an agent plate (hidden otherwise) with the plate wording.
+func show_io_plate_move_button(spec: Dictionary, on_move: Callable) -> void:
+	var move_button: TextureButton = get_node_or_null("WindowPanel/WindowMargin/WindowInternals/ToolbarGrid/Move3D") as TextureButton
+	if move_button == null:
+		return
+	var available: bool = IOPlatesLib.move_available(spec)
+	_on_move_io_plate = on_move if available else Callable()
+	move_button.visible = available
+	move_button.disabled = false
+	move_button.tooltip_text = IOPlatesLib.MOVE_TOOLTIP
+
+
+func _on_unlock_io_plate_pressed(spec: Dictionary, on_unlock: Callable) -> void:
+	close_window(false)
+	var label: String = String(spec.get("label", ""))
+	var popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		IOPlatesLib.confirm_title(label),
+		IOPlatesLib.confirm_text(label, IOPlatesLib.area_count(spec)),
+		on_unlock,
+		IOPlatesLib.FORGET_CONFIRM_TEXT,
+		IOPlatesLib.CANCEL_BUTTON_TEXT
+	)
+	BV.WM.spawn_popup(popup)
 
 
 func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT = SelectionSystem.SOURCE_CONTEXT.UNKNOWN) -> void:
@@ -119,6 +174,10 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				delete_button.disabled = true
 				var del_reason: String = area.user_delete_blocked_reason()
 				delete_button.tooltip_text = del_reason if not del_reason.is_empty() else "This cortical area cannot be deleted."
+			var io_plate_owner: String = IOPlatesLib.owner_label_for_area(String(area.cortical_ID))
+			if not io_plate_owner.is_empty():
+				delete_button.disabled = true
+				delete_button.tooltip_text = IOPlatesLib.delete_blocked_tooltip(io_plate_owner)
 			if !area.user_can_clone_this_cortical_area:
 				clone_button.disabled = true
 				clone_button.tooltip_text = "This Cortical Area Cannot Be Cloned"
@@ -265,6 +324,10 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 						if not multi_reason.is_empty():
 							break
 				delete_button.tooltip_text = multi_reason if not multi_reason.is_empty() else "One or more of the selected areas cannot be deleted."
+			var multi_lock: String = multi_delete_lock_tooltip(areas)
+			if not multi_lock.is_empty():
+				delete_button.disabled = true
+				delete_button.tooltip_text = multi_lock
 			_sync_arrange_button(areas)
 			_refresh_multi_cortical_controls()
 				
@@ -327,6 +390,10 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 						if not mix_reason.is_empty():
 							break
 				delete_button.tooltip_text = mix_reason if not mix_reason.is_empty() else "One or more of the selected objects cannot be deleted."
+			var mix_lock: String = multi_delete_lock_tooltip(filtered_areas)
+			if not mix_lock.is_empty():
+				delete_button.disabled = true
+				delete_button.tooltip_text = mix_lock
 			
 	_sync_reset_weights_button(reset_button)
 	# Position after mode-specific visibility/layout changes so vertical distance is consistent.
@@ -515,6 +582,15 @@ func _reset_target_areas() -> Array[AbstractCorticalArea]:
 		return []
 	return classifier.get_memory_areas()
 
+## Approved delete-lock tooltip for the first selected area on an agent plate, or "" when none is locked.
+static func multi_delete_lock_tooltip(areas: Array) -> String:
+	for a in areas:
+		var owner_label: String = IOPlatesLib.owner_label_for_area(String(a.cortical_ID))
+		if not owner_label.is_empty():
+			return IOPlatesLib.delete_blocked_tooltip(owner_label)
+	return ""
+
+
 func region_blocks_interior(selection: Array[GenomeObject]) -> bool:
 	if selection.is_empty():
 		return false
@@ -575,6 +651,11 @@ func _find_brain_monitor_up_from(region: BrainRegion) -> UI_BrainMonitor_3DScene
 	return null
 
 func _button_move_3d() -> void:
+	if _on_move_io_plate.is_valid():
+		var on_move: Callable = _on_move_io_plate
+		close_window(false)
+		on_move.call()
+		return
 	if _selection.size() == 0:
 		BV.NOTIF.add_notification("Please select something!")
 		close_window()
@@ -1039,6 +1120,10 @@ func _refresh_multi_cortical_controls() -> void:
 				if not rfr_reason.is_empty():
 					break
 		delete_button.tooltip_text = rfr_reason if not rfr_reason.is_empty() else "One or more of the selected areas cannot be deleted."
+	var rfr_lock: String = multi_delete_lock_tooltip(areas)
+	if not rfr_lock.is_empty():
+		delete_button.disabled = true
+		delete_button.tooltip_text = rfr_lock
 	_apply_icon_tooltips()
 	_fit_toolbar()
 

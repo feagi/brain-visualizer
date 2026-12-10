@@ -503,6 +503,13 @@ func spawn_quick_cortical_menu(selected_objects: Array[GenomeObject], context: S
 	var quick_cortical_menu: QuickCorticalMenu = _default_spawn_window(_PREFAB_QUICK_MENU, QuickCorticalMenu.WINDOW_NAME, false) as QuickCorticalMenu
 	quick_cortical_menu.setup(selected_objects, context)
 
+## Quick menu for a root-scene agent IO plate (Forget agent). See [method QuickCorticalMenu.setup_io_plate].
+func spawn_io_plate_menu(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable()) -> void:
+	if QuickCorticalMenu.WINDOW_NAME in loaded_windows:
+		force_close_window(QuickCorticalMenu.WINDOW_NAME)
+	var menu: QuickCorticalMenu = _default_spawn_window(_PREFAB_QUICK_MENU, QuickCorticalMenu.WINDOW_NAME, false) as QuickCorticalMenu
+	menu.setup_io_plate(spec, on_unlock, on_move)
+
 func spawn_view_previews() -> void:
 	var view_previews: WindowViewPreviews = _default_spawn_window(_PREFAB_VIEW_PREVIEWS, WindowViewPreviews.WINDOW_NAME) as WindowViewPreviews
 	view_previews.setup()

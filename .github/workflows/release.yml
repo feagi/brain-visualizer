@@ -14,6 +14,9 @@ env:
   CARGO_TERM_COLOR: always
   GODOT_VERSION: 4.7.2
   BV_MAJOR_VERSION: "2"
+  # Web export pins (scripts/export_web.sh)
+  WEB_RUST_TOOLCHAIN: nightly-2026-11-29
+  WEB_EMSDK_VERSION: 4.0.11
 
 jobs:
   validate-version:
@@ -727,6 +730,147 @@ jobs:
           path: exports/${{ matrix.package_name }}
           retention-days: 1
 
+  build-bv-web:
+    name: Build BrainVisualizer Web (wasm export)
+    needs: validate-version
+    runs-on: ubuntu-latest
+    env:
+      GODOT: /usr/local/bin/godot
+      GODOT_BIN: /usr/local/bin/godot
+      EMSDK: ${{ github.workspace }}/emsdk
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-version.outputs.tag_name }}
+          fetch-depth: 0
+          fetch-tags: true
+          submodules: recursive
+
+      - name: Verify checkout
+        shell: bash
+        run: |
+          EXPECTED_TAG="${{ needs.validate-version.outputs.tag_name }}"
+          CURRENT_COMMIT=$(git rev-parse HEAD)
+          EXPECTED_COMMIT=$(git rev-parse "$EXPECTED_TAG" 2>/dev/null || echo "")
+          if [ -z "$EXPECTED_COMMIT" ] || [ "$CURRENT_COMMIT" != "$EXPECTED_COMMIT" ]; then
+            echo "ERROR: checkout is not tag $EXPECTED_TAG (HEAD $CURRENT_COMMIT, tag $EXPECTED_COMMIT)"
+            exit 1
+          fi
+          echo "Verified: tag $EXPECTED_TAG at $CURRENT_COMMIT"
+
+      - name: Update BVVersion timestamp
+        shell: bash
+        run: |
+          # Update timestamp in BVVersion.gd before building
+          TIMESTAMP=$(date +%s)
+          
+          # Update the correct BVVersion file (BrainVisualizer/BVVersion.gd)
+          if [ -f "godot_source/BrainVisualizer/BVVersion.gd" ]; then
+            # Inline update: no external file required (tags may not include scripts/).
+            # Regex must allow same-line comment after int: — see BVVersion.gd
+            python3 -c "import pathlib,re,sys; ts=sys.argv[1]; p=pathlib.Path('godot_source/BrainVisualizer/BVVersion.gd'); t=p.read_text(encoding='utf-8'); pat=r'(static var brain_visualizer_timestamp:\\s*int:\\s*(?:#[^\\n]*)?\\s*\\n\\s*get:\\s*return\\s*)\\d+'; nt,c=re.subn(pat, lambda m: m.group(1)+ts, t, count=1); sys.exit(1) if c!=1 else None; p.write_text(nt, encoding='utf-8')" "$TIMESTAMP"
+            echo "✅ Updated BVVersion.brain_visualizer_timestamp to: $TIMESTAMP"
+            echo "File contents:"
+            cat godot_source/BrainVisualizer/BVVersion.gd
+          else
+            echo "❌ ERROR: BVVersion.gd not found!"
+            exit 1
+          fi
+          
+          # Verify the update worked
+          if grep -q "get: return $TIMESTAMP" godot_source/BrainVisualizer/BVVersion.gd; then
+            echo "✅ Timestamp update verified"
+          else
+            echo "❌ ERROR: Timestamp update failed!"
+            exit 1
+          fi
+          
+          # Ensure manual_version getter stayed valid and quoted (guard against accidental script corruption).
+          if grep -Eq 'manual_version:\s*String:\s*$' godot_source/BrainVisualizer/BVVersion.gd && \
+             grep -Eq 'get:\s*return\s*"[0-9]+\.[0-9]+\.[0-9]+"' godot_source/BrainVisualizer/BVVersion.gd; then
+            echo "✅ manual_version format verified"
+          else
+            echo "❌ ERROR: manual_version getter format is invalid"
+            cat godot_source/BrainVisualizer/BVVersion.gd
+            exit 1
+          fi
+
+      - name: Install Rust toolchains (host libs + pinned nightly for wasm)
+        uses: nick-fields/retry@v3
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            TOOLCHAIN=$(grep 'channel' rust_extensions/rust-toolchain.toml | head -1 | sed 's/.*= *"\(.*\)"/\1/')
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "$TOOLCHAIN" --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install "$WEB_RUST_TOOLCHAIN" --profile minimal \
+              --target wasm32-unknown-emscripten --component rust-src
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: Cache Rust registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-web-rust-registry-${{ hashFiles('rust_extensions/**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-web-rust-registry-
+
+      - name: Install Godot and web export templates
+        shell: bash
+        run: |
+          GODOT_TAG="${GODOT_VERSION}-stable"
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -q "Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          chmod +x "Godot_v${GODOT_TAG}_linux.x86_64"
+          sudo mv "Godot_v${GODOT_TAG}_linux.x86_64" /usr/local/bin/godot
+
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q "Godot_v${GODOT_TAG}_export_templates.tpz"
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+      - name: Install emsdk
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK"
+          "$EMSDK/emsdk" install "$WEB_EMSDK_VERSION"
+          "$EMSDK/emsdk" activate "$WEB_EMSDK_VERSION"
+
+      - name: Build host GDExtension libraries (Godot editor loads them during export)
+        shell: bash
+        run: |
+          cd rust_extensions
+          python3 build.py --release --no-clean
+
+      - name: Export web Brain Visualizer
+        shell: bash
+        run: |
+          # Never --skip-rust: the tracked .wasm files would ship stale.
+          export BV_WEB_RUST_TOOLCHAIN="$WEB_RUST_TOOLCHAIN"
+          scripts/export_web.sh --no-studio-copy --out "$RUNNER_TEMP/brain-visualizer-web"
+
+      - name: Package web export
+        shell: bash
+        run: |
+          OUT="$RUNNER_TEMP/brain-visualizer-web"
+          echo "${{ needs.validate-version.outputs.tag_name }}" > "$OUT/VERSION"
+          mkdir -p exports
+          (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/exports/brain-visualizer-web.zip" .)
+          ls -lh exports/
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bv-web
+          path: exports/brain-visualizer-web.zip
+          retention-days: 1
+
   build-rust-binaries:
     name: Build Rust Binaries (${{ matrix.platform }})
     needs: [validate-version, build-bv-remote]
@@ -943,7 +1087,7 @@ jobs:
 
   upload-to-release:
     name: Upload Assets to Release
-    needs: [validate-version, build-bv-remote, package-rust-binaries]
+    needs: [validate-version, build-bv-remote, build-bv-web, package-rust-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -994,7 +1138,12 @@ jobs:
           
           # Verify upload succeeded
           echo "Verifying uploaded assets..."
-          gh release view "$TAG_NAME" --json assets --jq '.assets[].name' || exit 1
+          ASSETS=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name') || exit 1
+          echo "$ASSETS"
+          if ! echo "$ASSETS" | grep -qx "brain-visualizer-web.zip"; then
+            echo "❌ ERROR: brain-visualizer-web.zip missing from release $TAG_NAME"
+            exit 1
+          fi
 
   build-pypi-packages:
     name: Build PyPI Package (${{ matrix.platform }})

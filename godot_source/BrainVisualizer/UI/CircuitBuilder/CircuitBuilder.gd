@@ -295,7 +295,7 @@ func _CACHE_remove_cortical_area(area: AbstractCorticalArea) -> void:
 	if !(area.cortical_ID in cortical_nodes.keys()):
 		push_error("UI CB: Unable to find cortical area %s to remove node of!" % area.cortical_ID)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
+	_classifier_twin_visual_ids.erase(area.cortical_ID)
 	var node: CBNodeCorticalArea = _cortical_nodes[area.cortical_ID]
 	_cortical_nodes.erase(area.cortical_ID)
 	if node != null and is_instance_valid(node) and not node.is_queued_for_deletion():
@@ -322,7 +322,6 @@ func _CACHE_remove_classifier(classifier: GenomeClassifier) -> void:
 	if !(classifier.classifier_id in _classifier_nodes.keys()):
 		push_error("UI CB: Unable to find classifier %s to remove node of!" % classifier.classifier_id)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
 	for twin_id in classifier.class_output_ids():
 		_classifier_twin_visual_ids.erase(twin_id)
 	_classifier_twin_visual_ids.erase(classifier.error_area_id)
@@ -546,9 +545,16 @@ func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
 #region User Interactions
 signal user_request_viewing_subregion(region: BrainRegion)
 
+const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
+var _nav: GraphEditNavScript = GraphEditNavScript.new()
+
 func _gui_input(event):
 	if _multi_relocate_active:
 		_handle_multi_relocate_input(event)
+		return
+	# Left-drag pans, wheel / two-finger drag zoom, Shift+left-drag is the selection box.
+	if _nav.handle_input(self, event):
+		accept_event()
 		return
 	if !(event is InputEventMouseButton):
 		return

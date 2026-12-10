@@ -26,7 +26,7 @@ background_mode = 2
 sky = SubResource("Sky_btdg3")
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_rogx1"]
-bg_color = Color(0.117647, 0.14902, 0.203922, 0.780392)
+bg_color = Color(0.117647, 0.14902, 0.203922, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_warning_panel"]
 content_margin_left = 18.0
@@ -113,38 +113,47 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_rogx1")
 
 [node name="LoadingOverlay" type="BoxContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen"]
 layout_mode = 2
-alignment = 2
 vertical = true
 
 [node name="VBoxContainer" type="VBoxContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay"]
+custom_minimum_size = Vector2(560, 0)
 layout_mode = 2
+size_flags_horizontal = 4
 size_flags_vertical = 3
 theme_override_constants/separation = 18
 alignment = 1
 
 [node name="TitleLabel" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer"]
 layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 60
+theme_override_font_sizes/font_size = 34
 text = "FEAGI BRAIN VISUALIZER"
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="Label" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer"]
 layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 40
+theme_override_font_sizes/font_size = 22
 text = " "
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="StatusLabel" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Initializing..."
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="WarningPanel" type="PanelContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer"]
 layout_mode = 2
-size_flags_horizontal = 4
 theme_override_styles/panel = SubResource("StyleBoxFlat_warning_panel")
 
 [node name="WarningMargin" type="MarginContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/WarningPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 72
-theme_override_constants/margin_top = 8
-theme_override_constants/margin_right = 72
-theme_override_constants/margin_bottom = 8
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 10
 
 [node name="WarningVBox" type="VBoxContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/WarningPanel/WarningMargin"]
 layout_mode = 2
@@ -152,32 +161,19 @@ alignment = 1
 
 [node name="WarningTitle" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/WarningPanel/WarningMargin/WarningVBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 34
+theme_override_font_sizes/font_size = 22
 text = "Warning: Flashing Lights"
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="WarningBody" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/WarningPanel/WarningMargin/WarningVBox"]
-custom_minimum_size = Vector2(900, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 16
 text = "This application may contain flashing lights and patterns.
 
 Flashing lights can trigger seizures for people with photosensitive epilepsy.
 If you feel unwell, stop using the application immediately."
-horizontal_alignment = 1
 autowrap_mode = 3
-
-[node name="Bottom_Row" type="BoxContainer" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay"]
-layout_mode = 2
-
-[node name="Control" type="Control" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/Bottom_Row"]
-custom_minimum_size = Vector2(8, 0)
-layout_mode = 2
-
-[node name="StatusLabel" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/Bottom_Row"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "Initializing..."
 
 [node name="BottomCenterOverlay" type="Control" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen"]
 z_index = 101
@@ -186,17 +182,13 @@ mouse_filter = 2
 
 [node name="CopyrightLabel" type="Label" parent="UIManager/LoadingScreenOverlayLayer/TempLoadingScreen/BottomCenterOverlay"]
 layout_mode = 0
-anchor_left = 0.5
 anchor_top = 1.0
-anchor_right = 0.5
+anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -140.0
-offset_top = -26.0
-offset_right = 140.0
-offset_bottom = -6.0
-grow_horizontal = 0
+offset_top = -34.0
+offset_bottom = -12.0
 grow_vertical = 0
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 14
 text = "© 2026 Neuraville Inc."
 horizontal_alignment = 1
 
