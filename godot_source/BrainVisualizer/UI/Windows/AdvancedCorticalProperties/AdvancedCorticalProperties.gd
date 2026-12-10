@@ -17,6 +17,7 @@ const INITIAL_WINDOW_LEFT_X: int = 0
 const INITIAL_WINDOW_BOTTOM_MARGIN: int = 0
 const INITIAL_WINDOW_EXTRA_BOTTOM_CLEARANCE_PX: int = 8
 const MIN_SCROLLABLE_HEIGHT: int = 180
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const CountFieldLayout = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalCountFieldLayout.gd")
 const ModulationsSection = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalModulationsSection.gd")
 const MIN_COUNT_FIELD_WIDTH_PX: float = CountFieldLayout.MIN_COUNT_FIELD_WIDTH_PX
@@ -1647,6 +1648,29 @@ func _init_ipu_opu_decoded_info() -> void:
 	
 	# Create all label rows (avoid duplicating coding info shown in Neuron Coding)
 
+## Shows "Robot's own index: N" under the Unit Index row, only when FEAGI assigned this area a
+## different unit index than the robot declared.
+func _refresh_robot_own_index_line(is_all_io: bool) -> void:
+	if _line_unit_id == null or _line_unit_id.get_parent() == null:
+		return
+	var unit_row: Node = _line_unit_id.get_parent()
+	var label: Label = unit_row.get_parent().get_node_or_null("RobotOwnIndex") as Label
+	var local_index: int = -1
+	if is_all_io and len(_cortical_area_refs) == 1:
+		local_index = IOPlatesLib.local_index_for_area(String(_cortical_area_refs[0].cortical_ID))
+	if local_index < 0:
+		if label != null:
+			label.visible = false
+		return
+	if label == null:
+		label = Label.new()
+		label.name = "RobotOwnIndex"
+		unit_row.get_parent().add_child(label)
+		unit_row.get_parent().move_child(label, unit_row.get_index() + 1)
+	label.text = IOPlatesLib.local_index_text(local_index)
+	label.visible = true
+
+
 func _refresh_from_cache_summary() -> void:
 	if len(_cortical_area_refs) == 1:
 		_detect_and_setup_isvi_segment()
@@ -1675,6 +1699,7 @@ func _refresh_from_cache_summary() -> void:
 		var subunit_row = _line_subunit_id.get_parent()
 		if subunit_row != null:
 			subunit_row.visible = is_all_io
+	_refresh_robot_own_index_line(is_all_io)
 	
 	# Debug: Check cortical_subtype value after refresh
 	if len(_cortical_area_refs) == 1:

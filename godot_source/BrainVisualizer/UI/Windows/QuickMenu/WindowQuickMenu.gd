@@ -16,6 +16,8 @@ var _btn_relocate_2d: TextureButton
 var _btn_arrange: ArrangeDropDown
 var _btn_reset_weights: TextureButton
 var _arrange_in_progress: bool = false
+## Set only for an agent IO plate menu: runs the plate relocate session instead of a selection move.
+var _on_move_io_plate: Callable = Callable()
 var _close_requested_during_arrange: bool = false
 var _close_requested_clear_selection: bool = true
 
@@ -31,8 +33,8 @@ func _ready() -> void:
 		BV.UI.theme_changed.connect(_apply_toolbar_icon_size)
 
 
-## Menu for a root-scene agent IO plate: one Unlock button. [param on_unlock] runs after the user confirms.
-func setup_io_plate(spec: Dictionary, on_unlock: Callable) -> void:
+## Menu for a root-scene agent IO plate: one Forget agent button. [param on_unlock] runs after the user confirms.
+func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable()) -> void:
 	_mode = GenomeObject.ARRAY_MAKEUP.UNKNOWN
 	_selection = []
 	_selection_context = SelectionSystem.SOURCE_CONTEXT.UNKNOWN
@@ -43,11 +45,12 @@ func setup_io_plate(spec: Dictionary, on_unlock: Callable) -> void:
 				(child as CanvasItem).visible = false
 	_setup_base_window(WINDOW_NAME)
 	_titlebar.title = String(spec.get("title", ""))
+	show_io_plate_move_button(spec, on_move)
 	focus_exited.connect(_on_focus_lost)
 	var unlock_button: Button = Button.new()
 	unlock_button.name = "UnlockIOPlates"
-	unlock_button.text = IOPlatesLib.UNLOCK_BUTTON_TEXT
-	unlock_button.tooltip_text = IOPlatesLib.UNLOCK_TOOLTIP
+	unlock_button.text = IOPlatesLib.FORGET_MENU_TEXT
+	unlock_button.tooltip_text = IOPlatesLib.FORGET_TOOLTIP
 	unlock_button.custom_minimum_size = Vector2(88, 32)
 	unlock_button.pressed.connect(_on_unlock_io_plate_pressed.bind(spec, on_unlock))
 	if grid != null:
@@ -57,6 +60,18 @@ func setup_io_plate(spec: Dictionary, on_unlock: Callable) -> void:
 	_reposition_near_mouse_after_layout()
 
 
+## Shows the circuit Move3D button for an agent plate (hidden otherwise) with the plate wording.
+func show_io_plate_move_button(spec: Dictionary, on_move: Callable) -> void:
+	var move_button: TextureButton = get_node_or_null("WindowPanel/WindowMargin/WindowInternals/ToolbarGrid/Move3D") as TextureButton
+	if move_button == null:
+		return
+	var available: bool = IOPlatesLib.move_available(spec)
+	_on_move_io_plate = on_move if available else Callable()
+	move_button.visible = available
+	move_button.disabled = false
+	move_button.tooltip_text = IOPlatesLib.MOVE_TOOLTIP
+
+
 func _on_unlock_io_plate_pressed(spec: Dictionary, on_unlock: Callable) -> void:
 	close_window(false)
 	var label: String = String(spec.get("label", ""))
@@ -64,7 +79,7 @@ func _on_unlock_io_plate_pressed(spec: Dictionary, on_unlock: Callable) -> void:
 		IOPlatesLib.confirm_title(label),
 		IOPlatesLib.confirm_text(label, IOPlatesLib.area_count(spec)),
 		on_unlock,
-		IOPlatesLib.UNLOCK_BUTTON_TEXT,
+		IOPlatesLib.FORGET_CONFIRM_TEXT,
 		IOPlatesLib.CANCEL_BUTTON_TEXT
 	)
 	BV.WM.spawn_popup(popup)
@@ -636,6 +651,11 @@ func _find_brain_monitor_up_from(region: BrainRegion) -> UI_BrainMonitor_3DScene
 	return null
 
 func _button_move_3d() -> void:
+	if _on_move_io_plate.is_valid():
+		var on_move: Callable = _on_move_io_plate
+		close_window(false)
+		on_move.call()
+		return
 	if _selection.size() == 0:
 		BV.NOTIF.add_notification("Please select something!")
 		close_window()

@@ -2665,6 +2665,19 @@ func unlock_io_plates(owner_agent_uuid: String) -> FeagiRequestOutput:
 		push_error("FEAGI Requests: Unable to unlock IO plates for %s" % owner_agent_uuid)
 	return FEAGI_response_data
 
+## PUT /v1/connectome/io_plates/move: relocates one agent's IO plates (its areas move with them).
+func move_io_plates(owner_agent_uuid: String, anchor: Vector3i) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var payload: Dictionary = {"owner_agent_uuid": owner_agent_uuid, "anchor": FEAGIUtils.vector3i_to_array(anchor)}
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_connectome_ioPlates_move, payload)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		push_error("FEAGI Requests: Unable to move IO plates for %s" % owner_agent_uuid)
+	return FEAGI_response_data
+
 ## Reads which memory areas and which area-to-area mappings have learning turned off on the running brain,
 ## and refreshes the local cache. A failed read is logged and leaves the cache as it was.
 func refresh_learning_frozen() -> FeagiRequestOutput:

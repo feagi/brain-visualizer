@@ -47,6 +47,7 @@ var GET_neuroplasticity_plasticityQueueDepth: StringName = "/v1/neuroplasticity/
 var GET_connectome_learningFrozen: StringName = "/v1/connectome/learning_frozen"
 var GET_connectome_ioPlates: StringName = "/v1/connectome/io_plates"
 var POST_connectome_ioPlates_unlock: StringName = "/v1/connectome/io_plates/unlock"
+var PUT_connectome_ioPlates_move: StringName = "/v1/connectome/io_plates/move"
 var GET_agent_list: StringName = "/v1/agent/list"
 var GET_agent_properties: StringName = "/v1/agent/properties"
 var GET_agent_capabilities_all: StringName = "/v1/agent/capabilities/all"

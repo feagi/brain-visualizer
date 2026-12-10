@@ -11,6 +11,9 @@ extends Node
 ## - {"type": "team_brain_state", "team": bool, "branch": {"mode": ...}}
 ## - {"type": "team_main_branch_event", "event": {...}}
 ## - {"type": "team_members", "members": [{"agent_id": "NU-…", "display_name": "…"}]}
+## - {"type": "scene_summary_request", "id": "...", "include_area_ids": bool}: the desktop asks what is
+##   drawn. BV answers with one {"type": "scene_summary", "id": ...} frame built from the drawn plate
+##   nodes (SceneSummary.gd). That is the only frame BV sends; it never changes state.
 
 signal team_brain_state_changed(state: Dictionary)
 signal team_main_branch_event(event: Dictionary)
@@ -30,6 +33,8 @@ var unseen_change_count: int = 0
 var history_window_open: bool = false
 ## Last FEAGI ledger sequence already copied into [member change_history].
 var ledger_cursor: int = 0
+
+const SceneSummaryLib = preload("res://addons/UI_BrainMonitor/SceneSummary.gd")
 
 const URL_ENV: String = "FEAGI_DESKTOP_EVENTS_WS_URL"
 const RECONNECT_ENV: String = "FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS"
@@ -103,6 +108,21 @@ func handle_message(text: String) -> void:
 				team_main_branch_event.emit(event)
 		"team_members":
 			_set_member_names(message.get("members", []))
+		"scene_summary_request":
+			_answer_scene_request(message)
+
+
+## Reply to a read-only scene request with what the brain monitors have drawn.
+func _answer_scene_request(request: Dictionary) -> void:
+	var reply: Dictionary = SceneSummaryLib.build_reply(request, _find_monitors())
+	if _socket != null and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_socket.send_text(JSON.stringify(reply))
+
+
+func _find_monitors() -> Array:
+	if BV == null or BV.UI == null:
+		return []
+	return BV.UI._find_all_brain_monitors_in_scene_tree()
 
 
 ## Append ledger rows newer than [member ledger_cursor]. Returns the number added.

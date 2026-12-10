@@ -235,6 +235,11 @@ func generate_io_coordinates_for_brain_region(brain_region: BrainRegion) -> Dict
 	var output_start_y = AREA_ABOVE_PLATE_GAP
 	var output_start_z = PLATE_FRONT_BACK_MARGIN  # Start just behind the front edge
 	
+	if not _io_pair_spec.is_empty():
+		_append_io_block_positions(result.inputs, input_areas, region_origin, 0.0)
+		_append_io_block_positions(result.outputs, output_areas, region_origin, output_plate_x)
+		return result
+	
 	var current_input_x = input_start_x  # Start at plate front-left + margin
 	for i in input_areas.size():
 		var area = input_areas[i]
@@ -295,6 +300,23 @@ func generate_io_coordinates_for_brain_region(brain_region: BrainRegion) -> Dict
 	
 	
 	return result
+
+## IO plate pairs: fills [param out] with center coordinates from the cortical-group block layout.
+## [param plate_x] is the plate's left edge relative to the pair anchor.
+func _append_io_block_positions(out: Array, areas: Array, region_origin: Vector3, plate_x: float) -> void:
+	var block: Dictionary = _io_block_layout(areas)
+	for area in areas:
+		var corner: Variant = block["corners"].get(String(area.cortical_ID))
+		if corner == null:
+			continue
+		var size: Vector3 = _plate_area_drawn_size(area)
+		out.append({
+			"area_id": area.cortical_ID,
+			"area_type": area.type_as_string,
+			"original_coordinates": area.coordinates_3D,
+			"new_coordinates": region_origin + Vector3(plate_x, 0.0, 0.0) + (corner as Vector3) + size / 2.0,
+		})
+
 
 ## Force refresh of all existing brain regions to apply new positioning logic
 static func refresh_all_brain_regions_positioning() -> void:
@@ -415,12 +437,65 @@ func setup_io_pair(host_region: BrainRegion, spec: Dictionary) -> void:
 	call_deferred("_post_initial_build_sync")
 
 
+## Live relocation of an IO plate pair: plate and its areas are laid out from the spec anchor,
+## so setting the anchor moves them together.
+func move_io_pair_anchor(new_anchor: Vector3i) -> void:
+	if _io_pair_spec.is_empty():
+		return
+	_io_pair_spec["anchor"] = new_anchor
+	_update_position(new_anchor)
+
+
+## Total width of this pair's input plate, gap and output plate (placeholder width for an empty side).
+func io_pair_total_width() -> float:
+	var input_areas: Array[AbstractCorticalArea] = _get_input_cortical_areas()
+	var output_areas: Array[AbstractCorticalArea] = _get_output_cortical_areas()
+	var in_w: float = _calculate_plate_size_for_areas(input_areas, "INPUT").x
+	var out_w: float = _calculate_plate_size_for_areas(output_areas, "OUTPUT").x
+	return in_w + PLATE_GAP + out_w
+
+
 func has_io_pair_spec() -> bool:
 	return not _io_pair_spec.is_empty()
 
 
 func io_pair_spec() -> Dictionary:
 	return _io_pair_spec
+
+
+## Spec area ids of this plate pair that have a drawn volume right now, by side.
+func io_pair_drawn_ids() -> Dictionary:
+	var drawn: Dictionary = {"input": [], "output": []}
+	if _io_pair_spec.is_empty():
+		return drawn
+	for id in _io_pair_spec.get("input_ids", []):
+		if _cortical_area_visualizations.has(StringName(id)):
+			drawn["input"].append(String(id))
+	for id in _io_pair_spec.get("output_ids", []):
+		if _cortical_area_visualizations.has(StringName(id)):
+			drawn["output"].append(String(id))
+	return drawn
+
+
+## The volume this pair currently hosts for [param cortical_id], or null.
+func io_pair_volume(cortical_id: StringName) -> Variant:
+	var viz: Variant = _cortical_area_visualizations.get(cortical_id)
+	if viz != null and is_instance_valid(viz):
+		return viz
+	return null
+
+
+## Region id, title and the ids of the areas drawn in this frame (for the scene summary).
+func region_summary() -> Dictionary:
+	var ids: Array = []
+	for id in _cortical_area_visualizations.keys():
+		ids.append(String(id))
+	var region_id: String = ""
+	var title: String = ""
+	if _representing_region != null:
+		region_id = String(_representing_region.region_ID)
+		title = String(_representing_region.friendly_name)
+	return {"region_id": region_id, "title": title, "area_ids": ids}
 
 
 ## Hover text for [param plate_kind] ("Input plate" / "Output plate"); "" for any other part.
@@ -1797,6 +1872,49 @@ func _create_connecting_bridge(input_size: Vector3, output_size: Vector3, spacin
 	_frame_container.add_child(bridge)
 	# print("  🌉 ConnectingBridge: Created bridge between input and output plates")
 
+## Template relative position of [param area] within its cortical group, or null when the cached
+## template (types endpoint, key = the area's subtype) has none for its subunit index.
+func _template_rel_for_area(area: AbstractCorticalArea) -> Variant:
+	if FeagiCore == null or FeagiCore.feagi_local_cache == null:
+		return null
+	var cache = FeagiCore.feagi_local_cache
+	var pool: Dictionary = cache.IPU_templates if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU else cache.OPU_templates
+	var template: Variant = pool.get(StringName(area.cortical_subtype), null)
+	if not (template is CorticalTemplate):
+		return null
+	return IOPlatesLib.template_relative_position((template as CorticalTemplate).unit_default_topology, area.subunit_id)
+
+
+## Template default size of [param area]'s subunit, or null.
+func _template_dim_for_area(area: AbstractCorticalArea) -> Variant:
+	if FeagiCore == null or FeagiCore.feagi_local_cache == null:
+		return null
+	var cache = FeagiCore.feagi_local_cache
+	var pool: Dictionary = cache.IPU_templates if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU else cache.OPU_templates
+	var template: Variant = pool.get(StringName(area.cortical_subtype), null)
+	if not (template is CorticalTemplate):
+		return null
+	return IOPlatesLib.template_dimensions((template as CorticalTemplate).unit_default_topology, area.subunit_id)
+
+
+## Cortical-group block layout for the areas of one IO plate (see IOPlates.block_layout).
+func _io_block_layout(areas: Array) -> Dictionary:
+	var entries: Array = []
+	for area in areas:
+		var ca: AbstractCorticalArea = area
+		ca.ensure_unit_subunit_ids_from_cortical_id()
+		entries.append({
+			"id": String(ca.cortical_ID),
+			"subtype": ca.normalized_subtype(),
+			"unit": ca.unit_id,
+			"subunit": ca.subunit_id,
+			"size": _plate_area_drawn_size(ca),
+			"rel": _template_rel_for_area(ca),
+			"tdim": _template_dim_for_area(ca),
+		})
+	return IOPlatesLib.block_layout(entries, AREA_BUFFER_DISTANCE, PLATE_SIDE_MARGIN, PLATE_FRONT_BACK_MARGIN, AREA_ABOVE_PLATE_GAP)
+
+
 ## Calculates plate size for specific areas using new precise specifications
 func _calculate_plate_size_for_areas(areas: Array[AbstractCorticalArea], plate_type: String) -> Vector3:
 	
@@ -1804,6 +1922,11 @@ func _calculate_plate_size_for_areas(areas: Array[AbstractCorticalArea], plate_t
 	if areas.size() == 0:
 	# print("🧪 PLATE SIZE [%s]: 0 areas -> placeholder=%s" % [plate_type, PLACEHOLDER_PLATE_SIZE])
 		return PLACEHOLDER_PLATE_SIZE
+	
+	# IO plate pairs lay areas out as cortical-group blocks.
+	if not _io_pair_spec.is_empty():
+		var block: Dictionary = _io_block_layout(areas)
+		return Vector3(block["plate_width"], PLATE_HEIGHT, block["plate_depth"])
 	
 	# Calculate width: sum of all area widths + buffers + margins
 	var total_width = 0.0

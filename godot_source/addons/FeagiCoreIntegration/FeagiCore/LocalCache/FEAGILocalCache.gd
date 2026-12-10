@@ -210,7 +210,9 @@ func update_templates_from_FEAGI(dict: Dictionary) -> void:
 				cortical_name,
 				ipu_device["structure"],
 				resolution,
-				AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU
+				AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU,
+				null,
+				ipu_device.get("unit_default_topology", {})
 			)
 	else:
 		push_warning("FEAGI LOCAL CACHE: IPU templates data not found or invalid in update dictionary")
@@ -234,7 +236,9 @@ func update_templates_from_FEAGI(dict: Dictionary) -> void:
 				cortical_name,
 				opu_device["structure"],
 				resolution,
-				AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
+				AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU,
+				null,
+				opu_device.get("unit_default_topology", {})
 			)
 	else:
 		push_warning("FEAGI LOCAL CACHE: OPU templates data not found or invalid in update dictionary")
