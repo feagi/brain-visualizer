@@ -28,6 +28,11 @@ func _initialize() -> void:
 	failures += _test_groups_worst_case_names()
 	failures += _test_group_hysteresis()
 	failures += _test_groups_random_no_overlap()
+	failures += _test_resolve_container()
+	failures += _test_cluster_free_entries()
+	failures += _test_group_never_outside_x_range()
+	failures += _test_group_below_two_row()
+	failures += _test_group_never_takes_non_overlapping_column()
 	if failures == 0:
 		print("AreaNameLabelLayout tests: PASS")
 		quit(0)
@@ -667,5 +672,199 @@ func _test_groups_random_no_overlap() -> int:
 	print("random fixtures: overlaps=%d title-overlaps=%d count-mismatch=%d groups=%d hidden groups=%d forced-overlap fallbacks=%d" % [bad_overlap, obstacle_overlaps, bad_count, total_groups, hidden_groups, Layout.forced_overlap_count])
 	if bad_overlap != 0 or bad_count != 0 or hidden_groups != 0:
 		push_error("random group fixtures: overlaps %d, over-counted %d" % [bad_overlap, bad_count])
+		failures += 1
+	return failures
+
+
+func _test_resolve_container() -> int:
+	var failures: int = 0
+	# Region or I/O pair wins, then a plate, else the shared free container.
+	if Layout.resolve_container(7, 9) != 7 or Layout.resolve_container(7, 0) != 7:
+		push_error("resolve_container: region ancestor must win")
+		failures += 1
+	if Layout.resolve_container(0, 9) != 9:
+		push_error("resolve_container: plate id expected")
+		failures += 1
+	if Layout.resolve_container(0, 0) != Layout.FREE_CONTAINER:
+		push_error("resolve_container: free container expected")
+		failures += 1
+	return failures
+
+
+func _free_entry(key: int, cx: float, kind: int = Layout.KIND_AREA, container: Variant = Layout.FREE_CONTAINER) -> Dictionary:
+	var e := _entry(str(key), Vector2(cx, 300), Vector2(80, 20))
+	e["key"] = key
+	e["kind"] = kind
+	e["container"] = container
+	return e
+
+
+func _test_cluster_free_entries() -> int:
+	var failures: int = 0
+	# Two clusters far apart (single link: 24 px wide rects at 60 px pitch are 36 px apart, inside the 48 px gap).
+	var entries: Array = []
+	for k in range(5):
+		entries.append(_free_entry(10 + k, 100.0 + 60.0 * k))
+	for k in range(4):
+		entries.append(_free_entry(50 + k, 1000.0 + 60.0 * k))
+	entries.append(_free_entry(30, 500.0, Layout.KIND_INPUT)) # lone, other kind
+	entries.append(_free_entry(31, 130.0, Layout.KIND_INPUT)) # input near cluster A: other kind, never joins it
+	entries.append(_free_entry(99, 150.0, Layout.KIND_AREA, 777)) # on a plate: untouched
+	Layout.cluster_free_entries(entries)
+	for k in range(5):
+		if entries[k]["container"] != "free:10":
+			push_error("cluster A member %d got %s" % [k, entries[k]["container"]])
+			failures += 1
+	for k in range(5, 9):
+		if entries[k]["container"] != "free:50":
+			push_error("cluster B member got %s" % entries[k]["container"])
+			failures += 1
+	if entries[9]["container"] != "free:30" or entries[10]["container"] != "free:31":
+		push_error("input entries must cluster apart from area entries: %s %s" % [entries[9]["container"], entries[10]["container"]])
+		failures += 1
+	if entries[11]["container"] != 777:
+		push_error("an entry on a plate must keep its container")
+		failures += 1
+	# Gap: 24 px rects 72 px apart edge-to-edge are not linked at 48, but are at 80.
+	var pair: Array = [_free_entry(1, 100.0), _free_entry(2, 196.0)]
+	Layout.cluster_free_entries(pair, 48.0)
+	if pair[0]["container"] == pair[1]["container"]:
+		push_error("rects 72 px apart joined at a 48 px gap")
+		failures += 1
+	pair = [_free_entry(1, 100.0), _free_entry(2, 196.0)]
+	Layout.cluster_free_entries(pair, 80.0)
+	if pair[0]["container"] != pair[1]["container"]:
+		push_error("rects 72 px apart did not join at an 80 px gap")
+		failures += 1
+	# Stable key: the same cluster seen again (order shuffled, the last member removed) keeps its container.
+	var again: Array = []
+	for k in [3, 2, 0, 1]:
+		again.append(_free_entry(10 + k, 100.0 + 60.0 * k))
+	Layout.cluster_free_entries(again)
+	for e in again:
+		if e["container"] != "free:10":
+			push_error("cluster container not stable when a member leaves: %s" % e["container"])
+			failures += 1
+	# A chain links end to end (single link), 8 rects 40 px apart.
+	var chain: Array = []
+	for k in range(8):
+		chain.append(_free_entry(200 + k, 100.0 + 40.0 * k))
+	Layout.cluster_free_entries(chain)
+	for e in chain:
+		if e["container"] != "free:200":
+			push_error("chain not one cluster: %s" % e["container"])
+			failures += 1
+			break
+	return failures
+
+
+## Every slot near the group is blocked by ALWAYS names and a title: the group still stays within its members'
+## x-span widened by one label width (overlapping and evicting instead of stepping further out).
+func _test_group_never_outside_x_range() -> int:
+	var failures: int = 0
+	var entries: Array = []
+	var members: Dictionary = {}
+	for k in range(8):
+		var e := _entry("m%d" % k, Vector2(600.0 + 30.0 * k, 400), Vector2(120, 20))
+		e["kind"] = Layout.KIND_INPUT
+		e["container"] = "c"
+		entries.append(e)
+		members[e["key"]] = e["anchor_rect_px"]
+	# ALWAYS names tiling the rows below and above the members, far past 3 group widths on both sides.
+	for k in range(40):
+		for dy in [-40.0, 0.0, 30.0, 60.0]:
+			var a := _entry("a%d_%d" % [k, int(dy)], Vector2(100.0 + 40.0 * k, 400.0 + dy), Vector2(36, 20), Layout.PRIORITY_ALWAYS)
+			a["kind"] = Layout.KIND_AREA
+			a["container"] = "other"
+			entries.append(a)
+	var title := Rect2(500, 330, 400, 30)
+	Layout.fallback_count = 0
+	var res := Layout.layout_with_groups(entries, [title], VIEWPORT, Callable(self, "_gsize"), {})
+	if Layout.fallback_count == 0:
+		push_error("blocked-slot test never reached the group fallback branch")
+		failures += 1
+	var seen: int = 0
+	for gk in res["groups"]:
+		var g: Dictionary = res["groups"][gk]
+		if not g["visible"] or g["kind"] != Layout.KIND_INPUT:
+			continue
+		seen += 1
+		var r: Rect2 = g["rect_px"]
+		var bbox := Rect2()
+		var first := true
+		for m in g["members"]:
+			bbox = members[m] if first else bbox.merge(members[m])
+			first = false
+		var ov: float = minf(r.end.x, bbox.end.x) - maxf(r.position.x, bbox.position.x)
+		if ov < minf(r.size.x, bbox.size.x) * 0.25 - 0.5:
+			push_error("group x-overlap %.1f with its members is under a quarter of min(label, span) with every allowed slot blocked" % ov)
+			failures += 1
+	if seen == 0:
+		push_error("blocked-slot test produced no visible input group")
+		failures += 1
+	return failures
+
+
+## Below and above slots are blocked by obstacles (which also hide every name): the group takes the "below 2" row
+## (side 2, centre x = slot 2), touches nothing, and stays free of the padded obstacles.
+func _test_group_below_two_row() -> int:
+	var failures: int = 0
+	var entries: Array = []
+	for k in range(3):
+		var e := _entry("m%d" % k, Vector2(600.0 + 26.0 * k, 400), Vector2(120, 20))
+		e["kind"] = Layout.KIND_INPUT
+		e["container"] = "c"
+		entries.append(e)
+	var below_band := Rect2(0, 409, 1920, 20)
+	var above_band := Rect2(0, 360, 1920, 34)
+	Layout.fallback_count = 0
+	var res := Layout.layout_with_groups(entries, [below_band, above_band], VIEWPORT, Callable(self, "_gsize"), {})
+	var found: int = 0
+	for gk in res["groups"]:
+		var g: Dictionary = res["groups"][gk]
+		if not g["visible"]:
+			continue
+		found += 1
+		var r: Rect2 = g["rect_px"]
+		if g["slot"] != 2:
+			push_error("group should take the below-2 slot (2), got %s" % g["slot"])
+			failures += 1
+		if r.intersects(below_band) or r.intersects(above_band):
+			push_error("below-2 group touches an obstacle: %s" % r)
+			failures += 1
+		if r.position.y < below_band.end.y + Layout.NEW_PAD_PX - 0.01:
+			push_error("below-2 group closer than NEW_PAD_PX to the band: %s" % r)
+			failures += 1
+	if found != 1 or Layout.fallback_count != 0:
+		push_error("below-2 test: groups=%d fallback=%d" % [found, Layout.fallback_count])
+		failures += 1
+	return failures
+
+
+## The +w column is free but does not overlap the members (a narrow span); the centre column is blocked below and above.
+## The group must take centre below-2 (slot 2), never +w or -w.
+func _test_group_never_takes_non_overlapping_column() -> int:
+	var failures: int = 0
+	var entries: Array = []
+	for k in range(2):
+		var e := _entry("m%d" % k, Vector2(600.0 + 14.0 * k, 400), Vector2(120, 20))
+		e["kind"] = Layout.KIND_INPUT
+		e["container"] = "c"
+		entries.append(e)
+	# Bands cover only the centre column's x range (about 545..670), leaving +w and -w free below and above.
+	var below_band := Rect2(540, 409, 140, 20)
+	var above_band := Rect2(540, 360, 140, 34)
+	var res := Layout.layout_with_groups(entries, [below_band, above_band], VIEWPORT, Callable(self, "_gsize"), {})
+	var found: int = 0
+	for gk in res["groups"]:
+		var g: Dictionary = res["groups"][gk]
+		if not g["visible"]:
+			continue
+		found += 1
+		if g["slot"] != 2:
+			push_error("with the centre column blocked the group must take centre below-2 (2), got %s" % g["slot"])
+			failures += 1
+	if found != 1:
+		push_error("non-overlap test: groups=%d" % found)
 		failures += 1
 	return failures

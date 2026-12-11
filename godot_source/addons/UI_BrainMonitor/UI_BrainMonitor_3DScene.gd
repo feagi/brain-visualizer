@@ -1976,14 +1976,39 @@ func _area_name_is_always(area_id: StringName, hovered_ids: Dictionary, selected
 	return AreaNameLabelVisibility.name_is_always(hovered_ids.has(area_id), area_id == _mouse_context_cortical_id, selected_ids.has(area_id))
 
 
-## The plate or region an area sits on, or -1 for the main scene. Groups are per (kind, container).
-func _area_name_container(viz: UI_BrainMonitor_CorticalArea) -> int:
+## The region, I/O pair or plate an area sits on; [constant AreaNameLabelLayout.FREE_CONTAINER] for an area on none.
+## Free areas are then clustered by screen proximity in [method _layout_area_name_labels]. Groups are per (kind, container).
+## [param plate_ids] maps cortical id to the instance id of the core-cluster or modulator plate the area is drawn on.
+func _area_name_container(viz: UI_BrainMonitor_CorticalArea, plate_ids: Dictionary) -> int:
+	var region_id: int = 0
 	var node: Node = viz.get_parent()
 	while node != null and node != self:
 		if node is UI_BrainMonitor_BrainRegion3D:
-			return node.get_instance_id()
+			region_id = node.get_instance_id()
+			break
 		node = node.get_parent()
-	return -1
+	var plate_id: int = int(plate_ids.get(viz.cortical_area.cortical_ID, 0))
+	return AreaNameLabelLayout.resolve_container(region_id, plate_id)
+
+
+## Cortical id -> instance id of the plate it is drawn on. The core-cluster plate holds the core areas and the modulators;
+## when it is hidden the modulator plate holds the modulators. Areas are positioned on these plates, not parented to them.
+func _area_plate_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	var core_on: bool = _core_cluster_plate != null and is_instance_valid(_core_cluster_plate) and _core_cluster_plate.visible
+	var mod_on: bool = _modulator_plate != null and is_instance_valid(_modulator_plate) and _modulator_plate.visible
+	if not core_on and not mod_on:
+		return ids
+	var modulators: Array[AbstractCorticalArea] = _collect_modulator_row_areas()
+	if core_on:
+		for ca in _collect_present_core_cluster_areas_ordered():
+			ids[ca.cortical_ID] = _core_cluster_plate.get_instance_id()
+	for ca in modulators:
+		if core_on:
+			ids[ca.cortical_ID] = _core_cluster_plate.get_instance_id()
+		elif mod_on:
+			ids[ca.cortical_ID] = _modulator_plate.get_instance_id()
+	return ids
 
 
 func _area_name_group_kind(viz: UI_BrainMonitor_CorticalArea) -> int:
@@ -2012,6 +2037,7 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 	var entries: Array = []
 	var meta: Dictionary = {}
 	var next_active: Dictionary = {}
+	var plate_ids: Dictionary = _area_plate_ids()
 	for viz in candidates:
 		var label: Label3D = viz.get_area_name_label()
 		var key: int = label.get_instance_id()
@@ -2042,9 +2068,12 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 			"depth": m["depth"],
 			"prev_slot": int(_name_layout_prev_slots.get(key, AreaNameLabelLayout.SLOT_NONE)),
 			"kind": _area_name_group_kind(viz),
-			"container": _area_name_container(viz),
+			"container": _area_name_container(viz, plate_ids),
 		})
 		meta[key] = {"viz": viz, "label": label, "default_center_px": default_center, "depth": m["depth"]}
+
+	# Areas on no region or plate: one container per screen cluster, over every on-screen candidate of the kind.
+	AreaNameLabelLayout.cluster_free_entries(entries)
 
 	# Obstacles: region titles. The I/O arrows are not obstacles: names may cover them.
 	var obstacles: Array = []

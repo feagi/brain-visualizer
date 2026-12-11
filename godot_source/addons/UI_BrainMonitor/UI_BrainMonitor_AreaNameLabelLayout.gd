@@ -36,10 +36,16 @@ const KIND_INPUT: int = 1
 const KIND_OUTPUT: int = 2
 const GROUP_KEY_PREFIX: String = "@group|"
 ## Group candidate x positions: center, then +w, -w, +2w, -2w ... (w = group label width), each below then above.
-## A group's slot is candidate index = x_index * 2 + side (side 0 below, 1 above).
+## Only candidates whose x-range overlaps the members' bbox x-span enough are allowed (see [method _group_allowed]);
+## the centre column always is, so a group always has at least centre in 3 rows.
+## A group's slot is candidate index = x_index * GROUP_SIDES + side (side 0 below, 1 above, 2 below 2: one label height
+## plus NEW_PAD_PX under the normal below row). Candidates are tried x-major: per x position below, above, below 2.
+const GROUP_SIDES: int = 3
 const GROUP_X_CANDIDATES: int = 7
 ## How many groups had to overlap an ALWAYS name or an obstacle (no candidate avoided them). Test counter.
 static var forced_overlap_count: int = 0
+## How many groups used the fallback branch (no free allowed candidate). Test counter.
+static var fallback_count: int = 0
 
 const SLOT_BELOW: int = 0
 const SLOT_ABOVE: int = 1
@@ -85,6 +91,86 @@ static func kind_of(is_ipu: bool, is_opu: bool, is_output_twin: bool) -> int:
 	return KIND_AREA
 
 
+## Container id of areas that sit on no region, I/O pair or plate. [method cluster_free_entries] replaces it per cluster.
+const FREE_CONTAINER: int = -1
+## Free areas whose anchor rects are within this many px of each other (single link) share one group.
+const FREE_CLUSTER_GAP_PX: float = 48.0
+
+
+## The container an area counts in: its region or I/O pair (BrainRegion3D ancestor id), else its plate id
+## (core-cluster or modulator plate), else [constant FREE_CONTAINER]. Ids of 0 mean "none".
+static func resolve_container(region_id: int, plate_id: int) -> int:
+	if region_id != 0:
+		return region_id
+	if plate_id != 0:
+		return plate_id
+	return FREE_CONTAINER
+
+
+## Gives every entry whose container is [constant FREE_CONTAINER] a cluster container "free:<smallest member key>".
+## Clusters are per kind and single-link: anchor rects within [param gap_px] of each other join. The container is
+## the smallest member key, so it does not change from frame to frame while the cluster's membership holds.
+## Edits [param entries] in place. Pure: no scene access.
+static func cluster_free_entries(entries: Array, gap_px: float = FREE_CLUSTER_GAP_PX) -> void:
+	var by_kind: Dictionary = {}
+	for i in range(entries.size()):
+		var ed: Dictionary = entries[i]
+		if ed.get("container", FREE_CONTAINER) != FREE_CONTAINER:
+			continue
+		var kind: int = int(ed.get("kind", KIND_AREA))
+		if not by_kind.has(kind):
+			by_kind[kind] = []
+		(by_kind[kind] as Array).append(i)
+	for kind in by_kind.keys():
+		var idx: Array = by_kind[kind]
+		var n: int = idx.size()
+		var rects: Array = []
+		var order: Array = []
+		var max_w: float = 0.0
+		for a in range(n):
+			var r: Rect2 = (entries[idx[a]] as Dictionary)["anchor_rect_px"]
+			rects.append(r)
+			order.append(a)
+			max_w = maxf(max_w, r.size.x)
+		order.sort_custom(func(p: int, q: int) -> bool: return (rects[p] as Rect2).position.x < (rects[q] as Rect2).position.x)
+		var parent := PackedInt32Array()
+		parent.resize(n)
+		for a in range(n):
+			parent[a] = a
+		for oi in range(n):
+			var a: int = order[oi]
+			var ra: Rect2 = rects[a]
+			var oj: int = oi - 1
+			while oj >= 0:
+				var b: int = order[oj]
+				var rb: Rect2 = rects[b]
+				if ra.position.x - rb.position.x > gap_px + max_w:
+					break
+				if ra.grow(gap_px).intersects(rb, true):
+					var root_a: int = a
+					while parent[root_a] != root_a:
+						root_a = parent[root_a]
+					var root_b: int = b
+					while parent[root_b] != root_b:
+						root_b = parent[root_b]
+					if root_a != root_b:
+						parent[root_a] = root_b
+				oj -= 1
+		var min_key: Dictionary = {}
+		for a in range(n):
+			var root: int = a
+			while parent[root] != root:
+				root = parent[root]
+			var key: Variant = (entries[idx[a]] as Dictionary)["key"]
+			if not min_key.has(root) or key < min_key[root]:
+				min_key[root] = key
+		for a in range(n):
+			var root: int = a
+			while parent[root] != root:
+				root = parent[root]
+			(entries[idx[a]] as Dictionary)["container"] = "free:%s" % str(min_key[root])
+
+
 static func group_key(kind: int, container: Variant) -> String:
 	return "%s%d|%s" % [GROUP_KEY_PREFIX, kind, str(container)]
 
@@ -115,6 +201,8 @@ class _Rows:
 	var prev := PackedInt32Array()
 	var gid := PackedInt32Array()
 	var group_area := PackedFloat32Array() # anchor box area of group rows, for ranking, indexed by row
+	var gx0 := PackedFloat32Array() # members' bbox x-span of group rows, indexed by row
+	var gx1 := PackedFloat32Array()
 
 	func size_to(count: int) -> void:
 		n = count
@@ -139,6 +227,10 @@ class _Rows:
 		prev.append(prev_slot)
 		group_area.resize(n + 1)
 		group_area[n] = anchor.size.x * anchor.size.y
+		gx0.resize(n + 1)
+		gx1.resize(n + 1)
+		gx0[n] = anchor.position.x
+		gx1[n] = anchor.end.x
 		n += 1
 
 
@@ -364,19 +456,38 @@ static func _place_range(rows: _Rows, grid: _Grid, out: _Out, ids: PackedInt32Ar
 		o_ry[i] = cy
 
 
-## Rect of group row [param gi] at candidate [param idx], clamped into the viewport.
+## Rect of group row [param gi] at candidate [param idx] (x_index * GROUP_SIDES + side), clamped into the viewport.
 static func _group_rect(rows: _Rows, gi: int, idx: int, vx0: float, vy0: float, vx1: float, vy1: float) -> Rect2:
 	var w: float = rows.w[gi]
 	var h: float = rows.h[gi]
-	var xi: int = idx >> 1
+	var xi: int = idx / GROUP_SIDES
+	var side: int = idx % GROUP_SIDES
 	var step: int = 0
 	if xi > 0:
 		step = ((xi + 1) >> 1) if (xi & 1) == 1 else -(xi >> 1)
 	var x: float = rows.cx[gi] + float(step) * w - w * 0.5
-	var ty: float = (rows.cy[gi] - h * 0.5) if (idx & 1) == 0 else (rows.ay[gi] - GAP_PX - h)
+	var ty: float = rows.cy[gi] - h * 0.5
+	if side == 1:
+		ty = rows.ay[gi] - GAP_PX - h
+	elif side == 2:
+		# NEW_PAD_PX (not GAP_PX): a row with a smaller gap could never pass the padded free check next to the below row.
+		ty = rows.cy[gi] + h * 0.5 + NEW_PAD_PX
 	x = clampf(x, vx0, maxf(vx0, vx1 - w))
 	ty = clampf(ty, vy0, maxf(vy0, vy1 - h))
 	return Rect2(x, ty, w, h)
+
+
+## True when the candidate rect's x-range overlaps the members' bbox x-span by at least a quarter of the smaller of
+## the label width and the span width, so part of the label sits directly under or over its own areas. The centre
+## column (candidates 0 to GROUP_SIDES - 1, centred on the bbox centre) is always allowed.
+static func _group_allowed(rows: _Rows, gi: int, rect: Rect2, idx: int = -1) -> bool:
+	if idx >= 0 and idx < GROUP_SIDES:
+		return true
+	var w: float = rows.w[gi]
+	var x0: float = rows.gx0[gi]
+	var x1: float = rows.gx1[gi]
+	var overlap: float = minf(rect.end.x, x1) - maxf(rect.position.x, x0)
+	return overlap >= minf(w, x1 - x0) * 0.25 - 0.01
 
 
 static func _overlap_area(a: Rect2, x0: float, y0: float, x1: float, y1: float) -> float:
@@ -386,35 +497,41 @@ static func _overlap_area(a: Rect2, x0: float, y0: float, x1: float, y1: float) 
 
 
 ## Places group row [param gi]. Never hides it. Order: the held candidate, then free candidates (padded), then the
-## fallback: the candidate with the least overlap on unevictable rects (obstacles, groups, ALWAYS names), fewest
+## fallback over the allowed candidates only: the one with the least overlap on unevictable rects (obstacles, groups, ALWAYS names), fewest
 ## evicted names, earliest; names of order [always_prefix, see_fixed) it overlaps are evicted.
 static func _place_group(rows: _Rows, grid: _Grid, out: _Out, gi: int, vx0: float, vy0: float, vx1: float, vy1: float, see_fixed: int, always_prefix: int, order: PackedInt32Array, fixed: PackedFloat32Array, evicted: PackedInt32Array, delta: PackedFloat32Array, removed: PackedFloat32Array) -> void:
-	var n_cand: int = GROUP_X_CANDIDATES * 2
+	var n_cand: int = GROUP_X_CANDIDATES * GROUP_SIDES
 	var prev: int = rows.prev[gi]
 	var chosen: int = -1
 	var rect := Rect2()
 	if prev >= 0 and prev < n_cand:
 		rect = _group_rect(rows, gi, prev, vx0, vy0, vx1, vy1)
-		if grid.is_free(rect.position.x, rect.position.y, rect.end.x, rect.end.y, see_fixed):
+		if _group_allowed(rows, gi, rect, prev) and grid.is_free(rect.position.x, rect.position.y, rect.end.x, rect.end.y, see_fixed):
 			chosen = prev
 	if chosen < 0:
 		for idx in range(n_cand):
 			if idx == prev:
 				continue
 			rect = _group_rect(rows, gi, idx, vx0, vy0, vx1, vy1)
+			if not _group_allowed(rows, gi, rect, idx):
+				continue
 			var p: float = NEW_PAD_PX
 			if grid.is_free(rect.position.x - p, rect.position.y - p, rect.end.x + p, rect.end.y + p, see_fixed):
 				chosen = idx
 				break
 	if chosen < 0:
-		var best: int = 0
+		var best: int = -1
 		var best_hard: float = INF
 		var best_evict: int = 1 << 30
 		for idx in range(n_cand):
 			var r: Rect2 = _group_rect(rows, gi, idx, vx0, vy0, vx1, vy1)
+			if not _group_allowed(rows, gi, r, idx):
+				continue
 			var hard: float = 0.0
+			# Obstacles and other group labels count as hard when closer than NEW_PAD_PX, so a clear row beats touching.
+			var rp: Rect2 = r.grow(NEW_PAD_PX)
 			for f in range(0, fixed.size(), 4):
-				hard += _overlap_area(r, fixed[f], fixed[f + 1], fixed[f + 2], fixed[f + 3])
+				hard += _overlap_area(rp, fixed[f], fixed[f + 1], fixed[f + 2], fixed[f + 3])
 			var n_ev: int = 0
 			for pos in range(0, see_fixed):
 				var i: int = order[pos]
@@ -431,9 +548,17 @@ static func _place_group(rows: _Rows, grid: _Grid, out: _Out, gi: int, vx0: floa
 				best = idx
 				best_hard = hard
 				best_evict = n_ev
-		chosen = best
+		fallback_count += 1
+		chosen = maxi(best, 0) # no allowed candidate at all (viewport clamp): the centre slot, never further out
 		rect = _group_rect(rows, gi, chosen, vx0, vy0, vx1, vy1)
-		if best_hard > 0.001:
+		var true_overlap: float = 0.0
+		for f in range(0, fixed.size(), 4):
+			true_overlap += _overlap_area(rect, fixed[f], fixed[f + 1], fixed[f + 2], fixed[f + 3])
+		for pos in range(0, always_prefix):
+			var ia: int = order[pos]
+			if out.vis[ia] != 0:
+				true_overlap += _overlap_area(rect, out.rx[ia], out.ry[ia], out.rx[ia] + rows.w[ia], out.ry[ia] + rows.h[ia])
+		if true_overlap > 0.001:
 			forced_overlap_count += 1
 		for pos in range(always_prefix, see_fixed):
 			var i2: int = order[pos]
