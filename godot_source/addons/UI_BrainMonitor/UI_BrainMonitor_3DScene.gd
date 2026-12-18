@@ -11,6 +11,7 @@ const QuickConnectDestinationPickLib = preload("res://BrainVisualizer/UI/Windows
 const IsolatedAreaInspectLib = preload("res://addons/UI_BrainMonitor/IsolatedAreaInspect.gd")
 const GenomeClassifierLib = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/GenomeClassifier.gd")
 const MappingHoverHold = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingHoverHold.gd")
+const MappingCurveRendererLib = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingCurveRenderer.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
 const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const SceneSummaryLib = preload("res://addons/UI_BrainMonitor/SceneSummary.gd")
@@ -156,6 +157,8 @@ func hide_live_voxel_inspector() -> void:
 
 ## Hides area-to-area mapping curves, or restores them on areas that are still hovered or Shift-held.
 func set_cortical_mapping_curves_suppressed(suppressed: bool) -> void:
+	if _mapping_renderer != null:
+		_mapping_renderer.suppressed = suppressed
 	for cortical_viz in _all_cortical_visualizations():
 		if cortical_viz == null or not is_instance_valid(cortical_viz):
 			continue
@@ -212,8 +215,74 @@ var _last_scene_center: Vector3 = Vector3.ZERO
 var _is_mouse_hovering_viewport: bool = false
 ## An area that fired within this many seconds ranks above quiet areas when titles compete for space.
 const AREA_NAME_FIRING_WINDOW_SEC: float = 1.0
-## What the last title layout saw. A new frame re-lays out only when this differs.
-var _name_layout_signature: PackedFloat64Array = PackedFloat64Array()
+## Stop delay, view margins and per-frame caps for the area-name layout (see [method _update_area_name_labels]).
+## The camera counts as stopped this long after its key last changed; the full layout runs then.
+const NAME_STOP_DELAY_MSEC: int = 150
+## An area enters the view on touching it and leaves only once it is this far clear of it, so an edge area does not flicker.
+const NAME_VIEW_LEAVE_MARGIN_PX: float = 48.0
+## Exact measures (8-corner projection plus text size) per moving frame for names waiting to be placed. The rest wait for later frames.
+const NAME_ENTRANT_EXAMINE_CAP: int = 64
+## Placements per moving frame; entrants beyond it are carried to the next frame.
+const NAME_ENTRANT_PLACEMENT_CAP: int = 24
+var _name_tick_hidden: bool = false
+## The camera key of the last tick, and whether the camera is moving (its key changed within [constant NAME_STOP_DELAY_MSEC]).
+var _cam_key: PackedFloat64Array = PackedFloat64Array()
+var _cam_key_valid: bool = false
+var _cam_last_move_msec: int = 0
+var _cam_moving: bool = false
+## A full layout is due (an input changed). It runs when the camera is still.
+var _name_layout_dirty: bool = true
+var _name_layout_ran: bool = false
+var _in_name_layout: bool = false
+## Cache of every area drawn here, in parallel arrays; rebuilt when the set changes, one entry re-read when an area reports a change.
+var _geo_full_dirty: bool = true
+var _geo_rebuilt: bool = false
+var _geo_dirty: Dictionary = {}
+var _geo_refreshed: Array = []
+var _geo_vizs: Array = []
+var _geo_index: Dictionary = {}
+var _geo_center: PackedVector3Array = PackedVector3Array()
+var _geo_radius: PackedFloat32Array = PackedFloat32Array()
+var _geo_has_title: PackedByteArray = PackedByteArray()
+var _geo_in_view: PackedByteArray = PackedByteArray()
+var _applied_title_pixel_size: float = 0.0
+## Renderers that need the camera pass: a far-small outline boost, or a visible name the layout does not own (instance id -> renderer).
+## Everything else is left alone while the camera moves.
+var _cam_work: Dictionary = {}
+## Renderers whose label still has distance to cover toward its target (instance id -> renderer).
+var _converging: Dictionary = {}
+## Inputs polled cheaply every frame (see [method _poll_scene_name_inputs]).
+var _name_selection_connected: bool = false
+var _name_selected_dirty: bool = true
+var _name_selected_ids: Dictionary = {}
+var _name_always_ids: Dictionary = {}
+var _name_always_hash: int = 0
+var _name_always_new: Array = []
+var _name_scene_sig: float = 0.0
+var _name_hosted_count: int = -1
+var _name_viz_count: int = -1
+## Moving-camera bookkeeping: names without a slot that are in view (label id -> [viz, counted in a group]), and so on.
+var _nm_waiting: Dictionary = {}
+var _nm_fresh: Array = []
+var _nm_cursor: int = 0
+var _nm_entered: Array = []
+var _nm_left: Array = []
+var _nm_group_of: Dictionary = {}
+var _nm_groups: Dictionary = {}
+var _nm_plate_ids: Dictionary = {}
+var _nm_last_placed: int = 0
+## The names shown now, flattened for the per-frame follow pass: keys, areas, labels, slots, and the 8 world corners of
+## each area's box (so a whole frame projects with one native transform). Rebuilt when the shown set or a box changes.
+var _nm_follow_dirty: bool = true
+var _nm_f_keys: Array = []
+var _nm_f_vizs: Array = []
+var _nm_f_slots: PackedInt32Array = PackedInt32Array()
+var _nm_f_corners: PackedVector3Array = PackedVector3Array()
+## Screen rects of the shown names, as placed by the last follow pass (used as occupied space for entrants).
+var _nm_f_rects: Array = []
+## Label id -> on-screen size per pixel of unit distance, and the same for group labels. Cached from the last measure.
+var _name_size_units: Dictionary = {}
+var _name_group_size_units: Dictionary = {}
 var _name_prev_context_id: StringName = &""
 ## Label instance id -> { viz, label } for every title the layout currently owns (offset or hidden).
 var _name_layout_active: Dictionary = {}
@@ -223,10 +292,10 @@ var _name_layout_prev_slots: Dictionary = {}
 var _area_group_labels: Dictionary = {}
 var _area_group_prev_slots: Dictionary = {}
 var _name_title_pixel_size: float = 0.0
-var _name_scan_geometry: float = 0.0
-var _name_scan_count: int = 0
 ## Backtick or the inspector control is drawing every mapping in this scene.
 var _connection_inspector_latched: bool = false
+## Draws every area-to-area mapping line from a few MultiMesh instances. Owned by this scene.
+var _mapping_renderer: Node3D = null
 var _box_select = BoxSelectLib.new()
 var _enter_key_latched: bool = false
 var _debug_hover_identity_enabled: bool = false
@@ -254,6 +323,9 @@ func _ready() -> void:
 	# so run after every default-priority node: the name's world point then matches the camera that is drawn this frame.
 	process_priority = AreaNameEntryMath.LAYOUT_PROCESS_PRIORITY
 	_node_3D_root = $SubViewport/Center
+	_mapping_renderer = MappingCurveRendererLib.new()
+	_mapping_renderer.entries_provider = _collect_mapping_entries
+	_node_3D_root.add_child(_mapping_renderer)
 	_UI_layer_for_BM = $SubViewport/UI_Canvas/BM_UI
 	# Keep SubViewport size in sync with container for consistent UI scaling.
 	resized.connect(_update_subviewport_size)
@@ -538,6 +610,64 @@ func focus_on_brain_region(region: BrainRegion) -> void:
 
 func _aabb_can_frame_camera(aabb: AABB) -> bool:
 	return aabb.size != Vector3.ZERO and (aabb.size.x + aabb.size.y + aabb.size.z) >= 0.01
+
+
+## True while the startup camera intro is driving the camera.
+func is_startup_intro_running() -> bool:
+	return _startup_intro_animating
+
+
+## World bounds of this circuit's own content: its areas and child circuit frames. Leaves out the External Connections plate.
+func get_content_world_aabb() -> AABB:
+	var have: bool = false
+	var merged: AABB = AABB()
+	for viz in _all_cortical_visualizations():
+		if viz == null or not is_instance_valid(viz):
+			continue
+		var a: AABB = _compute_world_aabb(viz)
+		if _aabb_can_frame_camera(a):
+			merged = a if not have else merged.merge(a)
+			have = true
+	var frames: AABB = _compute_brain_region_frames_aabb()
+	if _aabb_can_frame_camera(frames):
+		merged = frames if not have else merged.merge(frames)
+		have = true
+	return merged if have else AABB()
+
+
+## World bounds of the External Connections plate. Empty when this view has none.
+func get_external_plates_world_aabb() -> AABB:
+	if _external_io_plates == null or not is_instance_valid(_external_io_plates):
+		return AABB()
+	return _compute_world_aabb(_external_io_plates)
+
+
+## World bounds of one cortical area's visualization. Empty when the area is not drawn here.
+func get_area_world_aabb(area: AbstractCorticalArea) -> AABB:
+	if area == null:
+		return AABB()
+	var viz := get_cortical_area_visualization(String(area.cortical_ID))
+	if viz == null:
+		return AABB()
+	var volume_aabb := viz.get_volume_world_aabb()
+	if _aabb_can_frame_camera(volume_aabb):
+		return volume_aabb
+	return _aabb_for_cortical_focus(viz)
+
+
+## World bounds of a child circuit's frame in this view. Empty when this view draws no frame for it.
+func get_region_frame_world_aabb(region: BrainRegion) -> AABB:
+	if region == null:
+		return AABB()
+	var region_frame = _brain_region_visualizations_by_ID.get(region.region_ID, null)
+	if region_frame == null or not is_instance_valid(region_frame):
+		return AABB()
+	return _compute_world_aabb(region_frame)
+
+
+## Applies one of the T, B, F, L, R standard views (see CameraStandardView.gd) to the whole scene.
+func apply_standard_view(view_id: int) -> void:
+	_on_camera_standard_view_requested(view_id)
 
 
 ## Show a temporary focus indicator above a cortical area visualization.
@@ -1017,7 +1147,7 @@ func _process(delta: float) -> void:
 	
 	
 	# Keep area titles at the top-bar size; lay them out only when the view or the title set changed.
-	_update_area_name_labels()
+	_update_area_name_labels(delta)
 	if _manipulation_active:
 		_update_manipulation_gizmo_transform() # screen-constant size follows camera, viewport and UI scale
 		_update_manipulation_position_label()
@@ -1839,42 +1969,738 @@ func _title_pixel_size_matching_top_bar(viewport: Viewport) -> float:
 
 
 
-## Per-frame label pass: keeps every area title at the top-bar size, then lays titles out only when something changed.
-## Replaces the old per-frame O(N^2) overlap hiding. Titles are placed by [UI_BrainMonitor_AreaNameLabelLayout];
-## this function never writes [member Label3D.visible]. The cortical area does, from should_show and layout_hidden.
-func _update_area_name_labels() -> void:
+## Scene camera tick plus the area-name layout. Runs once per frame, after the camera has moved (process priority).
+##
+## What it does each frame, in order:
+## 1. Compares a camera key (camera transform, projection, viewport size, title font size). Any change is a move: the user,
+##    the intro, auto-frame, a CameraShot animation and a single direct write all count. Nothing here relies on camera_user_moved.
+## 2. On a move, or for areas whose own inputs changed, runs the per-area camera work (the renderers' far-small outline
+##    boost and the label target of labels the layout does not own), then steps the labels that are still converging.
+## 3. Names. While the camera is still, a full layout runs when an input changed (see [method on_area_layout_inputs_changed]
+##    and [method _poll_scene_name_inputs]). While it moves, shown names stay where they are (their world point follows
+##    their area), names for areas entering the view are added where they fit, and the full layout runs once
+##    [constant NAME_STOP_DELAY_MSEC] after the camera stops.
+## This function never writes [member Label3D.visible]. The cortical area does, from should_show and layout_hidden.
+func _update_area_name_labels(delta: float = 0.0) -> void:
 	if _pancake_cam == null or not _pancake_cam.current:
+		return
+	if not is_visible_in_tree():
+		_name_tick_hidden = true
 		return
 	var viewport := _pancake_cam.get_viewport()
 	if viewport == null:
 		return
+	var now_msec: int = Time.get_ticks_msec()
+	if _name_tick_hidden:
+		# Shown again after being hidden: nothing was tracked meanwhile, so redo everything once.
+		_name_tick_hidden = false
+		_cam_key_valid = false
+		_geo_full_dirty = true
+		_name_layout_dirty = true
+	_connect_name_selection_signals()
+	_notify_area_name_inputs_changed(_mouse_context_cortical_id)
 	var title_pixel_size := _title_pixel_size_matching_top_bar(viewport)
-	var candidates: Array = []
-	_name_scan_geometry = 0.0
-	_name_scan_count = 0
-	var ctx_id: StringName = _mouse_context_cortical_id
-	_notify_area_name_inputs_changed(ctx_id)
+	var vp_size: Vector2 = viewport.get_visible_rect().size
+	var key := _camera_key(vp_size, title_pixel_size)
+	var cam_moved: bool = (not _cam_key_valid) or key != _cam_key
+	if cam_moved:
+		_cam_key = key
+		_cam_key_valid = true
+		_cam_last_move_msec = now_msec
+		_cam_moving = true
+	elif _cam_moving and now_msec - _cam_last_move_msec >= NAME_STOP_DELAY_MSEC:
+		_cam_moving = false
+		_name_layout_dirty = true # one full layout once the camera has stopped
+	_name_title_pixel_size = title_pixel_size
+	if _geo_full_dirty:
+		_rebuild_name_geometry()
+	var geo_changed: bool = _refresh_dirty_name_geometry()
+	_poll_scene_name_inputs(title_pixel_size)
+	if cam_moved or _geo_rebuilt:
+		_geo_rebuilt = false
+		_camera_pass_all(title_pixel_size, vp_size)
+	elif geo_changed:
+		_camera_pass_dirty(vp_size)
+	_step_converging_labels(delta)
+	if _cam_moving and _name_layout_ran:
+		_moving_names_step(viewport, vp_size)
+	elif _name_layout_dirty:
+		_name_layout_dirty = false
+		_run_full_name_layout(viewport)
+
+
+## Cheap per-frame key of everything the on-screen size and place of a name depends on, besides the areas themselves.
+func _camera_key(vp_size: Vector2, title_pixel_size: float) -> PackedFloat64Array:
+	var key := PackedFloat64Array()
+	var xf: Transform3D = _pancake_cam.global_transform
+	for v in [xf.origin, xf.basis.x, xf.basis.y, xf.basis.z]:
+		key.append(v.x)
+		key.append(v.y)
+		key.append(v.z)
+	key.append_array(PackedFloat64Array([
+		float(_pancake_cam.projection), _pancake_cam.fov, _pancake_cam.size, float(_pancake_cam.keep_aspect),
+		vp_size.x, vp_size.y, title_pixel_size,
+	]))
+	return key
+
+
+#region Area geometry cache
+## Called by a cortical area when an input of the name layout changed: its body moved or resized, its title text changed,
+## a focus arrow holds or released its title, or its label went back to the renderer rule.
+## Only this area is re-read; the full layout waits for the camera to be still.
+func on_area_layout_inputs_changed(viz: UI_BrainMonitor_CorticalArea) -> void:
+	if viz == null:
+		return
+	_geo_dirty[viz.get_instance_id()] = viz
+	if not _in_name_layout:
+		_name_layout_dirty = true
+
+
+## Rebuilds the cache of every area drawn here (the scene's own, the Outputs-plate copies and those hosted on region plates).
+func _rebuild_name_geometry() -> void:
+	_geo_full_dirty = false
+	_geo_dirty.clear()
+	var seen: Dictionary = {}
+	var vizs: Array = []
 	for viz in _all_cortical_visualizations():
-		_scan_area_name_viz(viz, title_pixel_size, candidates)
+		if viz != null and is_instance_valid(viz) and not seen.has(viz.get_instance_id()):
+			seen[viz.get_instance_id()] = true
+			vizs.append(viz)
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz == null or not is_instance_valid(region_viz) or region_viz.get("_cortical_area_visualizations") == null:
+			continue
+		for cortical_viz in region_viz._cortical_area_visualizations.values():
+			if cortical_viz != null and is_instance_valid(cortical_viz) and not seen.has(cortical_viz.get_instance_id()):
+				seen[cortical_viz.get_instance_id()] = true
+				vizs.append(cortical_viz)
+	_geo_vizs = vizs
+	_cam_work.clear()
+	_applied_title_pixel_size = 0.0 # new areas start at the default title size: the next camera pass writes it to all
+	_geo_rebuilt = true
+	_geo_index.clear()
+	var n: int = vizs.size()
+	_geo_center.resize(n)
+	_geo_radius.resize(n)
+	_geo_has_title.resize(n)
+	_geo_in_view.resize(n)
+	_geo_in_view.fill(0)
+	for i in range(n):
+		_geo_index[(vizs[i] as Object).get_instance_id()] = i
+		_read_name_geometry(i)
+	_name_layout_dirty = true
+	_nm_reset_waiting()
+
+
+## Reads one area's centre, bounding radius and whether it has a title into the cache.
+func _read_name_geometry(i: int) -> void:
+	var viz: UI_BrainMonitor_CorticalArea = _geo_vizs[i] # valid: the cache was just built, or the area just reported a change
+	var box: AABB = viz.get_volume_world_aabb()
+	_geo_center[i] = box.get_center()
+	_geo_radius[i] = box.size.length() * 0.5
+	var label: Label3D = viz.get_area_name_label()
+	_geo_has_title[i] = 1 if (label != null and label.text != "" and UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(viz.cortical_area)) else 0
+	_register_camera_work(viz)
+
+
+## Puts each of the area's renderers in the camera-work set, or takes it out, by what it needs now.
+func _register_camera_work(viz: UI_BrainMonitor_CorticalArea) -> void:
+	var dda: Variant = viz._dda_renderer
+	if dda != null:
+		_register_renderer_camera_work(dda)
+	var dp: Variant = viz._directpoints_renderer
+	if dp != null:
+		_register_renderer_camera_work(dp)
+
+
+func _register_renderer_camera_work(renderer: Object) -> void:
+	var id: int = renderer.get_instance_id()
+	if renderer.bv_camera_work_needed():
+		_cam_work[id] = renderer
+	else:
+		_cam_work.erase(id)
+
+
+## Re-reads the areas that reported a change. An area the cache does not know yet means the set changed: rebuild.
+## Returns true when any area was re-read (the camera pass then refreshes just those).
+func _refresh_dirty_name_geometry() -> bool:
+	if _geo_dirty.is_empty():
+		return false
+	if _geo_full_dirty:
+		return true
+	_geo_refreshed.clear()
+	for id in _geo_dirty.keys():
+		var viz: Variant = _geo_dirty[id]
+		if viz == null or not is_instance_valid(viz):
+			continue
+		if not _geo_index.has(id):
+			_geo_full_dirty = true
+			_geo_dirty.clear()
+			_rebuild_name_geometry()
+			return true
+		var i: int = _geo_index[id]
+		_read_name_geometry(i)
+		_geo_refreshed.append(viz)
+		_nm_follow_dirty = true
+	_geo_dirty.clear()
+	return not _geo_refreshed.is_empty()
+
+
+## True once for each cortical area added, removed or re-hosted: the cache is rebuilt at the next tick.
+func _mark_name_geometry_membership_changed() -> void:
+	_geo_full_dirty = true
+	_name_layout_dirty = true
+	_nm_follow_dirty = true
+#endregion
+
+
+#region Camera pass
+## Camera work for the areas that need it, and the title size for every area when it moved (a FOV tween or a new view size).
+func _camera_pass_all(title_pixel_size: float, vp_size: Vector2) -> void:
+	var cam_pos: Vector3 = _pancake_cam.global_position
+	var apply_pixel_size: bool = title_pixel_size > 0.0 and (_applied_title_pixel_size <= 0.0 or absf(title_pixel_size - _applied_title_pixel_size) / _applied_title_pixel_size > 0.02)
+	if apply_pixel_size:
+		_applied_title_pixel_size = title_pixel_size
+		for viz in _geo_vizs:
+			if viz != null and is_instance_valid(viz):
+				_apply_title_pixel_size(viz, title_pixel_size)
+		_apply_region_title_pixel_size(title_pixel_size)
+	for id in _cam_work.keys():
+		var renderer: Variant = _cam_work[id]
+		if renderer == null or not is_instance_valid(renderer):
+			_cam_work.erase(id)
+			continue
+		if renderer.bv_refresh_for_camera(cam_pos, vp_size):
+			_converging[id] = renderer
+
+
+## Camera work for just the areas whose inputs changed.
+func _camera_pass_dirty(vp_size: Vector2) -> void:
+	var cam_pos: Vector3 = _pancake_cam.global_position
+	for viz in _geo_refreshed:
+		if viz == null or not is_instance_valid(viz):
+			continue
+		_apply_title_pixel_size(viz, _name_title_pixel_size)
+		var dda: Variant = viz._dda_renderer
+		if dda != null and dda.bv_camera_work_needed() and dda.bv_refresh_for_camera(cam_pos, vp_size):
+			_converging[dda.get_instance_id()] = dda
+		var dp: Variant = viz._directpoints_renderer
+		if dp != null and dp.bv_camera_work_needed() and dp.bv_refresh_for_camera(cam_pos, vp_size):
+			_converging[dp.get_instance_id()] = dp
+
+
+## Keeps one area's title at the top-bar size, skipping sub-2% changes so a FOV tween does not rebuild every title mesh each frame.
+func _apply_title_pixel_size(viz: UI_BrainMonitor_CorticalArea, title_pixel_size: float) -> void:
+	if title_pixel_size <= 0.0:
+		return
+	var dda: Variant = viz._dda_renderer
+	if dda != null:
+		_set_label_pixel_size(dda._friendly_name_label, title_pixel_size)
+	var dp: Variant = viz._directpoints_renderer
+	if dp != null:
+		_set_label_pixel_size(dp._friendly_name_label, title_pixel_size)
+
+
+func _set_label_pixel_size(label: Label3D, title_pixel_size: float) -> void:
+	if label == null or label.text == "":
+		return
+	var current: float = label.pixel_size
+	if current <= 0.0 or absf(current - title_pixel_size) / current > 0.02:
+		label.pixel_size = title_pixel_size
+
+
+## One smoothing step for each label still converging on its target. A label drops out of the set once it has arrived.
+func _step_converging_labels(delta: float) -> void:
+	if _converging.is_empty():
+		return
+	for id in _converging.keys():
+		var renderer: Variant = _converging[id]
+		if renderer == null or not is_instance_valid(renderer) or not renderer.bv_step_label_lerp(delta):
+			_converging.erase(id)
+
+
+func _apply_region_title_pixel_size(title_pixel_size: float) -> void:
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.has_method("apply_region_title_pixel_size"):
+			region_viz.apply_region_title_pixel_size(title_pixel_size)
+#endregion
+
+
+#region Scene-level layout inputs
+## Hooks the selection system once: a selection change is an input of the name layout.
+func _connect_name_selection_signals() -> void:
+	if _name_selection_connected or BV == null or BV.UI == null or BV.UI.selection_system == null:
+		return
+	_name_selection_connected = true
+	var sel = BV.UI.selection_system
+	sel.highlighted_cortical_area_added.connect(_on_name_selection_changed)
+	sel.highlighted_cortical_area_removed.connect(_on_name_selection_changed)
+	_name_selected_dirty = true
+
+
+func _on_name_selection_changed(_area: AbstractCorticalArea) -> void:
+	_name_selected_dirty = true
+
+
+## Selected cortical ids, rebuilt only after a selection change.
+func _selected_area_name_ids_cached() -> Dictionary:
+	if _name_selected_dirty:
+		_name_selected_dirty = false
+		_name_selected_ids = _selected_area_name_ids()
+	return _name_selected_ids
+
+
+## Inputs that are not a single area's: the mouse-context id, pointer hover, selection, plate visibility, region titles,
+## the region and hosted-area set. Each has a cheap per-frame compare (a few values; the region loop is per region, not per
+## area), so there is no per-area scan. A change marks the full layout dirty, or, while the camera moves, changes only
+## the affected names (see [method _moving_names_step]).
+func _poll_scene_name_inputs(title_pixel_size: float) -> void:
+	var always_ids: Dictionary = {}
+	for id in _real_hover_area_ids().keys():
+		always_ids[id] = true
+	if _mouse_context_cortical_id != &"":
+		always_ids[_mouse_context_cortical_id] = true
+	for id in _selected_area_name_ids_cached().keys():
+		always_ids[id] = true
+	if always_ids.hash() != _name_always_hash or always_ids.size() != _name_always_ids.size():
+		_name_always_new = []
+		for id in always_ids.keys():
+			if not _name_always_ids.has(id):
+				_name_always_new.append(id)
+		_name_always_ids = always_ids
+		_name_always_hash = always_ids.hash()
+		if not _cam_moving:
+			_name_layout_dirty = true
+	# Plate visibility, and the region frames: titles and the set of areas they host.
+	var sig: float = (1.0 if (_core_cluster_plate != null and is_instance_valid(_core_cluster_plate) and _core_cluster_plate.visible) else 0.0)
+	sig += (2.0 if (_modulator_plate != null and is_instance_valid(_modulator_plate) and _modulator_plate.visible) else 0.0)
+	var hosted: int = 0
 	for region_viz in _brain_region_visualizations_by_ID.values():
 		if region_viz == null or not is_instance_valid(region_viz):
 			continue
-		if region_viz.has_method("apply_region_title_pixel_size"):
-			region_viz.apply_region_title_pixel_size(title_pixel_size)
 		var region_label: Variant = region_viz.get("_region_name_label")
 		if region_label is Label3D and is_instance_valid(region_label):
 			var rl := region_label as Label3D
-			_name_scan_geometry += rl.global_position.dot(Vector3(2.3, 1.1, 5.9)) + float(rl.text.hash() % 997) + (1.0 if rl.visible else 0.0)
+			sig += rl.global_position.dot(Vector3(2.3, 1.1, 5.9)) + float(rl.text.hash() % 997) + (1.0 if rl.visible else 0.0)
 		if region_viz.get("_cortical_area_visualizations") != null:
-			for cortical_viz in region_viz._cortical_area_visualizations.values():
-				_scan_area_name_viz(cortical_viz, title_pixel_size, candidates)
+			hosted += region_viz._cortical_area_visualizations.size()
+	if hosted != _name_hosted_count:
+		_name_hosted_count = hosted
+		_geo_full_dirty = true
+	var viz_count: int = _cortical_visualizations_by_ID.size() + _cortical_visualization_twins_by_ID.size() + _brain_region_visualizations_by_ID.size()
+	if viz_count != _name_viz_count:
+		_name_viz_count = viz_count
+		_geo_full_dirty = true
+	if sig != _name_scene_sig:
+		_name_scene_sig = sig
+		_name_layout_dirty = true
+#endregion
 
-	var signature := _area_name_layout_signature(viewport, title_pixel_size, candidates)
-	if signature == _name_layout_signature:
-		return
-	_name_layout_signature = signature
-	_name_title_pixel_size = title_pixel_size
+
+#region Full layout
+## The full layout over every area that has a title. Runs when the camera is still and an input changed, once
+## [constant NAME_STOP_DELAY_MSEC] after the camera stops, and the first time there is anything to lay out.
+func _run_full_name_layout(viewport: Viewport) -> void:
+	var candidates: Array = []
+	for i in range(_geo_vizs.size()):
+		if _geo_has_title[i] == 1:
+			var viz: Variant = _geo_vizs[i]
+			if viz != null and is_instance_valid(viz):
+				candidates.append(viz)
+	_name_always_new = []
+	_in_name_layout = true
 	_layout_area_name_labels(candidates, viewport)
+	_in_name_layout = false
+	_name_layout_ran = true
+	_nm_follow_dirty = true
+	_nm_sync_after_layout(viewport.get_visible_rect().size)
+#endregion
+
+
+#region Names while the camera moves
+## Forgets the moving-camera bookkeeping (the cache was rebuilt, so every index changed).
+func _nm_reset_waiting() -> void:
+	_nm_waiting.clear()
+	_nm_fresh.clear()
+	_nm_group_of.clear()
+	_nm_cursor = 0
+
+
+## After a full layout: which areas count as in view, which of them have no name (they wait to be retried), and which
+## group each waiting area is counted in. Entering and leaving are then tracked against this.
+func _nm_sync_after_layout(vp_size: Vector2) -> void:
+	_nm_update_in_view(vp_size, true)
+	_nm_waiting.clear()
+	_nm_fresh.clear()
+	_nm_group_of.clear()
+	for gkey in _nm_groups.keys():
+		for member in (_nm_groups[gkey]["members"] as Dictionary).keys():
+			_nm_group_of[member] = gkey
+	for i in range(_geo_vizs.size()):
+		if _geo_has_title[i] == 0 or _geo_in_view[i] == 0:
+			continue
+		var viz_v: Variant = _geo_vizs[i]
+		if viz_v == null or not is_instance_valid(viz_v):
+			continue
+		var viz: UI_BrainMonitor_CorticalArea = viz_v
+		var label: Label3D = viz.get_area_name_label()
+		if label == null:
+			continue
+		var key: int = label.get_instance_id()
+		if _name_layout_prev_slots.has(key):
+			continue
+		_nm_waiting[key] = [viz, _nm_group_of.has(key)]
+
+
+## Conservative in-view test for every titled area, in bulk: the bounding sphere (centre plus radius) against the viewport.
+## An area enters on touching the view and leaves only when clear of it by [constant NAME_VIEW_LEAVE_MARGIN_PX], so one
+## sitting on the edge does not flicker. With [param reset] the flags are rewritten from scratch (after a full layout).
+## Fills [member _nm_entered] and [member _nm_left] with geometry indices.
+func _nm_update_in_view(vp_size: Vector2, reset: bool = false) -> void:
+	_nm_entered.clear()
+	_nm_left.clear()
+	var cam: Camera3D = _pancake_cam
+	var ortho: bool = cam.projection == Camera3D.PROJECTION_ORTHOGONAL
+	var focal: float = AreaNameEntryMath.view_focal_px(ortho, cam.fov, cam.size, cam.keep_aspect == Camera3D.KEEP_HEIGHT, vp_size)
+	AreaNameEntryMath.update_in_view(cam.global_transform.affine_inverse(), cam.near, ortho, focal, vp_size, _geo_center, _geo_radius, _geo_has_title, _geo_in_view, NAME_VIEW_LEAVE_MARGIN_PX, reset, _nm_entered, _nm_left)
+
+
+## One frame of names while the camera moves. Shown names keep their state and follow their areas (their world point is
+## pinned). Names for areas that enter the view, and the on-screen ones that were crowded out, are tried with add-only placement.
+func _moving_names_step(viewport: Viewport, vp_size: Vector2) -> void:
+	var cam: Camera3D = _pancake_cam
+	var waiting_changed: bool = false
+	_nm_update_in_view(vp_size)
+	for i in _nm_left:
+		var viz_left: Variant = _geo_vizs[i]
+		if viz_left == null or not is_instance_valid(viz_left):
+			continue
+		var viz: UI_BrainMonitor_CorticalArea = viz_left
+		var label: Label3D = viz.get_area_name_label()
+		if label == null:
+			continue
+		var key: int = label.get_instance_id()
+		if _nm_waiting.erase(key):
+			waiting_changed = true
+		if _name_layout_prev_slots.erase(key):
+			# Clear of the view: hide it like the full layout does for an area outside the view.
+			viz.set_layout_hidden(true)
+			viz.clear_name_layout_target()
+			_nm_follow_dirty = true
+	for i in _nm_entered:
+		var viz_in: Variant = _geo_vizs[i]
+		if viz_in == null or not is_instance_valid(viz_in):
+			continue
+		var viz: UI_BrainMonitor_CorticalArea = viz_in
+		var label: Label3D = viz.get_area_name_label()
+		if label == null:
+			continue
+		var key: int = label.get_instance_id()
+		if _name_layout_prev_slots.has(key) or _nm_waiting.has(key):
+			continue
+		_nm_waiting[key] = [viz, false]
+		_nm_fresh.append(key)
+		_nm_group_of[key] = _nm_group_key_for(viz)
+	# Shown names follow their areas: each frame they are put at the same slot of the area's new screen rect.
+	_nm_follow_shown(cam, vp_size)
+	# Hover, selection and the inspector latch: only the affected names change now; the rest waits for the stop.
+	if not _name_always_new.is_empty():
+		var unit_px: float = _fixed_size_unit_px(cam, vp_size)
+		for id in _name_always_new:
+			var always_viz: UI_BrainMonitor_CorticalArea = get_cortical_area_visualization(String(id))
+			if always_viz != null:
+				if _force_show_name_moving(always_viz, cam, vp_size, unit_px):
+					waiting_changed = true
+		_name_always_new = []
+	var placed_any: bool = false
+	if not _nm_waiting.is_empty():
+		var tried: Dictionary = _nm_try_waiting(cam, vp_size)
+		if tried["placed"] > 0 or tried["counted_changed"]:
+			waiting_changed = true
+		placed_any = tried["placed"] > 0
+	if waiting_changed or placed_any:
+		_nm_update_group_counts()
+
+
+## A name's size in pixels per (label pixel size x unit distance pixels). Pixel size shrinks as unit_px grows, so a title keeps
+## its size on screen; storing it this way keeps it right if the title size changes while the camera moves.
+static func _size_px_to_units(size_px: Vector2, pixel_size: float, unit_px: float) -> Vector2:
+	return size_px / maxf(pixel_size * unit_px, 0.000001)
+
+
+## Rebuilds the flat arrays the follow pass reads.
+func _nm_rebuild_follow() -> void:
+	_nm_follow_dirty = false
+	_nm_f_keys.clear()
+	_nm_f_vizs.clear()
+	var slots := PackedInt32Array()
+	var corners := PackedVector3Array()
+	for key in _name_layout_prev_slots.keys():
+		var info: Variant = _name_layout_active.get(key)
+		if info == null or not _name_size_units.has(key):
+			continue
+		var viz_v: Variant = info["viz"]
+		if viz_v == null or not is_instance_valid(viz_v):
+			continue
+		var box: AABB = (viz_v as UI_BrainMonitor_CorticalArea).get_volume_world_aabb()
+		if box.size == Vector3.ZERO:
+			continue
+		_nm_f_keys.append(key)
+		_nm_f_vizs.append(viz_v)
+		slots.append(int(_name_layout_prev_slots[key]))
+		for c in range(8):
+			corners.append(box.get_endpoint(c))
+	_nm_f_slots = slots
+	_nm_f_corners = corners
+
+
+## Puts every shown name at its slot of its area's screen rect for this frame's camera, so names follow their areas exactly
+## (the same slot, gap and viewport clipping as the full layout, so the stop layout does not move them). All the boxes'
+## corners go through one native transform. A box that crosses the near plane is measured exactly instead.
+func _nm_follow_shown(cam: Camera3D, vp_size: Vector2) -> void:
+	if _nm_follow_dirty:
+		_nm_rebuild_follow()
+	_nm_f_rects = []
+	var n: int = _nm_f_keys.size()
+	if n == 0:
+		return
+	var unit_px: float = _fixed_size_unit_px(cam, vp_size)
+	var cs: PackedVector3Array = cam.global_transform.affine_inverse() * _nm_f_corners
+	var near_z: float = cam.near + AreaNameEntryMath.NEAR_EPSILON
+	var ortho: bool = cam.projection == Camera3D.PROJECTION_ORTHOGONAL
+	var keep_height: bool = cam.keep_aspect == Camera3D.KEEP_HEIGHT
+	var hx: float = vp_size.x * 0.5
+	var hy: float = vp_size.y * 0.5
+	var focal: float = AreaNameEntryMath.view_focal_px(ortho, cam.fov, cam.size, keep_height, vp_size)
+	var vp_rect := Rect2(Vector2.ZERO, vp_size)
+	var gap: float = AreaNameLabelLayout.GAP_PX
+	for k in range(n):
+		var viz_v: Variant = _nm_f_vizs[k]
+		if viz_v == null or not is_instance_valid(viz_v):
+			continue
+		var viz: UI_BrainMonitor_CorticalArea = viz_v
+		var key: int = _nm_f_keys[k]
+		var label: Label3D = viz.get_area_name_label()
+		if label == null:
+			continue
+		var size_px: Vector2 = (_name_size_units[key] as Vector2) * (label.pixel_size * unit_px)
+		var base: int = k * 8
+		var min_x: float = INF
+		var min_y: float = INF
+		var max_x: float = -INF
+		var max_y: float = -INF
+		var min_depth: float = INF
+		var crossing: bool = false
+		for j in range(8):
+			var c: Vector3 = cs[base + j]
+			var depth: float = -c.z
+			if depth < near_z:
+				crossing = true
+				break
+			min_depth = minf(min_depth, depth)
+			var sx: float
+			var sy: float
+			if ortho:
+				sx = hx + c.x * focal
+				sy = hy - c.y * focal
+			else:
+				var inv_d: float = focal / depth
+				sx = hx + c.x * inv_d
+				sy = hy - c.y * inv_d
+			min_x = minf(min_x, sx)
+			max_x = maxf(max_x, sx)
+			min_y = minf(min_y, sy)
+			max_y = maxf(max_y, sy)
+		var anchor: Rect2
+		var depth_used: float
+		if crossing:
+			var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+			if m["unplaced"] or not m["on_screen"]:
+				continue
+			anchor = m["anchor_rect_px"]
+			depth_used = float(m["depth"])
+			size_px = m["label_size_px"]
+		else:
+			anchor = Rect2(min_x, min_y, max_x - min_x, max_y - min_y).intersection(vp_rect)
+			if anchor.size.x <= 0.0 or anchor.size.y <= 0.0:
+				continue # outside the view; the leave test hides it once it is clear of the margin
+			depth_used = min_depth
+		var slot_center := Vector2(anchor.get_center().x, anchor.end.y + gap + size_px.y * 0.5)
+		if _nm_f_slots[k] == AreaNameLabelLayout.SLOT_ABOVE:
+			slot_center.y = anchor.position.y - gap - size_px.y * 0.5
+		viz.set_name_layout_target(cam.project_position(slot_center, maxf(depth_used, near_z)))
+		_nm_f_rects.append(Rect2(slot_center - size_px * 0.5, size_px))
+
+
+## Hovered, selected or context area while the camera moves: its name is never hidden. Puts it in its default slot now.
+## Returns true when it was waiting (so its group count changes).
+func _force_show_name_moving(viz: UI_BrainMonitor_CorticalArea, cam: Camera3D, vp_size: Vector2, unit_px: float) -> bool:
+	var label: Label3D = viz.get_area_name_label()
+	if label == null or label.text == "":
+		return false
+	var key: int = label.get_instance_id()
+	if _name_layout_prev_slots.has(key):
+		viz.set_layout_hidden(false)
+		return false
+	var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+	if m["unplaced"] or not m["on_screen"]:
+		return false
+	viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, m["default_center_px"], float(m["depth"])))
+	if label.offset != Vector2.ZERO:
+		label.offset = Vector2.ZERO
+	viz.set_layout_hidden(false)
+	_name_layout_active[key] = {"viz": viz, "label": label}
+	_name_layout_prev_slots[key] = AreaNameLabelLayout.SLOT_BELOW
+	_name_size_units[key] = _size_px_to_units(m["label_size_px"], label.pixel_size, unit_px)
+	_nm_follow_dirty = true
+	return _nm_waiting.erase(key)
+
+
+## Tries up to [constant NAME_ENTRANT_EXAMINE_CAP] waiting names (newly entered first, then the rest in turn) with add-only
+## placement against everything shown now. At most [constant NAME_ENTRANT_PLACEMENT_CAP] are placed; the others stay waiting
+## and are offered again on a later frame. Returns { "placed": int, "counted_changed": bool }.
+func _nm_try_waiting(cam: Camera3D, vp_size: Vector2) -> Dictionary:
+	var result := {"placed": 0, "counted_changed": false}
+	var unit_px: float = _fixed_size_unit_px(cam, vp_size)
+	var vp_rect := Rect2(Vector2.ZERO, vp_size)
+	var picks: Array = []
+	var picked: Dictionary = {}
+	while not _nm_fresh.is_empty() and picks.size() < NAME_ENTRANT_EXAMINE_CAP:
+		var fresh_key: int = _nm_fresh.pop_front()
+		if _nm_waiting.has(fresh_key) and not picked.has(fresh_key):
+			picks.append(fresh_key)
+			picked[fresh_key] = true
+	if picks.size() < NAME_ENTRANT_EXAMINE_CAP:
+		var all_keys: Array = _nm_waiting.keys()
+		var total: int = all_keys.size()
+		if _nm_cursor >= total:
+			_nm_cursor = 0
+		var steps: int = mini(total, NAME_ENTRANT_EXAMINE_CAP - picks.size())
+		for s in range(steps):
+			var k: int = all_keys[(_nm_cursor + s) % total]
+			if not picked.has(k):
+				picks.append(k)
+				picked[k] = true
+		_nm_cursor = (_nm_cursor + steps) % maxi(total, 1)
+	var entrants: Array = []
+	var measured: Dictionary = {}
+	for key in picks:
+		var wait: Array = _nm_waiting[key]
+		var viz: Variant = wait[0]
+		if viz == null or not is_instance_valid(viz):
+			_nm_waiting.erase(key)
+			continue
+		var label: Label3D = viz.get_area_name_label()
+		if label == null or label.text == "":
+			_nm_waiting.erase(key)
+			continue
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+		var counted: bool = not m["unplaced"] and m["on_screen"]
+		if counted != wait[1]:
+			wait[1] = counted
+			result["counted_changed"] = true
+		if not counted:
+			continue
+		var priority: int = AreaNameLabelLayout.PRIORITY_OTHER
+		if _name_always_ids.has(viz.cortical_area.cortical_ID):
+			priority = AreaNameLabelLayout.PRIORITY_ALWAYS
+		elif viz.focus_indicator_holds_title:
+			priority = AreaNameLabelLayout.PRIORITY_HELD
+		elif viz.seconds_since_last_firing() < AREA_NAME_FIRING_WINDOW_SEC:
+			priority = AreaNameLabelLayout.PRIORITY_FIRING
+		entrants.append({
+			"key": key,
+			"anchor_rect_px": m["anchor_rect_px"],
+			"default_center_px": m["default_center_px"],
+			"label_size_px": m["label_size_px"],
+			"priority": priority,
+			"depth": m["depth"],
+			"prev_slot": AreaNameLabelLayout.SLOT_NONE,
+		})
+		measured[key] = {"viz": viz, "label": label, "m": m}
+	if entrants.is_empty():
+		return result
+	var placed: Dictionary = AreaNameLabelLayout.place_additions(entrants, _nm_occupied_rects(cam, vp_size, unit_px), vp_rect, NAME_ENTRANT_PLACEMENT_CAP)
+	_nm_last_placed = int(placed["placed"])
+	var names: Dictionary = placed["names"]
+	for key in names.keys():
+		var pr: Dictionary = names[key]
+		if not pr["visible"]:
+			continue
+		var info: Dictionary = measured[key]
+		var viz: UI_BrainMonitor_CorticalArea = info["viz"]
+		var label: Label3D = info["label"]
+		var m: Dictionary = info["m"]
+		var slot_center: Vector2 = (m["default_center_px"] as Vector2) + (pr["offset_px"] as Vector2)
+		viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, slot_center, float(m["depth"])))
+		if label.offset != Vector2.ZERO:
+			label.offset = Vector2.ZERO
+		viz.set_layout_hidden(false)
+		_name_layout_active[key] = {"viz": viz, "label": label}
+		_name_layout_prev_slots[key] = pr["slot"]
+		_name_size_units[key] = _size_px_to_units(m["label_size_px"], label.pixel_size, unit_px)
+		_nm_waiting.erase(key)
+		result["placed"] += 1
+		_nm_follow_dirty = true
+	# Entrants not tried because of the placement cap go to the front of the next frame.
+	for carried_key in placed["carried"]:
+		if _nm_waiting.has(carried_key):
+			_nm_fresh.push_front(carried_key)
+	return result
+
+
+## Screen rects of what is shown now: names, group labels and region titles, projected from where they are drawn this frame
+## with their cached pixel sizes (no text measuring).
+func _nm_occupied_rects(cam: Camera3D, vp_size: Vector2, unit_px: float) -> Array:
+	var rects: Array = _nm_f_rects.duplicate()
+	for gkey in _area_group_prev_slots.keys():
+		var glabel_v: Variant = _area_group_labels.get(gkey)
+		if glabel_v == null or not is_instance_valid(glabel_v) or not _name_group_size_units.has(gkey):
+			continue
+		var glabel := glabel_v as Label3D
+		if not glabel.visible or cam.is_position_behind(glabel.global_position):
+			continue
+		var gsize: Vector2 = (_name_group_size_units[gkey] as Vector2) * (_name_title_pixel_size * unit_px)
+		rects.append(Rect2(cam.unproject_position(glabel.global_position) - gsize * 0.5, gsize))
+	for region_viz in _brain_region_visualizations_by_ID.values():
+		if region_viz != null and is_instance_valid(region_viz) and region_viz.has_method("get_region_title_screen_rect"):
+			var title_rect: Rect2 = region_viz.get_region_title_screen_rect(cam)
+			if title_rect.size != Vector2.ZERO:
+				rects.append(title_rect)
+	return rects
+
+
+## The group an entering area would be counted in, or "" when its (kind, container) has no group label. Free areas have no
+## group while the camera moves: clusters are regrouped only by the full layout.
+func _nm_group_key_for(viz: UI_BrainMonitor_CorticalArea) -> String:
+	var container: int = _area_name_container(viz, _nm_plate_ids)
+	if container == AreaNameLabelLayout.FREE_CONTAINER:
+		return ""
+	var gkey: String = AreaNameLabelLayout.group_key(_area_name_group_kind(viz), container)
+	return gkey if _nm_groups.has(gkey) else ""
+
+
+## Group labels keep live counts while the camera moves: the names waiting in each group. A group with none left hides.
+func _nm_update_group_counts() -> void:
+	var counts: Dictionary = {}
+	for key in _nm_waiting.keys():
+		var wait: Array = _nm_waiting[key]
+		if not wait[1]:
+			continue
+		var gkey: String = String(_nm_group_of.get(key, ""))
+		if gkey != "":
+			counts[gkey] = int(counts.get(gkey, 0)) + 1
+	for gkey in _nm_groups.keys():
+		var label_v: Variant = _area_group_labels.get(gkey)
+		if label_v == null or not is_instance_valid(label_v):
+			continue
+		var label := label_v as Label3D
+		var n: int = int(counts.get(gkey, 0))
+		if n > 0:
+			var text: String = AreaNameLabelLayout.group_text(int(_nm_groups[gkey]["kind"]), n)
+			if label.text != text:
+				label.text = text
+		AreaNameLabelVisibility.fade_label(label, n > 0)
+#endregion
 
 
 ## The area is the only writer of label.visible. When the mouse-context id changes, tell the affected areas to re-run it.
@@ -1893,61 +2719,6 @@ func _notify_area_name_inputs_changed(ctx_id: StringName) -> void:
 		if (targets["ids"] as Array).has(viz.cortical_area.cortical_ID):
 			viz.refresh_area_name_visibility()
 
-
-## Holds a title at the top-bar size and notes whether it wants to be drawn. Skips sub-2% size changes
-## so a FOV tween does not rebuild every title mesh each frame.
-func _scan_area_name_viz(viz: UI_BrainMonitor_CorticalArea, title_pixel_size: float, candidates: Array) -> void:
-	if viz == null or not is_instance_valid(viz) or viz.cortical_area == null:
-		return
-	if title_pixel_size > 0.0:
-		for renderer in [viz._dda_renderer, viz._directpoints_renderer]:
-			if renderer == null:
-				continue
-			var renderer_label: Label3D = renderer._friendly_name_label
-			if renderer_label == null or renderer_label.text == "":
-				continue
-			var current: float = renderer_label.pixel_size
-			if current <= 0.0 or absf(current - title_pixel_size) / current > 0.02:
-				renderer_label.pixel_size = title_pixel_size
-	var body: StaticBody3D = viz._volume_static_body()
-	if body != null:
-		_name_scan_geometry += body.global_position.dot(Vector3(1.0, 3.1, 7.3)) + body.scale.dot(Vector3(0.7, 1.3, 2.1))
-		_name_scan_count += 1
-	var wants_title := UI_BrainMonitor_CorticalArea.friendly_name_label_should_show(viz.cortical_area)
-	if not wants_title:
-		return
-	var label := viz.get_area_name_label()
-	if label != null and label.text != "":
-		candidates.append(viz)
-
-
-func _area_name_layout_signature(viewport: Viewport, title_pixel_size: float, candidates: Array) -> PackedFloat64Array:
-	var sig := PackedFloat64Array()
-	var xf: Transform3D = _pancake_cam.global_transform
-	for v in [xf.origin, xf.basis.x, xf.basis.y, xf.basis.z]:
-		sig.append(v.x)
-		sig.append(v.y)
-		sig.append(v.z)
-	var vp_size: Vector2 = viewport.get_visible_rect().size
-	sig.append_array(PackedFloat64Array([
-		float(_pancake_cam.projection), _pancake_cam.fov, _pancake_cam.size, float(_pancake_cam.keep_aspect),
-		vp_size.x, vp_size.y, title_pixel_size,
-		_name_scan_geometry, float(_name_scan_count), float(candidates.size()),
-	]))
-	var selected_ids: Dictionary = _selected_area_name_ids()
-	var hovered_ids: Dictionary = _real_hover_area_ids()
-	for viz in candidates:
-		var label: Label3D = viz.get_area_name_label()
-		var box: AABB = viz.get_volume_world_aabb()
-		sig.append(float(String(viz.cortical_area.cortical_ID).hash() % 100003))
-		sig.append(float(label.text.hash() % 100003))
-		for v in [box.position, box.size]:
-			sig.append(v.x)
-			sig.append(v.y)
-			sig.append(v.z)
-		var tier: int = 0 if _area_name_is_always(viz.cortical_area.cortical_ID, hovered_ids, selected_ids) else (1 if viz.focus_indicator_holds_title else 2)
-		sig.append(float(tier))
-	return sig
 
 
 ## Screen pixels one world unit spans at "unit distance" for a fixed-size label.
@@ -2031,13 +2802,14 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 	var vp_size: Vector2 = viewport.get_visible_rect().size
 	var vp_rect := Rect2(Vector2.ZERO, vp_size)
 	var unit_px := _fixed_size_unit_px(cam, vp_size)
-	var selected_ids: Dictionary = _selected_area_name_ids()
+	var selected_ids: Dictionary = _selected_area_name_ids_cached()
 	var hovered_ids: Dictionary = _real_hover_area_ids()
 
 	var entries: Array = []
 	var meta: Dictionary = {}
 	var next_active: Dictionary = {}
 	var plate_ids: Dictionary = _area_plate_ids()
+	_nm_plate_ids = plate_ids
 	for viz in candidates:
 		var label: Label3D = viz.get_area_name_label()
 		var key: int = label.get_instance_id()
@@ -2070,7 +2842,7 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 			"kind": _area_name_group_kind(viz),
 			"container": _area_name_container(viz, plate_ids),
 		})
-		meta[key] = {"viz": viz, "label": label, "default_center_px": default_center, "depth": m["depth"]}
+		meta[key] = {"viz": viz, "label": label, "default_center_px": default_center, "depth": m["depth"], "size_px": size_px}
 
 	# Areas on no region or plate: one container per screen cluster, over every on-screen candidate of the kind.
 	AreaNameLabelLayout.cluster_free_entries(entries)
@@ -2090,6 +2862,7 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 	var result: Dictionary = laid_out["names"]
 
 	var next_slots: Dictionary = {}
+	_name_size_units.clear()
 	for key in meta.keys():
 		var m: Dictionary = meta[key]
 		var viz: UI_BrainMonitor_CorticalArea = m["viz"]
@@ -2102,6 +2875,7 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 		if not placed["visible"]:
 			continue
 		next_slots[key] = placed["slot"]
+		_name_size_units[key] = _size_px_to_units(m["size_px"], label.pixel_size, unit_px)
 		# Screen-first: the slot center is a screen point; the name is drawn at the world point that projects there.
 		var slot_center: Vector2 = (m["default_center_px"] as Vector2) + (placed["offset_px"] as Vector2)
 		viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, slot_center, float(m["depth"])))
@@ -2109,20 +2883,40 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 			label.offset = Vector2.ZERO
 
 	# Titles that left the candidate set go back to the default slot.
-	for old_key in _name_layout_active.keys():
-		if next_active.has(old_key):
-			continue
-		var old: Dictionary = _name_layout_active[old_key]
-		var old_label: Label3D = old["label"] as Label3D
-		if old_label != null and is_instance_valid(old_label) and old_label.offset != Vector2.ZERO:
-			old_label.offset = Vector2.ZERO
-		var old_viz: UI_BrainMonitor_CorticalArea = old["viz"] as UI_BrainMonitor_CorticalArea
-		if old_viz != null and is_instance_valid(old_viz):
-			old_viz.clear_name_layout_target()
-			old_viz.set_layout_hidden(false)
+	_reset_dropped_name_layouts(_name_layout_active, next_active)
 	_name_layout_active = next_active
 	_name_layout_prev_slots = next_slots
 	_apply_area_group_labels(laid_out["groups"], meta, cam)
+	# What the moving-camera pass needs: each visible group's members and cached size.
+	_nm_groups.clear()
+	_name_group_size_units.clear()
+	for gkey in laid_out["groups"].keys():
+		var g: Dictionary = laid_out["groups"][gkey]
+		if not g["visible"]:
+			continue
+		var member_set: Dictionary = {}
+		for member in g["members"]:
+			member_set[member] = true
+		_nm_groups[gkey] = {"kind": g["kind"], "members": member_set}
+		_name_group_size_units[gkey] = _size_px_to_units((g["rect_px"] as Rect2).size, group_pixel_size, unit_px)
+
+
+## Titles that left the candidate set go back to the default slot. A brain reload frees their nodes while the
+## dictionary still holds them, so validity is tested on the raw value before any cast (casting a freed object errors).
+static func _reset_dropped_name_layouts(active: Dictionary, next_active: Dictionary) -> void:
+	for old_key in active.keys():
+		if next_active.has(old_key):
+			continue
+		var old: Dictionary = active[old_key]
+		if is_instance_valid(old["label"]):
+			var old_label: Label3D = old["label"] as Label3D
+			if old_label != null and old_label.offset != Vector2.ZERO:
+				old_label.offset = Vector2.ZERO
+		if is_instance_valid(old["viz"]):
+			var old_viz: UI_BrainMonitor_CorticalArea = old["viz"] as UI_BrainMonitor_CorticalArea
+			if old_viz != null:
+				old_viz.clear_name_layout_target()
+				old_viz.set_layout_hidden(false)
 
 
 ## Group labels sit a touch quieter than names: the same font, size and depth policy, a cool light grey instead of white.
@@ -2150,8 +2944,11 @@ func _apply_area_group_labels(groups: Dictionary, meta: Dictionary, cam: Camera3
 					first_viz = mm["viz"]
 		if depth == INF or first_viz == null:
 			continue
-		var label: Label3D = _area_group_labels.get(gkey) as Label3D
-		if label == null or not is_instance_valid(label):
+		var label: Label3D = null
+		# Validity before the cast: a freed label may still sit in the pool.
+		if is_instance_valid(_area_group_labels.get(gkey)):
+			label = _area_group_labels[gkey] as Label3D
+		if label == null:
 			label = SceneLabel3DLib.create(SceneLabel3DLib.ROLE.AREA_NAME, &"AreaGroupName")
 			label.modulate = AREA_GROUP_LABEL_COLOR
 			label.visible = false
@@ -2174,8 +2971,10 @@ func _apply_area_group_labels(groups: Dictionary, meta: Dictionary, cam: Camera3
 	for gkey in _area_group_labels.keys():
 		if next_slots.has(gkey):
 			continue
-		var stale: Label3D = _area_group_labels[gkey] as Label3D
-		if stale == null or not is_instance_valid(stale):
+		var stale: Label3D = null
+		if is_instance_valid(_area_group_labels[gkey]):
+			stale = _area_group_labels[gkey] as Label3D
+		if stale == null:
 			_area_group_labels.erase(gkey)
 			continue
 		AreaNameLabelVisibility.fade_label(stale, false)
@@ -2227,24 +3026,14 @@ func _log_objects_relative_to_camera(context: String = "") -> void:
 			else:
 				behind.append(label)
 
-## User moved camera - print detailed framing diagnostics for learning desired heuristics
+## The user moved the camera. Camera-dependent area work (outline boost, label targets, names) is driven by the scene's own
+## camera tick, which sees every kind of camera move; nothing is done here.
 func _on_user_camera_moved() -> void:
-	if _pancake_cam == null:
-		return
-	var aabb := _compute_scene_aabb()
-	var center := aabb.position + (aabb.size / 2.0)
-	var cam_pos := _pancake_cam.global_position
-	var cam_fwd := -_pancake_cam.global_transform.basis.z
-	var vfov := _pancake_cam.fov
-	var vp := _pancake_cam.get_viewport().get_visible_rect().size
-	var aspect: float = vp.x / max(1.0, vp.y)
-	var dist := cam_pos.distance_to(center)
-	_update_all_cortical_area_label_positions_to_camera_edge()
+	pass
 
 ## Home frames the whole brain from the front. T, B, F, L, and R are the fixed side views.
 func _on_user_camera_reset_requested() -> void:
 	await _auto_frame_camera_to_objects()
-	_update_all_cortical_area_label_positions_to_camera_edge()
 
 
 ## T, B, F, L, and R frame the brain from a fixed side. Home remains the front reset.
@@ -2326,6 +3115,8 @@ func is_connection_inspector_latched() -> bool:
 ## Draws every mapping in this scene, or returns areas to the real pointer hover.
 func set_connection_inspector_latched(enabled: bool) -> void:
 	_connection_inspector_latched = enabled
+	if _mapping_renderer != null:
+		_mapping_renderer.show_all = enabled
 	for viz in _all_cortical_visualizations():
 		if viz == null or not is_instance_valid(viz):
 			continue
@@ -2336,6 +3127,67 @@ func set_connection_inspector_latched(enabled: bool) -> void:
 			viz.set_hover_over_volume_state(enabled)
 	# The latch changes hover flags: run the notify and layout path now, not on the next idle frame.
 	_update_area_name_labels()
+
+
+## Requester that holds this scene's one-area inspector view on the mapping curve renderer.
+var _area_view_requester: RefCounted = null
+var _area_view_area_id: StringName = &""
+
+
+## True while one area's mapping lines are drawn by a command (not by hover and not by the latch).
+func has_connection_inspector_area_view() -> bool:
+	return _area_view_area_id != &""
+
+
+## "off", "all" (latched) or "area:<id>" (one-area view). The two on-states never hold together.
+func connection_inspector_state() -> String:
+	if _connection_inspector_latched:
+		return "all"
+	if _area_view_area_id != &"":
+		return "area:%s" % String(_area_view_area_id)
+	return "off"
+
+
+## Draws one area's incoming, outgoing and recursive lines until released. The toolbar inspector
+## button is not touched (the floating Stop button is the way out). Returns false when this scene
+## does not draw [param area_id]. Replaces the all-mappings latch and any earlier area view.
+func set_connection_inspector_area_view(area_id: StringName) -> bool:
+	if _mapping_renderer == null or not _cortical_visualizations_by_ID.has(area_id):
+		return false
+	if _connection_inspector_latched:
+		set_connection_inspector_latched(false)
+	if _area_view_requester == null:
+		_area_view_requester = RefCounted.new()
+	_mapping_renderer.request_area(_area_view_requester, area_id)
+	_area_view_area_id = area_id
+	return true
+
+
+## Releases the one-area view (no effect when it is not on).
+func clear_connection_inspector_area_view() -> void:
+	if _mapping_renderer != null and _area_view_requester != null:
+		_mapping_renderer.release_area(_area_view_requester)
+	_area_view_area_id = &""
+
+
+## Render cost facts of this monitor for get_bv_render_stats (see RenderStats.gd). Read-only.
+func render_stats_snapshot() -> Dictionary:
+	var curves: int = 0
+	var build_ms: float = 0.0
+	var suppressed: bool = false
+	if _mapping_renderer != null:
+		_mapping_renderer.flush()
+		curves = _mapping_renderer.visible_mapping_count()
+		build_ms = _mapping_renderer.last_build_msec()
+		suppressed = _mapping_renderer.suppressed
+	return {
+		"scene": String(name),
+		"areas_drawn": _cortical_visualizations_by_ID.size(),
+		"inspector": connection_inspector_state(),
+		"suppressed": suppressed,
+		"curves_drawn": curves,
+		"inspector_build_ms": build_ms,
+	}
 
 
 ## Keeps this scene's tab-strip inspector button matched to [param enabled].
@@ -5360,7 +6212,8 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	var isolated_target: bool = _is_isolated_target_area(area)
 	if _isolated_cortical_area != null and not isolated_target:
 		return null
-	_strip_classifier_internal_memory_visuals()
+	# No sweep over every existing area here: that made loading N areas quadratic. This area is checked just below, and an
+	# area that turns into a hidden classifier internal later is caught by [method _on_area_classifier_hide_inputs_changed].
 	if not isolated_target and _area_hidden_as_memory_in_this_monitor(area):
 		return null
 	# Rebuild iterates contained_cortical_areas / partial mappings that can still hold
@@ -5413,6 +6266,14 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	# print("  🎯 ADDED: Cortical area %s added as child to 3D root instance %d" % [area.cortical_ID, _node_3D_root.get_instance_id()])  # Suppressed - too verbose
 	rendering_area.setup(area)
 	_cortical_visualizations_by_ID[area.cortical_ID] = rendering_area
+	_mark_name_geometry_membership_changed()
+	_schedule_classifier_strip_sweep()
+	var classifier_cb := Callable(self, "_on_area_classifier_hide_inputs_changed")
+	if not area.classifier_hide_inputs_changed.is_connected(classifier_cb):
+		area.classifier_hide_inputs_changed.connect(classifier_cb)
+	var rename_cb := Callable(self, "_on_area_renamed_for_classifier_hide").bind(area)
+	if not area.friendly_name_updated.is_connected(rename_cb):
+		area.friendly_name_updated.connect(rename_cb)
 	
 	# print("  📍 Area coordinates: %s" % area.coordinates_3D)  # Suppressed - too frequent
 	# print("  🎯 Total areas in this brain monitor: %d" % _cortical_visualizations_by_ID.size())  # Suppressed - too frequent
@@ -5520,6 +6381,7 @@ func ensure_output_twin_visualization(area: AbstractCorticalArea) -> UI_BrainMon
 	_node_3D_root.add_child(twin)
 	twin.setup(area)
 	_cortical_visualization_twins_by_ID[area.cortical_ID] = twin
+	_mark_name_geometry_membership_changed()
 	return twin
 
 
@@ -5532,10 +6394,148 @@ func release_output_twin_visualization(cortical_id: Variant) -> void:
 		return
 	_previously_moused_over_volumes.erase(twin)
 	_previously_moused_over_cortical_area_neurons.erase(twin)
+	_mark_name_geometry_membership_changed()
 	var parent_node: Node = twin.get_parent()
 	if parent_node != null:
 		parent_node.remove_child(twin)
 	twin.queue_free()
+
+
+## The one renderer that draws this scene's area-to-area mapping lines.
+func mapping_curve_renderer() -> Node3D:
+	return _mapping_renderer
+
+
+## Collects every directed mapping in this scene once, keyed "source>destination", for the mapping curve renderer.
+## Lines leave the source's Outputs-plate copy and land on the destination's Inputs-plate copy. The destination is
+## remapped onto its classifier stamp. The source is not remapped (the efferent rule), so a mapping draws the same
+## from either end. Hidden classifier internals, the classifier stamp aliases and the twin aliases are kept.
+func _collect_mapping_entries() -> Array:
+	var entries: Array = []
+	if FeagiCore == null or FeagiCore.feagi_local_cache == null:
+		return entries
+	var cache = FeagiCore.feagi_local_cache
+	var classifiers: Dictionary = cache.classifiers
+	var seen: Dictionary = {}
+	var center_cache: Dictionary = {}
+	var out_cache: Dictionary = {}
+	for viz in _all_cortical_visualizations():
+		if viz == null or not is_instance_valid(viz) or viz.is_output_twin or viz.cortical_area == null:
+			continue
+		var area: AbstractCorticalArea = viz.cortical_area
+		var area_id: StringName = area.cortical_ID
+		var center: Vector3 = _mapping_center_of(area_id, center_cache)
+		if center == Vector3.ZERO:
+			continue
+		var out_anchor: Vector3 = viz._output_anchor_position()
+		out_cache[area_id] = out_anchor
+		for destination in area.efferent_mappings.keys():
+			var dest_area: AbstractCorticalArea = destination
+			if GenomeClassifierLib.is_internal_only_classifier_mapping(area, dest_area, classifiers):
+				continue
+			var visual_dest: AbstractCorticalArea = viz._visual_area_for_connection(dest_area)
+			var dest_position: Vector3 = _mapping_center_of(visual_dest.cortical_ID, center_cache)
+			if dest_position == Vector3.ZERO:
+				continue
+			var key: String = "%s>%s" % [area_id, dest_area.cortical_ID]
+			if seen.has(key):
+				continue
+			seen[key] = true
+			entries.append(MappingCurveRendererLib.entry_from_set(
+				key, area_id, dest_area.cortical_ID, visual_dest.cortical_ID, out_anchor, dest_position,
+				area.efferent_mappings[dest_area]
+			))
+		for recursive_area in area.recursive_mappings.keys():
+			var loop_key: String = "%s>%s" % [area_id, recursive_area.cortical_ID]
+			if seen.has(loop_key):
+				continue
+			seen[loop_key] = true
+			entries.append(MappingCurveRendererLib.entry_from_set(
+				loop_key, area_id, recursive_area.cortical_ID, recursive_area.cortical_ID, center, center,
+				area.recursive_mappings[recursive_area], true
+			))
+	var areas: Dictionary = cache.cortical_areas.available_cortical_areas
+	for classifier_raw in classifiers.values():
+		var classifier: GenomeClassifier = classifier_raw
+		if classifier == null:
+			continue
+		_collect_classifier_alias_entries(classifier, areas, entries, seen, center_cache)
+	return entries
+
+
+## Stamp has no NPU afferents, so sample and class inputs are drawn onto the stamp. Stamp to output twins are drawn too.
+func _collect_classifier_alias_entries(classifier: GenomeClassifier, areas: Dictionary, entries: Array, seen: Dictionary, center_cache: Dictionary) -> void:
+	var sample_area: AbstractCorticalArea = areas.get(classifier.sample_memory_id, null)
+	if sample_area != null and sample_area.is_classifier_sample_memory():
+		var stamp_position: Vector3 = _mapping_center_of(sample_area.cortical_ID, center_cache)
+		if stamp_position != Vector3.ZERO:
+			var dest_ids: Array[StringName] = [classifier.sample_memory_id, classifier.class_memory_id]
+			for source_id in classifier.inbound_visual_source_ids():
+				var source_area: AbstractCorticalArea = areas.get(source_id, null)
+				if source_area == null:
+					continue
+				var visual_source: AbstractCorticalArea = _visual_area_for_alias(source_area)
+				var source_position: Vector3 = _mapping_center_of(visual_source.cortical_ID, center_cache)
+				if source_position == Vector3.ZERO:
+					continue
+				var mapping_set: InterCorticalMappingSet = null
+				var matched_dest_id: StringName = classifier.sample_memory_id
+				for dest_id in dest_ids:
+					var dest_area: AbstractCorticalArea = areas.get(dest_id, null)
+					if dest_area != null and source_area.efferent_mappings.has(dest_area):
+						mapping_set = source_area.efferent_mappings[dest_area]
+						matched_dest_id = dest_id
+						break
+				var key: String = "%s>%s" % [source_id, matched_dest_id]
+				if seen.has(key):
+					continue
+				seen[key] = true
+				entries.append(MappingCurveRendererLib.entry_from_set(
+					key, source_id, matched_dest_id, sample_area.cortical_ID, source_position, stamp_position, mapping_set
+				))
+	var stamp: AbstractCorticalArea = classifier.get_stamp_area()
+	if stamp == null:
+		return
+	var stamp_center: Vector3 = _mapping_center_of(stamp.cortical_ID, center_cache)
+	if stamp_center == Vector3.ZERO:
+		return
+	for twin in classifier.get_visible_output_areas():
+		if twin == null:
+			continue
+		var twin_center: Vector3 = _mapping_center_of(twin.cortical_ID, center_cache)
+		if twin_center == Vector3.ZERO:
+			continue
+		var twin_key: String = "%s>%s" % [stamp.cortical_ID, twin.cortical_ID]
+		if seen.has(twin_key):
+			continue
+		seen[twin_key] = true
+		entries.append(MappingCurveRendererLib.entry_from_set(
+			twin_key, stamp.cortical_ID, twin.cortical_ID, twin.cortical_ID, stamp_center, twin_center, null
+		))
+
+
+## Hidden classifier internals draw on the stamp.
+func _visual_area_for_alias(area: AbstractCorticalArea) -> AbstractCorticalArea:
+	var resolved: GenomeObject = GenomeClassifierLib.resolve_visual_connectable(area, FeagiCore.feagi_local_cache.classifiers)
+	if resolved is AbstractCorticalArea:
+		return resolved as AbstractCorticalArea
+	if resolved is GenomeClassifier:
+		var stamp: AbstractCorticalArea = (resolved as GenomeClassifier).get_stamp_area()
+		if stamp != null:
+			return stamp
+	return area
+
+
+## World center of an area's Inputs-plate (primary) volume, read once per collection pass.
+func _mapping_center_of(area_id: StringName, center_cache: Dictionary) -> Vector3:
+	if center_cache.has(area_id):
+		return center_cache[area_id]
+	var found: Vector3 = Vector3.ZERO
+	var viz: UI_BrainMonitor_CorticalArea = get_cortical_area_visualization(String(area_id))
+	if viz != null:
+		found = viz._get_cortical_area_center_position()
+	center_cache[area_id] = found
+	return found
 
 
 ## Drops a pair of mapping count buttons that two copies of one area both reported.
@@ -5622,6 +6622,7 @@ func _remove_cortical_area(area: AbstractCorticalArea) -> void:
 		_prune_invalid_cortical_refs_from_mouse_tracking()
 	release_output_twin_visualization(area.cortical_ID)
 	_cortical_visualizations_by_ID.erase(area.cortical_ID)
+	_mark_name_geometry_membership_changed()
 	_schedule_core_cluster_layout_refresh()
 
 func _ensure_external_io_plates() -> void:
@@ -6022,6 +7023,37 @@ func _selection_object_for_cortical_area(area: AbstractCorticalArea) -> GenomeOb
 	return owner
 
 
+## An area's classifier role or name changed after it was added (details arrive after creation, or it was renamed). When it
+## now counts as a hidden classifier internal, only that area is removed. Replaces the sweep that ran on every add.
+func _on_area_classifier_hide_inputs_changed(area: AbstractCorticalArea) -> void:
+	if area == null or area.cortical_ID not in _cortical_visualizations_by_ID:
+		return
+	if GenomeClassifier.should_hide_area_in_brain_monitor(area):
+		_remove_cortical_area(area)
+
+
+var _classifier_strip_pending: bool = false
+
+## One coalesced sweep after a burst of adds: dead entries are forgotten and classifier internals hidden once, not once per add.
+func _schedule_classifier_strip_sweep() -> void:
+	if _classifier_strip_pending:
+		return
+	_classifier_strip_pending = true
+	call_deferred("_run_classifier_strip_sweep")
+
+
+func _run_classifier_strip_sweep() -> void:
+	_classifier_strip_pending = false
+	if is_inside_tree():
+		_strip_classifier_internal_memory_visuals()
+
+
+func _on_area_renamed_for_classifier_hide(_new_name: StringName, area: AbstractCorticalArea) -> void:
+	_on_area_classifier_hide_inputs_changed(area)
+
+
+## Sweeps every area drawn here: hides classifier internals and forgets dead entries. Not run per add (see
+## [method _add_cortical_area]); called after a classifier refresh (FEAGIRequests) and once, deferred, after a burst of adds.
 func _strip_classifier_internal_memory_visuals() -> void:
 	# Snapshot keys. Do not assign dict values to typed vars: Godot 4.5 throws
 	# "Trying to assign invalid previously freed instance" after a plate teardown.

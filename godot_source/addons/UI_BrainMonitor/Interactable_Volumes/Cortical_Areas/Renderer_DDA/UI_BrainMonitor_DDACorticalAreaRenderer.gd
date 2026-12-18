@@ -49,6 +49,9 @@ var _far_small_area_boost: bool = false
 ## When true, keep a subtle idle outline for tiny cortical areas (for example 1x1x1) at any distance.
 var _idle_tiny_area_outline: bool = false
 var _visualization_settings: VisualizationSettings = null
+## Set at dimension change: true when x or y is small enough for the far-distance outline boost. Constant between resizes.
+var _far_small_dims_candidate: bool = false
+var _far_small_distance_sq: float = INF
 var _last_label_outside_dir_xz: Vector2 = Vector2(0.0, 1.0)
 var _friendly_name_label_target_position: Vector3 = Vector3.ZERO
 var _has_friendly_name_label_target_position: bool = false
@@ -62,7 +65,7 @@ func setup(area: AbstractCorticalArea) -> void:
 	else:
 		_visualization_settings = VisualizationSettings.new()
 	_static_body = PREFAB.instantiate()
-	_DDA_mat = load(WEBGL_DDA_MAT_PATH).duplicate()
+	_DDA_mat = _new_dda_material()
 	
 	(_static_body.get_node("MeshInstance3D") as MeshInstance3D).material_override = _DDA_mat
 	
@@ -77,7 +80,8 @@ func setup(area: AbstractCorticalArea) -> void:
 	# Visibility (hover-only for every area, including invariant cores) is set by UI_BrainMonitor_CorticalArea.
 	_friendly_name_label.visible = false
 	add_child(_friendly_name_label)
-	set_process(true)
+	# No per-frame work here: the 3D scene drives camera-dependent updates through bv_refresh_for_camera().
+	set_process(false)
 
 	# Set initial properties
 	_activation_image_texture = ImageTexture.new()
@@ -92,6 +96,7 @@ func setup(area: AbstractCorticalArea) -> void:
 
 func update_friendly_name(new_name: String) -> void:
 	_friendly_name_label.text = _wrap_friendly_name_text(new_name)
+	_notify_layout_inputs_changed()
 
 func _wrap_friendly_name_text(label_text: String) -> String:
 	var normalized_text := label_text.strip_edges()
@@ -142,6 +147,7 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 	calculated_depth = maxi(calculated_depth, 1)
 	_DDA_mat.set_shader_parameter("shared_SVO_depth", calculated_depth)
 
+	_refresh_far_small_cache()
 	_far_small_area_boost = _compute_far_small_area_boost()
 	_idle_tiny_area_outline = _compute_idle_tiny_area_outline()
 	_apply_outline_visual_state()
@@ -238,35 +244,75 @@ func feagi_neuron_coordinate_to_world_center(feagi_coord: Vector3i) -> Vector3:
 	var bz: Vector3 = _static_body.global_transform.basis.z.normalized()
 	return _static_body.global_position + (bx * local_scaled.x) + (by * local_scaled.y) + (bz * local_scaled.z)
 
-func _process(delta: float) -> void:
-	var next_boost := _compute_far_small_area_boost()
-	var next_idle_tiny := _compute_idle_tiny_area_outline()
-	var visual_state_changed := false
+## Camera-dependent refresh, called by the 3D scene (not per frame): the far-small outline boost, and the name
+## target when the layout does not own the label. [param cam_position] is the camera's world position and
+## [param _viewport_size] its viewport, so a second camera can refresh the same renderer later.
+## Returns true while the label still has to lerp toward its target ([method bv_step_label_lerp]).
+func bv_refresh_for_camera(cam_position: Vector3, _viewport_size: Vector2) -> bool:
+	if _static_body == null:
+		return false
+	var next_boost: bool = _far_small_dims_candidate and cam_position.distance_squared_to(_static_body.global_position) >= _far_small_distance_sq
 	if next_boost != _far_small_area_boost:
 		_far_small_area_boost = next_boost
-		visual_state_changed = true
-	if next_idle_tiny != _idle_tiny_area_outline:
-		_idle_tiny_area_outline = next_idle_tiny
-		visual_state_changed = true
-	if visual_state_changed:
 		_apply_outline_visual_state()
+	if name_layout_owned or _friendly_name_label == null:
+		return false
 	var had_target := _has_friendly_name_label_target_position
-	if not _update_friendly_name_label_target_position():
-		return
-	if name_layout_owned:
-		return
+	if not _update_friendly_name_label_target_position_for(cam_position):
+		return false
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
-		return
+		return false
+	return not _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position)
+
+
+## True when the scene's camera pass has something to do for this renderer: the outline boost can change with distance
+## (small areas only), or a visible name is not owned by the layout and follows the renderer rule.
+func bv_camera_work_needed() -> bool:
+	if _far_small_dims_candidate:
+		return true
+	return not name_layout_owned and _friendly_name_label != null and _friendly_name_label.visible
+
+
+## One smoothing step of the label toward its target. Returns true while it still has distance to cover.
+func bv_step_label_lerp(delta: float) -> bool:
+	if name_layout_owned or _friendly_name_label == null or not _has_friendly_name_label_target_position:
+		return false
 	var alpha: float = clampf(1.0 - exp(-FRIENDLY_NAME_LABEL_SMOOTH_SPEED * delta), 0.0, 1.0)
 	_friendly_name_label.position = _friendly_name_label.position.lerp(_friendly_name_label_target_position, alpha)
+	if _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position):
+		_friendly_name_label.position = _friendly_name_label_target_position
+		return false
+	return true
+
+
+## A new loaded-once material template; each area gets its own copy because the voxel counts, depth and edge uniforms are per area.
+static var _dda_material_template: ShaderMaterial = null
+
+static func _new_dda_material() -> ShaderMaterial:
+	if _dda_material_template == null:
+		_dda_material_template = load(WEBGL_DDA_MAT_PATH) as ShaderMaterial
+	return _dda_material_template.duplicate() as ShaderMaterial
+
+
+## Called by the body when its transform changed (any writer). Tells the cortical area's scene its layout inputs moved.
+func bv_body_transform_changed() -> void:
+	_notify_layout_inputs_changed()
+
+
+func _notify_layout_inputs_changed() -> void:
+	var viz: UI_BrainMonitor_CorticalArea = get_parent_BM_abstraction()
+	if viz != null:
+		viz.notify_layout_inputs_changed()
+
 
 ## Keeps the friendly-name label below the cortical area and continuously outside the area footprint.
-## Target position tracks camera movement; final motion is time-smoothed in _process().
+## Target position tracks camera movement; the scene smooths it through bv_step_label_lerp().
 func bv_update_friendly_name_label_position() -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
 		return
+	_notify_layout_inputs_changed()
 	if name_layout_owned:
 		return
 	if not had_target:
@@ -281,6 +327,12 @@ func _update_friendly_name_label_target_position() -> bool:
 	var cam := viewport.get_camera_3d()
 	if cam == null:
 		return false
+	return _update_friendly_name_label_target_position_for(cam.global_position)
+
+
+func _update_friendly_name_label_target_position_for(cam_global_position: Vector3) -> bool:
+	if _static_body == null or _friendly_name_label == null:
+		return false
 	var half_y: float = absf(_static_body.scale.y) * 0.5
 	var bottom_gap: float = clampf(
 		half_y * FRIENDLY_NAME_LABEL_BOTTOM_GAP_SCALE,
@@ -290,7 +342,7 @@ func _update_friendly_name_label_target_position() -> bool:
 	var y_offset: float = -(half_y + bottom_gap)
 	var edge_margin: float = maxf(0.75, minf(_static_body.scale.x, _static_body.scale.z) * 0.15)
 	# Renderer base class extends Node (not Node3D), so compute camera relation in StaticBody3D space.
-	var cam_in_body_local: Vector3 = _static_body.to_local(cam.global_position)
+	var cam_in_body_local: Vector3 = _static_body.to_local(cam_global_position)
 	var cam_dir_xz := Vector2(cam_in_body_local.x, cam_in_body_local.z)
 	if cam_dir_xz.length_squared() > 0.0001:
 		_last_label_outside_dir_xz = cam_dir_xz.normalized()
@@ -334,6 +386,18 @@ func set_neuron_selections(neuron_coordinates: Array[Vector3i]) -> void:
 		_selection_SVO.add_node(neuron_coordinate)
 	_selection_image_texture.set_image(_selection_SVO.export_as_shader_image())
 	_DDA_mat.set_shader_parameter("selection_SVO", _selection_image_texture)
+
+
+## Dimension-only part of the far-small boost: the threshold test is x or y at or below the small size, and a distance.
+func _refresh_far_small_cache() -> void:
+	if _visualization_settings == null:
+		_far_small_dims_candidate = false
+		_far_small_distance_sq = INF
+		return
+	var t: int = _visualization_settings.small_cortical_dimension_threshold
+	_far_small_dims_candidate = _dimensions.x <= t or _dimensions.y <= t
+	var far: float = _visualization_settings.camera_distance_far_threshold
+	_far_small_distance_sq = far * far
 
 
 func _compute_far_small_area_boost() -> bool:

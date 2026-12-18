@@ -66,13 +66,18 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 bash "$GODOT_SRC/export_web.sh" --keep-web-extensions "$OUT/index.html"
 
+echo "== host reporter"
+cp -f "$GODOT_SRC/web/host_report.js" "$OUT/host_report.js"
+
 echo "== checks"
-for f in index.html index.js index.pck index.wasm index.side.wasm "${EXTENSIONS[@]/%/.wasm}"; do
+for f in index.html index.js index.pck index.wasm index.side.wasm host_report.js "${EXTENSIONS[@]/%/.wasm}"; do
   [[ -s "$OUT/$f" ]] || { echo "FAIL: missing or empty $OUT/$f" >&2; exit 1; }
 done
 for ext in "${EXTENSIONS[@]}"; do
   grep -q "$ext.wasm" "$OUT/index.html" || { echo "FAIL: index.html does not list $ext.wasm" >&2; exit 1; }
 done
+grep -q 'src="host_report.js"' "$OUT/index.html" || { echo "FAIL: index.html does not load host_report.js" >&2; exit 1; }
+grep -q 'BV-HOST-REPORT v1' "$OUT/host_report.js" || { echo "FAIL: host_report.js lacks marker BV-HOST-REPORT v1" >&2; exit 1; }
 if strings "$OUT/index.pck" | grep -qE 'VIZ-APPLY|WS-RX'; then
   echo "FAIL: index.pck contains diagnostic prints (VIZ-APPLY / WS-RX); export from a clean source tree" >&2
   exit 1

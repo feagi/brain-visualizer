@@ -92,6 +92,8 @@ var _camera_presentation_play_pause_button: Button
 var _camera_presentation_next_button: Button
 var _camera_presentation_close_button: Button
 var _camera_presentation_controller: WindowDeveloperOptionsPartCameraAnimations = null
+const CameraShotLib = preload("res://addons/UI_BrainMonitor/CameraShot.gd")
+var _camera_shot: CameraShotLib = null
 var _voxel_capture_layer: CanvasLayer
 var _voxel_capture_summary_label: Label
 var _voxel_capture_preview_text: TextEdit
@@ -417,9 +419,54 @@ func refresh_connection_inspector_stop_overlay() -> void:
 
 func _any_connection_inspector_latched() -> bool:
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
-		if brain_monitor != null and is_instance_valid(brain_monitor) and brain_monitor.is_connection_inspector_latched():
+		if brain_monitor == null or not is_instance_valid(brain_monitor):
+			continue
+		if brain_monitor.is_connection_inspector_latched() or brain_monitor.has_connection_inspector_area_view():
 			return true
 	return false
+
+
+## True while the live voxel inspector is hovering a voxel or its Stop button is showing.
+func _live_voxel_inspector_is_open() -> bool:
+	return _live_voxel_hovering or _stop_overlay_for_live_inspector
+
+
+## Applies an assistant's connection inspector command to one monitor (off, all or area).
+## Idempotent. Returns {"ok", "state", "suppressed", "closed_voxel_inspector"} or {"ok": false, "error"}.
+## "all" and "area" close the live voxel inspector, like backtick. "area" does not touch the toolbar button.
+func apply_connection_inspector_command(brain_monitor: UI_BrainMonitor_3DScene, mode: String, area_id: String) -> Dictionary:
+	if brain_monitor == null or not is_instance_valid(brain_monitor):
+		return {"ok": false, "error": "that brain monitor is gone"}
+	var closed_voxel: bool = false
+	match mode:
+		"all":
+			closed_voxel = _live_voxel_inspector_is_open()
+			clear_live_voxel_inspector()
+			brain_monitor.clear_connection_inspector_area_view()
+			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, true)
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, true)
+		"area":
+			if not brain_monitor.has_method("set_connection_inspector_area_view"):
+				return {"ok": false, "error": "this brain monitor cannot show an area view"}
+			closed_voxel = _live_voxel_inspector_is_open()
+			clear_live_voxel_inspector()
+			if not brain_monitor.set_connection_inspector_area_view(StringName(area_id)):
+				return {"ok": false, "error": "this brain monitor does not draw area '%s'" % area_id}
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
+		"off":
+			brain_monitor.clear_connection_inspector_area_view()
+			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, false)
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
+		_:
+			return {"ok": false, "error": "unknown mode '%s': use off, all or area" % mode}
+	refresh_connection_inspector_stop_overlay()
+	var renderer: Node3D = brain_monitor.mapping_curve_renderer()
+	return {
+		"ok": true,
+		"state": brain_monitor.connection_inspector_state(),
+		"suppressed": renderer != null and bool(renderer.suppressed),
+		"closed_voxel_inspector": closed_voxel,
+	}
 
 
 ## The visible, active Brain Monitor the pointer is on.
@@ -541,6 +588,9 @@ func _top_bar_activity_dropdown() -> ActivityVisualizationDropDown:
 func stop_connection_inspector() -> void:
 	clear_live_voxel_inspector()
 	brain_monitor_activity_mode = BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if brain_monitor != null and is_instance_valid(brain_monitor):
+			brain_monitor.clear_connection_inspector_area_view()
 	_set_connection_inspector_enabled_for_all_brain_monitors(false)
 	_sync_connection_inspector_toggle_visuals(false)
 	set_connection_inspector_stop_overlay_visible(false)
@@ -795,6 +845,15 @@ func _create_camera_presentation_button(name: String, text: String, tooltip: Str
 	button.add_theme_color_override(&"font_hover_color", Color(1.0, 1.0, 1.0))
 	button.add_theme_color_override(&"font_pressed_color", Color(0.85, 0.9, 0.95))
 	return button
+
+
+## The one camera service: finds circuit views, frames, orbits and plays camera paths.
+func get_camera_shot() -> CameraShotLib:
+	if _camera_shot == null:
+		_camera_shot = CameraShotLib.new()
+		_camera_shot.name = "CameraShot"
+		add_child(_camera_shot)
+	return _camera_shot
 
 
 ## Activates camera presentation controls and attaches them to the active camera animation controller.
@@ -1777,6 +1836,8 @@ func _memory_neuron_query_async(neuron_id: int, gen: int) -> void:
 #region FEAGI Interactions
 ## Called from above when we are about to reset genome, may want to clear some things...
 func FEAGI_about_to_reset_genome() -> void:
+	if _camera_shot != null:
+		_camera_shot.on_brain_replaced()
 	_notification_system.add_notification("Reloading Genome...", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	_window_manager.force_close_all_windows()
 	if _selection_system:
