@@ -32,6 +32,9 @@ enum CORTICAL_FLAGS {
 }
 
 signal cortical_visibility_updated(visibility: bool, this_cortical_area: AbstractCorticalArea)
+## Emitted when something that decides whether the Brain Monitor hides this area as a classifier internal changed:
+## its classifier role, its scan-twin flag (both arrive with FEAGI details), or its name (a leftover auto twin ends in _scan_twin).
+signal classifier_hide_inputs_changed(this_cortical_area: AbstractCorticalArea)
 signal cortical_neuron_per_vox_count_updated(density: int, this_cortical_area: AbstractCorticalArea)
 signal cortical_synaptic_attractivity_updated(attractivity: int, this_cortical_area: AbstractCorticalArea)
 signal changed_monitoring_membrane_potential(is_monitoring: bool)
@@ -754,6 +757,8 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 		var feagi_type = data["_feagi_cortical_type"]
 		if feagi_type is FeagiCorticalType:
 			_feagi_cortical_type = feagi_type
+	var classifier_role_before: StringName = _classifier_role
+	var scan_twin_before: bool = _scan_twin
 	if "scan_twin" in data.keys():
 		_scan_twin = bool(data["scan_twin"])
 	if "classifier_role" in data.keys() and data["classifier_role"] != null:
@@ -772,6 +777,8 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 			_classifier_role = StringName(str(nested_props["classifier_role"]))
 		if nested_props.get("temporal_depth", null) != null:
 			_temporal_depth = int(nested_props["temporal_depth"])
+	if _classifier_role != classifier_role_before or _scan_twin != scan_twin_before:
+		classifier_hide_inputs_changed.emit(self)
 	
 	# Cortical Parameters
 	if "cortical_neuron_per_vox_count" in data.keys(): 

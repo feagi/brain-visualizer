@@ -18,6 +18,7 @@ class_name UI_BrainMonitor_DirectPointsCorticalAreaRenderer
 ## This renderer processes Type 11 (Direct Neural Points) data for real-time neural visualization
 
 const SceneLabel3D = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
+const VolumeBodyLib = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/UI_BrainMonitor_VolumeBody.gd")
 const NEURON_VOXEL_MESH: PackedScene = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/NeuronVoxel.tscn")
 const OUTLINE_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/BadMeshOutlineMat.tres"
 const MEMORY_JELLO_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/MemoryJelloMaterial.tres"
@@ -70,6 +71,11 @@ var _has_friendly_name_label_target_position: bool = false
 ## True while the 3D scene layout sets this name's world position (UI_BrainMonitor_CorticalArea.set_name_layout_target).
 ## The renderer then neither lerps nor applies its own rule; it only keeps its own target current.
 var name_layout_owned: bool = false
+## Label footprint rule, decided once at setup from the area id (it never changes): 0 plain, 1 power cone, 2 PNG icon.
+const LABEL_MODE_PLAIN: int = 0
+const LABEL_MODE_POWER: int = 1
+const LABEL_MODE_PNG: int = 2
+var _label_mode: int = LABEL_MODE_PLAIN
 
 # Rust processing (required - no fallback!)
 var _rust_processor: Object = null  # FeagiDataDeserializer instance
@@ -174,6 +180,10 @@ func setup(area: AbstractCorticalArea) -> void:
 	# Store cortical area properties for later use
 	_cortical_area_type = area.cortical_type
 	_cortical_area_id = area.cortical_ID
+	if AbstractCorticalArea.is_power_area(_cortical_area_id):
+		_label_mode = LABEL_MODE_POWER
+	elif _should_use_png_icon_by_id(_cortical_area_id):
+		_label_mode = LABEL_MODE_PNG
 	_cortical_area = area  # Store reference for accessing visualization_voxel_granularity
 	_is_classifier_stamp = area.is_classifier_sample_memory()
 	
@@ -198,7 +208,7 @@ func setup(area: AbstractCorticalArea) -> void:
 	_warning_threshold = _visualization_settings.performance_warning_threshold
 
 	# Create static body for collision detection
-	_static_body = StaticBody3D.new()
+	_static_body = VolumeBodyLib.new()
 	_static_body.name = "DirectPointsBody"
 	add_child(_static_body)
 	
@@ -385,7 +395,8 @@ func setup(area: AbstractCorticalArea) -> void:
 	# Parent to this renderer (same as power/memory) so bv_update_friendly_name_label_position()
 	# uses one coordinate space for all special areas (label below footprint, camera-aware XZ).
 	add_child(_friendly_name_label)
-	set_process(true)
+	# No per-frame work here: the 3D scene drives camera-dependent updates through bv_refresh_for_camera().
+	set_process(false)
 
 	# Set initial properties
 	_position_FEAGI_space = area.coordinates_3D
@@ -438,6 +449,7 @@ func setup(area: AbstractCorticalArea) -> void:
 
 func update_friendly_name(new_name: String) -> void:
 	_friendly_name_label.text = _wrap_friendly_name_text(new_name)
+	_notify_layout_inputs_changed()
 
 func _wrap_friendly_name_text(label_text: String) -> String:
 	var normalized_text := label_text.strip_edges()
@@ -464,7 +476,7 @@ func _wrap_friendly_name_text(label_text: String) -> String:
 func _apply_power_cone_outline_local_offset() -> void:
 	if _outline_mesh_instance == null:
 		return
-	if AbstractCorticalArea.is_power_area(_cortical_area_id):
+	if (_label_mode == LABEL_MODE_POWER):
 		_outline_mesh_instance.position = Vector3(0.0, POWER_CONE_MESH_LOCAL_Y_OFFSET, 0.0)
 	else:
 		_outline_mesh_instance.position = Vector3.ZERO
@@ -508,7 +520,7 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 		if _is_fatigue_style_core_area_by_id(_cortical_area_id):
 			(collision_shape.shape as BoxShape3D).size = Vector3(3.0, 4.0, 3.0)
 			collision_shape.position = Vector3(0.0, 1.5, 0.0)
-		elif _should_use_png_icon_by_id(_cortical_area_id):
+		elif _label_mode == LABEL_MODE_PNG:
 			(collision_shape.shape as BoxShape3D).size = Vector3(3.0, 3.0, 1.0)  # Maintain PNG icon collision
 			collision_shape.position = Vector3(0.0, 2.0, 0.0)
 		else:
@@ -531,24 +543,56 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 	
 	# print("DirectPoints voxel renderer dimensions updated: ", new_dimensions)  # Suppressed - called too frequently
 
-func _process(delta: float) -> void:
+## Camera-dependent refresh, called by the 3D scene (not per frame): the name target when the layout does not own the
+## label. [param cam_position] is the camera's world position and [param _viewport_size] its viewport.
+## Returns true while the label still has to lerp toward its target ([method bv_step_label_lerp]).
+func bv_refresh_for_camera(cam_position: Vector3, _viewport_size: Vector2) -> bool:
+	if name_layout_owned or _friendly_name_label == null:
+		return false
 	var had_target := _has_friendly_name_label_target_position
-	if not _update_friendly_name_label_target_position():
-		return
-	if name_layout_owned:
-		return
+	if not _update_friendly_name_label_target_position_for(cam_position):
+		return false
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
-		return
+		return false
+	return not _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position)
+
+
+## True when the scene's camera pass has something to do for this renderer: a visible name that the layout does not own.
+func bv_camera_work_needed() -> bool:
+	return not name_layout_owned and _friendly_name_label != null and _friendly_name_label.visible
+
+
+## One smoothing step of the label toward its target. Returns true while it still has distance to cover.
+func bv_step_label_lerp(delta: float) -> bool:
+	if name_layout_owned or _friendly_name_label == null or not _has_friendly_name_label_target_position:
+		return false
 	var alpha: float = clampf(1.0 - exp(-FRIENDLY_NAME_LABEL_SMOOTH_SPEED * delta), 0.0, 1.0)
 	_friendly_name_label.position = _friendly_name_label.position.lerp(_friendly_name_label_target_position, alpha)
+	if _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position):
+		_friendly_name_label.position = _friendly_name_label_target_position
+		return false
+	return true
+
+
+## Called by the body when its transform changed (any writer). Tells the cortical area's scene its layout inputs moved.
+func bv_body_transform_changed() -> void:
+	_notify_layout_inputs_changed()
+
+
+func _notify_layout_inputs_changed() -> void:
+	var viz: UI_BrainMonitor_CorticalArea = get_parent_BM_abstraction()
+	if viz != null:
+		viz.notify_layout_inputs_changed()
+
 
 ## Keeps the friendly-name label below the cortical area and continuously outside the area footprint.
-## Target position tracks camera movement; final motion is time-smoothed in _process().
+## Target position tracks camera movement; the scene smooths it through bv_step_label_lerp().
 func bv_update_friendly_name_label_position() -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
 		return
+	_notify_layout_inputs_changed()
 	if name_layout_owned:
 		return
 	if not had_target:
@@ -587,21 +631,27 @@ func _update_friendly_name_label_target_position() -> bool:
 	var cam := viewport.get_camera_3d()
 	if cam == null:
 		return false
+	return _update_friendly_name_label_target_position_for(cam.global_position)
+
+
+func _update_friendly_name_label_target_position_for(cam_global_position: Vector3) -> bool:
+	if _static_body == null or _friendly_name_label == null:
+		return false
 	var half_y: float = absf(_static_body.scale.y) * 0.5
 	var half_x: float = absf(_static_body.scale.x) * 0.5
 	var half_z: float = absf(_static_body.scale.z) * 0.5
 	# Power: same vertical label placement as PNG billboard cores (dim half-extent only); cone is visual-only and must not push the name lower.
 	# Horizontal: match 3x3 quad footprint like other billboards.
-	if AbstractCorticalArea.is_power_area(_cortical_area_id):
+	if _label_mode == LABEL_MODE_POWER:
 		var sx := absf(_static_body.scale.x)
 		var sz := absf(_static_body.scale.z)
 		half_x = maxf(half_x, BILLBOARD_QUAD_MESH_HALF_EXTENT * sx)
 		half_z = maxf(half_z, BILLBOARD_QUAD_MESH_HALF_EXTENT * sz)
-	elif _should_use_png_icon_by_id(_cortical_area_id):
+	elif _label_mode == LABEL_MODE_PNG:
 		half_x = maxf(half_x, BILLBOARD_QUAD_MESH_HALF_EXTENT * absf(_static_body.scale.x))
 		half_z = maxf(half_z, BILLBOARD_QUAD_MESH_HALF_EXTENT * absf(_static_body.scale.z))
 	# Renderer base class extends Node (not Node3D), so compute camera relation in StaticBody3D space.
-	var cam_in_body_local: Vector3 = _static_body.to_local(cam.global_position)
+	var cam_in_body_local: Vector3 = _static_body.to_local(cam_global_position)
 	var cam_dir_xz := Vector2(cam_in_body_local.x, cam_in_body_local.z)
 	if cam_dir_xz.length_squared() > 0.0001:
 		_last_label_outside_dir_xz = cam_dir_xz.normalized()
@@ -647,7 +697,7 @@ func bv_notify_activity(point_count: int) -> void:
 		_fatigue_billboard_set_firing(true)
 		
 		# Make power cone use firing colors when neural activity occurs
-		if AbstractCorticalArea.is_power_area(_cortical_area_id) and _power_material:
+		if (_label_mode == LABEL_MODE_POWER) and _power_material:
 			_power_material.set_shader_parameter("albedo_color", Color(1, 0.1, 0.1, 0.8))
 			_power_material.set_shader_parameter("emission_color", Color(1, 0.2, 0.2, 1))
 			_power_material.set_shader_parameter("emission_energy", 1.5)
@@ -745,7 +795,7 @@ func _refresh_visualization_voxel_granularity_from_cache() -> void:
 	This must be fast and safe to call frequently (called during Type11 updates).
 	"""
 	# Special areas don't use voxel meshes for visualization.
-	if AbstractCorticalArea.is_power_area(_cortical_area_id) \
+	if (_label_mode == LABEL_MODE_POWER) \
 			or _is_fatigue_style_core_area_by_id(_cortical_area_id) \
 			or _cortical_area_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		return
@@ -1043,7 +1093,7 @@ func _on_visibility_timeout() -> void:
 	_clear_all_neurons()
 	
 	# Make power cone use default cortical mesh color when no neural activity
-	if AbstractCorticalArea.is_power_area(_cortical_area_id) and _power_material:
+	if (_label_mode == LABEL_MODE_POWER) and _power_material:
 		# print("   [pwr]  Power cone becoming inactive - using default cortical mesh color")  # Suppressed to reduce log spam
 		_power_material.set_shader_parameter("albedo_color", Color(0.172451, 0.315246, 0.861982, 0.8))  # Light blue like cortical meshes
 		_power_material.set_shader_parameter("emission_color", Color(0.172451, 0.315246, 0.861982, 1.0))  # Light blue emission
@@ -1129,7 +1179,7 @@ func set_cortical_area_mouse_over_highlighting(is_highlighted: bool) -> void:
 	_update_cortical_area_outline()
 	
 	# Activate tesla coil effect for power areas on hover
-	if AbstractCorticalArea.is_power_area(_cortical_area_id):
+	if (_label_mode == LABEL_MODE_POWER):
 		_set_tesla_coil_active(is_highlighted)
 
 func set_cortical_area_selection(is_selected: bool) -> void:
@@ -1157,7 +1207,7 @@ func _update_cortical_area_outline() -> void:
 	# Memory and power areas should always stay visible, others handled by DDA renderer
 	if _cortical_area_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		_outline_mesh_instance.visible = true  # Always visible for memory spheres
-	elif AbstractCorticalArea.is_power_area(_cortical_area_id):
+	elif (_label_mode == LABEL_MODE_POWER):
 		_outline_mesh_instance.visible = true  # Always visible for power cone
 	elif _is_classifier_stamp:
 		_outline_mesh_instance.visible = true
@@ -1180,7 +1230,7 @@ func _update_neuron_selection() -> void:
 
 func _trigger_power_firing_animation() -> void:
 	"""Trigger the red glow animation from bottom to tip of power cone"""
-	if not AbstractCorticalArea.is_power_area(_cortical_area_id) or _power_material == null:
+	if not (_label_mode == LABEL_MODE_POWER) or _power_material == null:
 		return
 	
 	# Get delay_between_bursts for animation duration (same as visibility timer)
@@ -1244,7 +1294,7 @@ func _set_power_firing_progress(progress: float) -> void:
 
 func _create_tesla_coil_spikes() -> void:
 	"""Create electrical spikes that emanate from the power cone tip"""
-	if not AbstractCorticalArea.is_power_area(_cortical_area_id):
+	if not (_label_mode == LABEL_MODE_POWER):
 		return
 	
 	
@@ -1706,7 +1756,7 @@ func _find_plate_node(brain_region_viz: UI_BrainMonitor_BrainRegion3D) -> Node3D
 func _set_tesla_coil_active(active: bool) -> void:
 	"""Activate or deactivate the tesla coil electrical spikes"""
 	
-	if not AbstractCorticalArea.is_power_area(_cortical_area_id):
+	if not (_label_mode == LABEL_MODE_POWER):
 		return
 		
 	if _tesla_coil_spikes.is_empty():

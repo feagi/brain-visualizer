@@ -5,8 +5,10 @@ extends Node
 
 var _status_file_path: String = ""
 var _enabled: bool = false
+var _host_report: JavaScriptObject = null  # web only: window.__bvHostReport
 
 func _ready() -> void:
+	_start_web_engine_tick()
 	# Check if launched from Desktop Suite via command-line arguments
 	var all_args = OS.get_cmdline_args()  # Get ALL arguments (including engine args)
 	var user_args = OS.get_cmdline_user_args()  # Get user-passed arguments (after --)
@@ -48,3 +50,27 @@ func report_error(message: String) -> void:
 func report_success(message: String) -> void:
 	report_status("✓ " + message)
 
+
+
+## Web only: tell the embedding page's host reporter (web/host_report.js) that the main loop
+## is alive, about once per second, independent of the FEAGI connection state.
+func _start_web_engine_tick() -> void:
+	if not OS.has_feature("web"):
+		return
+	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if window == null:
+		return
+	_host_report = window.__bvHostReport
+	if _host_report == null:
+		return
+	var timer := Timer.new()
+	timer.wait_time = 1.0
+	timer.one_shot = false
+	timer.process_callback = Timer.TIMER_PROCESS_IDLE
+	timer.timeout.connect(_on_engine_tick)
+	add_child(timer)
+	timer.start()
+
+func _on_engine_tick() -> void:
+	if _host_report != null:
+		_host_report.engineTick()

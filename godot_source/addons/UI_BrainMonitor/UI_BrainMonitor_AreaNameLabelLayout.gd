@@ -917,3 +917,78 @@ static func _run(entries: Array, obstacles: Array, viewport_rect: Rect2, group_s
 			res["offset_px"] = grect.get_center() - Vector2(rows.cx[gr3], rows.cy[gr3])
 		groups[rows.keys[gr3]] = res
 	return {"names": names, "groups": groups}
+
+
+## Add-only placement, for names that enter the view while the camera is moving. Nothing already on screen moves:
+## [param occupied] holds the rects of the names, group labels and region titles that are shown now (the caller projects
+## them fresh each frame), and every entrant is tried against them and against the entrants placed before it.
+## Stateless: the grid lives only for this call, so no grid state carries between frames.
+## [param entrants] are layout entries (see the file header). Each is placed in its default slot (just below its area) or
+## just above it, in the same rank order and with the same rules as [method layout] ([constant _MODE_FIRST_PASS]).
+## At most [param max_placements] entrants are placed per call. Once that many are placed, the entrants not yet tried are
+## returned in "carried" (their keys, in rank order) for the caller to offer again next frame.
+## Returns { "names": { key: { visible, slot, offset_px, rect_px } } for every entrant tried,
+##           "carried": Array of keys not tried, "placed": int }.
+static func place_additions(entrants: Array, occupied: Array, viewport_rect: Rect2, max_placements: int) -> Dictionary:
+	var count: int = entrants.size()
+	var names: Dictionary = {}
+	var carried: Array = []
+	if count == 0:
+		return {"names": names, "carried": carried, "placed": 0}
+	var rows := _Rows.new()
+	rows.size_to(count)
+	var keys := PackedInt64Array()
+	keys.resize(count)
+	for i in range(count):
+		var ed: Dictionary = entrants[i]
+		var anchor: Rect2 = ed["anchor_rect_px"]
+		var center: Vector2 = ed["default_center_px"]
+		var size: Vector2 = ed["label_size_px"]
+		var p: float = float(int(ed["priority"]))
+		rows.keys[i] = ed["key"]
+		rows.cx[i] = center.x
+		rows.cy[i] = center.y
+		rows.w[i] = size.x
+		rows.h[i] = size.y
+		rows.ay[i] = anchor.position.y
+		rows.prio[i] = p
+		rows.prev[i] = int(ed.get("prev_slot", SLOT_NONE))
+		var area: float = anchor.size.x * anchor.size.y
+		var depth: float = float(ed.get("depth", 0.0))
+		keys[i] = (int((p * 1000.0 + (1.0 - area / (area + 4000.0)) * 500.0 + depth / (depth + 100.0)) * 1024.0) << 16) | i
+	keys.sort()
+	var order := PackedInt32Array()
+	order.resize(count)
+	for k in range(count):
+		order[k] = int(keys[k] & 0xFFFF)
+	var grid := _Grid.new()
+	grid.setup(viewport_rect.position, viewport_rect.size)
+	for ob in occupied:
+		var r: Rect2 = ob
+		if r.size.x > 0.0 and r.size.y > 0.0:
+			grid.insert(r.position.x, r.position.y, r.end.x, r.end.y, -1)
+	var out := _Out.new()
+	out.fit(count)
+	var vx0: float = viewport_rect.position.x
+	var vy0: float = viewport_rect.position.y
+	var vx1: float = viewport_rect.end.x
+	var vy1: float = viewport_rect.end.y
+	var placed: int = 0
+	for pos in range(count):
+		var i: int = order[pos]
+		if placed >= max_placements:
+			carried.append(rows.keys[i])
+			continue
+		_place_range(rows, grid, out, order, pos, pos + 1, vx0, vy0, vx1, vy1, _MODE_FIRST_PASS, 0)
+		if out.vis[i] == 0:
+			names[rows.keys[i]] = _HIDDEN
+			continue
+		placed += 1
+		var rect := Rect2(out.rx[i], out.ry[i], rows.w[i], rows.h[i])
+		names[rows.keys[i]] = {
+			"visible": true,
+			"slot": out.slot[i],
+			"offset_px": rect.get_center() - Vector2(rows.cx[i], rows.cy[i]),
+			"rect_px": rect,
+		}
+	return {"names": names, "carried": carried, "placed": placed}

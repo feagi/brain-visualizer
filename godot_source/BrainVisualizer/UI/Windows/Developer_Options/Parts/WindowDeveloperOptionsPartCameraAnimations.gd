@@ -2,7 +2,7 @@ extends VBoxContainer
 class_name WindowDeveloperOptionsPartCameraAnimations # Microsoft would be proud
 
 const _PLAY_DISABLED_TOOLTIP: String = "Animation data missing."
-const _DEV_CAM_ANIMATION_NAME: StringName = "DEV_CAM_PATH"
+const CameraShotLib = preload("res://addons/UI_BrainMonitor/CameraShot.gd")
 const _PERSISTED_JSON_META_KEY: StringName = &"camera_animation_json_cache"
 static var _persisted_animation_json_cache: String = ""
 
@@ -27,9 +27,6 @@ var _play_button: Button
 var _cached_lin_interp: Animation.InterpolationType = Animation.INTERPOLATION_LINEAR
 var _cached_rot_interp: Animation.InterpolationType = Animation.INTERPOLATION_LINEAR
 var _has_cached_interp: bool = false
-var _presentation_prev_camera_mode: UI_BrainMonitor_PancakeCamera.MODE = UI_BrainMonitor_PancakeCamera.MODE.TANK
-var _presentation_prev_allow_user_control: bool = true
-var _camera_mode_locked_for_animation: bool = false
 
 func _ready() -> void:
 	_animation_save = $AnimationSave
@@ -169,35 +166,12 @@ static func build_camera_transform_animation(
 	lin_interp: Animation.InterpolationType,
 	rot_interp: Animation.InterpolationType
 ) -> Animation:
-	var generated_animation: Animation = Animation.new()
-	generated_animation.add_track(Animation.TrackType.TYPE_POSITION_3D, 0)
-	generated_animation.add_track(Animation.TrackType.TYPE_ROTATION_3D, 1)
-	generated_animation.track_set_path(0, track_path)
-	generated_animation.track_set_path(1, track_path)
-
-	var frame_time: float = 0.0
-	for i in range(start_index, frames.size()):
-		var frame: Dictionary = frames[i]
-		var frame_pos: Vector3 = FEAGIUtils.untyped_array_to_vector3(frame["position"])
-		var frame_rot: Quaternion = FEAGIUtils.untyped_array_to_quaternion(frame["rotation"])
-		generated_animation.position_track_insert_key(0, frame_time, frame_pos)
-		generated_animation.rotation_track_insert_key(1, frame_time, frame_rot)
-		frame_time += float(frame["time"])
-
-	generated_animation.length = frame_time
-	generated_animation.track_set_interpolation_type(0, lin_interp)
-	generated_animation.track_set_interpolation_type(1, rot_interp)
-	return generated_animation
+	return CameraShotLib.build_camera_transform_animation(frames, start_index, track_path, lin_interp, rot_interp)
 
 
 ## Resolves the camera path from the mixer's configured root. Empty if the root is missing.
 static func resolve_camera_track_path(player: AnimationPlayer, camera: Node3D) -> NodePath:
-	if player == null or camera == null:
-		return NodePath()
-	var root: Node = player.get_node_or_null(player.root_node)
-	if root == null:
-		return NodePath()
-	return root.get_path_to(camera)
+	return CameraShotLib.resolve_camera_track_path(player, camera)
 
 
 func _cache_interpolation_settings() -> bool:
@@ -221,108 +195,19 @@ func _find_named_option_button(container_name: String, option_name: String) -> O
 	return null
 
 
-func _animation_player_host() -> Node:
-	if _camera != null and _camera.get_parent() != null:
-		return _camera.get_parent()
-	return _camera
+func _camera_shot() -> CameraShotLib:
+	return BV.UI.get_camera_shot()
 
 
-func _find_camera_animation_player() -> AnimationPlayer:
-	if _camera == null:
-		return null
-	var host: Node = _animation_player_host()
-	if host != null and host.has_node("AnimationPlayer"):
-		return host.get_node("AnimationPlayer") as AnimationPlayer
-	if _camera.has_node("AnimationPlayer"):
-		return _camera.get_node("AnimationPlayer") as AnimationPlayer
-	return null
-
-
-func _ensure_camera_animation_player() -> AnimationPlayer:
-	var player: AnimationPlayer = _find_camera_animation_player()
-	if player == null:
-		player = AnimationPlayer.new()
-		player.name = "AnimationPlayer"
-		_animation_player_host().add_child(player)
-	if not player.animation_finished.is_connected(_on_animation_player_finished):
-		player.animation_finished.connect(_on_animation_player_finished)
-	player.root_node = NodePath("..")
-	player.active = true
-	return player
-
-
-func _set_player_animation(player: AnimationPlayer, anim_name: StringName, animation: Animation) -> void:
-	var default_lib_name: StringName = &""
-	var lib: AnimationLibrary = null
-	if player.has_animation_library(default_lib_name):
-		lib = player.get_animation_library(default_lib_name)
-	if lib == null:
-		lib = AnimationLibrary.new()
-		player.add_animation_library(default_lib_name, lib)
-	if lib.has_animation(anim_name):
-		lib.remove_animation(anim_name)
-	lib.add_animation(anim_name, animation)
-	player.clear_caches()
-
-
-func _lock_camera_for_timed_playback() -> void:
-	if _camera == null or not (_camera is UI_BrainMonitor_PancakeCamera):
-		return
-	var pancake: UI_BrainMonitor_PancakeCamera = _camera as UI_BrainMonitor_PancakeCamera
-	if not _camera_mode_locked_for_animation:
-		_presentation_prev_camera_mode = pancake.movement_mode
-		_presentation_prev_allow_user_control = pancake.allow_user_control
-		_camera_mode_locked_for_animation = true
-	pancake.movement_mode = UI_BrainMonitor_PancakeCamera.MODE.ANIMATION
-	pancake.allow_user_control = false
-
-
-func _unlock_camera_from_timed_playback() -> void:
-	if not _camera_mode_locked_for_animation:
-		return
-	if _camera != null and _camera is UI_BrainMonitor_PancakeCamera:
-		var pancake: UI_BrainMonitor_PancakeCamera = _camera as UI_BrainMonitor_PancakeCamera
-		pancake.movement_mode = _presentation_prev_camera_mode
-		pancake.allow_user_control = _presentation_prev_allow_user_control
-	_camera_mode_locked_for_animation = false
-
-
+## Stops the service playback if the window started it. The camera stays where it stopped.
 func _stop_timed_playback(stop_mode: bool = true) -> void:
-	var player: AnimationPlayer = _find_camera_animation_player()
-	if _camera == null or player == null:
-		_presentation_is_playing_timed = false
-		_unlock_camera_from_timed_playback()
-		if stop_mode:
-			_update_presentation_overlay_state()
-		return
-	var paused_position: Vector3 = _camera.position
-	var paused_rotation: Quaternion = _camera.quaternion
 	if _presentation_is_playing_timed:
-		_presentation_current_index = _estimate_checkpoint_index_from_player(player)
-	player.pause()
-	# Always stop to reset timeline state; we restore exact pause pose below.
-	player.stop()
+		var info: Dictionary = _camera_shot().stop(CameraShotLib.REASON_WINDOW_PAUSE if stop_mode else CameraShotLib.REASON_WINDOW_CLOSE)
+		if bool(info.get(&"stopped", false)):
+			_presentation_current_index = clampi(int(info[&"index"]), 0, maxi(_presentation_frames.size() - 1, 0))
 	_presentation_is_playing_timed = false
-	_unlock_camera_from_timed_playback()
 	if stop_mode:
-		_camera.position = paused_position
-		_camera.quaternion = paused_rotation
 		_update_presentation_overlay_state()
-
-
-func _estimate_checkpoint_index_from_player(player: AnimationPlayer) -> int:
-	if _presentation_frames.is_empty():
-		return 0
-	var elapsed: float = player.current_animation_position
-	var idx: int = _timed_playback_start_index
-	var consumed: float = 0.0
-	while idx < _presentation_frames.size() - 1:
-		var segment_time: float = float(_presentation_frames[idx].get("time", 0.0))
-		if elapsed < consumed + segment_time:
-			break
-		consumed += segment_time
-		idx += 1
-	return clampi(idx, 0, _presentation_frames.size() - 1)
 
 
 func _enter_presentation_mode(frames: Array[Dictionary]) -> void:
@@ -374,15 +259,22 @@ func _update_presentation_overlay_state() -> void:
 	BV.UI.set_camera_presentation_overlay_state(_presentation_is_playing_timed, can_step_prev, can_step_next)
 
 
-func _on_animation_player_finished(anim_name: StringName) -> void:
-	if anim_name != _DEV_CAM_ANIMATION_NAME:
-		return
-	if not _presentation_mode_active:
+func _on_playback_finished(source: StringName) -> void:
+	if source != CameraShotLib.SOURCE_WINDOW or not _presentation_mode_active:
 		return
 	_presentation_is_playing_timed = false
-	_unlock_camera_from_timed_playback()
 	_presentation_current_index = _presentation_frames.size() - 1
 	_apply_presentation_frame(_presentation_current_index)
+	_update_presentation_overlay_state()
+
+
+## Another playback replaced ours, or the brain or view went away.
+func _on_playback_stopped(source: StringName, reason: StringName) -> void:
+	if source != CameraShotLib.SOURCE_WINDOW or reason == CameraShotLib.REASON_WINDOW_PAUSE or reason == CameraShotLib.REASON_WINDOW_CLOSE:
+		return
+	if not _presentation_is_playing_timed:
+		return
+	_presentation_is_playing_timed = false
 	_update_presentation_overlay_state()
 
 
@@ -427,26 +319,22 @@ func presentation_toggle_play_pause() -> void:
 		_apply_presentation_frame(0)
 	if not _has_cached_interp and not _cache_interpolation_settings():
 		return
-	var player: AnimationPlayer = _ensure_camera_animation_player()
-	var track_path: NodePath = resolve_camera_track_path(player, _camera)
-	if track_path.is_empty():
-		BV.NOTIF.add_notification("Developer Camera Animations: Unable to resolve camera animation path")
-		return
-	var generated_animation: Animation = build_camera_transform_animation(
+	var shot: CameraShotLib = _camera_shot()
+	if not shot.playback_finished.is_connected(_on_playback_finished):
+		shot.playback_finished.connect(_on_playback_finished)
+	if not shot.playback_stopped.is_connected(_on_playback_stopped):
+		shot.playback_stopped.connect(_on_playback_stopped)
+	var result: Dictionary = shot.play(
 		_presentation_frames,
-		_presentation_current_index,
-		track_path,
-		_cached_lin_interp,
-		_cached_rot_interp
+		{&"position": _cached_lin_interp, &"rotation": _cached_rot_interp},
+		CameraShotLib.SOURCE_WINDOW,
+		{&"camera": _camera, &"start_index": _presentation_current_index}
 	)
-	_set_player_animation(player, _DEV_CAM_ANIMATION_NAME, generated_animation)
-	if not player.has_animation(_DEV_CAM_ANIMATION_NAME):
-		BV.NOTIF.add_notification("Developer Camera Animations: Animation failed to register")
+	if not bool(result[&"ok"]):
+		BV.NOTIF.add_notification("Developer Camera Animations: %s" % String(result[&"reason"]))
 		return
-	_lock_camera_for_timed_playback()
 	_timed_playback_start_index = _presentation_current_index
 	_presentation_is_playing_timed = true
-	player.play(_DEV_CAM_ANIMATION_NAME)
 	_update_presentation_overlay_state()
 
 

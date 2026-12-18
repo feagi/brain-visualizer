@@ -118,3 +118,62 @@ static func name_world_position(cam: Camera3D, slot_center_px: Vector2, depth: f
 static func measure_text_px(text: String, pixel_size: float, unit_px: float) -> Vector2:
 	var text_px: Vector2 = SceneLabel3DLib.scene_font().get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, SceneLabel3DLib.FONT_SIZE)
 	return FEAGIUtils.fixed_size_label_glyph_mesh_xy(text_px, pixel_size, float(SceneLabel3DLib.OUTLINE_SIZE)) * unit_px
+
+
+## Pixels one world unit spans at unit depth: the perspective focal length, or the orthographic scale.
+static func view_focal_px(ortho: bool, fov: float, size: float, keep_height: bool, vp_size: Vector2) -> float:
+	if ortho:
+		return vp_size.y / maxf(size, 0.0001) if keep_height else vp_size.x / maxf(size, 0.0001)
+	var vfov: float = SceneLabel3DLib.vertical_fov_degrees(fov, keep_height, vp_size.x / maxf(vp_size.y, 1.0))
+	return vp_size.y * 0.5 / tan(deg_to_rad(vfov) * 0.5)
+
+
+## Conservative in-view test for many areas at once: each area's bounding sphere (centre and radius, world space) against the
+## viewport. An area enters the view on touching it and leaves only when it is clear of it by [param leave_margin] px, so an
+## area on the edge does not flip each frame. [param in_view] holds the flag per area (1 in view) and is updated in place;
+## [param has_title] marks the areas worth testing (the others are forced to 0). Geometry indices that changed state are
+## appended to [param entered] and [param left], unless [param reset] is set (flags are rewritten from scratch, no hysteresis).
+## [param cam_inverse] is the camera's global transform inverted. A camera inside a sphere counts as in view.
+static func update_in_view(cam_inverse: Transform3D, near: float, ortho: bool, focal: float, vp_size: Vector2, centers: PackedVector3Array, radii: PackedFloat32Array, has_title: PackedByteArray, in_view: PackedByteArray, leave_margin: float, reset: bool, entered: Array, left: Array) -> void:
+	var n: int = centers.size()
+	if n == 0:
+		return
+	var cs: PackedVector3Array = cam_inverse * centers
+	var hx: float = vp_size.x * 0.5
+	var hy: float = vp_size.y * 0.5
+	for i in range(n):
+		if has_title[i] == 0:
+			if in_view[i] != 0:
+				in_view[i] = 0
+			continue
+		var c: Vector3 = cs[i]
+		var r: float = radii[i]
+		var depth: float = -c.z
+		var inside: bool
+		if not ortho and depth - r <= near + 0.001:
+			inside = depth + r > near # the camera is inside or at the sphere: in view unless the sphere is wholly behind
+		elif ortho and depth + r < near:
+			inside = false
+		else:
+			var margin: float = leave_margin if (in_view[i] != 0 and not reset) else 0.0
+			var sx: float
+			var sy: float
+			var rp: float
+			if ortho:
+				sx = hx + c.x * focal
+				sy = hy - c.y * focal
+				rp = r * focal
+			else:
+				var inv_d: float = focal / depth
+				sx = hx + c.x * inv_d
+				sy = hy - c.y * inv_d
+				rp = r * focal / (depth - r)
+			inside = sx + rp >= -margin and sx - rp <= vp_size.x + margin and sy + rp >= -margin and sy - rp <= vp_size.y + margin
+		var was: bool = in_view[i] != 0
+		if inside != was:
+			in_view[i] = 1 if inside else 0
+			if not reset:
+				if inside:
+					entered.append(i)
+				else:
+					left.append(i)

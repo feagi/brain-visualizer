@@ -16,17 +16,19 @@ var total_chain_path: Array:
 var is_both_ends_cortical_areas: bool: ## If this happens, this is an established connectome mapping
 	get: return _is_both_ends_cortical_areas
 var mapping_set: InterCorticalMappingSet:
-	get: return _mapping_set
+	get: return _mapping_set_ref.get_ref() as InterCorticalMappingSet if _mapping_set_ref != null else null
 var partial_mapping_set: PartialMappingSet:
-	get: return _partial_mapping_set
+	get: return _partial_mapping_set_ref.get_ref() as PartialMappingSet if _partial_mapping_set_ref != null else null
 
 var _source: GenomeObject = null
 var _destination: GenomeObject = null
 var _chain_links: Array[ConnectionChainLink] = []
 var _total_chain_path: Array[GenomeObject]
 var _is_both_ends_cortical_areas: bool
-var _mapping_set: InterCorticalMappingSet
-var _partial_mapping_set: PartialMappingSet
+## Weak links: the mapping set owns its chain, so a strong link back would form a reference cycle
+## that keeps both, and the connectivity rules they hold, in memory forever.
+var _mapping_set_ref: WeakRef = null
+var _partial_mapping_set_ref: WeakRef = null
 var _connected_parent_watchers: Array[GenomeObject] = []
 
 ## Creates a connection chain from a established mapping between 2 cortical areas
@@ -61,11 +63,11 @@ func _init(starting_point: GenomeObject, stoppping_point: GenomeObject, is_start
 	_rebuild_connection_chain_links(_total_chain_path)
 	
 func FEAGI_set_mapping(mapping: InterCorticalMappingSet) -> void:
-	_mapping_set = mapping
+	_mapping_set_ref = weakref(mapping)
 	FEAGI_updated_associated_mapping_set()
 
 func FEAGI_set_partial_mapping(partial_mapping: PartialMappingSet) -> void:
-	_partial_mapping_set = partial_mapping
+	_partial_mapping_set_ref = weakref(partial_mapping)
 
 func FEAGI_prepare_to_delete() -> void:
 	_disconnect_parent_watchers()
@@ -84,11 +86,11 @@ func FEAGI_updated_associated_mapping_set() -> void:
 
 ## Does this chain correspond to an actual mapping?
 func is_registered_to_established_mapping_set() -> bool:
-	return _mapping_set != null
+	return mapping_set != null
 
 ## Does this chain correspond to a partial mapping set (A 'hint' from an imported region)
 func is_registered_to_partial_mapping_set() -> bool:
-	return _partial_mapping_set != null
+	return partial_mapping_set != null
 
 ## Wipes any existing series of [ConnectionChainLink]s and builds a new one given the complete chain path
 func _rebuild_connection_chain_links(complete_chain_path: Array[GenomeObject]) -> void:

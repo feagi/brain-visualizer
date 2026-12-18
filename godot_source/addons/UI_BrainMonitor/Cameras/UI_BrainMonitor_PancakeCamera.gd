@@ -51,6 +51,8 @@ signal BM_input_events(input_events: Array[UI_BrainMonitor_InputEvent_Abstract])
 signal camera_user_moved()
 signal camera_reset_requested()
 signal camera_standard_view_requested(view_id: int)
+## The user tried to move this camera (drag, wheel, trackpad, camera keys), even while allow_user_control is false.
+signal camera_user_input()
 
 var movement_mode: MODE = MODE.TANK
 var allow_user_control: bool = true # set to false externally if user interacting with other UI element
@@ -131,6 +133,9 @@ func _try_emit_standard_view(key_event: InputEventKey) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if !current:
 		return
+	
+	if is_camera_move_input(event):
+		camera_user_input.emit()
 	
 	if !allow_user_control:
 		return
@@ -256,6 +261,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			MODE.TANK:
 				if allow_tank_pan:
 					_apply_trackpad_scroll(event as InputEventPanGesture)
+
+
+## True when [param event] is an attempt to move the camera: a drag, the wheel, a trackpad scroll or a camera key.
+## A mouse move with no button held is not.
+static func is_camera_move_input(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		return (event as InputEventMouseMotion).button_mask != 0
+	if event is InputEventMouseButton:
+		var button_event: InputEventMouseButton = event as InputEventMouseButton
+		if not button_event.pressed:
+			return false
+		var button: MouseButton = button_event.button_index
+		return button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN \
+			or button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT \
+			or button == MOUSE_BUTTON_LEFT or button == MOUSE_BUTTON_MIDDLE or button == MOUSE_BUTTON_RIGHT
+	if event is InputEventPanGesture:
+		return true
+	if event is InputEventKey:
+		var key_event: InputEventKey = event as InputEventKey
+		if not key_event.pressed or key_event.echo:
+			return false
+		for action in [&"forward", &"backward", &"left", &"right"]:
+			if InputMap.has_action(action) and event.is_action(action):
+				return true
+		return key_event.keycode == KEY_HOME or key_event.keycode in [KEY_T, KEY_B, KEY_F, KEY_L, KEY_R]
+	return false
 
 
 ## Keyboard camera controls. The isolated inspect window forwards keys while the pointer is over that view.
