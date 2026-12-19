@@ -1,6 +1,6 @@
 extends SceneTree
 ## Root top bar must not restyle the shared combo. That combo owns category icon size.
-## Run: godot --headless -s res://BrainVisualizer/UI/GenericElements/test_scale_theme_applier_skips_excluded_branch.gd
+## Run: scripts/run_godot_tests.sh test_scale_theme_applier_skips_excluded_branch
 
 
 func _initialize() -> void:

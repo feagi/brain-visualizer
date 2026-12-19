@@ -1,6 +1,6 @@
 extends SceneTree
 ## Guide sidebar outline: one file is a topic, each H2 is a section.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/Windows/GuideWindow/test_guide_outline.gd
+## Run: scripts/run_godot_tests.sh test_guide_outline
 
 const MarkdownView = preload("res://BrainVisualizer/UI/Guide/GuideMarkdownView.gd")
 const _COLLAPSIBLE_PREFAB: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Collapsable/VerticalCollapsibleHiding.tscn")

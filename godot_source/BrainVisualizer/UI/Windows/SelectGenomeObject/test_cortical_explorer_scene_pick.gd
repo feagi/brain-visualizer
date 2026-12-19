@@ -1,6 +1,6 @@
 extends SceneTree
 ## A 3D mouse click chooses the area in Cortical Area Explorer while that window is open.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/Windows/SelectGenomeObject/test_cortical_explorer_scene_pick.gd
+## Run: scripts/run_godot_tests.sh test_cortical_explorer_scene_pick
 
 const Pick = preload("res://BrainVisualizer/UI/Windows/SelectGenomeObject/CorticalExplorerScenePick.gd")
 

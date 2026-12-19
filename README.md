@@ -122,6 +122,16 @@ cd brain-visualizer
 godot --path godot_source --editor
 ```
 
+### Run the Tests
+
+```bash
+scripts/run_godot_tests.sh                 # all
+scripts/run_godot_tests.sh firing recorder # only those with one of these words in their path
+```
+
+The project must have been imported once. Trust this script over a test's own "PASS": it also fails a test
+that hit a script error.
+
 ### Build Distribution Packages
 
 See [DEPLOY.md](DEPLOY.md) for detailed build instructions.

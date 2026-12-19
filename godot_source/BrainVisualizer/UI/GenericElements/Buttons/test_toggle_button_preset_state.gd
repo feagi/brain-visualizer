@@ -1,6 +1,6 @@
 extends SceneTree
 ## ToggleButton keeps pressed state set before it enters the tree.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/GenericElements/Buttons/test_toggle_button_preset_state.gd
+## Run: scripts/run_godot_tests.sh test_toggle_button_preset_state
 
 const ToggleScript = preload("res://BrainVisualizer/UI/GenericElements/Buttons/ToggleButton.gd")
 
