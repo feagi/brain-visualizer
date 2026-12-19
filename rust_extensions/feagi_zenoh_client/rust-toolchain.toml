@@ -1,5 +1,5 @@
-# feagi-core needs a newer compiler than the other extensions are pinned to
+# The compiler feagi-core integration needs (rust-version in its Cargo.toml)
 [toolchain]
-channel = "1.98.0"
+channel = "1.99"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
