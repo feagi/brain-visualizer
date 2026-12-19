@@ -74,7 +74,8 @@ The automated build script compiles and installs:
 
 Only on request, with `python build.py --extension feagi_zenoh_client`:
 - **feagi_zenoh_client**: connects BV to the new feagi-core over zenoh. It builds against a `feagi-core`
-  checkout next to this repository, because the new core is not published yet.
+  checkout next to this repository, because the new core is not published yet. The build installs its
+  `.gdextension` file together with the library, so BV and its exports work without it.
 
 For each extension, it:
 - Builds debug and/or release versions based on flags

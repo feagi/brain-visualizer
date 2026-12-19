@@ -509,6 +509,9 @@ def main():
             )
             if platform.system() == "Darwin" and not local_arch_only and build_release:
                 build_universal_macos(project5_path, addon5_path, lib5_name, release_only=release_only and not dev_mode)
+            # Installed only with its library: a manifest without one makes a Godot export leave out
+            # other extensions' libraries and still report success
+            shutil.copy2(project5_path / "feagi_zenoh_client.gdextension", addon5_path)
             built_zenoh_client = True
 
     # Build feagi_type_system (deploy directly to FeagiCoreIntegration addon)
