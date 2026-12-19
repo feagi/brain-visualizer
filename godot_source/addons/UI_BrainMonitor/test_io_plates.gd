@@ -130,8 +130,8 @@ func _test_move_button() -> void:
 	_expect(IOPlatesLib.move_available(pairs[0]), "agent plate offers Move")
 	_expect(not IOPlatesLib.move_available(pairs[2]), "Unassigned pair does not offer Move")
 	var scene: PackedScene = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.tscn")
+	# Not added to the tree: its _ready needs the app's whole UI
 	var menu: Node = scene.instantiate()
-	root.add_child(menu)
 	var move_btn: TextureButton = menu.get_node_or_null("WindowPanel/WindowMargin/WindowInternals/ToolbarGrid/Move3D") as TextureButton
 	_expect(move_btn != null, "prefab has the Move3D button")
 	if move_btn != null:

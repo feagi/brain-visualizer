@@ -50,7 +50,7 @@ func _test_merge_bulk_deduplicates() -> int:
 
 func _test_build_clipboard_payload() -> int:
 	var recorder: RefCounted = AreaFiringVoxelRecorderScript.new()
-	recorder._accumulated_by_area = {
+	var accumulated: Dictionary[StringName, Dictionary] = {
 		&"area_a": {
 			"friendly_name": "Area A",
 			"voxels": {
@@ -59,6 +59,7 @@ func _test_build_clipboard_payload() -> int:
 			},
 		},
 	}
+	recorder._accumulated_by_area = accumulated
 	var payload: Dictionary = recorder.build_clipboard_payload()
 	if int(payload.get("area_count", 0)) != 1:
 		push_error("build_clipboard_payload area_count mismatch")
@@ -79,7 +80,8 @@ func _test_build_clipboard_payload() -> int:
 
 func _test_status_text_idle() -> int:
 	var recorder: RefCounted = AreaFiringVoxelRecorderScript.new()
-	recorder._monitored_areas = [null, null]
+	var monitored: Array[AbstractCorticalArea] = [null, null]
+	recorder._monitored_areas = monitored
 	if not recorder.get_status_text().contains("2 area"):
 		push_error("get_status_text idle summary mismatch")
 		return 1

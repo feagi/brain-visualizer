@@ -1,8 +1,7 @@
 extends SceneTree
 ## Unit tests for the BV classifier object model.
-## Avoids instantiating BrainRegion / AbstractCorticalArea (those scripts need the
-## FeagiCore autoload and do not compile under `godot -s`).
-## Run: godot --headless --path godot_source -s res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/test_genome_classifier.gd
+## Avoids instantiating BrainRegion / AbstractCorticalArea.
+## Run: scripts/run_godot_tests.sh test_genome_classifier
 
 
 func _initialize() -> void:

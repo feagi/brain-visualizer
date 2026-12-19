@@ -158,8 +158,9 @@ func _test_io_preset_pick_dirties_apply() -> int:
 	var dirty_changed: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Input", false)
 	var clean_same: bool = properties_script.call("io_preset_pick_dirties_apply", &"Input", &"Input", false)
 	var clean_locked: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Output", true)
-	var clean_conflict: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Conflict", false)
-	if dirty_changed and not clean_same and not clean_locked and not clean_conflict:
+	var dirty_both: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", properties_script.IO_PRESET_BOTH, false)
+	var clean_multi: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", properties_script.IO_PRESET_MULTI, false)
+	if dirty_changed and dirty_both and not clean_same and not clean_locked and not clean_multi:
 		return 0
 	push_error("IO preset pick must dirty Apply only when the unlocked role actually changes")
 	return 1

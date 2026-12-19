@@ -98,7 +98,7 @@ func _test_modulator_group_overrides_custom_cortical_type() -> int:
 		"cortical_type": "custom",
 		"cortical_name": "mod_trigger",
 		"cortical_dimensions": [1, 1, 1],
-		"coordinate_3d": [0, 0, 0],
+		"coordinates_3d": [0, 0, 0],
 	}
 	var cases := {
 		&"Z19fXwAAAAA=": {"cortical_group": "MODULATOR"},

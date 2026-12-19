@@ -1,6 +1,6 @@
 extends SceneTree
 ## Gesture and locked orbit pivot for the floating single-area inspect view.
-## Run: godot --headless --path godot_source -s res://addons/UI_BrainMonitor/test_isolated_area_inspect.gd
+## Run: scripts/run_godot_tests.sh test_isolated_area_inspect
 
 const Inspect = preload("res://addons/UI_BrainMonitor/IsolatedAreaInspect.gd")
 const Orbit = preload("res://addons/UI_BrainMonitor/CameraOrbit.gd")

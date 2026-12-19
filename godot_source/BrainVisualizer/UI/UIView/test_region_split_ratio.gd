@@ -1,6 +1,6 @@
 extends SceneTree
 ## Region split gives Circuit Builder 40% and Brain Monitor tabs 60%.
-## Run: godot --headless -s res://BrainVisualizer/UI/UIView/test_region_split_ratio.gd
+## Run: scripts/run_godot_tests.sh test_region_split_ratio
 
 const UI_VIEW_SCENE := "res://BrainVisualizer/UI/UIView/UIView.tscn"
 

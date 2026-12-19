@@ -1,6 +1,6 @@
 extends SceneTree
 ## Unit tests for the team branch badge text and desktop message dispatch.
-## Run: godot --headless --path godot_source --script res://BrainVisualizer/UI/Top_Bar/TeamBranch/test_team_branch_text.gd
+## Run: scripts/run_godot_tests.sh test_team_branch_text
 
 const TeamBranchTextScript = preload("res://BrainVisualizer/UI/Top_Bar/TeamBranch/TeamBranchText.gd")
 const DesktopTeamEventsScript = preload("res://Autoload/DesktopTeamEvents.gd")
