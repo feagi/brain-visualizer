@@ -8,15 +8,34 @@ description = "FEAGI zenoh websocket client GDExtension - connects to a feagi-co
 # other extensions use
 [workspace]
 
+# Zenoh's own message code, pinned to the version feagi-core's zenoh uses. No default features: all
+# no_std, so the web build links them. Used on every target by the session engine (src/link.rs)
 [dependencies]
-godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
+zenoh-protocol = { version = "=1.10.1", default-features = false }
+zenoh-codec = { version = "=1.10.1", default-features = false }
+zenoh-buffers = { version = "=1.10.1", default-features = false }
 
 # feagi-core is not published yet, so it is used from a checkout next to this repository
 # (RustroverProjects/feagi-core). TODO swap for a git or crates.io dependency once it is
+#
+# Off the web: Zenoh's full library, the threads and sockets of the desktop client
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
 feagi-basis = { path = "../../../feagi-core/crates/feagi-basis", features = ["std"] }
 feagi-interop = { path = "../../../feagi-core/crates/feagi-interop", features = ["std", "transport_ws"] }
 # Same version and features feagi-interop uses, for the observer session
 zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws"] }
+
+# On the web: no sockets, no threads. Godot's WebSocketPeer carries the bytes. feagi-core's crates
+# without `std`, so only the key names, node IDs and roles are used
+[target.'cfg(target_os = "emscripten")'.dependencies]
+godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
+feagi-basis = { path = "../../../feagi-core/crates/feagi-basis", default-features = false, features = ["alloc"] }
+feagi-interop = { path = "../../../feagi-core/crates/feagi-interop", default-features = false, features = ["alloc"] }
+
+# The conformance test carries the engine's bytes over a real WebSocket to a real Zenoh router
+[target.'cfg(not(target_os = "emscripten"))'.dev-dependencies]
+tungstenite = "0.24"
 
 [lib]
 crate-type = ["cdylib"]

@@ -1,7 +1,8 @@
 extends Node
 class_name FEAGIZenohTransport
 ## Data stream transport for feagi-core servers, over zenoh websocket through the FeagiZenohClient
-## extension. Used when the legacy WebSocket agent cannot connect.
+## extension (desktop) or the FEAGIZenohWebLink node and the FeagiZenohWebClient extension (web). Used
+## when the legacy WebSocket agent cannot connect.
 ##
 ## There is no heartbeat. BV announces itself with a liveliness token for as long as it is
 ## connected, and the server counts as up for as long as its own token is seen.
@@ -32,7 +33,9 @@ var last_error: String:
 ## Neural activity streamed by the server as bits, drawn by the cortical areas' bit shader
 var bit_visualization: FEAGIBitVisualization = null
 
-var _client: RefCounted = null
+## A FeagiZenohClient (desktop) or a FEAGIZenohWebLink node (web). Both offer connect_zenoh,
+## disconnect_zenoh, poll_state and take_visualization_packet
+var _client: Object = null
 var _health: ZENOH_HEALTH = ZENOH_HEALTH.NO_CONNECTION
 var _last_error: String = ""
 var _is_connecting: bool = false
@@ -47,15 +50,19 @@ func _init() -> void:
 	add_child(bit_visualization)
 
 
-## Whether the FeagiZenohClient extension is loaded
+## Whether the zenoh client extension of this platform is loaded
 static func is_available() -> bool:
+	if OS.has_feature("web"):
+		return FEAGIZenohWebLink.is_available()
 	return ClassDB.class_exists("FeagiZenohClient")
 
 
 ## The zenoh websocket address of the FEAGI at [param full_http_address]: its host on
-## [constant DEFAULT_ZENOH_PORT]. The FEAGI_ZENOH_ENDPOINT environment variable overrides it.
+## [constant DEFAULT_ZENOH_PORT]. The FEAGI_ZENOH_ENDPOINT launch value overrides it: the environment
+## variable on desktop, the feagi_zenoh_endpoint address bar parameter on the web. A web page reaches a
+## FEAGI on https over an encrypted WebSocket, as browsers refuse plain ones there.
 static func resolve_server_address(full_http_address: String) -> String:
-	var configured := OS.get_environment("FEAGI_ZENOH_ENDPOINT").strip_edges()
+	var configured := JavaScriptIntegrations.get_launch_value("FEAGI_ZENOH_ENDPOINT")
 	if configured != "":
 		return configured
 	var host := full_http_address.strip_edges()
@@ -69,7 +76,8 @@ static func resolve_server_address(full_http_address: String) -> String:
 		host = host.get_slice(":", 0)
 	if host == "":
 		host = "127.0.0.1"
-	return "%s:%d" % [host, DEFAULT_ZENOH_PORT]
+	var encrypted := OS.has_feature("web") and full_http_address.strip_edges().begins_with("https://")
+	return "%s%s:%d" % ["wss://" if encrypted else "", host, DEFAULT_ZENOH_PORT]
 
 
 ## Starts connecting to [param server_address]. [signal connect_attempt_finished] fires with the
@@ -78,14 +86,23 @@ func connect_zenoh(server_address: String) -> void:
 	disconnect_zenoh()
 	_last_error = ""
 	if not is_available():
-		_finish_connect_attempt(false, "FeagiZenohClient extension unavailable")
+		_finish_connect_attempt(false, "Zenoh client extension unavailable")
 		return
-	_client = ClassDB.instantiate("FeagiZenohClient")
+	if OS.has_feature("web"):
+		# No sockets or threads on the web: a node carries the session's bytes over a WebSocketPeer
+		var web_link := FEAGIZenohWebLink.new()
+		web_link.name = "FEAGIZenohWebLink"
+		add_child(web_link)
+		_client = web_link
+	else:
+		_client = ClassDB.instantiate("FeagiZenohClient")
 	if _client == null:
-		_finish_connect_attempt(false, "Failed to instantiate FeagiZenohClient")
+		_finish_connect_attempt(false, "Failed to instantiate the zenoh client")
 		return
 	if not _client.connect_zenoh(server_address):
-		_finish_connect_attempt(false, str(_client.poll_state().get("error", "connect refused")))
+		var refusal := str(_client.poll_state().get("error", "connect refused"))
+		_release_client()
+		_finish_connect_attempt(false, refusal)
 		return
 	_is_connecting = true
 	_connect_started_ms = Time.get_ticks_msec()
@@ -107,9 +124,7 @@ func disconnect_zenoh() -> void:
 	_server_missing_since_ms = 0
 	_health = ZENOH_HEALTH.NO_CONNECTION
 	bit_visualization.reset()
-	if _client != null:
-		_client.disconnect_zenoh()
-		_client = null
+	_release_client()
 
 
 func _process(_delta: float) -> void:
@@ -157,9 +172,7 @@ func _process(_delta: float) -> void:
 func _give_up(error: String) -> void:
 	var was_connecting := _is_connecting
 	bit_visualization.reset()
-	if _client != null:
-		_client.disconnect_zenoh()
-		_client = null
+	_release_client()
 	set_process(false)
 	_server_missing_since_ms = 0
 	if was_connecting:
@@ -169,6 +182,16 @@ func _give_up(error: String) -> void:
 		_last_error = error
 		push_warning("[ZENOH] %s" % error)
 		_set_health(ZENOH_HEALTH.NO_CONNECTION)
+
+
+## Leaves the network and lets go of the client. The web client is a node, so it leaves the tree too
+func _release_client() -> void:
+	if _client == null:
+		return
+	_client.disconnect_zenoh()
+	if _client is Node:
+		(_client as Node).queue_free()
+	_client = null
 
 
 func _finish_connect_attempt(success: bool, error: String) -> void:
