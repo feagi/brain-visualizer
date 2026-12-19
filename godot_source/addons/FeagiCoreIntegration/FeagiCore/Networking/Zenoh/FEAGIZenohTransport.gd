@@ -32,6 +32,8 @@ var last_error: String:
 
 ## Neural activity streamed by the server as bits, drawn by the cortical areas' bit shader
 var bit_visualization: FEAGIBitVisualization = null
+## Gets the same packets, for everything that isn't drawn from the bits
+var visualization_sink: FEAGIVisualizationSink = null
 
 ## A FeagiZenohClient (desktop) or a FEAGIZenohWebLink node (web). Both offer connect_zenoh,
 ## disconnect_zenoh, poll_state and take_visualization_packet
@@ -153,8 +155,8 @@ func _process(_delta: float) -> void:
 			_server_missing_since_ms = 0
 			_set_health(ZENOH_HEALTH.CONNECTED)
 			var packet: PackedByteArray = _client.take_visualization_packet()
-			if packet.size() > 0:
-				bit_visualization.ingest_visualization_packet(packet)
+			if packet.size() > 0 and bit_visualization.ingest_visualization_packet(packet) and visualization_sink != null:
+				visualization_sink.ingest_frame(packet)
 		"waiting_for_server":
 			# The server's token is gone (it stopped, or the link dropped). zenoh reconnects on its own
 			if _server_missing_since_ms == 0:

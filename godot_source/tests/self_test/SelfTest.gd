@@ -188,7 +188,7 @@ func _test_ws_drop(area: AbstractCorticalArea, sink: FEAGIVisualizationSink, gra
 
 
 ## Against a server that answers like the feagi-interop (zenoh) FEAGI: detect it, gate agent features,
-## pick no decoder, and fall back to the zenoh transport (or, without the zenoh extension, refuse to register).
+## pick the decoder for its bits, and fall back to the zenoh transport (or, without the zenoh extension, refuse to register).
 func _test_zenoh_detection() -> void:
 	var t := 0.0
 	while t < 30.0 and (FeagiCore.network == null or FeagiCore.network.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.UNKNOWN):
@@ -200,7 +200,7 @@ func _test_zenoh_detection() -> void:
 	for feature in FEAGINetworking.FEAGI_FEATURE.values():
 		any_feature = any_feature or net.supports_feature(feature)
 	var decoder_name := net.visualization_sink.frame_decoder_name
-	_check("protocol detection (zenoh stub)", net.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.ZENOH and not any_feature and decoder_name == "none",
+	_check("protocol detection (zenoh stub)", net.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.ZENOH and not any_feature and decoder_name == "bits",
 		"protocol=%s any_agent_feature_supported=%s decoder=%s after %.1fs" % [FEAGINetworking.FEAGI_PROTOCOL.keys()[net.feagi_protocol], any_feature, decoder_name, t])
 	if FEAGIZenohTransport.is_available():
 		# Legacy registration fails, so the session falls back to the zenoh transport
@@ -213,6 +213,7 @@ func _test_zenoh_detection() -> void:
 			"transport=%s connection_state=%s link=%s zenoh_error='%s'" % [FEAGINetworking.TRANSPORT_MODE.keys()[net.transport_mode],
 			FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state], _link_name(net.visualization_link_health), net.zenoh_transport.last_error])
 		await _test_bit_visualization(net.zenoh_transport.bit_visualization)
+		await _test_activity_outside_the_bit_shader(net.visualization_sink)
 		await _test_answer_shapes()
 	else:
 		_check("no stream registration on zenoh", net.transport_registration_failed and net.connection_state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED,
@@ -220,6 +221,52 @@ func _test_zenoh_detection() -> void:
 	var out: FeagiRequestOutput = await FeagiCore.requests.refresh_agent_capabilities_cache(true)
 	_check("agent request gated", out.failed_requirement_key == &"FEAGI_FEATURE_UNSUPPORTED",
 		"refresh_agent_capabilities_cache -> failed_requirement=%s" % out.failed_requirement_key)
+
+
+## What isn't drawn from the bits: the Power cone stays lit while Power fires, areas know when they fired
+## last (name labels favor those), and the firing recorder gets voxels
+func _test_activity_outside_the_bit_shader(sink: FEAGIVisualizationSink) -> void:
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var power: AbstractCorticalArea = null
+	var others: Array[AbstractCorticalArea] = []
+	for area: AbstractCorticalArea in areas.values():
+		if AbstractCorticalArea.is_power_area(area.cortical_ID):
+			power = area
+		else:
+			others.append(area)
+	if power == null or others.is_empty():
+		_check("power lights up", false, "needs Power and another area, has %s" % [areas.keys()])
+		return
+
+	var power_renderer: UI_BrainMonitor_DirectPointsCorticalAreaRenderer = power._bv_directpoints_renderer
+	var lit := 0
+	var frames := 0
+	var switches := 0
+	var was_lit := true
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 3000:
+		await get_tree().process_frame
+		var is_lit: bool = power_renderer._power_material.get_shader_parameter("albedo_color").r > 0.9
+		frames += 1
+		lit += int(is_lit)
+		switches += int(is_lit != was_lit)
+		was_lit = is_lit
+	_check("power stays lit", lit == frames, "lit in %d of %d frames, switched %d times, hold=%.3fs" % [lit, frames, switches, sink.activity_hold_seconds])
+
+	# The other areas only have a 3D view once their circuit is open
+	for region: BrainRegion in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values():
+		if not region.is_root_region():
+			BV.UI._open_circuit_brain_monitor(region)
+	await _wait(3.0)
+	var fired: Dictionary = {}
+	for area in others:
+		var renderer: Object = area._bv_directpoints_renderer
+		fired[area.friendly_name] = renderer != null and Time.get_ticks_msec() / 1000.0 - float(renderer.get_meta("_last_fire_time", -100.0)) < 1.0
+	_check("areas know when they fired", not fired.values().has(false), "fired within the last second: %s" % fired)
+
+	await _test_recorder("recorder, power", power, sink)
+	for area in others:
+		await _test_recorder("recorder, %s" % area.friendly_name, area, sink)
 
 
 ## The new core names single values in an object and lists in a field. The refresh rate must be read, and
