@@ -186,3 +186,14 @@ This keeps the WASM binary smaller and avoids compilation errors.
 ✅ **Production Ready**: Fully tested and deployed  
 
 **Both platforms benefit significantly from Rust - no legacy code!**
+
+## Docked web BV vs native
+
+What the web export (threads off, `export_web.sh`, "Web" preset) lacks compared with native BV, as found in the code:
+
+- **No shared-memory transport.** `FEAGISharedMemoryTransport.gd` reads `FEAGI_VIZ_NEURONS_SHM` / `FEAGI_VIZ_SHM` from the environment; the web build has no environment and no file mapping, so activity arrives only over the WebSocket.
+- **No `feagi_shared_video`.** `WindowViewPreviews.gd` uses `SharedMemVideo` (GDExtension) via `FEAGI_VIDEO_SHM`; `export_web.sh` strips every `.gdextension`, so camera/video previews have no shared-memory path.
+- **No Rayon / threads.** The WASM decoder (`Type11WasmFrameDecoder`) is single-threaded; the Web preset has `variant/thread_support=false`, so no SharedArrayBuffer and no COOP/COEP headers are needed.
+- **No MultiMesh fast path.** `Type11NativeFrameDecoder.supports_multimesh_apply()` is true; the base and WASM decoders return false, so web decodes every area in every frame (`_ingest_decoding_all_areas`).
+- **No embedded FEAGI and no environment variables.** Launch context (endpoint, agent id, team events socket) comes from URL params (`JavaScriptIntegrations.get_launch_value`): `feagi_api_url`, `feagi_ws_host`, `feagi_ws_port`, `feagi_agent_id`, `feagi_desktop_events_ws_url`, `feagi_desktop_events_reconnect_seconds`. Other env-only switches (`FEAGI_PROTOCOL`, `BV_*` debug flags, `FEAGI_MODE`) are not read on web.
+- **WebSocket only**, no ZMQ.

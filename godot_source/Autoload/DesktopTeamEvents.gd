@@ -4,13 +4,22 @@ extends Node
 ## feagi-desktop is the source of truth for whether the running team experiment is
 ## on the collaborative genome or an independent fork. When it launches Brain
 ## Visualizer it sets FEAGI_DESKTOP_EVENTS_WS_URL (a loopback WebSocket) and
-## FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS. Without them (web build, standalone
+## FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS. Without them (web build without the matching URL params, standalone
 ## launch) this node stays idle and no badge is shown.
 ##
 ## Messages (JSON text frames):
 ## - {"type": "team_brain_state", "team": bool, "branch": {"mode": ...}}
 ## - {"type": "team_main_branch_event", "event": {...}}
 ## - {"type": "team_members", "members": [{"agent_id": "NU-…", "display_name": "…"}]}
+## - {"type": "scene_summary_request", "id": "...", "include_area_ids": bool}: the desktop asks what is
+##   drawn. BV answers with one {"type": "scene_summary", "id": ...} frame built from the drawn plate
+##   nodes (SceneSummary.gd). Read-only.
+## - {"type": "render_stats_request", "id": "..."}: the desktop asks what BV costs to draw. BV answers
+##   with one {"type": "render_stats", "id": ...} frame (BvChannelCommands.gd, RenderStats.gd). Read-only.
+## - {"type": "connection_inspector_request", "id", "mode": "off|all|area", "area_id", "monitor"}: the
+##   desktop asks BV to change its connection inspector view. BV answers {"type": "connection_inspector",
+##   "id", "ok", ...}. This changes only BV's view, never the genome or any FEAGI state.
+## BV sends nothing else: every frame it sends answers one of these requests, by id.
 
 signal team_brain_state_changed(state: Dictionary)
 signal team_main_branch_event(event: Dictionary)
@@ -31,6 +40,10 @@ var history_window_open: bool = false
 ## Last FEAGI ledger sequence already copied into [member change_history].
 var ledger_cursor: int = 0
 
+const SceneSummaryLib = preload("res://addons/UI_BrainMonitor/SceneSummary.gd")
+const RenderStatsLib = preload("res://addons/UI_BrainMonitor/RenderStats.gd")
+const ChannelCommands = preload("res://addons/UI_BrainMonitor/BvChannelCommands.gd")
+
 const URL_ENV: String = "FEAGI_DESKTOP_EVENTS_WS_URL"
 const RECONNECT_ENV: String = "FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS"
 
@@ -43,14 +56,16 @@ var _url: String = ""
 var _reconnect_seconds: float = 0.0
 var _socket: WebSocketPeer = null
 var _retry_in: float = 0.0
+## Frame times of the last ~2 s, for render_stats. Restarted by every inspector command.
+var _frame_ring = RenderStatsLib.new()
 
 
 func _ready() -> void:
-	_url = OS.get_environment(URL_ENV).strip_edges()
+	_url = JavaScriptIntegrations.get_launch_value(URL_ENV)
 	if _url == "":
 		set_process(false)
 		return
-	var raw_reconnect: String = OS.get_environment(RECONNECT_ENV).strip_edges()
+	var raw_reconnect: String = JavaScriptIntegrations.get_launch_value(RECONNECT_ENV)
 	if not raw_reconnect.is_valid_float() or float(raw_reconnect) <= 0.0:
 		push_error("[DesktopTeamEvents] %s must be a positive number when %s is set" % [RECONNECT_ENV, URL_ENV])
 		set_process(false)
@@ -73,6 +88,7 @@ func _schedule_retry() -> void:
 
 
 func _process(delta: float) -> void:
+	_frame_ring.record_frame(Time.get_ticks_usec())
 	if _socket == null:
 		_retry_in -= delta
 		if _retry_in <= 0.0:
@@ -103,6 +119,53 @@ func handle_message(text: String) -> void:
 				team_main_branch_event.emit(event)
 		"team_members":
 			_set_member_names(message.get("members", []))
+		"scene_summary_request":
+			_answer_scene_request(message)
+		"render_stats_request":
+			_send_reply(_build_render_stats_reply(message))
+		"connection_inspector_request":
+			_send_reply(_run_inspector_command(message))
+
+
+## Reply to a read-only scene request with what the brain monitors have drawn.
+func _answer_scene_request(request: Dictionary) -> void:
+	_send_reply(SceneSummaryLib.build_reply(request, _find_monitors()))
+
+
+func _send_reply(reply: Dictionary) -> void:
+	if _socket != null and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_socket.send_text(JSON.stringify(reply))
+
+
+## Render cost facts: the frame ring, engine counters, and each monitor's own snapshot.
+func _build_render_stats_reply(request: Dictionary) -> Dictionary:
+	var snapshots: Array = []
+	for monitor in _find_monitors():
+		if monitor != null and is_instance_valid(monitor) and monitor.has_method("render_stats_snapshot"):
+			snapshots.append(monitor.render_stats_snapshot())
+	return ChannelCommands.stats_reply(request, snapshots, _frame_ring.snapshot(float(Time.get_ticks_usec()) / 1000.0), ChannelCommands.engine_globals())
+
+
+## Runs a connection inspector command on one monitor and returns the reply frame. Restarts the
+## frame ring so the next stats reading covers only the new view.
+func _run_inspector_command(request: Dictionary) -> Dictionary:
+	var monitors: Array = _find_monitors()
+	var names: Array = []
+	for monitor in monitors:
+		names.append(String(monitor.name) if monitor != null and is_instance_valid(monitor) else "?")
+	var parsed: Dictionary = ChannelCommands.parse_inspector_request(request, names)
+	if not bool(parsed.get("ok", false)):
+		return ChannelCommands.error_reply("connection_inspector", request, str(parsed.get("error", "")))
+	var index: int = int(parsed["monitor"])
+	var result: Dictionary = BV.UI.apply_connection_inspector_command(monitors[index], str(parsed["mode"]), str(parsed["area_id"]))
+	_frame_ring.restart()
+	return ChannelCommands.inspector_reply(request, result, index, names[index])
+
+
+func _find_monitors() -> Array:
+	if BV == null or BV.UI == null:
+		return []
+	return BV.UI._find_all_brain_monitors_in_scene_tree()
 
 
 ## Append ledger rows newer than [member ledger_cursor]. Returns the number added.

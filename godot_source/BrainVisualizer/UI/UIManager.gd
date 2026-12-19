@@ -72,6 +72,12 @@ var _manual_stim_pending_workers: Dictionary = {}
 var _manual_stim_timeouts: Dictionary = {}
 var _genome_confirm_retry_in_flight: bool = false
 var _startup_scale_locked_by_endpoint: bool = false
+## True once the user picked a scale by hand (scale control, options, top bar). Stops web auto re-pick.
+var _ui_scale_locked_by_user: bool = false
+## Web only: last resolution tier chosen (-1 unset) and whether the sub-compact (< 480 px) rule is active.
+var _web_res_tier: int = -1
+var _web_sub_compact: bool = false
+var _web_rescale_timer: Timer = null
 
 var _connection_inspector_stop_layer: CanvasLayer
 var _connection_inspector_stop_button: Button
@@ -86,6 +92,8 @@ var _camera_presentation_play_pause_button: Button
 var _camera_presentation_next_button: Button
 var _camera_presentation_close_button: Button
 var _camera_presentation_controller: WindowDeveloperOptionsPartCameraAnimations = null
+const CameraShotLib = preload("res://addons/UI_BrainMonitor/CameraShot.gd")
+var _camera_shot: CameraShotLib = null
 var _voxel_capture_layer: CanvasLayer
 var _voxel_capture_summary_label: Label
 var _voxel_capture_preview_text: TextEdit
@@ -114,6 +122,10 @@ const UI_STARTUP_LONG_SIDE_COMPACT: int = 1600
 const UI_STARTUP_SHORT_SIDE_COMPACT: int = 900
 const UI_STARTUP_LONG_SIDE_STANDARD: int = 1920
 const UI_STARTUP_LONG_SIDE_LARGE: int = 2560
+const WEB_RESCALE_DEBOUNCE_SEC: float = 0.25
+const WEB_SUB_COMPACT_WIDTH: int = 480
+const WEB_SUB_COMPACT_MARGIN: int = 16
+const WEB_TIER_MARGIN: int = 32
 const UI_STARTUP_FULLSCREEN_HIDPI_FALLBACK_SCALE: float = 2.0
 const UI_SCALE_SMALL: float = 0.75
 const UI_SCALE_STANDARD: float = 1.0
@@ -154,6 +166,15 @@ func _enter_tree():
 	_screen_size = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_update_screen_size)
 	_find_possible_scales()
+	if OS.has_feature("web"):
+		_web_rescale_timer = Timer.new()
+		_web_rescale_timer.one_shot = true
+		_web_rescale_timer.wait_time = WEB_RESCALE_DEBOUNCE_SEC
+		_web_rescale_timer.timeout.connect(_on_web_rescale_timeout)
+		add_child(_web_rescale_timer)
+		get_viewport().size_changed.connect(_on_web_viewport_size_changed)
+	else:
+		get_viewport().size_changed.connect(_apply_splash_scale)
 	# Select startup scale from monitor DPI + monitor resolution only.
 	_apply_startup_scale_from_display_metrics()
 	# Multi-monitor note: window state restoration can move BV to a different screen
@@ -167,7 +188,7 @@ func _apply_startup_scale_from_display_metrics() -> void:
 func _reapply_startup_scale_after_window_settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if _startup_scale_locked_by_endpoint:
+	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
 		return
 	_apply_startup_scale_from_display_metrics()
 
@@ -183,8 +204,9 @@ func _ready():
 	_version_label = $VersionLabel
 	_root_UI_view = $CB_Holder/UIView
 	_selection_system = SelectionSystem.new()
+	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(_selection_system.drop_removed_area)
 	_selection_system.highlighted_objects_changed.connect(_on_selection_highlighted_objects_changed)
-	_loading_status_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/Bottom_Row/StatusLabel
+	_loading_status_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/StatusLabel
 	
 	_version_label.text = Time.get_datetime_string_from_unix_time(BVVersion.brain_visualizer_timestamp)
 	_top_bar.resized.connect(_top_bar_resized)
@@ -397,9 +419,54 @@ func refresh_connection_inspector_stop_overlay() -> void:
 
 func _any_connection_inspector_latched() -> bool:
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
-		if brain_monitor != null and is_instance_valid(brain_monitor) and brain_monitor.is_connection_inspector_latched():
+		if brain_monitor == null or not is_instance_valid(brain_monitor):
+			continue
+		if brain_monitor.is_connection_inspector_latched() or brain_monitor.has_connection_inspector_area_view():
 			return true
 	return false
+
+
+## True while the live voxel inspector is hovering a voxel or its Stop button is showing.
+func _live_voxel_inspector_is_open() -> bool:
+	return _live_voxel_hovering or _stop_overlay_for_live_inspector
+
+
+## Applies an assistant's connection inspector command to one monitor (off, all or area).
+## Idempotent. Returns {"ok", "state", "suppressed", "closed_voxel_inspector"} or {"ok": false, "error"}.
+## "all" and "area" close the live voxel inspector, like backtick. "area" does not touch the toolbar button.
+func apply_connection_inspector_command(brain_monitor: UI_BrainMonitor_3DScene, mode: String, area_id: String) -> Dictionary:
+	if brain_monitor == null or not is_instance_valid(brain_monitor):
+		return {"ok": false, "error": "that brain monitor is gone"}
+	var closed_voxel: bool = false
+	match mode:
+		"all":
+			closed_voxel = _live_voxel_inspector_is_open()
+			clear_live_voxel_inspector()
+			brain_monitor.clear_connection_inspector_area_view()
+			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, true)
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, true)
+		"area":
+			if not brain_monitor.has_method("set_connection_inspector_area_view"):
+				return {"ok": false, "error": "this brain monitor cannot show an area view"}
+			closed_voxel = _live_voxel_inspector_is_open()
+			clear_live_voxel_inspector()
+			if not brain_monitor.set_connection_inspector_area_view(StringName(area_id)):
+				return {"ok": false, "error": "this brain monitor does not draw area '%s'" % area_id}
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
+		"off":
+			brain_monitor.clear_connection_inspector_area_view()
+			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, false)
+			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
+		_:
+			return {"ok": false, "error": "unknown mode '%s': use off, all or area" % mode}
+	refresh_connection_inspector_stop_overlay()
+	var renderer: Node3D = brain_monitor.mapping_curve_renderer()
+	return {
+		"ok": true,
+		"state": brain_monitor.connection_inspector_state(),
+		"suppressed": renderer != null and bool(renderer.suppressed),
+		"closed_voxel_inspector": closed_voxel,
+	}
 
 
 ## The visible, active Brain Monitor the pointer is on.
@@ -513,9 +580,7 @@ func _root_scene_covered_at_pointer(brain_monitor: UI_BrainMonitor_3DScene) -> b
 func _top_bar_activity_dropdown() -> ActivityVisualizationDropDown:
 	if _top_bar == null:
 		return null
-	return _top_bar.get_node_or_null(
-		"TopBarControlsPanel/MarginContainer/HBoxContainer/ActivityVisualizationDropDown"
-	) as ActivityVisualizationDropDown
+	return _top_bar.get_activity_visualization_dropdown()
 
 
 ## Hard-stops Connection inspector regardless of which toolbar instance enabled it.
@@ -523,6 +588,9 @@ func _top_bar_activity_dropdown() -> ActivityVisualizationDropDown:
 func stop_connection_inspector() -> void:
 	clear_live_voxel_inspector()
 	brain_monitor_activity_mode = BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if brain_monitor != null and is_instance_valid(brain_monitor):
+			brain_monitor.clear_connection_inspector_area_view()
 	_set_connection_inspector_enabled_for_all_brain_monitors(false)
 	_sync_connection_inspector_toggle_visuals(false)
 	set_connection_inspector_stop_overlay_visible(false)
@@ -777,6 +845,15 @@ func _create_camera_presentation_button(name: String, text: String, tooltip: Str
 	button.add_theme_color_override(&"font_hover_color", Color(1.0, 1.0, 1.0))
 	button.add_theme_color_override(&"font_pressed_color", Color(0.85, 0.9, 0.95))
 	return button
+
+
+## The one camera service: finds circuit views, frames, orbits and plays camera paths.
+func get_camera_shot() -> CameraShotLib:
+	if _camera_shot == null:
+		_camera_shot = CameraShotLib.new()
+		_camera_shot.name = "CameraShot"
+		add_child(_camera_shot)
+	return _camera_shot
 
 
 ## Activates camera presentation controls and attaches them to the active camera animation controller.
@@ -1759,6 +1836,8 @@ func _memory_neuron_query_async(neuron_id: int, gen: int) -> void:
 #region FEAGI Interactions
 ## Called from above when we are about to reset genome, may want to clear some things...
 func FEAGI_about_to_reset_genome() -> void:
+	if _camera_shot != null:
+		_camera_shot.on_brain_replaced()
 	_notification_system.add_notification("Reloading Genome...", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	_window_manager.force_close_all_windows()
 	if _selection_system:
@@ -2345,9 +2424,22 @@ func focus_searched_cortical_area(area: AbstractCorticalArea) -> void:
 	monitor.flash_indicator_for_cortical_area(area)
 
 
-## Opens [param region] in Circuit Builder and Brain Monitor, as Open Circuit does.
-func open_region_in_circuit_builder_and_monitor(region: BrainRegion) -> void:
-	_open_circuit_brain_monitor(region)
+## Shows [param object] (a cortical area, a brain region or a classifier) in the Brain Monitor the way
+## global search does when it is selected. A classifier is drawn as its stamp area (sample memory), so it
+## takes the cortical area path. Shared by global search and the circuit schematic's shift-click.
+func focus_searched_object(object: Object) -> void:
+	if object is AbstractCorticalArea:
+		focus_searched_cortical_area(object as AbstractCorticalArea)
+	elif object is BrainRegion:
+		if top_bar != null:
+			top_bar.focus_menu_region(object as BrainRegion)
+	elif object is GenomeClassifier:
+		var classifier: GenomeClassifier = object as GenomeClassifier
+		var stamp: AbstractCorticalArea = classifier.get_stamp_area()
+		if stamp == null:
+			push_warning("Show in Brain Monitor: classifier %s has no stamp area in the cache" % classifier.friendly_name)
+			return
+		focus_searched_cortical_area(stamp)
 
 
 ## Opens the circuit builder and brain monitor tabs for [param region], the same way Open Circuit does.
@@ -2529,6 +2621,7 @@ func show_shutdown_screen() -> void:
 	var loading_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/Label
 	if loading_label:
 		loading_label.text = "Shutting down..."
+		loading_label.visible = true
 	
 	# Show the screen
 	toggle_loading_screen(true)
@@ -2678,6 +2771,135 @@ func request_switch_to_theme(requested_scale: float, color: THEME_COLORS) -> voi
 	_load_new_theme(theme_file)
 
 
+## Scale picked by the user by hand. Locks out automatic scale selection for the session.
+func request_user_theme_scale(requested_scale: float, color: THEME_COLORS) -> void:
+	_ui_scale_locked_by_user = true
+	request_switch_to_theme(requested_scale, color)
+
+
+## Web only: restarts the debounce timer on each viewport size change.
+func _on_web_viewport_size_changed() -> void:
+	if _web_rescale_timer != null:
+		_web_rescale_timer.start()
+	_apply_splash_scale()
+
+
+## Web only: re-picks the UI scale for the new dock size, with hysteresis.
+func _on_web_rescale_timeout() -> void:
+	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
+		return
+	var window: Window = get_window()
+	var current_screen: int = _resolve_screen_for_window(window)
+	var screen_size: Vector2i = DisplayServer.screen_get_size(current_screen)
+	var dpi: int = DisplayServer.screen_get_dpi(current_screen)
+	var effective_sizes: Dictionary = _compute_effective_sizes(current_screen, screen_size, window.size, dpi)
+	var normalization_scale: float = effective_sizes.get("normalization_scale", 1.0)
+	var viewport_rect_size: Vector2 = get_viewport().get_visible_rect().size
+	var logical: Vector2i = Vector2i(
+		maxi(1, roundi(viewport_rect_size.x / normalization_scale)),
+		maxi(1, roundi(viewport_rect_size.y / normalization_scale))
+	)
+	# Sub-compact rule: down below 464, back up only above 496.
+	if _web_sub_compact:
+		if logical.x > WEB_SUB_COMPACT_WIDTH + WEB_SUB_COMPACT_MARGIN:
+			_web_sub_compact = false
+	elif logical.x < WEB_SUB_COMPACT_WIDTH - WEB_SUB_COMPACT_MARGIN:
+		_web_sub_compact = true
+	# Matrix tier with a 32 px margin past each boundary.
+	var tier: int = _classify_startup_resolution_tier(logical)
+	if _web_res_tier >= 0 and tier != _web_res_tier:
+		var shift: Vector2i = Vector2i(WEB_TIER_MARGIN, WEB_TIER_MARGIN)
+		if tier > _web_res_tier:
+			tier = maxi(_web_res_tier, _classify_startup_resolution_tier(logical - shift))
+		else:
+			tier = mini(_web_res_tier, _classify_startup_resolution_tier(logical + shift))
+	_web_res_tier = tier
+	var target: float = UI_SCALE_STANDARD if _web_sub_compact else _select_scale_from_startup_matrix(_classify_startup_dpi_tier(dpi), tier)
+	if absf(target - _loaded_theme_scale.x) < 0.0001:
+		return
+	request_switch_to_theme(target, UIManager.THEME_COLORS.DARK)
+
+
+## Splash layout: one centered card (max SPLASH_CARD_MAX_W wide, SPLASH_GUTTER from the panel edges).
+## Font sizes and spacing follow the smaller of the viewport's width and height. On short panels spacing
+## tightens first, then the copyright line is hidden; the warning is always shown.
+const SPLASH_CARD_MAX_W: float = 560.0
+const SPLASH_GUTTER: float = 20.0
+
+func _apply_splash_scale() -> void:
+	var splash: Control = get_node_or_null("LoadingScreenOverlayLayer/TempLoadingScreen") as Control
+	if splash == null:
+		return
+	# k = display scale (device px per logical/CSS px); the viewport is in device px.
+	var k: float = _splash_display_scale()
+	var vp: Vector2 = get_viewport().get_visible_rect().size / k
+	var s: float = clampf(minf(vp.x, vp.y) / 700.0, 0.5, 1.2)
+	var gutter: float = SPLASH_GUTTER
+	var card_w: float = maxf(1.0, minf(SPLASH_CARD_MAX_W, vp.x - 2.0 * gutter))
+	var vb: String = "LoadingOverlay/VBoxContainer/"
+	var wm: String = vb + "WarningPanel/WarningMargin/"
+	# path -> [base size, min size, max size] in logical px; text stays readable on short panels
+	var font_sizes: Dictionary = {
+		vb + "TitleLabel": [34, 22, 34], vb + "Label": [18, 14, 16], vb + "StatusLabel": [18, 14, 16],
+		wm + "WarningVBox/WarningTitle": [22, 18, 22], wm + "WarningVBox/WarningBody": [16, 14, 16],
+		"BottomCenterOverlay/CopyrightLabel": [14, 12, 14],
+	}
+	for path: String in font_sizes:
+		var label: Label = splash.get_node_or_null(path) as Label
+		if label == null:
+			continue
+		label.add_theme_font_size_override("font_size", roundi(clampf(float(font_sizes[path][0]) * s, float(font_sizes[path][1]), float(font_sizes[path][2])) * k))
+	var card: VBoxContainer = splash.get_node_or_null(vb.trim_suffix("/")) as VBoxContainer
+	if card != null:
+		card.custom_minimum_size.x = card_w * k
+		var short: bool = vp.y < 480.0
+		card.add_theme_constant_override("separation", roundi(18.0 * s * k * (0.5 if short else 1.0)))
+	var margin_box: MarginContainer = splash.get_node_or_null(wm.trim_suffix("/")) as MarginContainer
+	if margin_box != null:
+		var mh: int = roundi(20.0 * s * k)
+		var mv: int = roundi((10.0 if vp.y >= 480.0 else 6.0) * s * k)
+		margin_box.add_theme_constant_override("margin_left", mh)
+		margin_box.add_theme_constant_override("margin_right", mh)
+		margin_box.add_theme_constant_override("margin_top", mv)
+		margin_box.add_theme_constant_override("margin_bottom", mv)
+	var shutdown_label: Label = splash.get_node_or_null(vb + "Label") as Label
+	if shutdown_label != null:
+		shutdown_label.visible = not shutdown_label.text.strip_edges().is_empty()
+	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
+	if copyright != null:
+		var h: float = copyright.get_combined_minimum_size().y
+		copyright.offset_bottom = -gutter * 0.6 * k
+		copyright.offset_top = copyright.offset_bottom - h
+	_update_splash_copyright_visibility.call_deferred()
+
+
+## Display scale: device px per logical (CSS) px. Web reads window.devicePixelRatio; native uses the engine screen scale.
+func _splash_display_scale() -> float:
+	var d: float = 1.0
+	if OS.has_feature("web"):
+		var v: Variant = JavaScriptBridge.eval("window.devicePixelRatio")
+		if v != null and float(v) > 0.0:
+			d = float(v)
+	else:
+		d = DisplayServer.screen_get_scale(get_window().current_screen)
+	return maxf(d, 0.25)
+
+
+## Hides the copyright line when the card plus that line do not fit the panel height.
+func _update_splash_copyright_visibility() -> void:
+	await get_tree().process_frame
+	var splash: Control = get_node_or_null("LoadingScreenOverlayLayer/TempLoadingScreen") as Control
+	if splash == null:
+		return
+	var card: Control = splash.get_node_or_null("LoadingOverlay/VBoxContainer") as Control
+	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
+	if card == null or copyright == null:
+		return
+	var k: float = _splash_display_scale()
+	var strip: float = copyright.get_combined_minimum_size().y + SPLASH_GUTTER * k
+	copyright.visible = card.get_combined_minimum_size().y + 2.0 * strip <= splash.size.y
+
+
 ## Load a theme file without switching the active UI theme.
 func load_theme_resource(requested_scale: float, color: THEME_COLORS) -> Theme:
 	var file_list: PackedStringArray = DirAccess.get_files_at(THEME_FOLDER)
@@ -2766,6 +2988,7 @@ func _load_new_theme(theme: Theme) -> void:
 		$ScaleControl.theme = _loaded_theme
 
 	$VersionLabel.theme = theme
+	_apply_splash_scale()
 	theme_changed.emit(theme)
 
 
@@ -2799,6 +3022,11 @@ func _select_startup_scale_from_display_metrics() -> float:
 	)
 	var resolution_tier: int = _classify_startup_resolution_tier(resolution_input_size)
 	var selected_scale: float = _select_scale_from_startup_matrix(dpi_tier, resolution_tier)
+	if OS.has_feature("web"):
+		_web_res_tier = resolution_tier
+		_web_sub_compact = resolution_input_size.x < WEB_SUB_COMPACT_WIDTH
+		if _web_sub_compact:
+			return UI_SCALE_STANDARD
 	return selected_scale
 
 ## Classifies display DPI into startup scale tiers.

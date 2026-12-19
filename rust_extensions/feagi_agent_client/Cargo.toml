@@ -5,16 +5,31 @@ edition = "2021"
 description = "FEAGI agent registration client GDExtension - uses feagi-agent SDK for standard registration and session/byte-container handling"
 
 [dependencies]
-godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
+godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
 
 # FEAGI agent SDK (crates.io; unified feagi-core release line)
-feagi-agent = { version = "^0.0.35", default-features = false, features = ["agent-client", "agent-transport-websocket-std"] }
-feagi-serialization = { version = "^0.0.35" }
-feagi-io = { version = "^0.0.35", default-features = false, features = ["feagi-client", "websocket-transport-std"] }
+feagi-serialization = { version = "^0.0.69" }
 base64 = "0.22"
 
+# Native: std WebSocket transport (tungstenite over std::net) for the threaded registration path.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+feagi-agent = { version = "^0.0.69", default-features = false, features = ["agent-client", "agent-transport-websocket-std"] }
+feagi-io = { version = "^0.0.69", default-features = false, features = ["feagi-client", "websocket-transport-std"] }
+
+# Web (emscripten): no sockets, no threads. Godot's WebSocketPeer carries the bytes (see bridge.rs);
+# feagi-io gets only the data-only `websocket-endpoint` feature (WebSocketUrl + endpoint variant).
+[target.'cfg(target_os = "emscripten")'.dependencies]
+feagi-agent = { version = "^0.0.69", default-features = false, features = ["agent-client"] }
+feagi-io = { version = "^0.0.69", default-features = false, features = ["feagi-client", "websocket-endpoint"] }
+
+# Heartbeat/session integration tests run a real FEAGI agent server of a newer feagi-core release
+# (renamed so it can sit next to the 0.0.35 client SDK above). Test-only; never part of the extension.
+[dev-dependencies]
+feagi-agent-server = { package = "feagi-agent", version = "=0.0.56", default-features = false, features = ["agent-server", "agent-transport-websocket-std"] }
+feagi-io-server = { package = "feagi-io", version = "=0.0.56", default-features = false, features = ["feagi-server", "websocket-transport-std"] }
+
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [profile.release]
 opt-level = 3

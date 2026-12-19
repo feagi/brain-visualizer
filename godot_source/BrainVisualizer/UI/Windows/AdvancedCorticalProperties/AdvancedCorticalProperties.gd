@@ -17,13 +17,21 @@ const INITIAL_WINDOW_LEFT_X: int = 0
 const INITIAL_WINDOW_BOTTOM_MARGIN: int = 0
 const INITIAL_WINDOW_EXTRA_BOTTOM_CLEARANCE_PX: int = 8
 const MIN_SCROLLABLE_HEIGHT: int = 180
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const CountFieldLayout = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalCountFieldLayout.gd")
 const ModulationsSection = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalModulationsSection.gd")
 const MIN_COUNT_FIELD_WIDTH_PX: float = CountFieldLayout.MIN_COUNT_FIELD_WIDTH_PX
 const IO_PRESET_INPUT: StringName = "Input"
 const IO_PRESET_OUTPUT: StringName = "Output"
 const IO_PRESET_INTERCONNECT: StringName = "Interconnect"
-const IO_PRESET_CONFLICT: StringName = "Conflict"
+const IO_PRESET_BOTH: StringName = FEAGIRequests.IO_PRESET_INPUT_AND_OUTPUT
+## Item tooltips for the IO preset list. Each says what the role means and what picking it does.
+const IO_PRESET_TOOLTIPS: Dictionary = {
+	"Input": "Use this area as an input port of its circuit: other circuits can wire into it. Picking it stages the change; Apply Update sends it.",
+	"Output": "Use this area as an output port of its circuit: it can wire out to other circuits. Picking it stages the change; Apply Update sends it.",
+	"Interconnect": "Keep this area internal to its circuit: not an input or an output port. Picking it stages the change; Apply Update sends it.",
+	"Input & output": "Use this area as both an input and an output port of its circuit: other circuits can wire into it and out of it. Picking it stages the change; Apply Update sends it.",
+}
 const IO_PRESET_MULTI: StringName = "Multiple Selected"
 var _cortical_area_refs: Array[AbstractCorticalArea]
 var _growing_cortical_update: Dictionary = {}
@@ -1351,7 +1359,7 @@ func _compute_plate_lff_for_bm(bm: UI_BrainMonitor_3DScene, area: AbstractCortic
 				if brain_region_3d == null:
 					return {"found": false, "lff": _vector_position.current_vector}
 				var io_coords = brain_region_3d.generate_io_coordinates_for_brain_region(child_region)
-				var search_sets = [io_coords.inputs, io_coords.outputs, io_coords.conflicts]
+				var search_sets = [io_coords.inputs, io_coords.outputs]
 				for set_arr in search_sets:
 					for area_data in set_arr:
 						if area_data.area_id == area.cortical_ID:
@@ -1640,6 +1648,29 @@ func _init_ipu_opu_decoded_info() -> void:
 	
 	# Create all label rows (avoid duplicating coding info shown in Neuron Coding)
 
+## Shows "Robot's own index: N" under the Unit Index row, only when FEAGI assigned this area a
+## different unit index than the robot declared.
+func _refresh_robot_own_index_line(is_all_io: bool) -> void:
+	if _line_unit_id == null or _line_unit_id.get_parent() == null:
+		return
+	var unit_row: Node = _line_unit_id.get_parent()
+	var label: Label = unit_row.get_parent().get_node_or_null("RobotOwnIndex") as Label
+	var local_index: int = -1
+	if is_all_io and len(_cortical_area_refs) == 1:
+		local_index = IOPlatesLib.local_index_for_area(String(_cortical_area_refs[0].cortical_ID))
+	if local_index < 0:
+		if label != null:
+			label.visible = false
+		return
+	if label == null:
+		label = Label.new()
+		label.name = "RobotOwnIndex"
+		unit_row.get_parent().add_child(label)
+		unit_row.get_parent().move_child(label, unit_row.get_index() + 1)
+	label.text = IOPlatesLib.local_index_text(local_index)
+	label.visible = true
+
+
 func _refresh_from_cache_summary() -> void:
 	if len(_cortical_area_refs) == 1:
 		_detect_and_setup_isvi_segment()
@@ -1668,6 +1699,7 @@ func _refresh_from_cache_summary() -> void:
 		var subunit_row = _line_subunit_id.get_parent()
 		if subunit_row != null:
 			subunit_row.visible = is_all_io
+	_refresh_robot_own_index_line(is_all_io)
 	
 	# Debug: Check cortical_subtype value after refresh
 	if len(_cortical_area_refs) == 1:
@@ -1904,7 +1936,7 @@ func _on_io_preset_user_picked(option: StringName) -> void:
 static func io_preset_pick_dirties_apply(current_preset: StringName, picked_preset: StringName, locked: bool) -> bool:
 	if locked:
 		return false
-	if picked_preset == &"" or picked_preset == IO_PRESET_CONFLICT or picked_preset == IO_PRESET_MULTI:
+	if picked_preset == &"" or picked_preset == IO_PRESET_MULTI:
 		return false
 	return picked_preset != current_preset
 
@@ -2004,19 +2036,18 @@ func _reset_io_preset_items() -> void:
 		IO_PRESET_INPUT,
 		IO_PRESET_OUTPUT,
 		IO_PRESET_INTERCONNECT,
-		IO_PRESET_CONFLICT,
+		IO_PRESET_BOTH,
 	]
 	if _dropdown_io_preset is DropDown:
 		var dropdown: DropDown = _dropdown_io_preset
 		dropdown.options = preset_items
-		var conflict_index = dropdown.options.find(IO_PRESET_CONFLICT)
-		if conflict_index != -1:
-			dropdown.set_item_disabled(conflict_index, true)
 	else:
 		_dropdown_io_preset.clear()
 		for preset in preset_items:
 			_dropdown_io_preset.add_item(preset)
-		_dropdown_io_preset.set_item_disabled(_dropdown_io_preset.item_count - 1, true)
+	for i in range(_dropdown_io_preset.item_count):
+		_dropdown_io_preset.set_item_disabled(i, false)
+		_dropdown_io_preset.set_item_tooltip(i, String(IO_PRESET_TOOLTIPS.get(_dropdown_io_preset.get_item_text(i), "")))
 
 
 func _select_io_preset(label: StringName) -> void:
@@ -2120,17 +2151,9 @@ func _derive_io_preset_for_area(area: AbstractCorticalArea) -> Dictionary:
 	var o_in: bool = _is_region_input_area(parent_region, area)
 	var o_out: bool = _is_region_output_area(parent_region, area)
 
-	if d_in and d_out:
-		result["preset"] = IO_PRESET_CONFLICT
-		return result
-	if o_in and o_out:
-		result["preset"] = IO_PRESET_CONFLICT
-		return result
 	if (d_in or o_in) and (d_out or o_out):
-		result["preset"] = IO_PRESET_CONFLICT
-		return result
-
-	if d_in or o_in:
+		result["preset"] = IO_PRESET_BOTH
+	elif d_in or o_in:
 		result["preset"] = IO_PRESET_INPUT
 	elif d_out or o_out:
 		result["preset"] = IO_PRESET_OUTPUT
@@ -2298,6 +2321,94 @@ func _init_memory() -> void:
 		_dropdown_ltm_eviction.option_changed.connect(_on_ltm_eviction_changed)
 	
 	_button_memory_send.pressed.connect(_send_update.bind(_button_memory_send))
+	_init_learning_row()
+
+## Learning on/off for memory areas: a Summary row right after Neuron Count (visible in simple mode too, since the
+## Summary panel is). Runtime state of the running brain, not a genome property, so it applies at once (PUT, then
+## refresh) and is not part of "Apply Update". Row is built in code to keep the scene untouched; it copies the Summary
+## rows' layout (label expands, control sits in a value column of the same minimum width as the count fields).
+const _LEARNING_TOOLTIP: String = "Learning on: this memory area keeps learning. Turn off to keep what it has learned. Applies to this running brain only. Saved in brain snapshots, cleared when the genome is reloaded."
+const _LEARNING_TOGGLE_SIZE: Vector2 = Vector2(54, 28) # matches the 486x256 toggle art
+const _LEARNING_ON_TEXT: String = "On"
+const _LEARNING_OFF_TEXT: String = "Off - kept as learned"
+var _learning_check: ToggleButton
+var _learning_state_label: Label
+var _learning_request_in_flight: bool = false
+
+func _init_learning_row() -> void:
+	if _learning_check != null or _line_neuron_count == null:
+		return
+	var neuron_row: Node = _line_neuron_count.get_parent()
+	var container: Node = neuron_row.get_parent()
+	var row := HBoxContainer.new()
+	row.name = "Row_Learning"
+	row.tooltip_text = _LEARNING_TOOLTIP
+	var label := Label.new()
+	label.text = "Learning"
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(label)
+	var value_column := HBoxContainer.new()
+	value_column.name = "Value"
+	value_column.custom_minimum_size = Vector2(maxf(_line_neuron_count.custom_minimum_size.x, MIN_COUNT_FIELD_WIDTH_PX), 0)
+	value_column.add_theme_constant_override(&"separation", 8)
+	value_column.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(value_column)
+	_learning_check = ToggleButton.new()
+	_learning_check.name = "Learning"
+	_learning_check.theme_type_variation = &"ToggleButton"
+	_learning_check.ignore_texture_size = true
+	_learning_check.stretch_mode = TextureButton.STRETCH_SCALE
+	_learning_check.custom_minimum_size = _LEARNING_TOGGLE_SIZE # read by ToggleButton as its base size for theme scaling
+	_learning_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_learning_check.button_pressed = true # ON = learns (default)
+	_learning_check.tooltip_text = _LEARNING_TOOLTIP
+	_learning_check.toggled.connect(_on_learning_check_toggled)
+	value_column.add_child(_learning_check)
+	_learning_state_label = Label.new()
+	_learning_state_label.text = _LEARNING_ON_TEXT
+	_learning_state_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_learning_state_label.clip_text = true
+	_learning_state_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_learning_state_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	value_column.add_child(_learning_state_label)
+	container.add_child(row)
+	container.move_child(row, neuron_row.get_index() + 1)
+	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
+		FeagiCore.feagi_local_cache.learning_frozen_changed.connect(_sync_learning_check)
+		_sync_learning_check()
+		await FeagiCore.requests.refresh_learning_frozen() # refresh on window open
+
+## Learning shows ON only when none of the selected memory areas is frozen.
+func _sync_learning_check() -> void:
+	if _learning_check == null or not is_instance_valid(_learning_check):
+		return
+	var learning_on: bool = true
+	for area in _cortical_area_refs:
+		if FeagiCore.feagi_local_cache.is_memory_area_learning_frozen(area.cortical_ID):
+			learning_on = false
+	_learning_check.set_toggle_no_signal(learning_on)
+	_learning_check.disabled = _learning_request_in_flight
+	if _learning_state_label != null:
+		_learning_state_label.text = _LEARNING_ON_TEXT if learning_on else _LEARNING_OFF_TEXT
+
+func _on_learning_check_toggled(learning_on: bool) -> void:
+	if _learning_request_in_flight:
+		_sync_learning_check()
+		return
+	_learning_request_in_flight = true
+	_sync_learning_check()
+	var all_ok: bool = true
+	for area in _cortical_area_refs:
+		var out: FeagiRequestOutput = await FeagiCore.requests.set_memory_area_learning_frozen(area, not learning_on)
+		if out == null or not out.success:
+			all_ok = false
+			break
+	_learning_request_in_flight = false
+	if not all_ok:
+		BV.NOTIF.add_notification("Could not change learning for this memory area. Try again.")
+		await FeagiCore.requests.refresh_learning_frozen() # re-read the real state; the toggle reverts to it
+	_sync_learning_check()
 
 ## One dropdown drives two mutually exclusive FEAGI keys; both are always sent together.
 func _on_mp_encoding_changed(_index: int, encoding: StringName) -> void:

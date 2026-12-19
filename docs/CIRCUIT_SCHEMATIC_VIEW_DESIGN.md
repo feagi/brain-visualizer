@@ -89,9 +89,13 @@ the same as in CB.
   description and counts; a line's mapping count and rules.
 - Double-click a region (block or frame header) to animate the zoom so that region fills the view.
   It opens as a side effect of the zoom.
+- Shift-click an area, region (closed regions included) or classifier to show it in the Brain Monitor, as
+  global search does when it is selected (`UIManager.focus_searched_object`). A classifier is shown as its
+  stamp area (sample memory); with no stamp in the cache it logs a warning.
 - Right-click a region and choose "Open in Circuit Builder" to open the existing CB tab for that
   region, which is where editing happens.
-- The search box (`BrainObjectsCombo`) flies to the object found and opens every region on its path.
+- The Filter box in the top-left menu (see "Filter" below) lights the cortical areas and regions whose
+  name matches, opens the regions holding them and fits the view to them. It replaces a fly-to search.
 - A breadcrumb in the corner shows the region path at the centre of the view.
 - Pinning: right-click a region and choose "Keep open" or "Keep closed" to override the automatic
   rule for that region.
@@ -223,6 +227,68 @@ New frames are inserted before the layer, and new areas after it.
 - Hit testing for hover and click finds the nearest curve within 6 px of the cursor, using a simple
   spatial grid of line bounding boxes.
 
+**Hover dims the unrelated (implemented).** Hovering a cortical area box dims everything not related
+to it; the mouse leaving restores it. Only area boxes react, not classifier or region boxes.
+
+- Related = the directed closure: every item that reaches the hovered area through any chain of
+  mappings (upstream), plus every item it reaches (downstream), and only the mappings on those chains.
+  A mapping is lit when both its ends are in the forward set (hovered area included) or both are in the
+  backward set. With u->h, h->v and u->v, the u->v mapping stays dim. An item only reachable against an
+  arrow stays dim.
+- The graph is `SchematicModel.mappings`, already resolved to items by `SchematicTreeBuilder`
+  (the FEAGI cache is not read again). `SchematicReachability` builds forward and backward
+  adjacency once per model build. Closed regions and classifiers are single merged nodes in that graph,
+  so paths through them are approximate: they follow the merged ends, not the areas inside.
+- Unrelated boxes get alpha 0.25; unrelated lines and their count labels get alpha 0.2. Open region
+  frames never dim; a closed region or classifier box stays lit when it stands for a related item.
+  A line is lit when any mapping it merges is lit (`group_lines` returns those mapping indices as the
+  7th element).
+- `SchematicEdgeLayer.set_highlight()` regroups the stored per-line segments into lit and dim
+  batches (no new curves) and redraws. Hover state is held as the area object, so it is reapplied
+  after a rebuild or an open/close, and dropped if the area is gone or hidden.
+- The export never shows dimming: export-mode instances do not connect hover signals.
+- Mouse only; touch emulation is off.
+
+**Legend hover (implemented).** Hovering a row of the schematic legend highlights that category and dims the rest. The other legend rows dim with it. Circuit Builder's legend does not do this, and the export does not.
+
+- An area row (Input, Output, Memory, Custom, Core, Modulator, Classifier) lights every box of that type. A closed region stays lit when it is where such an item shows (`visible_end`). Every line dims.
+- A mapping row lights lines by the merged line's displayed kind. Excitatory, Inhibitory, Episodic and Mixed match `LINE_KIND`. Plastic matches the plastic flag and Associative matches the associative flag, so one line can match more than one row (a dashed green line is both Excitatory and Plastic). A mixed line matches Mixed, and Plastic or Associative only when those flags were merged onto it. It does not match Excitatory or Inhibitory. Boxes dim.
+- Open region frames never dim. Area-box hover takes priority. Otherwise a legend row takes priority over the name filter. The hovered key is a string, so a rebuild keeps it.
+
+**Filter (implemented).** A LineEdit after the Show all toggle (menu order: Show all, Filter, Export; the box is 1.5x the width measured from its placeholder), placeholder "Filter areas or circuits",
+with a clear button and a tooltip, debounced by 0.15 s. Export mode has no box and ignores the filter.
+
+- A match is a case-insensitive substring of the item name, over cortical areas and brain regions
+  (`SchematicModel.items_matching`). Classifiers and the root never match.
+- While a query is active, the open set is the open state captured when the query first went from empty
+  to non-empty, plus every ancestor region of each match. It is recomputed on each query change and
+  never accumulates across keystrokes. The view then fits the union of the matches' rectangles.
+- Clearing the query restores the captured open state and re-fits the whole genome.
+- A query with no matches tints the box red, dims nothing and leaves the open state as it was before
+  the filter.
+- The query string is stored, not item indices. A rebuild (every mapping change) recomputes the matches
+  and the dimming on the new model but does not re-open regions or re-fit.
+- One predicate, "in filter": the item, or any ancestor, is a match. With no hover, a box is lit when it
+  is where an in-filter item shows (`visible_end`), and a merged line is lit when any mapping it merges
+  has both ends in the filter. Hover takes priority while the mouse is over an area. Open frames never dim.
+- Fitting is one routine with an optional target rectangle (default: the whole canvas). It waits two
+  frames for GraphEdit's scroll range, and a newer request cancels an older pending one.
+
+**Show all / Hide all button (implemented).** One plain action button (not a toggle). Its label is "Show all" while the mode is off and "Hide all" while on, and the tooltip flips with it (off: "Open every circuit and keep them open, including ones created later"; on: "Close every circuit"). Pressing it sets the mode to the opposite. While on, every rebuild opens every region that can
+open (not the root, not closed-only), so regions created later open too. Pressing Hide all closes every
+region. Closing a region by its header turns it off (label back to Show all) and closes only that region; opening one by header
+while off does not turn it on. While a filter is active the filter sets the open state; clearing it with
+the mode on opens every openable region. The state is not saved between sessions.
+
+**Line widths.** Solid lines are 2 px and dashed ones (plastic, associative) are 4 px on screen
+(`MappingLineStyle.SOLID_WIDTH_PX`, `DASHED_WIDTH_PX`). Draw order is dim solid, dim dashed, lit solid,
+lit dashed, so dashes sit on top. The schematic legend's dashed sample uses 4 px; Circuit Builder's
+legend and its shader-drawn dashes keep the solid width.
+
+**Dash crawl (implemented).** Dashes are 18 px on and 14 px off in screen pixels, at any zoom, so the gaps stay visible when the genome is fit to the window. They slide toward their destination, one dash and one gap every 0.9 s, linear. The schematic rebuilds only the dashed batches, and only while the view is on screen. A zoom change rebuilds them too, because the canvas length of a screen-sized dash changed. The legend sample uses the same size and clock. Circuit Builder's line shader uses the same duty and cycle. Export and reduced motion hold the pattern still. Solid lines do not move.
+
+**Creation blink (implemented).** A cortical area or mapping created while the schematic tab exists blinks for 3 seconds at 1 Hz: bright for 500 ms, dim for 500 ms, starting bright. The 3 seconds start when the tab is on screen. The circuits that hide the new area, or either end of the new mapping, open so the new box or line is the thing that blinks. A genome reload and the first time the view builds do not blink. Export does not blink. Reduced motion stays bright. The blink clock runs from the line layer, which is already redrawing.
+
 There are no per-line nodes, buttons or terminals. Line ends attach to the side of the target box
 (right edge for outputs, left edge for inputs), so no ports are needed.
 
@@ -281,7 +347,7 @@ Correctness checks:
 | 0. Spike (2-3 days) | Stress-genome generator. Prove the single-`_draw()` line layer sits under GraphElements and stays smooth. Test 1,500 GraphElements in a GraphEdit at the fps target. | Spike numbers written into this doc. Go or no-go on GraphEdit (fallback in §9). |
 | 1. Tree + layout | `SchematicTree`, `SchematicLayout`, pull out `LayeredGraphLayout` (CB layout unchanged). Static view of everything open, for testing only. | Layout tests pass. CB before/after positions identical. |
 | 2. Lazy loading | `SchematicLOD`, batched adds, node pool, node cap, coarse/full area looks. | §6 performance targets met on the stress genome. |
-| 3. Lines | `SchematicEdges` + `SchematicEdgeLayer`, merged counts, badges, hover tooltips. | Count check passes. Hover hit test works within 6 px. |
+| 3. Lines | `SchematicEdges` + `SchematicEdgeLayer`, merged counts, badges, hover tooltips, hover dim of unrelated items. | Count check passes. Hover hit test works within 6 px. |
 | 4. Interaction | Shared selection, double-click zoom, Open in CB, search fly-to, breadcrumb, pinning, top-bar button. | Manual walkthrough on a real genome. Selecting in the schematic highlights in the Brain Monitor. |
 | 5. Live updates | Signal hookup, stale-region relayout, reload keeps position. | Adding/removing an area or mapping through FEAGI updates the open schematic within 500 ms. |
 

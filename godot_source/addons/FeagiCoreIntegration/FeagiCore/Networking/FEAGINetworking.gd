@@ -76,7 +76,10 @@ var _transport_mode: TRANSPORT_MODE = TRANSPORT_MODE.UNKNOWN  # Track which tran
 var _visualization_link_health: VISUALIZATION_LINK_HEALTH = VISUALIZATION_LINK_HEALTH.NO_CONNECTION
 var _feagi_protocol: FEAGI_PROTOCOL = FEAGI_PROTOCOL.UNKNOWN
 var _feagi_endpoint_details: FeagiEndpointDetails = null  # Store endpoint details for later use
-var _heartbeat_timer: Timer = null  # Timer for sending periodic heartbeats to FEAGI
+## The FeagiAgentClient of the current session. Its Rust worker sends the heartbeats; one client per session.
+var _agent_client: Object = null
+## Polls the client's heartbeat liveness every seconds_between_agent_heartbeats and re-registers when it died.
+var _heartbeat_watcher: Timer = null
 var _reconnect_timer: Timer = null
 var _reconnect_in_progress: bool = false
 var _transport_registration_failed: bool = false
@@ -86,7 +89,11 @@ var _ws_recovery_in_progress: bool = false
 var _ws_retry_watchdog_generation: int = 0
 const WS_RETRY_WATCHDOG_SECONDS: float = 6.0
 
+## Web only: keeps the pagehide JS callback referenced so it is not freed.
+var _pagehide_callback: JavaScriptObject = null
+
 func _init():
+	_install_pagehide_deregistration()
 	http_API = FEAGIHTTPAPI.new()
 	http_API.name = "FEAGIHTTPAPI"
 	add_child(http_API)
@@ -120,6 +127,18 @@ func _init():
 	zenoh_transport.zenoh_health_changed.connect(func(_prev, _cur): _refresh_visualization_link_health())
 	add_child(zenoh_transport)
 
+## Web only, best effort: when the page is going away, deregister the live session over its open socket
+## so FEAGI drops it now instead of waiting for the stale-heartbeat reaper.
+func _install_pagehide_deregistration() -> void:
+	if not OS.has_feature("web"):
+		return
+	_pagehide_callback = JavaScriptBridge.create_callback(_on_page_hide)
+	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	window.addEventListener("pagehide", _pagehide_callback)
+
+func _on_page_hide(_args: Array) -> void:
+	stop_heartbeat()
+
 func _on_genome_reset_request() -> void:
 	# When FEAGI requests genome reset, it deregisters all agents
 	# Clear our registration metadata to force re-registration on next connection attempt
@@ -128,6 +147,7 @@ func _on_genome_reset_request() -> void:
 		remove_meta("_registered_agent_id_b64")
 	if has_meta("_registration_ws_url"):
 		remove_meta("_registration_ws_url")
+	_clear_registration_signature()
 
 func _on_shm_visualization_enabled(_path: String) -> void:
 	# SHM is now active; BV no longer requires WebSocket connectivity for neuron visualization.
@@ -339,14 +359,24 @@ func _register_agent_via_transport() -> bool:
 		return true
 
 	# Perform transport registration through Rust extension (no REST endpoint).
-	if not ClassDB.class_exists("FeagiAgentClient"):
-		push_error("[FEAGI] [TRANSPORT] FeagiAgentClient extension unavailable.")
+	var is_web: bool = OS.has_feature("web")
+	var client_class: String = "FeagiAgentWebClient" if is_web else "FeagiAgentClient"
+	if not ClassDB.class_exists(client_class):
+		push_error("[FEAGI] [TRANSPORT] %s extension unavailable." % client_class)
 		_transport_registration_failed = true
 		return false
 
-	var agent_client = ClassDB.instantiate("FeagiAgentClient")
+	# Heartbeat timing comes from config only; a missing or invalid value fails the registration.
+	var heartbeat_settings_error: String = _get_heartbeat_settings_error()
+	if heartbeat_settings_error != "":
+		push_error("[FEAGI] [TRANSPORT] Invalid agent heartbeat settings: %s" % heartbeat_settings_error)
+		_transport_registration_failed = true
+		return false
+
+	# Web: the link node carries the Rust web client's bytes over a Godot WebSocketPeer (no threads, no sockets).
+	var agent_client = FeagiAgentWebLink.new() if is_web else ClassDB.instantiate("FeagiAgentClient")
 	if agent_client == null:
-		push_error("[FEAGI] [TRANSPORT] Failed to instantiate FeagiAgentClient.")
+		push_error("[FEAGI] [TRANSPORT] Failed to instantiate %s." % client_class)
 		_transport_registration_failed = true
 		return false
 
@@ -368,11 +398,26 @@ func _register_agent_via_transport() -> bool:
 
 	var registration_output: Dictionary
 	var registration_started_ms: int = Time.get_ticks_msec()
-	registration_output = agent_client.register_via_websocket(
-		registration_ws_url,
-		descriptor_b64,
-		auth_token_b64
-	)
+	# One client per session: stop and free the previous client (worker and socket) before the new one owns the session.
+	_release_agent_client()
+	_agent_client = agent_client
+	if is_web:
+		add_child(agent_client)
+		registration_output = await agent_client.register(
+			registration_ws_url,
+			descriptor_b64,
+			auth_token_b64,
+			FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
+			FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
+		)
+	else:
+		registration_output = _agent_client.register_via_websocket(
+			registration_ws_url,
+			descriptor_b64,
+			auth_token_b64,
+			FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
+			FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
+		)
 	var registration_elapsed_ms: int = Time.get_ticks_msec() - registration_started_ms
 	if not bool(registration_output.get("success", false)):
 		var reg_error: String = str(registration_output.get("error", "unknown registration error"))
@@ -396,11 +441,14 @@ func _register_agent_via_transport() -> bool:
 	else:
 		push_error("[FEAGI] [TRANSPORT] Registration succeeded but visualization_ws_url was empty.")
 		_transport_registration_failed = true
+		# The session is registered but unusable; stop its heartbeat worker instead of leaving it running.
+		_release_agent_client()
 		return false
 
 	var registered_agent_id := str(registration_output.get("agent_id_b64", "")).strip_edges()
 	if registered_agent_id != "":
 		set_meta("_registered_agent_id_b64", registered_agent_id)
+	_start_heartbeat_watcher()
 
 	return false  # Return false to continue with WebSocket connection (not using SHM)
 
@@ -821,14 +869,10 @@ func _change_connection_state(new_state: CONNECTION_STATE) -> void:
 	connection_state_changed.emit(prev_state, new_state)
 
 
-## Start sending periodic heartbeats to FEAGI
-func start_heartbeat() -> void:
-	# Agent heartbeat over REST is deprecated and intentionally disabled.
-	return
-
-
-## Deregister the current agent session from FEAGI (best effort) and clear registration metadata so the
-## next connect registers fresh. Name kept from the heartbeat era; BV sends no heartbeats.
+## Stop the agent session. Deregisters from FEAGI (best effort; over the live session socket while the
+## client's heartbeat worker is alive), stops the liveness watcher and the heartbeat worker, and clears the
+## registration metadata so the next connect registers fresh. Name kept from the heartbeat era; the
+## heartbeats themselves are sent by the Rust worker inside the FeagiAgentClient.
 func stop_heartbeat() -> void:
 	var registered_agent_id := ""
 	if has_meta("_registered_agent_id_b64"):
@@ -836,34 +880,75 @@ func stop_heartbeat() -> void:
 	var registration_ws_url := ""
 	if has_meta("_registration_ws_url"):
 		registration_ws_url = str(get_meta("_registration_ws_url")).strip_edges()
-	
+
 	# Deregister (may fail if FEAGI already deregistered us during genome reload)
-	if registered_agent_id != "" and ClassDB.class_exists("FeagiAgentClient"):
-		var agent_client = ClassDB.instantiate("FeagiAgentClient")
-		if agent_client != null:
-			if registration_ws_url != "":
-				print("[FEAGI] [TRANSPORT] Attempting deregistration (may already be deregistered by FEAGI)")
-				# Deregistration may fail if FEAGI already deregistered us (genome reload) - that's okay
-				agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
-	
+	if registered_agent_id != "" and registration_ws_url != "" and _agent_client != null:
+		print("[FEAGI] [TRANSPORT] Attempting deregistration (may already be deregistered by FEAGI)")
+		# Deregistration may fail if FEAGI already deregistered us (genome reload) - that's okay
+		# Web: the link's stop_heartbeat (via _release_agent_client below) sends the deregistration frame
+		# on its open peer before closing it; there is no separate synchronous deregister call.
+		if not OS.has_feature("web"):
+			_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+
 	# Always clear registration metadata to allow fresh registration
 	if has_meta("_registered_agent_id_b64"):
 		remove_meta("_registered_agent_id_b64")
 	if has_meta("_registration_ws_url"):
 		remove_meta("_registration_ws_url")
-	
-	if _heartbeat_timer != null:
-		_heartbeat_timer.stop()
-		if _heartbeat_timer.timeout.is_connected(_send_heartbeat):
-			_heartbeat_timer.timeout.disconnect(_send_heartbeat)
-		_heartbeat_timer.queue_free()
-		_heartbeat_timer = null
+	_clear_registration_signature()
+
+	_release_agent_client()
 
 
-## Send a single heartbeat to FEAGI
-func _send_heartbeat() -> void:
-	# Agent heartbeat over REST is deprecated and intentionally disabled.
-	return
+## Stop the liveness watcher, stop the client's heartbeat worker (drops its socket) and free the client.
+func _release_agent_client() -> void:
+	_stop_heartbeat_watcher()
+	if _agent_client != null:
+		_agent_client.stop_heartbeat()
+		_agent_client = null
+
+
+## Returns why the configured heartbeat settings are unusable, or "" when they are valid.
+func _get_heartbeat_settings_error() -> String:
+	if FeagiCore.feagi_settings == null:
+		return "FeagiCore settings are not loaded"
+	return FeagiGeneralSettings.validate_agent_heartbeat_settings(
+		FeagiCore.feagi_settings.seconds_between_agent_heartbeats,
+		FeagiCore.feagi_settings.max_missed_agent_heartbeat_acks
+	)
+
+
+## Start the liveness watcher for the current session. Its period is the configured heartbeat interval.
+func _start_heartbeat_watcher() -> void:
+	if _heartbeat_watcher == null:
+		_heartbeat_watcher = Timer.new()
+		_heartbeat_watcher.name = "AgentHeartbeatWatcher"
+		_heartbeat_watcher.autostart = false
+		_heartbeat_watcher.one_shot = false
+		_heartbeat_watcher.timeout.connect(_on_heartbeat_watcher_timeout)
+		add_child(_heartbeat_watcher)
+	_heartbeat_watcher.wait_time = FeagiCore.feagi_settings.seconds_between_agent_heartbeats
+	_heartbeat_watcher.start()
+
+
+func _stop_heartbeat_watcher() -> void:
+	if _heartbeat_watcher != null:
+		_heartbeat_watcher.stop()
+
+
+## When the Rust heartbeat worker reports the session dead (FEAGI dropped us or stopped answering),
+## run the existing forced transport re-registration path.
+func _on_heartbeat_watcher_timeout() -> void:
+	if _agent_client == null:
+		_stop_heartbeat_watcher()
+		return
+	if _agent_client.is_heartbeat_alive():
+		return
+	if _ws_recovery_in_progress:
+		return
+	print("[FEAGI] [TRANSPORT] Agent heartbeat is dead: %s" % str(_agent_client.get_heartbeat_error()))
+	_ws_recovery_in_progress = true
+	await _recover_ws_transport_after_disconnect()
 
 ## Start auto-reconnect loop while disconnected.
 func _start_reconnect_loop() -> void:
@@ -978,12 +1063,51 @@ func ensure_visualization_link_connected() -> bool:
 	return false
 
 
+## Registration signature rule: a registration is valid for the FEAGI genome signature (feagi session id,
+## genome number) it was made under. FEAGI deregisters every agent on a genome transition, so a live
+## registration whose signature equals the reload target needs no new registration, only a stream rebind.
+## (0, 0) with a live registration means "made since the last clear, signature not yet known": the first
+## reload target adopts it. Cleared with the registration metadata (stop_heartbeat, genome reset), so those
+## paths always register again.
+var _registered_feagi_session: int = 0
+var _registered_genome_num: int = 0
+
+func _clear_registration_signature() -> void:
+	_registered_feagi_session = 0
+	_registered_genome_num = 0
+
+## Record the signature the current registration is valid for.
+func record_registration_signature(feagi_session: int, genome_num: int) -> void:
+	_registered_feagi_session = feagi_session
+	_registered_genome_num = genome_num
+
+## True when a live registration already covers the given signature (or has no signature recorded yet).
+func registration_covers_signature(feagi_session: int, genome_num: int) -> bool:
+	if not has_meta("_registered_agent_id_b64") or _agent_client == null:
+		return false
+	if _registered_feagi_session == 0 and _registered_genome_num == 0:
+		return true
+	return _registered_feagi_session == feagi_session and _registered_genome_num == genome_num
+
+## Reload paths: register again only when the registration does not cover the target signature, then
+## rebind the stream either way.
+func reregister_if_signature_changed_and_rebind(feagi_session: int, genome_num: int) -> void:
+	if registration_covers_signature(feagi_session, genome_num):
+		record_registration_signature(feagi_session, genome_num)
+		await rebind_visualization_stream()
+		return
+	await reregister_and_rebind_visualization_stream()
+	record_registration_signature(feagi_session, genome_num)
+
+
 ## Re-register the agent, then rebind the stream to the fresh registration (genome reload, FEAGI restart).
 func reregister_and_rebind_visualization_stream() -> void:
 	# Over zenoh, BV's liveliness token is its registration; there is no legacy agent to re-register
 	if _transport_mode == TRANSPORT_MODE.ZENOH:
 		_notify_feagicore_schedule_visualization_resync()
 		return
+	# FEAGI refuses a new registration while this BV's current session is still live.
+	stop_heartbeat()
 	await _register_agent_via_transport()
 	await rebind_visualization_stream()
 

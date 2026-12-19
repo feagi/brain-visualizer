@@ -40,6 +40,7 @@ func _initialize() -> void:
 		push_error("schematic legend must use the schematic classifier color")
 		failures += 1
 	failures += _test_mapping_legend()
+	failures += _test_legend_hover_match()
 	failures += _test_tint_keeps_padding()
 	failures += _test_header_ports_disabled()
 	failures += _test_theme_locks_graph_node()
@@ -121,22 +122,25 @@ func _test_mapping_legend() -> int:
 		if String(row["tip"]).is_empty():
 			push_error("mapping row %s has no tooltip" % row["label"])
 			failed = 1
-	if builder_labels != PackedStringArray(["Excitatory", "Inhibitory", "Episodic", "Plastic", "Partial"]):
+	if builder_labels != PackedStringArray(["Excitatory", "Inhibitory", "Episodic", "Plastic", "Associative", "Partial"]):
 		push_error("circuit builder mapping legend: %s" % [", ".join(builder_labels)])
 		failed = 1
 	if builder[0]["color"] != CBLineInterTerminal.LINE_COLOR_PSPP or builder[1]["color"] != CBLineInterTerminal.LINE_COLOR_PSPN or builder[2]["color"] != CBLineInterTerminal.LINE_COLOR_EPISODIC:
 		push_error("mapping colors drifted from the line colors")
 		failed = 1
-	if not builder[3]["dashed"] or builder[4]["dashed"]:
+	if not builder[3]["dashed"] or builder[5]["dashed"]:
 		push_error("plastic must be dashed and partial must be solid")
 		failed = 1
-	if not is_equal_approx(builder[4]["color"].a, CBLineInterTerminal.LINE_COLOR_PARTIAL_MAPPING_TRANSPARENCY):
+	if not builder[4]["dashed"] or not builder[4].get("wavy", false) or builder[3].get("wavy", false):
+		push_error("associative must be wavy and dashed, plastic must not be wavy")
+		failed = 1
+	if not is_equal_approx(builder[5]["color"].a, CBLineInterTerminal.LINE_COLOR_PARTIAL_MAPPING_TRANSPARENCY):
 		push_error("partial legend line is not the partial-mapping fade")
 		failed = 1
 	var schematic_labels: PackedStringArray = []
 	for row: Dictionary in schematic:
 		schematic_labels.append(row["label"])
-	if schematic_labels != PackedStringArray(["Excitatory", "Inhibitory", "Episodic", "Plastic", "Mixed"]):
+	if schematic_labels != PackedStringArray(["Excitatory", "Inhibitory", "Episodic", "Plastic", "Associative", "Mixed"]):
 		push_error("schematic mapping legend: %s" % [", ".join(schematic_labels)])
 		failed = 1
 	if not schematic[3]["dashed"]:
@@ -145,4 +149,63 @@ func _test_mapping_legend() -> int:
 	if schematic[-1]["color"] != SchematicEdgeLayer.MIXED_COLOR or schematic[-1]["dashed"]:
 		push_error("mixed schematic line must be solid gray")
 		failed = 1
+	return failed
+
+
+## Legend hover matches the category the row names, not a path through the graph.
+func _test_legend_hover_match() -> int:
+	var failed := 0
+	var area := SchematicModel.KIND.AREA
+	var ipu := int(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU)
+	var excitatory := int(SchematicModel.LINE_KIND.EXCITATORY)
+	var mixed := int(SchematicModel.LINE_KIND.MIXED)
+	var episodic := int(SchematicModel.LINE_KIND.EPISODIC)
+	if not AreaTypeLegend.item_matches(area, ipu, "input"):
+		push_error("an input area must match the input row")
+		failed = 1
+	if AreaTypeLegend.item_matches(area, ipu, "output"):
+		push_error("an input area must not match the output row")
+		failed = 1
+	if AreaTypeLegend.item_matches(SchematicModel.KIND.REGION, ipu, "input"):
+		push_error("a region must not match an area row")
+		failed = 1
+	if not AreaTypeLegend.item_matches(SchematicModel.KIND.CLASSIFIER, -1, "classifier"):
+		push_error("a classifier must match the classifier row")
+		failed = 1
+	if AreaTypeLegend.item_matches(area, int(AbstractCorticalArea.CORTICAL_AREA_TYPE.INTERCONNECT), "custom"):
+		push_error("an interconnect area must not match custom")
+		failed = 1
+	if AreaTypeLegend.item_matches(area, int(AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN), "custom"):
+		push_error("an unknown area must not match custom")
+		failed = 1
+	if not AreaTypeLegend.line_matches(excitatory, true, false, "excitatory") or not AreaTypeLegend.line_matches(excitatory, true, false, "plastic"):
+		push_error("a dashed green line must match both excitatory and plastic")
+		failed = 1
+	if AreaTypeLegend.line_matches(excitatory, true, false, "inhibitory") or AreaTypeLegend.line_matches(excitatory, true, false, "associative"):
+		push_error("a plastic excitatory line must not match inhibitory or associative")
+		failed = 1
+	if not AreaTypeLegend.line_matches(mixed, true, false, "mixed") or not AreaTypeLegend.line_matches(mixed, true, false, "plastic"):
+		push_error("a dashed mixed line must match mixed and plastic")
+		failed = 1
+	if AreaTypeLegend.line_matches(mixed, true, false, "excitatory"):
+		push_error("a mixed line must not match excitatory")
+		failed = 1
+	if not AreaTypeLegend.line_matches(episodic, false, true, "episodic") or not AreaTypeLegend.line_matches(episodic, false, true, "associative"):
+		push_error("an associative episodic line must match both rows")
+		failed = 1
+	if not AreaTypeLegend.is_area_key("input") or not AreaTypeLegend.is_area_key("classifier"):
+		push_error("area rows must be area keys")
+		failed = 1
+	if AreaTypeLegend.is_area_key("excitatory") or AreaTypeLegend.is_area_key("plastic") or AreaTypeLegend.line_matches(excitatory, false, false, "partial"):
+		push_error("mapping rows must not be area keys, and partial is not a schematic line")
+		failed = 1
+	for row: Dictionary in AreaTypeLegend.entries(Color.WHITE):
+		if String(row.get("key", "")).is_empty() or not AreaTypeLegend.is_area_key(String(row["key"])):
+			push_error("area legend row %s has no area key" % row["label"])
+			failed = 1
+	for row: Dictionary in AreaTypeLegend.mapping_entries(true):
+		var key := String(row.get("key", ""))
+		if key.is_empty() or AreaTypeLegend.is_area_key(key):
+			push_error("schematic mapping row %s must be a line key" % row["label"])
+			failed = 1
 	return failed

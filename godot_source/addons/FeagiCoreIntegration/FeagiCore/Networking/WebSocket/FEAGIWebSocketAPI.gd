@@ -262,17 +262,6 @@ func connect_websocket() -> void:
 	_last_disconnect_time = 0  # Reset disconnect tracking
 	_set_socket_health(WEBSOCKET_HEALTH.NO_CONNECTION)  # Reset health
 	
-	# On Web, ensure WASM is initialized before opening the socket to avoid early packets
-	if OS.has_feature("web") and not WASMDecoder.is_wasm_ready():
-		WASMDecoder.ensure_wasm_loaded()
-		if not _waiting_for_wasm:
-			_waiting_for_wasm = true
-			var timer := get_tree().create_timer(0.1)
-			timer.timeout.connect(func():
-				_waiting_for_wasm = false
-				connect_websocket()
-			)
-		return
 	set_process(true)
 	_reconnect_websocket()
 

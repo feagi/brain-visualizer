@@ -289,15 +289,40 @@ func FEAGI_update_cortical_area_id(old_id: StringName, new_id: StringName) -> vo
 	area.FEAGI_update_genome_id(new_id)
 	_available_cortical_areas[new_id] = area
 
+## Returns the memory area that lists [param area] as its replay twin, or null.
+## FEAGI recreates a twin from the inbound mapping into its memory area, so the twin cannot be deleted alone.
+func find_memory_area_for_twin(area: AbstractCorticalArea) -> AbstractCorticalArea:
+	if area == null:
+		return null
+	for candidate: AbstractCorticalArea in _available_cortical_areas.values():
+		if candidate != area and area.cortical_ID in candidate.memory_twin_ids():
+			return candidate
+	return null
+
+
 ## Removes a cortical area by ID and emits a signal that this was done. Should only be called from FEAGI!
 func remove_cortical_area(removed_cortical_ID: StringName) -> void:
 	if removed_cortical_ID not in _available_cortical_areas.keys():
 		push_error("Attempted to remove cortical area " + removed_cortical_ID + " when already non existant in cache")
 		return
-	_available_cortical_areas[removed_cortical_ID].FEAGI_delete_cortical_area()
-	cortical_area_about_to_be_removed.emit(_available_cortical_areas[removed_cortical_ID])
+	var removed_area: AbstractCorticalArea = _available_cortical_areas[removed_cortical_ID]
+	removed_area.FEAGI_delete_cortical_area()
+	cortical_area_about_to_be_removed.emit(removed_area)
 	print("FEAGI CACHE: 🗑️ Removing individual cortical area %s (called from: %s)" % [removed_cortical_ID, get_stack()[1].source])
 	_available_cortical_areas.erase(removed_cortical_ID)
+	_disconnect_all_signals(removed_area)
+
+## Drops every connection on every signal of a removed area, so a stale object (FEAGI may recreate the
+## same ID as a new object) can never call back into subscribers. Call only after the last emit.
+static func _disconnect_all_signals(area: Object) -> void:
+	if area == null or not is_instance_valid(area):
+		return
+	for signal_info: Dictionary in area.get_signal_list():
+		var signal_name: StringName = signal_info["name"]
+		for connection: Dictionary in area.get_signal_connection_list(signal_name):
+			var callable: Callable = connection["callable"]
+			if area.is_connected(signal_name, callable):
+				area.disconnect(signal_name, callable)
 	
 #endregion
 
@@ -351,11 +376,13 @@ func FEAGI_mass_update_2D_positions(IDs_to_locations: Dictionary) -> void:
 func FEAGI_hard_wipe_available_cortical_areas():
 	var area_count = _available_cortical_areas.size()
 	var area_names = _available_cortical_areas.keys()
-	for cortical_ID in _available_cortical_areas:
-		var area: AbstractCorticalArea = _available_cortical_areas[cortical_ID]
+	var wiped: Array = _available_cortical_areas.values()
+	for area: AbstractCorticalArea in wiped:
 		area.FEAGI_delete_cortical_area()
 		cortical_area_about_to_be_removed.emit(area)
 	_available_cortical_areas = {}
+	for area: AbstractCorticalArea in wiped:
+		_disconnect_all_signals(area)
 
 ## Sets all cortical areas in the list as visible, and all those not as not visible (in terms of activity rendering)
 func FEAGI_set_invisible_cortical_areas(invisible_areas: Array[AbstractCorticalArea]) -> void:

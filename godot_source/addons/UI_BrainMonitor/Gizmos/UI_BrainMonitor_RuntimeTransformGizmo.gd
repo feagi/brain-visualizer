@@ -23,6 +23,19 @@ const GIZMO_AXIS_LAYER: int = 1 << 19
 const AXIS_ARROW_HOVER_SCALE: float = 1.22
 const AXIS_ARROW_HOVER_TWEEN_SEC: float = 0.08
 
+## Axis arrow length on screen in pixels at BV UI scale 1.0.
+const AXIS_SCREEN_LENGTH_PX: float = 96.0
+const _MIN_SCREEN_CONSTANT_SCALE: float = 0.0001
+
+## Uniform gizmo scale that makes the axis arrow span [param axis_length_px] * [param ui_scale] pixels.
+static func screen_constant_scale(axis_length_world: float, axis_length_px: float, ui_scale: float, world_units_per_px: float) -> float:
+	if axis_length_world <= 0.0 or axis_length_px <= 0.0 or ui_scale <= 0.0 or world_units_per_px <= 0.0:
+		return 1.0
+	var result: float = axis_length_px * ui_scale * world_units_per_px / axis_length_world
+	if is_nan(result) or is_inf(result):
+		return 1.0
+	return maxf(result, _MIN_SCREEN_CONSTANT_SCALE)
+
 var _mode: MODE = MODE.MOVE
 var _axis_length: float = 0.0
 ## Index matches [enum AXIS]: X=0, Y=1, Z=2. Parent of arrow mesh only (not pick body).

@@ -315,10 +315,7 @@ func _user_requesting_exit() -> void:
 	close_window()
 
 func _user_requesing_creation() -> void:
-	
-	var rand: RandomNumberGenerator = RandomNumberGenerator.new()
-	var pos_2d: Vector2 = Vector2(rand.randf_range(-100.0, 100.0), rand.randf_range(-100.0, 100.0))	
-	
+	# 2D placement is owned by Circuit Builder's organizer. Do not store a scattered point here.
 	match(_type_selected):
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
 			var template: CorticalTemplate = _IOPU_definition.get_selected_template()
@@ -357,8 +354,8 @@ func _user_requesing_creation() -> void:
 						template,
 						int(_IOPU_definition.device_count.value),
 						_IOPU_definition.location.current_vector,
-						true,
-						pos_2d,
+						false,
+						Vector2i.ZERO,
 						selected_unit_id,
 						neurons_per_voxel,
 						data_type_configs_by_subunit,
@@ -414,8 +411,8 @@ func _user_requesing_creation() -> void:
 						template,
 						int(_IOPU_definition.device_count.value),
 						_IOPU_definition.location.current_vector,
-						true,
-						pos_2d,
+						false,
+						Vector2i.ZERO,
 						selected_unit_id,
 						neurons_per_voxel,
 						data_type_configs_by_subunit_opu,
@@ -456,8 +453,8 @@ func _user_requesing_creation() -> void:
 				_custom_definition.location.current_vector,
 				_custom_definition.dimensions.current_vector,
 				parent_region,
-				true,
-				pos_2d
+				false,
+				Vector2i.ZERO
 				)
 			# Update session last-created position and size
 			BV.UI.last_created_cortical_location = _custom_definition.location.current_vector
@@ -484,8 +481,8 @@ func _user_requesing_creation() -> void:
 				_memory_definition.location.current_vector,
 				memory_dims,
 				parent_region_mem,
-				true,
-				pos_2d
+				false,
+				Vector2i.ZERO
 			)
 			if create_result.has_errored:
 				var err_details = create_result.decode_response_as_generic_error_code()

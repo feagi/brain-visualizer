@@ -228,7 +228,7 @@ func _fetch_change_history() -> void:
 		return
 	var page: Dictionary = result.decode_response_as_dict()
 	var changes: Array = page.get("changes", [])
-	var self_agent := OS.get_environment("FEAGI_AGENT_ID").strip_edges()
+	var self_agent := JavaScriptIntegrations.get_launch_value("FEAGI_AGENT_ID")
 	var rows := TeamBranchText.events_from_ledger(changes, self_agent)
 	events_node.append_ledger_events(rows, int(page.get("latest_sequence", since)))
 	_change_history_sequence = int(events_node.ledger_cursor)
@@ -471,7 +471,7 @@ func reload_genome_await(reload_generation: int):
 	_applied_genome_num = _reload_target_genome_num
 	# Re-register first, then rebind the stream to ensure FEAGI stream attachment.
 	if network:
-		await network.reregister_and_rebind_visualization_stream()
+		await network.reregister_if_signature_changed_and_rebind(_applied_feagi_session, _applied_genome_num)
 	# Schedule a short watchdog to ensure the stream stays connected after reload
 	_ensure_visualization_link_after_reload(30)
 
@@ -644,7 +644,7 @@ func _begin_same_session_genome_refresh() -> void:
 	_applied_feagi_session = _reload_target_feagi_session
 	_applied_genome_num = _reload_target_genome_num
 	if network:
-		await network.reregister_and_rebind_visualization_stream()
+		await network.reregister_if_signature_changed_and_rebind(_applied_feagi_session, _applied_genome_num)
 	_ensure_visualization_link_after_reload(30)
 	_reload_in_progress = false
 	if _desired_feagi_session != _applied_feagi_session or _desired_genome_num != _applied_genome_num:

@@ -7,19 +7,23 @@ const MAPPING := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mapping
 const MAPPING_SET := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/InterCorticalMappingSet.gd"
 const PARTIAL_SET := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/PartialMappingSet.gd"
 const MONITOR := "res://addons/UI_BrainMonitor/UI_BrainMonitor_CorticalArea.gd"
+## Mapping line colours and polarity rules live in the mapping curve renderer.
+const RENDERER := "res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingCurveRenderer.gd"
 
 
 func _initialize() -> void:
 	var failures := 0
 	failures += _require(CB_LINE, "const LINE_COLOR_EPISODIC: Color = Color(0.95, 0.82, 0.08, 1)")
-	failures += _require(CB_LINE, "is_every_mapping_episodic()")
+	failures += _require(CB_LINE, "is_every_mapping_memory_kind()")
 	failures += _require(MAPPING, "func is_episodic_mapping()")
 	failures += _require(MAPPING, "&\"episodic_memory\"")
 	failures += _require(MAPPING, "&\"episodic_scan\"")
 	failures += _require(MAPPING_SET, "func is_every_mapping_episodic()")
 	failures += _require(PARTIAL_SET, "func is_every_mapping_episodic()")
-	failures += _require(MONITOR, "mapping.is_episodic_mapping()")
-	failures += _require(MONITOR, "Color(1.0, 0.92, 0.15, 0.9)")
+	failures += _require(MAPPING_SET, "func is_every_mapping_memory_kind()")
+	failures += _require(PARTIAL_SET, "func is_every_mapping_memory_kind()")
+	failures += _require(RENDERER, "mapping.is_episodic_mapping()")
+	failures += _require(RENDERER, "EPISODIC_COLOR: Color = Color(1.0, 0.92, 0.2, 1.0)")
 	for script_path in [CB_LINE, MAPPING, MAPPING_SET, PARTIAL_SET, MONITOR]:
 		if load(script_path) == null:
 			push_error("failed to parse %s" % script_path)

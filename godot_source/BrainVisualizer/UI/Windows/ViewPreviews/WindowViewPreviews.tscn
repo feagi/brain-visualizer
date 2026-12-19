@@ -1,9 +1,9 @@
-[gd_scene format=3 uid="uid://cvwxel4o8q6nm"]
+[gd_scene load_steps=3 format=3 uid="uid://cvwxel4o8q6nm"]
 
 [ext_resource type="Script" uid="uid://cos1fgiamv3bi" path="res://BrainVisualizer/UI/Windows/ViewPreviews/WindowViewPreviews.gd" id="1_0vkno"]
 [ext_resource type="PackedScene" uid="uid://c10sw6pgpfy48" path="res://BrainVisualizer/UI/GenericElements/TitleBar/TitleBar.tscn" id="2_e7575"]
 
-[node name="WindowViewPreviews" type="VBoxContainer" unique_id=1235223791]
+[node name="WindowViewPreviews" type="VBoxContainer"]
 offset_right = 126.0
 offset_bottom = 40.0
 size_flags_horizontal = 0
@@ -11,113 +11,116 @@ size_flags_vertical = 0
 theme_override_constants/separation = 0
 script = ExtResource("1_0vkno")
 
-[node name="TitleBar" parent="." unique_id=273691737 instance=ExtResource("2_e7575")]
+[node name="TitleBar" parent="." instance=ExtResource("2_e7575")]
 layout_mode = 2
 title = "View Previews"
 
-[node name="WindowPanel" type="PanelContainer" parent="." unique_id=1838014839]
+[node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="WindowMargin" type="MarginContainer" parent="WindowPanel" unique_id=1821884446]
+[node name="WindowMargin" type="MarginContainer" parent="WindowPanel"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_type_variation = &"MarginContainer_WindowBorder"
 
-[node name="WindowInternals" type="VBoxContainer" parent="WindowPanel/WindowMargin" unique_id=1975363144]
+[node name="WindowInternals" type="VBoxContainer" parent="WindowPanel/WindowMargin"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="SHMStatus" type="Label" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=688851111]
+[node name="SHMStatus" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 text = "SHM: idle"
 
-[node name="SHMControls" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=77226547]
+[node name="SHMControls" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 size_flags_horizontal = 0
 
-[node name="AgentLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SHMControls" unique_id=996148817]
+[node name="AgentLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SHMControls"]
 layout_mode = 2
 text = "Agent:"
 
-[node name="AgentDropdown" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/SHMControls" unique_id=675384023]
+[node name="AgentDropdown" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/SHMControls"]
 layout_mode = 2
+disabled = false
 tooltip_text = "Select an agent with a video stream"
 
-[node name="SplitViewContainer" type="HSplitContainer" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=1102667260]
+[node name="SplitViewContainer" type="HSplitContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 custom_minimum_size = Vector2(0, 300)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
+split_offset = 0
+touch_dragger_enabled = false
 
-[node name="RawVideoPanel" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer" unique_id=720343121]
+[node name="RawVideoPanel" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer"]
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="RawHeader" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel" unique_id=915664036]
+[node name="RawHeader" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel"]
 layout_mode = 2
 theme_type_variation = &"NotificationSystemNotification"
 
-[node name="RawHeaderMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader" unique_id=1611602640]
+[node name="RawHeaderMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader"]
 layout_mode = 2
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 4
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 4
 
-[node name="RawHeaderInfo" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin" unique_id=2063856368]
+[node name="RawHeaderInfo" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin"]
 layout_mode = 2
 
-[node name="RawLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo" unique_id=580042620]
+[node name="RawLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
 text = "Raw Video"
+theme_override_font_sizes/font_size = 12
 
-[node name="RawSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo" unique_id=1620405317]
+[node name="RawSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo"]
 custom_minimum_size = Vector2(8, 0)
 layout_mode = 2
 
-[node name="RawResolution" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo" unique_id=540573597]
+[node name="RawResolution" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 11
 text = "--x--"
-
-[node name="RawAspect" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo" unique_id=1000632948]
-layout_mode = 2
 theme_override_font_sizes/font_size = 11
+
+[node name="RawAspect" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo"]
+layout_mode = 2
 text = "(--:--)"
-
-[node name="RawFPS" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo" unique_id=299352746]
-layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "-- FPS"
 
-[node name="RawScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel" unique_id=138412379]
+[node name="RawFPS" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawHeader/RawHeaderMargin/RawHeaderInfo"]
+layout_mode = 2
+text = "-- FPS"
+theme_override_font_sizes/font_size = 11
+
+[node name="RawScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 vertical_scroll_mode = 0
 
-[node name="RawViewport" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll" unique_id=1587963227]
+[node name="RawViewport" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_type_variation = &"NotificationSystemNotification"
 
-[node name="RawMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport" unique_id=1112449569]
+[node name="RawMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport"]
 layout_mode = 2
 theme_override_constants/margin_left = 4
 theme_override_constants/margin_top = 4
 theme_override_constants/margin_right = 4
 theme_override_constants/margin_bottom = 4
 
-[node name="RawTextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport/RawMargin" unique_id=664795410]
+[node name="RawTextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport/RawMargin"]
 custom_minimum_size = Vector2(16, 16)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -125,78 +128,79 @@ size_flags_vertical = 3
 expand_mode = 1
 stretch_mode = 5
 
-[node name="RawPlaceholder" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport/RawMargin" unique_id=408617609]
+[node name="RawPlaceholder" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/RawVideoPanel/RawScroll/RawViewport/RawMargin"]
 layout_mode = 2
 size_flags_horizontal = 4
+size_flags_vertical = 4
 text = "Waiting for raw video stream..."
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="FeagiVideoPanel" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer" unique_id=1290005082]
+[node name="FeagiVideoPanel" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer"]
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="FeagiHeader" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel" unique_id=928318918]
+[node name="FeagiHeader" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel"]
 layout_mode = 2
 theme_type_variation = &"NotificationSystemNotification"
 
-[node name="FeagiHeaderMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader" unique_id=1251047841]
+[node name="FeagiHeaderMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader"]
 layout_mode = 2
 theme_override_constants/margin_left = 8
 theme_override_constants/margin_top = 4
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 4
 
-[node name="FeagiHeaderInfo" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin" unique_id=1228321627]
+[node name="FeagiHeaderInfo" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin"]
 layout_mode = 2
 
-[node name="FeagiLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo" unique_id=586938383]
+[node name="FeagiLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
 text = "FEAGI Preview"
+theme_override_font_sizes/font_size = 12
 
-[node name="FeagiSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo" unique_id=2123656884]
+[node name="FeagiSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo"]
 custom_minimum_size = Vector2(8, 0)
 layout_mode = 2
 
-[node name="FeagiResolution" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo" unique_id=237675081]
+[node name="FeagiResolution" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 11
 text = "--x--"
-
-[node name="FeagiAspect" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo" unique_id=78835018]
-layout_mode = 2
 theme_override_font_sizes/font_size = 11
+
+[node name="FeagiAspect" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo"]
+layout_mode = 2
 text = "(--:--)"
-
-[node name="FeagiFPS" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo" unique_id=608665154]
-layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "-- FPS"
 
-[node name="FeagiScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel" unique_id=2116720152]
+[node name="FeagiFPS" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiHeader/FeagiHeaderMargin/FeagiHeaderInfo"]
+layout_mode = 2
+text = "-- FPS"
+theme_override_font_sizes/font_size = 11
+
+[node name="FeagiScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 vertical_scroll_mode = 0
 
-[node name="FeagiViewport" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll" unique_id=1953878281]
+[node name="FeagiViewport" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_type_variation = &"NotificationSystemNotification"
 
-[node name="FeagiMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport" unique_id=1729399738]
+[node name="FeagiMargin" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport"]
 layout_mode = 2
 theme_override_constants/margin_left = 4
 theme_override_constants/margin_top = 4
 theme_override_constants/margin_right = 4
 theme_override_constants/margin_bottom = 4
 
-[node name="FeagiTextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport/FeagiMargin" unique_id=277755544]
+[node name="FeagiTextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport/FeagiMargin"]
 custom_minimum_size = Vector2(16, 16)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -204,9 +208,10 @@ size_flags_vertical = 3
 expand_mode = 1
 stretch_mode = 5
 
-[node name="FeagiPlaceholder" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport/FeagiMargin" unique_id=191951862]
+[node name="FeagiPlaceholder" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/SplitViewContainer/FeagiVideoPanel/FeagiScroll/FeagiViewport/FeagiMargin"]
 layout_mode = 2
 size_flags_horizontal = 4
+size_flags_vertical = 4
 text = "Waiting for FEAGI preview stream..."
 horizontal_alignment = 1
 vertical_alignment = 1

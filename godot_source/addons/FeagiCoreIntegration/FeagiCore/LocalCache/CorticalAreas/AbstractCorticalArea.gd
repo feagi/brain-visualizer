@@ -32,6 +32,9 @@ enum CORTICAL_FLAGS {
 }
 
 signal cortical_visibility_updated(visibility: bool, this_cortical_area: AbstractCorticalArea)
+## Emitted when something that decides whether the Brain Monitor hides this area as a classifier internal changed:
+## its classifier role, its scan-twin flag (both arrive with FEAGI details), or its name (a leftover auto twin ends in _scan_twin).
+signal classifier_hide_inputs_changed(this_cortical_area: AbstractCorticalArea)
 signal cortical_neuron_per_vox_count_updated(density: int, this_cortical_area: AbstractCorticalArea)
 signal cortical_synaptic_attractivity_updated(attractivity: int, this_cortical_area: AbstractCorticalArea)
 signal changed_monitoring_membrane_potential(is_monitoring: bool)
@@ -234,6 +237,8 @@ var _direct_neural_points: PackedByteArray = []
 ## Parsed from flattened cortical area API (including nested [properties]).
 var _rate_modulated_leak: Variant = null
 var _scan_twin: bool = false
+## FEAGI's memory_twin_areas on a memory area: {upstream area id: replay twin area id}.
+var _memory_twin_areas: Dictionary = {}
 var _classifier_role: StringName = &""
 var _temporal_depth: int = 0
 
@@ -507,6 +512,14 @@ func is_classifier_internal_memory() -> bool:
 	return is_classifier_sample_memory() or is_classifier_class_memory()
 
 
+## Ids of the replay twins FEAGI keeps for this memory area (empty for other areas).
+func memory_twin_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for upstream_id in _memory_twin_areas.keys():
+		ids.append(StringName(str(_memory_twin_areas[upstream_id])))
+	return ids
+
+
 func temporal_depth() -> int:
 	return _temporal_depth
 
@@ -744,20 +757,28 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 		var feagi_type = data["_feagi_cortical_type"]
 		if feagi_type is FeagiCorticalType:
 			_feagi_cortical_type = feagi_type
+	var classifier_role_before: StringName = _classifier_role
+	var scan_twin_before: bool = _scan_twin
 	if "scan_twin" in data.keys():
 		_scan_twin = bool(data["scan_twin"])
 	if "classifier_role" in data.keys() and data["classifier_role"] != null:
 		_classifier_role = StringName(str(data["classifier_role"]))
 	if "temporal_depth" in data.keys() and data["temporal_depth"] != null:
 		_temporal_depth = int(data["temporal_depth"])
+	if data.get("memory_twin_areas", null) is Dictionary:
+		_memory_twin_areas = (data["memory_twin_areas"] as Dictionary).duplicate()
 	if "properties" in data.keys() and data["properties"] is Dictionary:
 		var nested_props: Dictionary = data["properties"]
 		if nested_props.get("scan_twin", false):
 			_scan_twin = true
+		if nested_props.get("memory_twin_areas", null) is Dictionary:
+			_memory_twin_areas = (nested_props["memory_twin_areas"] as Dictionary).duplicate()
 		if nested_props.get("classifier_role", null) != null:
 			_classifier_role = StringName(str(nested_props["classifier_role"]))
 		if nested_props.get("temporal_depth", null) != null:
 			_temporal_depth = int(nested_props["temporal_depth"])
+	if _classifier_role != classifier_role_before or _scan_twin != scan_twin_before:
+		classifier_hide_inputs_changed.emit(self)
 	
 	# Cortical Parameters
 	if "cortical_neuron_per_vox_count" in data.keys(): 

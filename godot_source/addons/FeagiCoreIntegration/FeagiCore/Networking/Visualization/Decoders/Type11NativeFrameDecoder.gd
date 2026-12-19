@@ -1,6 +1,6 @@
 extends VisualizationFrameDecoder
 class_name Type11NativeFrameDecoder
-## Type 11 / FeagiByteContainer frames decoded by the FeagiDataDeserializer GDExtension (desktop).
+## Type 11 / FeagiByteContainer frames decoded by the FeagiDataDeserializer GDExtension (desktop and web).
 
 var _deserializer = null
 

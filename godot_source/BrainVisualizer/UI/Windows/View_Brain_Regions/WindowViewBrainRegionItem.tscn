@@ -1,9 +1,11 @@
-[gd_scene format=3 uid="uid://peegqxwnrn8s"]
+[gd_scene format=3]
 
-[node name="WindowViewBrainRegionItem" type="HBoxContainer" unique_id=966815205]
+[node name="WindowViewBrainRegionItem" type="HBoxContainer"]
 size_flags_horizontal = 3
 
-[node name="Button" type="Button" parent="." unique_id=1711839152]
+[node name="Button" type="Button" parent="."]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "REGION"
+
+

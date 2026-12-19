@@ -14,6 +14,19 @@ extends Object
 class_name JavaScriptIntegrations
 ## Static functions for getting data from javascript on the page, if this project is web exported
 
+## Launch context shared by native (environment variables, set by Studio) and web (URL query params).
+## The web param name is the env var name lowercased, e.g. FEAGI_AGENT_ID -> ?feagi_agent_id=...
+## Native: returns the environment variable. Web: returns the URL param. Empty string if unset.
+static func get_launch_value(env_name: String) -> String:
+	if not OS.has_feature("web"):
+		return OS.get_environment(env_name).strip_edges()
+	var param_name: String = env_name.to_lower()
+	var raw = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get(%s)" % JSON.stringify(param_name))
+	if raw == null:
+		return ""
+	return str(raw).strip_edges()
+
+
 ## Try to get the connection details from feagi to the webpage. Start with fallback details, and overwrite with any retrieved variabled
 static func overwrite_with_details_from_address_bar(fallback_details: FeagiEndpointDetails) -> FeagiEndpointDetails:
 
@@ -99,6 +112,12 @@ static func overwrite_with_details_from_address_bar(fallback_details: FeagiEndpo
 		get_advanced_mode();
 		""")
 	
+	# Studio launch context (same values native gets via env): FEAGI_API_URL, FEAGI_WS_HOST, FEAGI_WS_PORT.
+	# Explicit ?feagi_api_url / ?feagi_ws_host / ?feagi_ws_port take precedence over the legacy ip_address params.
+	var launch_api_url: String = get_launch_value("FEAGI_API_URL")
+	var launch_ws_host: String = get_launch_value("FEAGI_WS_HOST")
+	var launch_ws_port: String = get_launch_value("FEAGI_WS_PORT")
+
 	feagi_web_port = http_port
 	feagi_socket_port = websocket_port
 	if SSL_type != null:
@@ -122,6 +141,14 @@ static func overwrite_with_details_from_address_bar(fallback_details: FeagiEndpo
 	else:
 		feagi_socket_address = feagi_socket_SSL + feagi_TLD + ":" + str(feagi_socket_port)
 		
+	if launch_api_url != "":
+		feagi_root_web_address = launch_api_url
+	if launch_ws_host != "" or launch_ws_port != "":
+		var ws_host: String = launch_ws_host if launch_ws_host != "" else "127.0.0.1"
+		var ws_port: String = launch_ws_port if launch_ws_port != "" else str(websocket_port)
+		var ws_scheme: String = "wss://" if feagi_root_web_address.begins_with("https://") else "ws://"
+		feagi_socket_address = ws_scheme + ws_host + ":" + ws_port
+
 	print("websocket: ", feagi_socket_address, " and api: ", feagi_root_web_address)
 		
 	var output: FeagiEndpointDetails = FeagiEndpointDetails.create_from(feagi_root_web_address, feagi_socket_address)

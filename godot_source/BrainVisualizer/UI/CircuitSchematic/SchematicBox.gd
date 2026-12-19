@@ -6,6 +6,9 @@ class_name SchematicBox
 
 signal double_clicked(item_index: int)
 signal shift_clicked(item_index: int)
+## Mouse enters or leaves an area box (never emitted for classifiers or regions).
+signal hovered(item_index: int)
+signal unhovered(item_index: int)
 
 enum LOOK { LEAF, BLOCK, FRAME }
 
@@ -17,6 +20,8 @@ const SUBTEXT_COLOR: Color = Color(0.72, 0.75, 0.82)
 const TITLE_FONT_SIZE: int = 18
 const SUBTITLE_FONT_SIZE: int = 14
 const LEAF_FONT_SIZE: int = 16
+## Alpha of a box that is not related to the hovered area.
+const DIM_ALPHA: float = 0.25
 
 var item_index: int = -1
 var look: LOOK = LOOK.LEAF
@@ -25,6 +30,9 @@ var _title: String = ""
 var _subtitle: String = ""
 var _badge: String = ""
 var _style: StyleBoxFlat
+var _object: Object
+var _is_lit: bool = true
+var _blink_dim: bool = false
 
 
 func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -> void:
@@ -38,6 +46,7 @@ func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -
 	custom_minimum_size = item["size"]
 	size = item["size"]
 	_title = item["name"]
+	_object = item["object"]
 	_style = StyleBoxFlat.new()
 	_style.set_corner_radius_all(8)
 	match look:
@@ -66,10 +75,34 @@ func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -
 		tip += "\nDouble-click to open"
 	elif look == LOOK.FRAME and int(item["parent"]) != -1:
 		tip += "\nDouble-click the header to close"
-	if look != LOOK.LEAF and not item["closed_only"]:
-		tip += "\nShift-click to open in Circuit Builder and Brain Monitor"
+	if _can_shift_click():
+		tip += "\nShift-click to show it in Brain Monitor"
 	tooltip_text = tip
+	if look == LOOK.LEAF and item["object"] is AbstractCorticalArea:
+		mouse_entered.connect(hovered.emit.bind(index))
+		mouse_exited.connect(unhovered.emit.bind(index))
 	queue_redraw()
+
+
+## Dims the box (alpha 0.25) when [param lit] is false. Open frames never dim.
+func set_lit(lit: bool) -> void:
+	_is_lit = lit
+	_apply_alpha()
+
+
+## The creation blink. [param dimmed] forces the dim alpha for this half-second. Open frames never dim.
+func set_blink_dim(dimmed: bool) -> void:
+	if _blink_dim == dimmed:
+		return
+	_blink_dim = dimmed
+	_apply_alpha()
+
+
+func _apply_alpha() -> void:
+	if look == LOOK.FRAME:
+		modulate.a = 1.0
+		return
+	modulate.a = 1.0 if _is_lit and not _blink_dim else DIM_ALPHA
 
 
 func _draw() -> void:
@@ -89,13 +122,18 @@ func _draw() -> void:
 			draw_string(font, Vector2(size.x * 0.6, 30), _subtitle, HORIZONTAL_ALIGNMENT_RIGHT, size.x * 0.4 - 14, SUBTITLE_FONT_SIZE, SUBTEXT_COLOR)
 
 
+## Areas, regions (closed ones included) and classifiers can be shown in the Brain Monitor.
+func _can_shift_click() -> bool:
+	return _object is AbstractCorticalArea or _object is BrainRegion or _object is GenomeClassifier
+
+
 func _gui_input(event: InputEvent) -> void:
 	var mouse: InputEventMouseButton = event as InputEventMouseButton
 	if mouse == null or mouse.button_index != MOUSE_BUTTON_LEFT or not mouse.pressed:
 		return
 	# Shift takes precedence so a shift double-click opens the tabs once and doesn't also toggle the box.
 	if mouse.shift_pressed:
-		if look != LOOK.LEAF and not mouse.double_click:
+		if _can_shift_click() and not mouse.double_click:
 			shift_clicked.emit(item_index)
 		accept_event()
 		return

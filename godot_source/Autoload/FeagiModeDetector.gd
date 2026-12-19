@@ -189,9 +189,9 @@ func _apply_configuration():
 		FEAGI_MODE.REMOTE_WEB:
 			config = {
 				"use_embedded": false,
-				"api_url": "",  # Populated from URL params via JavaScript
-				"ws_host": "",  # Populated from URL params via JavaScript
-				"ws_viz_port": 9050,
+				"api_url": JavaScriptIntegrations.get_launch_value("FEAGI_API_URL"),  # URL param feagi_api_url
+				"ws_host": JavaScriptIntegrations.get_launch_value("FEAGI_WS_HOST"),  # URL param feagi_ws_host
+				"ws_viz_port": int(JavaScriptIntegrations.get_launch_value("FEAGI_WS_PORT")) if JavaScriptIntegrations.get_launch_value("FEAGI_WS_PORT").is_valid_int() else 9050,
 				"transport": "websocket",
 				"latency_class": "internet",
 				"description": "Cloud FEAGI server (accessible anywhere)"

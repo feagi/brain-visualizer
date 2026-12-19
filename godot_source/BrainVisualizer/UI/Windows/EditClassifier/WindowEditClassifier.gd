@@ -278,10 +278,11 @@ func _apply_explorer_area(option: OptionButton, shared_options: Array[OptionButt
 func _add_collapsible(parent: Control, title: String, tooltip: String = "") -> Dictionary:
 	var collapsible: VerticalCollapsibleHiding = _COLLAPSIBLE_PREFAB.instantiate()
 	collapsible.section_text = StringName(title)
-	collapsible.start_open = false
+	collapsible.start_open = _Tunables.is_section_open(title)
 	collapsible.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	collapsible.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	parent.add_child(collapsible)
+	collapsible.toggled.connect(func(open: bool) -> void: _Tunables.remember_section_open(title, open))
 	var section_body: CanvasItem = collapsible.get_node("VerticalCollapsible/PanelContainer")
 	section_body.visibility_changed.connect(_fit_window_to_content)
 	var title_label: Label = collapsible.get_node("VerticalCollapsible/HBoxContainer/Section_Title")
@@ -299,9 +300,11 @@ func _add_collapsible(parent: Control, title: String, tooltip: String = "") -> D
 
 
 func _close_section(section_pack: Dictionary) -> void:
+	# Keeps the section at its remembered state (collapsed when never toggled).
 	var section: VerticalCollapsibleHiding = section_pack["section"]
-	if section.is_open:
-		section.is_open = false
+	var want_open: bool = _Tunables.is_section_open(String(section.section_text))
+	if section.is_open != want_open:
+		section.is_open = want_open
 
 
 func _fit_window_to_content() -> void:
@@ -695,7 +698,7 @@ func _mapping_with_associative_overrides(mapping: SingleMappingDefinition, overr
 		float(overrides.get("plasticity_constant", mapping.plasticity_constant)),
 		float(overrides.get("ltp_multiplier", mapping.LTP_multiplier)),
 		float(overrides.get("ltd_multiplier", mapping.LTD_multiplier)),
-		int(overrides.get("plasticity_window", mapping.plasticity_window)),
+		maxi(SingleMappingDefinition.MIN_PLASTICITY_WINDOW, int(overrides.get("plasticity_window", mapping.plasticity_window))),
 		int(overrides.get("synaptic_delay_bursts", mapping.synaptic_delay_bursts)),
 		mapping.plasticity_mode,
 		mapping.eligibility_decay_bursts,
@@ -803,7 +806,8 @@ func _apply_reward_section() -> bool:
 		latency,
 		learn_id,
 		confidence_id,
-		_selected_sources()
+		_selected_sources(),
+		false # _on_press_update refreshes the cache once after every save
 	)
 	if reward_result == null or reward_result.has_errored or reward_result.failed_requirement:
 		_notify_failure("Failed to update classifier reward learning.")
@@ -976,19 +980,38 @@ func _on_press_update() -> void:
 	_commit_focused_editor()
 	var next_name: String = _name_input.text if _name_input != null else String(_editing_classifier.friendly_name)
 	var coords: Vector3i = _vector.current_vector if _vector != null else _editing_classifier.coordinates_3D
+	var next_parent: StringName = _selected_region_id()
+	var identity_changed: bool = (
+		next_name.strip_edges() != String(_editing_classifier.friendly_name)
+		or coords != _editing_classifier.coordinates_3D
+		or _editing_classifier.current_parent_region == null
+		or next_parent != _editing_classifier.current_parent_region.region_ID
+	)
+	var sections_dirty: bool = not _dirty_sections.is_empty()
 	_update_button.disabled = true
 	if not await _apply_dirty_sections():
 		if is_instance_valid(self):
 			_update_button.disabled = false
 		return
-	var result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier(
-		_editing_classifier,
-		next_name,
-		coords,
-		_selected_region_id()
-	)
-	if result == null or result.has_errored or result.failed_requirement:
-		_update_button.disabled = false
-		_notify_failure("Failed to update classifier.")
+	if not is_instance_valid(self):
 		return
+	if identity_changed:
+		var result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier(
+			_editing_classifier,
+			next_name,
+			coords,
+			next_parent,
+			false # refreshed once below
+		)
+		if not is_instance_valid(self):
+			return
+		if result == null or result.has_errored or result.failed_requirement:
+			_update_button.disabled = false
+			_notify_failure("Failed to update classifier.")
+			return
+	if identity_changed or sections_dirty:
+		await FeagiCore.requests.refresh_after_classifier_edit(_editing_classifier)
+		if not is_instance_valid(self):
+			return
+	_editing_classifier.sync_layout_from_stamp()
 	close_window()

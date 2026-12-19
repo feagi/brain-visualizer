@@ -219,7 +219,12 @@ Coming soon: `export_linux.sh`
 
 ### Web (HTML5)
 
-Web export requires additional steps to exclude native extensions. See `export_web.sh`.
+Run `scripts/export_web.sh`: it builds the three wasm GDExtensions (nightly + `-Zbuild-std`,
+emsdk), runs `godot_source/export_web.sh --keep-web-extensions`, checks the pck has no diagnostic
+prints (VIZ-APPLY / WS-RX), and copies the result to
+`feagi-desktop/src-tauri/resources/brain-visualizer-web/` (served by Studio's `studio-web://` scheme).
+Options: `--skip-rust`, `--out DIR`, `--no-studio-copy`; env `GODOT_BIN`, `EMSDK`, `EXPORT_TMP_BASE`.
+The web page reads `?feagi_api_url=&feagi_ws_host=&feagi_ws_port=`.
 
 ## Build Artifacts
 

@@ -276,11 +276,13 @@ func select_frame_decoder_for_protocol(protocol: FEAGINetworking.FEAGI_PROTOCOL)
 			# The feagi-interop stream format is not defined yet.
 			set_frame_decoder(null)
 		_:
-			if OS.has_feature("web"):
-				if not (_frame_decoder is Type11WasmFrameDecoder):
-					set_frame_decoder(Type11WasmFrameDecoder.new())
-			elif not (_frame_decoder is Type11NativeFrameDecoder):
-				set_frame_decoder(Type11NativeFrameDecoder.new())
+			# Choose by capability, checked now (not cached): the GDExtension accepts FeagiByteContainer v4.
+			if ClassDB.class_exists("FeagiDataDeserializer"):
+				if not (_frame_decoder is Type11NativeFrameDecoder):
+					set_frame_decoder(Type11NativeFrameDecoder.new())
+			elif not (_frame_decoder is Type11WasmFrameDecoder):
+				push_error("[VIZ] FeagiDataDeserializer is missing; the WASM decoder handles only legacy raw Type 11 frames.")
+				set_frame_decoder(Type11WasmFrameDecoder.new())
 
 
 ## Apply already-decoded areas ({cortical_id: {x_array, y_array, z_array, p_array}}) to every consumer.

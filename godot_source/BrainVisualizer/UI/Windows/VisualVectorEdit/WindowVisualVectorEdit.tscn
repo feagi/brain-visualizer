@@ -1,76 +1,187 @@
-[gd_scene format=3 uid="uid://cvv1sual3dit"]
+[gd_scene load_steps=4 format=3 uid="uid://cvv1sual3dit"]
 
-[ext_resource type="Script" uid="uid://bwclwfk3yxvd1" path="res://BrainVisualizer/UI/Windows/VisualVectorEdit/WindowVisualVectorEdit.gd" id="1_script"]
+[ext_resource type="Script" path="res://BrainVisualizer/UI/Windows/VisualVectorEdit/WindowVisualVectorEdit.gd" id="1_script"]
 [ext_resource type="PackedScene" uid="uid://c10sw6pgpfy48" path="res://BrainVisualizer/UI/GenericElements/TitleBar/TitleBar.tscn" id="2_titlebar"]
 [ext_resource type="PackedScene" uid="uid://bvectgrid01" path="res://BrainVisualizer/UI/Windows/VisualVectorEdit/VectorEditGrid.tscn" id="3_grid"]
 
-[node name="WindowVisualVectorEdit" type="VBoxContainer" unique_id=494319905]
+[node name="WindowVisualVectorEdit" type="VBoxContainer"]
 custom_minimum_size = Vector2(420, 480)
+layout_mode = 3
 theme_override_constants/separation = 0
 script = ExtResource("1_script")
 
-[node name="TitleBar" parent="." unique_id=770867726 instance=ExtResource("2_titlebar")]
+[node name="TitleBar" parent="." instance=ExtResource("2_titlebar")]
 layout_mode = 2
 title = "Visual Edit - Vectors"
 
-[node name="WindowPanel" type="PanelContainer" parent="." unique_id=103000429]
+[node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="WindowMargin" type="MarginContainer" parent="WindowPanel" unique_id=722829116]
+[node name="WindowMargin" type="MarginContainer" parent="WindowPanel"]
 layout_mode = 2
 theme_type_variation = &"MarginContainer_WindowBorder"
 
-[node name="WindowInternals" type="VBoxContainer" parent="WindowPanel/WindowMargin" unique_id=262486854]
+[node name="WindowInternals" type="VBoxContainer" parent="WindowPanel/WindowMargin"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="ZRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=44388222]
+[node name="ZRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 alignment = 1
 
-[node name="ZLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/ZRow" unique_id=1072584811]
+[node name="ZLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/ZRow"]
 layout_mode = 2
 text = "Z ="
 
-[node name="ZPrev" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ZRow" unique_id=453878098]
+[node name="ZPrev" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ZRow"]
 layout_mode = 2
+tooltip_text = "Go to the previous Z slice. Each slice holds its own vectors."
 text = "<"
 
-[node name="ZSpin" type="SpinBox" parent="WindowPanel/WindowMargin/WindowInternals/ZRow" unique_id=141182174]
+[node name="ZSpin" type="SpinBox" parent="WindowPanel/WindowMargin/WindowInternals/ZRow"]
 custom_minimum_size = Vector2(80, 0)
 layout_mode = 2
 min_value = -10.0
 max_value = 10.0
+value = 0.0
+tooltip_text = "Z slice being edited. Type a value to jump to that slice."
 
-[node name="ZNext" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ZRow" unique_id=1472026972]
+[node name="ZNext" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ZRow"]
 layout_mode = 2
+tooltip_text = "Go to the next Z slice. Each slice holds its own vectors."
 text = ">"
 
-[node name="GridContainer" type="CenterContainer" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=2104147911]
+[node name="ToolRow" type="HFlowContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+theme_override_constants/h_separation = 20
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="GridGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="GridMinus" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/GridGroup"]
+layout_mode = 2
+tooltip_text = "Fewer, larger cells. Lowers grid resolution so you see less range but click more easily."
+text = "Grid -"
+
+[node name="GridPlus" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/GridGroup"]
+layout_mode = 2
+tooltip_text = "More, smaller cells. Raises grid resolution to show a wider range around the center."
+text = "Grid +"
+
+[node name="RotateGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="RotateCcw" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/RotateGroup"]
+layout_mode = 2
+tooltip_text = "Rotate this slice 90 degrees counter-clockwise around the center (0, 0)."
+text = "Rotate ⟲"
+
+[node name="RotateCw" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/RotateGroup"]
+layout_mode = 2
+tooltip_text = "Rotate this slice 90 degrees clockwise around the center (0, 0)."
+text = "Rotate ⟳"
+
+[node name="ScaleGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Shrink" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ScaleGroup"]
+layout_mode = 2
+tooltip_text = "Halve the distance of this slice's vectors from the center. Vectors next to the center stay; overlaps merge."
+text = "Shrink"
+
+[node name="Enlarge" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ScaleGroup"]
+layout_mode = 2
+tooltip_text = "Double the distance of this slice's vectors from the center."
+text = "Enlarge"
+
+[node name="ClipGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="CopySlice" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ClipGroup"]
+layout_mode = 2
+tooltip_text = "Copy the vectors on the Z slice you are viewing to the clipboard (Ctrl+C / Cmd+C). Disabled when the slice is empty."
+text = "Copy slice"
+
+[node name="CopyAll" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ClipGroup"]
+layout_mode = 2
+tooltip_text = "Copy the vectors of every Z slice to the clipboard, each keeping its Z. Disabled when there are no vectors."
+text = "Copy all"
+
+[node name="Paste" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ClipGroup"]
+layout_mode = 2
+tooltip_text = "Add the copied vectors to what is already here; nothing is removed (Ctrl+V / Cmd+V). A copied slice lands on the Z slice you are viewing; a copied rule keeps its own Z numbers. Disabled when the clipboard holds no vectors from this editor."
+text = "Paste"
+
+[node name="ClearGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Clear" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/ClearGroup"]
+layout_mode = 2
+tooltip_text = "Remove every vector on the Z slice you are viewing. Other slices stay. Undo brings them back."
+text = "Clear"
+
+[node name="HistoryGroup" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Undo" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/HistoryGroup"]
+layout_mode = 2
+tooltip_text = "Undo the last change to the vectors (Ctrl+Z / Cmd+Z). History lasts until this window closes. Disabled when there is nothing to undo."
+text = "Undo"
+
+[node name="Redo" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ToolRow/HistoryGroup"]
+layout_mode = 2
+tooltip_text = "Redo the change you just undid (Ctrl+Shift+Z or Ctrl+Y). Disabled when there is nothing to redo."
+text = "Redo"
+
+[node name="HiddenNote" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+tooltip_text = "Vectors on this slice that lie beyond the visible grid. They are kept and saved; raise Grid + to see them."
+mouse_filter = 0
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="GridContainer" type="CenterContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="VectorEditGrid" parent="WindowPanel/WindowMargin/WindowInternals/GridContainer" unique_id=1091680477 instance=ExtResource("3_grid")]
+[node name="VectorEditGrid" parent="WindowPanel/WindowMargin/WindowInternals/GridContainer" instance=ExtResource("3_grid")]
 layout_mode = 2
 
-[node name="ButtonRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals" unique_id=386954992]
+[node name="ButtonRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 theme_override_constants/separation = 8
 alignment = 2
 
-[node name="Spacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow" unique_id=1819896989]
+[node name="Guide" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow"]
+custom_minimum_size = Vector2(128, 64)
+layout_mode = 2
+theme_type_variation = &"Button_big"
+tooltip_text = "Open the user guide page for vector rules at the section on this editor."
+text = "Guide"
+
+[node name="Spacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="Cancel" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow" unique_id=1979162530]
+[node name="Cancel" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow"]
 custom_minimum_size = Vector2(128, 64)
 layout_mode = 2
 theme_type_variation = &"Button_big"
+tooltip_text = "Close without saving any changes."
 text = "Cancel"
 
-[node name="Save" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow" unique_id=883285724]
+[node name="Save" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/ButtonRow"]
 custom_minimum_size = Vector2(128, 64)
 layout_mode = 2
 theme_type_variation = &"Button_big"
+tooltip_text = "Save all vectors on every Z slice and close."
 text = "Save"

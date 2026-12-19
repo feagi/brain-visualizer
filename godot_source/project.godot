@@ -131,6 +131,7 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
+driver/depth_prepass/enable.web=false
 limits/global_shader_variables/buffer_size=16384
 limits/spatial_indexer/threaded_cull_minimum_instances=65536
 

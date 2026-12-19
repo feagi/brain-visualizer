@@ -4,6 +4,9 @@ class_name FEAGIRequests
 ## Global flag to prevent region frame refresh during active clone operations
 static var _clone_operation_in_progress: bool = false
 
+## IO preset that puts one area in both designated_inputs and designated_outputs of its region.
+const IO_PRESET_INPUT_AND_OUTPUT: StringName = &"Input & output"
+
 #region Genome and FEAGI general
 
 # WARNING: You probably don't want to call this directly!
@@ -1068,6 +1071,9 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 		wm.spawn_3d_brain_monitor_tab(new_region)
 	
 	print("✅ Region '%s' created at %s" % [region_name, feagi_coords_3d])
+	await CircuitBuilder.arrange_region(parent_region)
+	if new_region:
+		await CircuitBuilder.arrange_region(new_region)
 	return FEAGI_response_data
 	
 ## Used to edit the metadata of the region
@@ -1142,6 +1148,9 @@ func update_region_designated_io(parent_region: BrainRegion, cortical_id: String
 	if preset_str == "Input":
 		inputs.append(cortical_id)
 	elif preset_str == "Output":
+		outputs.append(cortical_id)
+	elif preset_str == String(IO_PRESET_INPUT_AND_OUTPUT):
+		inputs.append(cortical_id)
 		outputs.append(cortical_id)
 
 	var payload_in: Array = []
@@ -1667,6 +1676,7 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
 	print("FEAGI REQUEST: Fetched detailed properties for newly created cortical area %s" % response["cortical_id"])
+	await CircuitBuilder.arrange_region(parent_region)
 	
 	return FEAGI_response_data
 
@@ -1795,7 +1805,8 @@ func delete_classifier(deleting_classifier: GenomeClassifier) -> FeagiRequestOut
 
 
 ## PUT /v1/cortical_area/classifier/{classifier_id} — name, position, and parent circuit.
-func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: String, coordinates_3d: Vector3i, parent_region_id: StringName) -> FeagiRequestOutput:
+## [param refresh_cache] false lets a caller that sends several saves refresh once afterwards with [method refresh_after_classifier_edit].
+func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: String, coordinates_3d: Vector3i, parent_region_id: StringName, refresh_cache: bool = true) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
@@ -1813,11 +1824,11 @@ func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: Stri
 		push_error("FEAGI Requests: No such classifier ID %s to edit!" % editing_classifier.classifier_id)
 		return FeagiRequestOutput.requirement_fail("ID_NOT_FOUND")
 	var edit_address: StringName = StringName(String(FeagiCore.network.http_API.address_list.PUT_genome_classifier).replace("{classifier_id}", str(editing_classifier.classifier_id)))
-	var dict_to_send: Dictionary = {
-		"name": trimmed_name,
-		"coordinates_3d": FEAGIUtils.vector3i_to_array(coordinates_3d),
-		"parent_region_id": String(parent_region_id),
-	}
+	var dict_to_send: Dictionary = editing_classifier.identity_put_fields(
+		trimmed_name,
+		FEAGIUtils.vector3i_to_array(coordinates_3d),
+		String(parent_region_id)
+	)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(edit_address, dict_to_send)
 	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
 	await HTTP_FEAGI_request_worker.worker_done
@@ -1827,17 +1838,8 @@ func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: Stri
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	editing_classifier.apply_feagi_dict(response)
-	var cortical_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
-	if cortical_refresh == null or cortical_refresh.has_errored or not cortical_refresh.success:
-		push_warning("FEAGI REQUEST: Classifier edited, but BV could not synchronize cortical areas.")
-	await FeagiCore.feagi_local_cache.refresh_classifiers_from_feagi()
-	var mappings_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_mappings_from_feagi()
-	if mappings_refresh == null or mappings_refresh.has_errored or not mappings_refresh.success:
-		push_warning("FEAGI REQUEST: Classifier edited, but BV could not synchronize mappings.")
-	editing_classifier.sync_layout_from_stamp()
-	var parent_region: BrainRegion = editing_classifier.current_parent_region
-	_refresh_classifier_brain_monitor_visuals(editing_classifier, parent_region)
-	_refresh_classifier_circuit_builder_visuals(editing_classifier, parent_region)
+	if refresh_cache:
+		await refresh_after_classifier_edit(editing_classifier)
 	print("FEAGI REQUEST: Successfully edited classifier %s" % editing_classifier.classifier_id)
 	return FEAGI_response_data
 
@@ -1874,7 +1876,8 @@ func ensure_classifier_answer_modulators(classifier: GenomeClassifier) -> FeagiR
 
 ## [param reward_modulator_ids]: the Reward modulators the classifier learns from. Empty with reward
 ## training on selects the classifier's correct-answer and error modulators.
-func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_training: bool, answer_feedback_area_id: String, answer_latency_bursts: int, learn_area_id: String, confidence_area_id: String, reward_modulator_ids: Array[String]) -> FeagiRequestOutput:
+## [param refresh_cache] false lets a caller that sends several saves refresh once afterwards with [method refresh_after_classifier_edit].
+func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_training: bool, answer_feedback_area_id: String, answer_latency_bursts: int, learn_area_id: String, confidence_area_id: String, reward_modulator_ids: Array[String], refresh_cache: bool = true) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
@@ -1899,13 +1902,8 @@ func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_trainin
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	editing_classifier.apply_feagi_dict(response)
-	var cortical_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
-	if cortical_refresh == null or cortical_refresh.has_errored or not cortical_refresh.success:
-		push_warning("FEAGI REQUEST: Classifier reward updated, but BV could not synchronize cortical areas.")
-	await FeagiCore.feagi_local_cache.refresh_classifiers_from_feagi()
-	var mappings_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_mappings_from_feagi()
-	if mappings_refresh == null or mappings_refresh.has_errored or not mappings_refresh.success:
-		push_warning("FEAGI REQUEST: Classifier reward updated, but BV could not synchronize mappings.")
+	if refresh_cache:
+		await refresh_after_classifier_edit(editing_classifier)
 	print("FEAGI REQUEST: Updated reward settings for classifier %s" % editing_classifier.classifier_id)
 	return FEAGI_response_data
 
@@ -1936,6 +1934,14 @@ func map_classifier_input(classifier: GenomeClassifier, source_area: AbstractCor
 	await _refresh_after_classifier_field_change(classifier)
 	print("FEAGI REQUEST: Mapped %s onto classifier %s with %s" % [source_area.cortical_ID, classifier.classifier_id, morphology_name])
 	return mapped
+
+
+## One cache refresh (cortical areas, classifiers, mappings) plus the Brain Monitor / Circuit Builder redraw
+## that follows a classifier edit. Reload signals only fire for what actually changed.
+func refresh_after_classifier_edit(classifier: GenomeClassifier) -> void:
+	await _refresh_after_classifier_field_change(classifier)
+	if classifier != null:
+		classifier.sync_layout_from_stamp()
 
 
 func _refresh_after_classifier_field_change(classifier: GenomeClassifier) -> void:
@@ -2001,6 +2007,7 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
 	print("FEAGI REQUEST: Fetched detailed properties for newly created memory cortical area %s" % response["cortical_id"])
+	await CircuitBuilder.arrange_region(parent_region)
 	
 	return FEAGI_response_data
 
@@ -2129,6 +2136,7 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 					_call_add_cortical_area(bm, new_area_obj)
 	
 	print("FEAGI REQUEST: All newly created IOPU cortical areas for type %s, unit %d have been added to cache." % [IOPU_template.ID, unit_id])
+	await CircuitBuilder.arrange_region(root_region)
 	
 	return FEAGI_response_data
 
@@ -2634,6 +2642,102 @@ func reset_mapping_weights(src: AbstractCorticalArea, dst: AbstractCorticalArea)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to reset mapping weights!")
 	return FEAGI_response_data
+
+## GET /v1/connectome/io_plates: per-agent IO plate membership. A failed call (for example 404 on a
+## FEAGI without the feature) is returned to the caller without a log line or notification.
+func get_io_plates() -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_connectome_ioPlates)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	return HTTP_FEAGI_request_worker.retrieve_output_and_close()
+
+## POST /v1/connectome/io_plates/unlock: moves one agent's IO areas to Unassigned and removes their wiring.
+func unlock_io_plates(owner_agent_uuid: String) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_connectome_ioPlates_unlock, {"owner_agent_uuid": owner_agent_uuid})
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		push_error("FEAGI Requests: Unable to unlock IO plates for %s" % owner_agent_uuid)
+	return FEAGI_response_data
+
+## PUT /v1/connectome/io_plates/move: relocates one agent's IO plates (its areas move with them).
+func move_io_plates(owner_agent_uuid: String, anchor: Vector3i) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var payload: Dictionary = {"owner_agent_uuid": owner_agent_uuid, "anchor": FEAGIUtils.vector3i_to_array(anchor)}
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_connectome_ioPlates_move, payload)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		push_error("FEAGI Requests: Unable to move IO plates for %s" % owner_agent_uuid)
+	return FEAGI_response_data
+
+## Reads which memory areas and which area-to-area mappings have learning turned off on the running brain,
+## and refreshes the local cache. A failed read is logged and leaves the cache as it was.
+func refresh_learning_frozen() -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_connectome_learningFrozen)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		_log_learning_call_failure("read learning state", FEAGI_response_data)
+		return FEAGI_response_data
+	var body: Dictionary = FEAGI_response_data.decode_response_as_dict()
+	var memory_ids: Array = body.get("memory_areas", []) if body.get("memory_areas", []) is Array else []
+	var mapping_pairs: Array = body.get("mappings", []) if body.get("mappings", []) is Array else []
+	FeagiCore.feagi_local_cache.update_learning_frozen(memory_ids, mapping_pairs)
+	return FEAGI_response_data
+
+## Turns learning off (frozen = true) or on for every plastic rule between two areas on the running brain,
+## then refreshes the cache. Not stored in the genome or the mapping rules.
+func set_mapping_plasticity_frozen(src: AbstractCorticalArea, dst: AbstractCorticalArea, frozen: bool) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var dict_to_send: Dictionary = {
+		"src_cortical_area": String(src.cortical_ID),
+		"dst_cortical_area": String(dst.cortical_ID),
+		"frozen": frozen
+	}
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalMapping_plasticityFrozen, dict_to_send)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		_log_learning_call_failure("set mapping learning", FEAGI_response_data)
+		return FEAGI_response_data
+	await refresh_learning_frozen()
+	return FEAGI_response_data
+
+## Turns learning off (frozen = true) or on for one memory area on the running brain, then refreshes the cache.
+## FEAGI answers 400 for non-memory areas. Not stored in the genome.
+func set_memory_area_learning_frozen(area: AbstractCorticalArea, frozen: bool) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var dict_to_send: Dictionary = {
+		"cortical_area": String(area.cortical_ID),
+		"frozen": frozen
+	}
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_learningFrozen, dict_to_send)
+	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await HTTP_FEAGI_request_worker.worker_done
+	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		_log_learning_call_failure("set memory area learning", FEAGI_response_data)
+		return FEAGI_response_data
+	await refresh_learning_frozen()
+	return FEAGI_response_data
+
+## Logs a failed learning call (status + body) for developers; the UI shows only a plain message.
+func _log_learning_call_failure(what: String, output: FeagiRequestOutput) -> void:
+	push_error("FEAGI Requests: Unable to %s (HTTP %d, timed out: %s): %s" % [what, output.response_code, str(output.has_timed_out), output.decode_response_as_string()])
 
 ## Reset learned synapse weights of ALL incoming mappings of each given area.
 ## Response: {results: [{cortical_id, mappings_reset, synapses_reset}]}.
@@ -3207,9 +3311,10 @@ func _cortical_id_in_stringname_list(cortical_id: StringName, ids: Array[StringN
 	return false
 
 
-## When mapping crosses regions, designated IO can contradict topology (e.g. Output + external afferent).
-## Returns empty dict if no conflict, else keys: kind, region, cortical_id, new_preset.
-func _detect_designation_conflict_for_new_mapping(
+## When mapping crosses regions, designated IO can differ from topology (e.g. Output + external afferent).
+## Returns empty dict if the designation already fits, else keys: kind, region, cortical_id, new_preset.
+## The new preset is Input & output, so the area keeps its current side and gains the other.
+func _detect_designation_change_for_new_mapping(
 	src: AbstractCorticalArea,
 	dst: AbstractCorticalArea,
 ) -> Dictionary:
@@ -3224,14 +3329,14 @@ func _detect_designation_conflict_for_new_mapping(
 			"kind": "output_to_input",
 			"region": dr,
 			"cortical_id": dst.cortical_ID,
-			"new_preset": &"Input",
+			"new_preset": IO_PRESET_INPUT_AND_OUTPUT,
 		}
 	if _cortical_id_in_stringname_list(src.cortical_ID, sr.designated_inputs):
 		return {
 			"kind": "input_to_output",
 			"region": sr,
 			"cortical_id": src.cortical_ID,
-			"new_preset": &"Output",
+			"new_preset": IO_PRESET_INPUT_AND_OUTPUT,
 		}
 	return {}
 
@@ -3343,57 +3448,6 @@ func _await_all_to_all_mapping_confirmation(
 	return state["accepted"]
 
 
-func _await_designation_switch_confirmation(
-	kind: String,
-	src: AbstractCorticalArea,
-	dst: AbstractCorticalArea,
-) -> bool:
-	var title := &"IO designation conflict"
-	var msg: String
-	var accept_label: String
-	if kind == "output_to_input":
-		msg = "%s is designated as Output for region \"%s\". This connection adds an input from another region, which conflicts with Output. Switch designation to Input and create the mapping?" % [
-			String(dst.friendly_name),
-			String(dst.current_parent_region.friendly_name),
-		]
-		accept_label = "Switch to Input"
-	else:
-		msg = "%s is designated as Input for region \"%s\". This connection sends output to another region, which conflicts with Input. Switch designation to Output and create the mapping?" % [
-			String(src.friendly_name),
-			String(src.current_parent_region.friendly_name),
-		]
-		accept_label = "Switch to Output"
-	# Use a Dictionary so the lambda captures a reference type and can mutate shared state.
-	# GDScript 4 captures bool/int/float by value, so plain `var done := false` would never
-	# be updated by the lambda, causing the await loop to spin forever.
-	var state := {"done": false, "accepted": false}
-	var on_accept := func() -> void:
-		state["accepted"] = true
-		state["done"] = true
-	var on_cancel := func() -> void:
-		state["accepted"] = false
-		state["done"] = true
-	var b_ok: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
-		on_accept,
-		StringName(accept_label),
-	)
-	var b_cancel: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
-		on_cancel,
-		&"Cancel",
-	)
-	var def := ConfigurablePopupDefinition.new(
-		title,
-		StringName(msg),
-		[b_cancel, b_ok],
-	)
-	var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(def)
-	popup_window.set_enter_confirms_button(accept_label)
-	popup_window.call_deferred("focus_button_with_text", accept_label)
-	while not state["done"]:
-		await Engine.get_main_loop().process_frame
-	return state["accepted"]
-
-
 ## When the server rejects a cross-region mapping (cache missed pre-check or other client), show a clear popup.
 func _show_region_io_policy_mapping_failure_popup_if_needed(
 	output: FeagiRequestOutput,
@@ -3410,7 +3464,7 @@ func _show_region_io_policy_mapping_failure_popup_if_needed(
 	if "destination area is designated as a region output" in mlow:
 		var body: String = (
 			"Cannot create this mapping: \"%s\" is designated as a region output, so it cannot receive connections from outside its brain region. "
-			+ "Change its IO preset to Input, or remove it from designated outputs, before adding an external input."
+			+ "Change its IO preset to Input or Input & output, or remove it from designated outputs, before adding an external input."
 		) % destination_area.friendly_name
 		BV.WM.spawn_popup(
 			ConfigurablePopupDefinition.create_single_button_close_popup(
@@ -3423,7 +3477,7 @@ func _show_region_io_policy_mapping_failure_popup_if_needed(
 	if "source area is designated as a region input" in mlow:
 		var body_in: String = (
 			"Cannot create this mapping: \"%s\" is designated as a region input, so it cannot send connections outside its brain region. "
-			+ "Change its IO preset to Output, or remove it from designated inputs, before adding an external output."
+			+ "Change its IO preset to Output or Input & output, or remove it from designated inputs, before adding an external output."
 		) % source_area.friendly_name
 		BV.WM.spawn_popup(
 			ConfigurablePopupDefinition.create_single_button_close_popup(
@@ -3601,24 +3655,22 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 		if not all_to_all_confirmed:
 			return FeagiRequestOutput.requirement_fail(&"USER_CANCELLED_ALL_TO_ALL")
 
-	# Cross-region mapping vs declared IO: confirm before PUT (BV). Skip when removing all mappings.
+	# Cross-region mapping vs declared IO: make the area an Input & output port first, then tell the user.
+	# Skip when removing all mappings.
 	if mappings.size() > 0:
-		var conflict: Dictionary = _detect_designation_conflict_for_new_mapping(source_area, destination_area)
-		if conflict.has("kind") and String(conflict["kind"]) != "":
-			var kind_str: String = String(conflict["kind"])
-			var confirmed: bool = await _await_designation_switch_confirmation(
-				kind_str,
-				source_area,
-				destination_area,
-			)
-			if not confirmed:
-				return FeagiRequestOutput.requirement_fail(&"USER_CANCELLED_DESIGNATION")
-			var region: BrainRegion = conflict["region"]
-			var cid: StringName = conflict["cortical_id"]
-			var new_preset: StringName = conflict["new_preset"]
+		var designation_change: Dictionary = _detect_designation_change_for_new_mapping(source_area, destination_area)
+		if designation_change.has("kind") and String(designation_change["kind"]) != "":
+			var region: BrainRegion = designation_change["region"]
+			var cid: StringName = designation_change["cortical_id"]
+			var new_preset: StringName = designation_change["new_preset"]
 			var io_out: FeagiRequestOutput = await update_region_designated_io(region, cid, new_preset)
 			if io_out.has_errored or not io_out.success or io_out.failed_requirement:
 				return io_out
+			var switched_area: AbstractCorticalArea = destination_area if String(designation_change["kind"]) == "output_to_input" else source_area
+			BV.NOTIF.add_notification(
+				"%s is now an Input & output port of \"%s\"." % [String(switched_area.friendly_name), String(region.friendly_name)],
+				NotificationSystemNotification.NOTIFICATION_TYPE.INFO,
+			)
 	
 	# Define Request
 	var mapping_payload: Array[Dictionary] = SingleMappingDefinition.to_FEAGI_JSON_array(mappings)
@@ -3830,6 +3882,8 @@ func _extract_brain_regions_io_from_mapping_response(response: Dictionary) -> Di
 ## Updates brain region I/O mappings based on FEAGI response data
 func _update_brain_region_io_mappings(brain_region: BrainRegion, area_ids: Array, is_input: bool) -> void:
 	var mapping_type = "input" if is_input else "output"
+	# These partials are rewritten outside the summary refresh, so its stored signature no longer describes them.
+	FeagiCore.feagi_local_cache.invalidate_partial_mapping_signature(brain_region.region_ID)
 	print("    🔧 Updating %s mappings for region %s with %d areas" % [mapping_type, brain_region.friendly_name, area_ids.size()])
 	
 	# Clear existing partial mappings of this type

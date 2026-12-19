@@ -18,9 +18,13 @@ const FPS_MIN_SPEED: float = 0.2
 
 const TANK_CAMERA_TURN_SPEED = 200
 const TANK_CAMERA_MOVEMENT_SPEED: float =  2.0
-const TANK_CAMERA_PAN_SPEED: float = 0.1
-const TANK_CAMERA_ROTATION_SPEED: float = 0.001
-const TANK_CAMERA_ORBIT_SPEED: float = TANK_CAMERA_ROTATION_SPEED * 3.0
+## Pan depth used when neither a hit under the cursor nor an orbit pivot is found.
+const PAN_FALLBACK_DEPTH: float = 50.0
+## Mouse turns are an angle per fraction of the view height, so a drag feels the same at any view size.
+## Orbit, tumble and roll: dragging the full view height turns a full circle.
+const ORBIT_ANGLE_PER_VIEW_HEIGHT: float = TAU
+## Right-drag in-place turn keeps its 1:3 ratio to orbit.
+const TANK_TURN_ANGLE_PER_VIEW_HEIGHT: float = TAU / 3.0
 const TANK_CAMERA_FAST_MULTIPLIER: float = 3.0
 const TANK_CAMERA_SCROLL_FAST_MULTIPLIER: float = 2.0
 
@@ -47,6 +51,8 @@ signal BM_input_events(input_events: Array[UI_BrainMonitor_InputEvent_Abstract])
 signal camera_user_moved()
 signal camera_reset_requested()
 signal camera_standard_view_requested(view_id: int)
+## The user tried to move this camera (drag, wheel, trackpad, camera keys), even while allow_user_control is false.
+signal camera_user_input()
 
 var movement_mode: MODE = MODE.TANK
 var allow_user_control: bool = true # set to false externally if user interacting with other UI element
@@ -60,6 +66,8 @@ func set_tank_pan_enabled(is_enabled: bool) -> void:
 
 ## Called when an orbit drag starts. Returns {&"found": bool, &"pivot": Vector3}. The Brain Monitor scene sets this.
 var orbit_pivot_provider: Callable = Callable()
+## Called when a pan drag starts with the cursor position in this camera's viewport. Returns {&"found": bool, &"position": Vector3}, the world point under the cursor. The Brain Monitor scene sets this.
+var pan_point_provider: Callable = Callable()
 ## Isolated inspect view: left-drag tumbles without a pitch limit, right-drag rolls. The main brain monitor stays a turntable.
 var inspect_tumble: bool = false
 ## When true, key events are applied only through [method apply_key_input], so a parent window can forward them while the pointer is over this view.
@@ -69,6 +77,8 @@ var _orbit_active: bool = false
 var _roll_active: bool = false
 var _orbit_button: MouseButton = MOUSE_BUTTON_NONE
 var _orbit_pivot: Vector3 = Vector3.ZERO
+## Depth (along camera forward) of the point grabbed when the current pan drag started; negative means not yet picked.
+var _pan_depth: float = -1.0
 
 var _parent_viewport: Viewport
 var _initial_position: Vector3
@@ -124,6 +134,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if !current:
 		return
 	
+	if is_camera_move_input(event):
+		camera_user_input.emit()
+	
 	if !allow_user_control:
 		return
 	
@@ -157,15 +170,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _handle_orbit_input(event as InputEventMouse):
 					return
 				if event is InputEventMouseMotion:
-					if Input.is_mouse_button_pressed(key_tank_turn_button):
-						rotation.x += event.relative.y * -TANK_CAMERA_ROTATION_SPEED
-						rotation.y += event.relative.x * -TANK_CAMERA_ROTATION_SPEED
+					if _button_held(event as InputEventMouseMotion, key_tank_turn_button):
+						var turn_scale: float = _angle_per_pixel(TANK_TURN_ANGLE_PER_VIEW_HEIGHT)
+						rotation.x += event.relative.y * -turn_scale
+						rotation.y += event.relative.x * -turn_scale
 						return
 					
-					if allow_tank_pan and Input.is_mouse_button_pressed(key_tank_pan_button):
-						var move: Vector3 = Vector3(event.relative.x * -TANK_CAMERA_PAN_SPEED, event.relative.y * TANK_CAMERA_PAN_SPEED, 0)
-						translate(move)
+					if allow_tank_pan and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
+						if _pan_depth < 0.0:
+							_pan_depth = _pick_pan_depth((event as InputEventMouseMotion).position - (event as InputEventMouseMotion).relative)
+						var units_per_px: float = _world_units_per_pixel(_pan_depth)
+						translate(Vector3(event.relative.x * -units_per_px, event.relative.y * units_per_px, 0))
+					else:
+						_pan_depth = -1.0
 				elif event is InputEventMouseButton:
+					if (event as InputEventMouseButton).button_index == key_tank_pan_button:
+						_pan_depth = -1.0
 					_apply_mouse_wheel_zoom(event as InputEventMouseButton)
 
 		# BM Interactions
@@ -241,6 +261,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			MODE.TANK:
 				if allow_tank_pan:
 					_apply_trackpad_scroll(event as InputEventPanGesture)
+
+
+## True when [param event] is an attempt to move the camera: a drag, the wheel, a trackpad scroll or a camera key.
+## A mouse move with no button held is not.
+static func is_camera_move_input(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		return (event as InputEventMouseMotion).button_mask != 0
+	if event is InputEventMouseButton:
+		var button_event: InputEventMouseButton = event as InputEventMouseButton
+		if not button_event.pressed:
+			return false
+		var button: MouseButton = button_event.button_index
+		return button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN \
+			or button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT \
+			or button == MOUSE_BUTTON_LEFT or button == MOUSE_BUTTON_MIDDLE or button == MOUSE_BUTTON_RIGHT
+	if event is InputEventPanGesture:
+		return true
+	if event is InputEventKey:
+		var key_event: InputEventKey = event as InputEventKey
+		if not key_event.pressed or key_event.echo:
+			return false
+		for action in [&"forward", &"backward", &"left", &"right"]:
+			if InputMap.has_action(action) and event.is_action(action):
+				return true
+		return key_event.keycode == KEY_HOME or key_event.keycode in [KEY_T, KEY_B, KEY_F, KEY_L, KEY_R]
+	return false
 
 
 ## Keyboard camera controls. The isolated inspect window forwards keys while the pointer is over that view.
@@ -456,8 +502,9 @@ func is_orbiting() -> bool:
 func orbit_by_mouse_delta(mouse_delta: Vector2) -> void:
 	if global_position.is_equal_approx(_orbit_pivot):
 		return
-	var yaw_delta: float = mouse_delta.x * -TANK_CAMERA_ORBIT_SPEED
-	var pitch_delta: float = mouse_delta.y * -TANK_CAMERA_ORBIT_SPEED
+	var orbit_scale: float = _angle_per_pixel(ORBIT_ANGLE_PER_VIEW_HEIGHT)
+	var yaw_delta: float = mouse_delta.x * -orbit_scale
+	var pitch_delta: float = mouse_delta.y * -orbit_scale
 	if inspect_tumble:
 		global_transform = CameraOrbitLib.tumble_transform(_orbit_pivot, global_transform, yaw_delta, pitch_delta)
 	else:
@@ -467,8 +514,64 @@ func orbit_by_mouse_delta(mouse_delta: Vector2) -> void:
 func _roll_by_mouse_delta(mouse_delta: Vector2) -> void:
 	if global_position.is_equal_approx(_orbit_pivot):
 		return
-	var roll_delta: float = mouse_delta.x * -TANK_CAMERA_ORBIT_SPEED
+	var roll_delta: float = mouse_delta.x * -_angle_per_pixel(ORBIT_ANGLE_PER_VIEW_HEIGHT)
 	global_transform = CameraOrbitLib.roll_transform(_orbit_pivot, global_transform, roll_delta)
+
+
+## True when the button is held, from the live input state or from the event's own button mask.
+func _button_held(motion: InputEventMouseMotion, button: MouseButton) -> bool:
+	return Input.is_mouse_button_pressed(button) or (motion.button_mask & (1 << (int(button) - 1))) != 0
+
+
+## Height in pixels of the viewport this camera renders into, in the same space as mouse `relative`. Never 0.
+func _view_height_px() -> float:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return 1.0
+	return maxf(vp.get_visible_rect().size.y, 1.0)
+
+
+## Radians per mouse pixel when a drag of one view height turns [param angle_per_view_height].
+func _angle_per_pixel(angle_per_view_height: float) -> float:
+	return angle_per_view_height / _view_height_px()
+
+
+## Depth along the camera's forward axis of the point to grab: the hit under the cursor, else the orbit pivot, else the fallback.
+func _pick_pan_depth(screen_pos: Vector2) -> float:
+	var forward: Vector3 = -global_transform.basis.z.normalized()
+	var target: Vector3 = Vector3.ZERO
+	var found: bool = false
+	if pan_point_provider.is_valid():
+		var hit: Dictionary = pan_point_provider.call(screen_pos)
+		if bool(hit.get(&"found", false)):
+			target = hit[&"position"] as Vector3
+			found = true
+	if not found and orbit_pivot_provider.is_valid():
+		var choice: Dictionary = orbit_pivot_provider.call()
+		if bool(choice.get(&"found", false)):
+			target = choice[&"pivot"] as Vector3
+			found = true
+	if found:
+		var depth: float = (target - global_position).dot(forward)
+		if depth > 0.001:
+			return depth
+	return PAN_FALLBACK_DEPTH
+
+
+## World units one mouse pixel moves the grabbed point at [param depth], so it stays under the cursor.
+func _world_units_per_pixel(depth: float) -> float:
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size if get_viewport() != null else Vector2.ONE
+	var extent_px: float = maxf(vp_size.x if keep_aspect == Camera3D.KEEP_WIDTH else vp_size.y, 1.0)
+	if projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return size / extent_px
+	return 2.0 * depth * tan(deg_to_rad(fov) / 2.0) / extent_px
+
+
+## World units one screen pixel spans at [param world_pos] (view depth along camera forward, at least [member near]).
+func world_units_per_pixel_at(world_pos: Vector3) -> float:
+	var forward: Vector3 = -global_transform.basis.z.normalized()
+	var depth: float = maxf((world_pos - global_position).dot(forward), near)
+	return _world_units_per_pixel(depth)
 
 
 func point_camera_at(position_to_look_at: Vector3) -> void:

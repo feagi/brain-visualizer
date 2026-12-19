@@ -856,6 +856,14 @@ func show_plate_hover(region_name: String, plate_kind: String) -> void:
 		return
 	_set_global_context("Circuit - " + region_name + " (" + kind + ")")
 
+## Show the hover text of a root-scene IO plate (agent or Unassigned). The text is built by IOPlates.
+func show_io_plate_hover(text: String) -> void:
+	var bm := _get_owning_bm()
+	if bm != null:
+		bm.brain_monitor_clear_mouse_context_cortical_id()
+	hide_region_description_tooltip()
+	_set_global_context(text)
+
 ## Clear plate hover context (only if no cortical hover text is present)
 func clear_plate_hover() -> void:
 	var bm := _get_owning_bm()

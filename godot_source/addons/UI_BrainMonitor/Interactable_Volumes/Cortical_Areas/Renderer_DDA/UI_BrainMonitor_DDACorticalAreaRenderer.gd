@@ -7,7 +7,22 @@ const PREFAB: PackedScene = preload("res://addons/UI_BrainMonitor/Interactable_V
 const WEBGL_DDA_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/WebGL_RayMarch.tres"
 ## Used instead of the SVO activation material while a feagi-core server streams activity as bits
 const BIT_VISUALIZATION_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/BitVisualization_RayMarch.tres"
-const OUTLINE_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/BadMeshOutlineMat.tres"
+# Wireframe edge look per state (color, alpha, width in screen pixels). Line-specific; not the fill alphas.
+const EDGE_IDLE_COLOR: Color = Color(0.45, 0.5, 0.6)
+const EDGE_IDLE_ALPHA: float = 0.85
+const EDGE_IDLE_WIDTH_PX: float = 1.25
+const EDGE_IDLE_TINY_ALPHA: float = 0.9
+const EDGE_IDLE_TINY_WIDTH_PX: float = 1.5
+const EDGE_FAR_SMALL_WIDTH_PX: float = 2.5
+const EDGE_HOVER_COLOR: Color = Color.AQUA
+const EDGE_HOVER_ALPHA: float = 0.95
+const EDGE_HOVER_WIDTH_PX: float = 1.75
+const EDGE_SELECTED_COLOR: Color = Color.ALICE_BLUE
+const EDGE_SELECTED_ALPHA: float = 0.95
+const EDGE_SELECTED_WIDTH_PX: float = 2.0
+const EDGE_BOTH_COLOR: Color = Color.WHITE_SMOKE
+const EDGE_BOTH_ALPHA: float = 1.0
+const EDGE_BOTH_WIDTH_PX: float = 2.5
 const FRIENDLY_NAME_LABEL_MAX_CHARS_PER_LINE: int = 18
 const FRIENDLY_NAME_LABEL_SMOOTH_SPEED: float = 10.0
 const FRIENDLY_NAME_LABEL_BOTTOM_GAP_MIN: float = 2.75
@@ -24,7 +39,6 @@ var _svo_activation_mat: ShaderMaterial
 ## Draws activity from the brain wide bits a feagi-core server streams. Made on first use
 var _bit_activation_mat: ShaderMaterial = null
 var _cortical_ID: StringName
-var _outline_mat: ShaderMaterial
 var _friendly_name_label: Label3D
 
 var _activation_image_dimensions: Vector2i = Vector2i(-1,-1) # ensures the first run will not have matching dimensions
@@ -43,9 +57,15 @@ var _far_small_area_boost: bool = false
 ## When true, keep a subtle idle outline for tiny cortical areas (for example 1x1x1) at any distance.
 var _idle_tiny_area_outline: bool = false
 var _visualization_settings: VisualizationSettings = null
+## Set at dimension change: true when x or y is small enough for the far-distance outline boost. Constant between resizes.
+var _far_small_dims_candidate: bool = false
+var _far_small_distance_sq: float = INF
 var _last_label_outside_dir_xz: Vector2 = Vector2(0.0, 1.0)
 var _friendly_name_label_target_position: Vector3 = Vector3.ZERO
 var _has_friendly_name_label_target_position: bool = false
+## True while the 3D scene layout sets this name's world position (UI_BrainMonitor_CorticalArea.set_name_layout_target).
+## The renderer then neither lerps nor applies its own rule; it only keeps its own target current.
+var name_layout_owned: bool = false
 
 func setup(area: AbstractCorticalArea) -> void:
 	if ResourceLoader.exists("res://BrainVisualizer/Configs/visualization_settings.tres"):
@@ -54,9 +74,8 @@ func setup(area: AbstractCorticalArea) -> void:
 		_visualization_settings = VisualizationSettings.new()
 	_static_body = PREFAB.instantiate()
 	_cortical_ID = area.cortical_ID
-	_svo_activation_mat = load(WEBGL_DDA_MAT_PATH).duplicate()
+	_svo_activation_mat = _new_dda_material()
 	_DDA_mat = _svo_activation_mat
-	_outline_mat = load(OUTLINE_MAT_PATH).duplicate()
 	
 	(_static_body.get_node("MeshInstance3D") as MeshInstance3D).material_override = _DDA_mat
 	
@@ -71,7 +90,8 @@ func setup(area: AbstractCorticalArea) -> void:
 	# Visibility (hover-only for every area, including invariant cores) is set by UI_BrainMonitor_CorticalArea.
 	_friendly_name_label.visible = false
 	add_child(_friendly_name_label)
-	set_process(true)
+	# No per-frame work here: the 3D scene drives camera-dependent updates through bv_refresh_for_camera().
+	set_process(false)
 
 	# Set initial properties
 	_activation_image_texture = ImageTexture.new()
@@ -91,6 +111,7 @@ func setup(area: AbstractCorticalArea) -> void:
 
 func update_friendly_name(new_name: String) -> void:
 	_friendly_name_label.text = _wrap_friendly_name_text(new_name)
+	_notify_layout_inputs_changed()
 
 func _wrap_friendly_name_text(label_text: String) -> String:
 	var normalized_text := label_text.strip_edges()
@@ -140,8 +161,8 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 	var calculated_depth: int = ceili(log(float(max_dim_size)) / log(2.0)) # since log is with base e, ln(a) / ln(2) = log_base_2(a)
 	calculated_depth = maxi(calculated_depth, 1)
 	_DDA_mat.set_shader_parameter("shared_SVO_depth", calculated_depth)
-	_outline_mat.set_shader_parameter("thickness_scaling", Vector3(1.0, 1.0, 1.0) / _static_body.scale)
 
+	_refresh_far_small_cache()
 	_far_small_area_boost = _compute_far_small_area_boost()
 	_idle_tiny_area_outline = _compute_idle_tiny_area_outline()
 	_apply_outline_visual_state()
@@ -218,7 +239,6 @@ func _on_bit_visualization_context_changed(read_start_byte_indexes: Dictionary) 
 func _switch_material(material: ShaderMaterial) -> void:
 	for parameter in [&"voxel_count_x", &"voxel_count_y", &"voxel_count_z", &"shared_SVO_depth", &"highlight_SVO", &"selection_SVO"]:
 		material.set_shader_parameter(parameter, _DDA_mat.get_shader_parameter(parameter))
-	_DDA_mat.next_pass = null
 	_DDA_mat = material
 	(_static_body.get_node("MeshInstance3D") as MeshInstance3D).material_override = _DDA_mat
 	_apply_outline_visual_state()
@@ -268,32 +288,76 @@ func feagi_neuron_coordinate_to_world_center(feagi_coord: Vector3i) -> Vector3:
 	var bz: Vector3 = _static_body.global_transform.basis.z.normalized()
 	return _static_body.global_position + (bx * local_scaled.x) + (by * local_scaled.y) + (bz * local_scaled.z)
 
-func _process(delta: float) -> void:
-	var next_boost := _compute_far_small_area_boost()
-	var next_idle_tiny := _compute_idle_tiny_area_outline()
-	var visual_state_changed := false
+## Camera-dependent refresh, called by the 3D scene (not per frame): the far-small outline boost, and the name
+## target when the layout does not own the label. [param cam_position] is the camera's world position and
+## [param _viewport_size] its viewport, so a second camera can refresh the same renderer later.
+## Returns true while the label still has to lerp toward its target ([method bv_step_label_lerp]).
+func bv_refresh_for_camera(cam_position: Vector3, _viewport_size: Vector2) -> bool:
+	if _static_body == null:
+		return false
+	var next_boost: bool = _far_small_dims_candidate and cam_position.distance_squared_to(_static_body.global_position) >= _far_small_distance_sq
 	if next_boost != _far_small_area_boost:
 		_far_small_area_boost = next_boost
-		visual_state_changed = true
-	if next_idle_tiny != _idle_tiny_area_outline:
-		_idle_tiny_area_outline = next_idle_tiny
-		visual_state_changed = true
-	if visual_state_changed:
 		_apply_outline_visual_state()
+	if name_layout_owned or _friendly_name_label == null:
+		return false
 	var had_target := _has_friendly_name_label_target_position
-	if not _update_friendly_name_label_target_position():
-		return
+	if not _update_friendly_name_label_target_position_for(cam_position):
+		return false
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
-		return
+		return false
+	return not _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position)
+
+
+## True when the scene's camera pass has something to do for this renderer: the outline boost can change with distance
+## (small areas only), or a visible name is not owned by the layout and follows the renderer rule.
+func bv_camera_work_needed() -> bool:
+	if _far_small_dims_candidate:
+		return true
+	return not name_layout_owned and _friendly_name_label != null and _friendly_name_label.visible
+
+
+## One smoothing step of the label toward its target. Returns true while it still has distance to cover.
+func bv_step_label_lerp(delta: float) -> bool:
+	if name_layout_owned or _friendly_name_label == null or not _has_friendly_name_label_target_position:
+		return false
 	var alpha: float = clampf(1.0 - exp(-FRIENDLY_NAME_LABEL_SMOOTH_SPEED * delta), 0.0, 1.0)
 	_friendly_name_label.position = _friendly_name_label.position.lerp(_friendly_name_label_target_position, alpha)
+	if _friendly_name_label.position.is_equal_approx(_friendly_name_label_target_position):
+		_friendly_name_label.position = _friendly_name_label_target_position
+		return false
+	return true
+
+
+## A new loaded-once material template; each area gets its own copy because the voxel counts, depth and edge uniforms are per area.
+static var _dda_material_template: ShaderMaterial = null
+
+static func _new_dda_material() -> ShaderMaterial:
+	if _dda_material_template == null:
+		_dda_material_template = load(WEBGL_DDA_MAT_PATH) as ShaderMaterial
+	return _dda_material_template.duplicate() as ShaderMaterial
+
+
+## Called by the body when its transform changed (any writer). Tells the cortical area's scene its layout inputs moved.
+func bv_body_transform_changed() -> void:
+	_notify_layout_inputs_changed()
+
+
+func _notify_layout_inputs_changed() -> void:
+	var viz: UI_BrainMonitor_CorticalArea = get_parent_BM_abstraction()
+	if viz != null:
+		viz.notify_layout_inputs_changed()
+
 
 ## Keeps the friendly-name label below the cortical area and continuously outside the area footprint.
-## Target position tracks camera movement; final motion is time-smoothed in _process().
+## Target position tracks camera movement; the scene smooths it through bv_step_label_lerp().
 func bv_update_friendly_name_label_position() -> void:
 	var had_target := _has_friendly_name_label_target_position
 	if not _update_friendly_name_label_target_position():
+		return
+	_notify_layout_inputs_changed()
+	if name_layout_owned:
 		return
 	if not had_target:
 		_friendly_name_label.position = _friendly_name_label_target_position
@@ -307,6 +371,12 @@ func _update_friendly_name_label_target_position() -> bool:
 	var cam := viewport.get_camera_3d()
 	if cam == null:
 		return false
+	return _update_friendly_name_label_target_position_for(cam.global_position)
+
+
+func _update_friendly_name_label_target_position_for(cam_global_position: Vector3) -> bool:
+	if _static_body == null or _friendly_name_label == null:
+		return false
 	var half_y: float = absf(_static_body.scale.y) * 0.5
 	var bottom_gap: float = clampf(
 		half_y * FRIENDLY_NAME_LABEL_BOTTOM_GAP_SCALE,
@@ -316,7 +386,7 @@ func _update_friendly_name_label_target_position() -> bool:
 	var y_offset: float = -(half_y + bottom_gap)
 	var edge_margin: float = maxf(0.75, minf(_static_body.scale.x, _static_body.scale.z) * 0.15)
 	# Renderer base class extends Node (not Node3D), so compute camera relation in StaticBody3D space.
-	var cam_in_body_local: Vector3 = _static_body.to_local(cam.global_position)
+	var cam_in_body_local: Vector3 = _static_body.to_local(cam_global_position)
 	var cam_dir_xz := Vector2(cam_in_body_local.x, cam_in_body_local.z)
 	if cam_dir_xz.length_squared() > 0.0001:
 		_last_label_outside_dir_xz = cam_dir_xz.normalized()
@@ -362,6 +432,18 @@ func set_neuron_selections(neuron_coordinates: Array[Vector3i]) -> void:
 	_DDA_mat.set_shader_parameter("selection_SVO", _selection_image_texture)
 
 
+## Dimension-only part of the far-small boost: the threshold test is x or y at or below the small size, and a distance.
+func _refresh_far_small_cache() -> void:
+	if _visualization_settings == null:
+		_far_small_dims_candidate = false
+		_far_small_distance_sq = INF
+		return
+	var t: int = _visualization_settings.small_cortical_dimension_threshold
+	_far_small_dims_candidate = _dimensions.x <= t or _dimensions.y <= t
+	var far: float = _visualization_settings.camera_distance_far_threshold
+	_far_small_distance_sq = far * far
+
+
 func _compute_far_small_area_boost() -> bool:
 	if _visualization_settings == null or not is_inside_tree():
 		return false
@@ -380,20 +462,29 @@ func _compute_idle_tiny_area_outline() -> bool:
 	return _visualization_settings.should_apply_idle_tiny_area_outline(_dimensions)
 
 func _apply_outline_visual_state() -> void:
-	var effective_mouse_over: bool = _is_hovered_over or _far_small_area_boost
-	var effective_idle_tiny_outline: bool = _idle_tiny_area_outline and not _is_selected and not effective_mouse_over
-	if not (effective_mouse_over or _is_selected or effective_idle_tiny_outline):
-		_DDA_mat.next_pass = null
-		return
-	_DDA_mat.next_pass = _outline_mat
-	if effective_mouse_over and _is_selected:
-		_outline_mat.set_shader_parameter("outline_color", Vector4(cortical_area_outline_both_color.r, cortical_area_outline_both_color.g, cortical_area_outline_both_color.b, cortical_area_outline_both_alpha))
-	elif effective_mouse_over:
-		_outline_mat.set_shader_parameter("outline_color", Vector4(cortical_area_outline_mouse_over_color.r, cortical_area_outline_mouse_over_color.g, cortical_area_outline_mouse_over_color.b, cortical_area_outline_mouse_over_alpha))
-	elif effective_idle_tiny_outline:
-		_outline_mat.set_shader_parameter("outline_color", Vector4(cortical_area_outline_idle_tiny_color.r, cortical_area_outline_idle_tiny_color.g, cortical_area_outline_idle_tiny_color.b, cortical_area_outline_idle_tiny_alpha))
-	else:
-		_outline_mat.set_shader_parameter("outline_color", Vector4(cortical_area_outline_select_color.r, cortical_area_outline_select_color.g, cortical_area_outline_select_color.b, cortical_area_outline_select_alpha))
+	# Priority: hover+selected > hover > selected > far-small boost > idle-tiny > idle
+	var color: Color = EDGE_IDLE_COLOR
+	var alpha: float = EDGE_IDLE_ALPHA
+	var width_px: float = EDGE_IDLE_WIDTH_PX
+	if _is_hovered_over and _is_selected:
+		color = EDGE_BOTH_COLOR
+		alpha = EDGE_BOTH_ALPHA
+		width_px = EDGE_BOTH_WIDTH_PX
+	elif _is_hovered_over:
+		color = EDGE_HOVER_COLOR
+		alpha = EDGE_HOVER_ALPHA
+		width_px = EDGE_HOVER_WIDTH_PX
+	elif _is_selected:
+		color = EDGE_SELECTED_COLOR
+		alpha = EDGE_SELECTED_ALPHA
+		width_px = EDGE_SELECTED_WIDTH_PX
+	elif _far_small_area_boost:
+		width_px = EDGE_FAR_SMALL_WIDTH_PX
+	elif _idle_tiny_area_outline:
+		alpha = EDGE_IDLE_TINY_ALPHA
+		width_px = EDGE_IDLE_TINY_WIDTH_PX
+	_DDA_mat.set_shader_parameter("edge_color", Vector4(color.r, color.g, color.b, alpha))
+	_DDA_mat.set_shader_parameter("edge_width_px", width_px)
 
 ## Creates an individual plate under this cortical area if needed
 func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
@@ -407,7 +498,7 @@ func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
 		return
 
 	# 2) Determine IO status from active brain regions in the scene
-	var plate_type := _determine_plate_type(area)  # "input" | "output" | "conflict" | "none"
+	var plate_type := _determine_plate_type(area)  # "input" | "output" | "none"
 	if plate_type == "none":
 		return
 
@@ -433,8 +524,6 @@ func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
 			material.albedo_color = Color(1.0, 0.5, 0.0, 0.2)
 		"output":
 			material.albedo_color = Color(0.0, 0.4, 0.0, 0.2)
-		"conflict":
-			material.albedo_color = Color(0.8, 0.0, 0.0, 0.2)
 
 	plate_mesh.material_override = material
 	plate_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -449,64 +538,22 @@ func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
 func _is_on_brain_region_plate() -> bool:
 	var current_parent := get_parent()
 	while current_parent != null:
-		if current_parent.name == "InputAreas" or current_parent.name == "OutputAreas" or current_parent.name == "ConflictAreas":
+		if current_parent.name == "InputAreas" or current_parent.name == "OutputAreas":
 			return true
 		current_parent = current_parent.get_parent()
 	return false
 
-## Determines what type of plate this cortical area should have based on brain region I/O lists
-func _determine_plate_type(area: AbstractCorticalArea) -> String:
-	var is_input := false
-	var is_output := false
-
-	var brain_monitor := _find_brain_monitor_scene()
-	if brain_monitor == null:
-		return "none"
-
-	var brain_regions := _find_all_brain_regions_recursive(brain_monitor)
-	for region_viz in brain_regions:
-		if region_viz == null:
-			continue
-		var br: BrainRegion = region_viz.representing_region
-		if br == null:
-			continue
-
-		for link in br.input_open_chain_links:
-			if link.destination is AbstractCorticalArea and (link.destination as AbstractCorticalArea).cortical_ID == area.cortical_ID:
-				is_input = true
-				break
-		if not is_input:
-			for pm in br.partial_mappings:
-				if pm.is_region_input and pm.internal_target_cortical_area and pm.internal_target_cortical_area.cortical_ID == area.cortical_ID:
-					is_input = true
-					break
-		if not is_input:
-			for a in br.contained_cortical_areas:
-				if a.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU and a.cortical_ID == area.cortical_ID:
-					is_input = true
-					break
-
-		for link2 in br.output_open_chain_links:
-			if link2.source is AbstractCorticalArea and (link2.source as AbstractCorticalArea).cortical_ID == area.cortical_ID:
-				is_output = true
-				break
-		if not is_output:
-			for pm2 in br.partial_mappings:
-				if not pm2.is_region_input and pm2.internal_target_cortical_area and pm2.internal_target_cortical_area.cortical_ID == area.cortical_ID:
-					is_output = true
-					break
-		if not is_output:
-			for a2 in br.contained_cortical_areas:
-				if a2.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU and a2.cortical_ID == area.cortical_ID:
-					is_output = true
-					break
-
-	if is_input and is_output:
-		return "conflict"
-	elif is_input:
-		return "input"
-	elif is_output:
-		return "output"
+## Plate type comes from the plate container this volume sits in, never from the area id,
+## so the two copies of a both-way area each take their own plate.
+func _determine_plate_type(_area: AbstractCorticalArea) -> String:
+	var current_parent := get_parent()
+	while current_parent != null:
+		match String(current_parent.name):
+			"InputAreas":
+				return "input"
+			"OutputAreas":
+				return "output"
+		current_parent = current_parent.get_parent()
 	return "none"
 
 ## Helper to find the brain monitor scene (accept true scene or BM_* container)

@@ -18,10 +18,13 @@ const PREFAB_NODE_REGIONIO: PackedScene = preload("res://BrainVisualizer/UI/Circ
 const PREFAB_NODE_TERMINAL: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CBNodeTerminal/CBNodeTerminal.tscn")#WARNING DELETE ME
 const PREFAB_ENDPOINT: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CBLineEndpoint/CBLineEndPoint.tscn")
 const PREFAB_NODE_PORT: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CBLine/CBLineInterTerminal.tscn")
+const BOX_SIZE := preload("res://BrainVisualizer/UI/GraphLayout/LayoutBoxSize.gd")
 const LAYOUT_COLUMN_GAP: float = 480.0
 const LAYOUT_ROW_GAP: float = 48.0
 ## Horizontal spacing between hierarchical layers inside the interconnect (middle) zone.
 const LAYOUT_MIDDLE_LAYER_GAP: float = 480.0
+## Frames to wait for GraphNode to report a size before placing with the authored cortical box.
+const LAYOUT_SIZE_WAIT_FRAMES: int = 8
 ## Duration of the modulate-only focus flash when centering from the combo (no transform; wires stay aligned).
 const FOCUS_FLASH_DURATION_S: float = 1.0
 
@@ -292,7 +295,7 @@ func _CACHE_remove_cortical_area(area: AbstractCorticalArea) -> void:
 	if !(area.cortical_ID in cortical_nodes.keys()):
 		push_error("UI CB: Unable to find cortical area %s to remove node of!" % area.cortical_ID)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
+	_classifier_twin_visual_ids.erase(area.cortical_ID)
 	var node: CBNodeCorticalArea = _cortical_nodes[area.cortical_ID]
 	_cortical_nodes.erase(area.cortical_ID)
 	if node != null and is_instance_valid(node) and not node.is_queued_for_deletion():
@@ -319,7 +322,6 @@ func _CACHE_remove_classifier(classifier: GenomeClassifier) -> void:
 	if !(classifier.classifier_id in _classifier_nodes.keys()):
 		push_error("UI CB: Unable to find classifier %s to remove node of!" % classifier.classifier_id)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
 	for twin_id in classifier.class_output_ids():
 		_classifier_twin_visual_ids.erase(twin_id)
 	_classifier_twin_visual_ids.erase(classifier.error_area_id)
@@ -543,9 +545,16 @@ func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
 #region User Interactions
 signal user_request_viewing_subregion(region: BrainRegion)
 
+const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
+var _nav: GraphEditNavScript = GraphEditNavScript.new()
+
 func _gui_input(event):
 	if _multi_relocate_active:
 		_handle_multi_relocate_input(event)
+		return
+	# Left-drag pans, wheel / two-finger drag zoom, Shift+left-drag is the selection box.
+	if _nav.handle_input(self, event):
+		accept_event()
 		return
 	if !(event is InputEventMouseButton):
 		return
@@ -1010,12 +1019,109 @@ func _request_auto_layout_after_topology_change() -> void:
 
 
 func _run_auto_layout_deferred(run_id: int) -> void:
-	if run_id != _auto_layout_scheduled_id:
-		return
-	await get_tree().process_frame
+	var frames_waited := 0
+	while frames_waited < LAYOUT_SIZE_WAIT_FRAMES:
+		if run_id != _auto_layout_scheduled_id:
+			return
+		await get_tree().process_frame
+		frames_waited += 1
+		if run_id != _auto_layout_scheduled_id:
+			return
+		if _reported_layout_sizes_ready():
+			break
 	if run_id != _auto_layout_scheduled_id:
 		return
 	await apply_hierarchical_layout(false)
+
+
+## Place this circuit after a member was created. The property fetch that follows creation
+## can write a placeholder coordinate; this run is scheduled after that fetch.
+func arrange_after_member_created() -> void:
+	_request_auto_layout_after_topology_change()
+
+
+## Place [param region] with the organizer. An open Circuit Builder measures its boxes.
+## A closed one still saves the same column layout so the diagram is readable when opened.
+static func arrange_region(region: BrainRegion) -> void:
+	if region == null:
+		return
+	var builder: CircuitBuilder = null
+	if BV != null and BV.UI != null:
+		builder = BV.UI.get_circuit_builder_for_region(region)
+	if builder != null:
+		builder.arrange_after_member_created()
+		return
+	var positions: Dictionary = layout_positions_for_region(region)
+	if positions.is_empty():
+		return
+	var move_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(positions)
+	if move_result == null or move_result.has_errored:
+		return
+	await FeagiCore.requests.save_genome()
+
+
+## Column layout for a region's areas and child circuits, using the authored box size.
+## Keys are genome objects. Values are Vector2i positions. Classifiers are spaced but not returned;
+## mass move only accepts areas and regions.
+static func layout_positions_for_region(region: BrainRegion) -> Dictionary:
+	if region == null:
+		return {}
+	var items: Array = []
+	var included: Dictionary = {}
+	var saveable: Dictionary = {}
+	for area in region.contained_cortical_areas:
+		if area == null or GenomeClassifier.should_hide_area_in_circuit_builder(area):
+			continue
+		var column: LayeredGraphLayout.COLUMN = CorticalLayoutSide.layout_column(area)
+		var priority: int = 0
+		if column != LayeredGraphLayout.COLUMN.MIDDLE:
+			priority = CorticalLayoutSide.io_priority(area, column == LayeredGraphLayout.COLUMN.INPUT)
+		items.append({
+			"key": area,
+			"size": BOX_SIZE.UNMEASURED,
+			"position": Vector2(area.coordinates_2D),
+			"column": column,
+			"priority": priority,
+		})
+		saveable[area] = true
+		included[area] = true
+	for child in region.contained_regions:
+		if child == null:
+			continue
+		items.append({
+			"key": child,
+			"size": BOX_SIZE.UNMEASURED,
+			"position": Vector2(child.coordinates_2D),
+			"column": LayeredGraphLayout.COLUMN.MIDDLE,
+		})
+		saveable[child] = true
+		included[child] = true
+	for classifier in region.contained_classifiers:
+		if classifier == null:
+			continue
+		items.append({
+			"key": classifier,
+			"size": BOX_SIZE.UNMEASURED,
+			"position": Vector2(classifier.coordinates_2D),
+			"column": LayeredGraphLayout.COLUMN.MIDDLE,
+		})
+		included[classifier] = true
+	var edges: Array = []
+	for link in region.bridge_chain_links:
+		if link == null or link.source == null or link.destination == null:
+			continue
+		if not included.has(link.source) or not included.has(link.destination):
+			continue
+		edges.append([link.source, link.destination])
+	var placed: Dictionary = LayeredGraphLayout.compute(items, edges, LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
+	var positions: Dictionary = {}
+	for key in placed.keys():
+		if not saveable.has(key):
+			continue
+		var pos: Vector2 = placed[key]
+		positions[key] = Vector2i(int(pos.x), int(pos.y))
+	return positions
+
 
 ## Compute layout positions with [LayeredGraphLayout]: IPU/OPU fixed columns, region IO in the inner
 ## columns, interconnect in directed-bridge SCC layers (longest path on the condensation DAG) for
@@ -1030,7 +1136,7 @@ func _compute_relayout_positions() -> Dictionary:
 		items.append(_layout_item(node))
 	for io_node: CBAbstractNode in _collect_region_io_nodes():
 		var io_column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.INNER_INPUT if _is_region_io_input(io_node) else LayeredGraphLayout.COLUMN.INNER_OUTPUT
-		items.append({"key": io_node, "size": io_node.size, "position": io_node.position_offset, "column": io_column})
+		items.append({"key": io_node, "size": _measured_layout_size(io_node), "position": io_node.position_offset, "column": io_column})
 	return LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
 
 
@@ -1042,7 +1148,35 @@ func _layout_item(node: CBNodeConnectableBase) -> Dictionary:
 		column = CorticalLayoutSide.layout_column(area)
 		if column != LayeredGraphLayout.COLUMN.MIDDLE:
 			priority = CorticalLayoutSide.io_priority(area, column == LayeredGraphLayout.COLUMN.INPUT)
-	return {"key": node, "size": node.size, "position": node.position_offset, "column": column, "priority": priority}
+	return {"key": node, "size": _measured_layout_size(node), "position": node.position_offset, "column": column, "priority": priority}
+
+
+func _layout_target_nodes() -> Array:
+	var nodes: Array = []
+	for node in _cortical_nodes.values():
+		nodes.append(node)
+	for node in _subregion_nodes.values():
+		nodes.append(node)
+	for node in _classifier_nodes.values():
+		nodes.append(node)
+	for io_node in _collect_region_io_nodes():
+		nodes.append(io_node)
+	return nodes
+
+
+func _reported_layout_sizes_ready() -> bool:
+	for node in _layout_target_nodes():
+		if node == null or not is_instance_valid(node):
+			continue
+		if node.size.x < 1.0 or node.size.y < 1.0:
+			return false
+	return true
+
+
+func _measured_layout_size(node: Control) -> Vector2:
+	if node == null or not is_instance_valid(node):
+		return BOX_SIZE.UNMEASURED
+	return BOX_SIZE.measure(node.size, node.get_combined_minimum_size())
 
 
 ## Directed bridge edges between this region's graph nodes, in link order (FEAGI direction: source -> destination).

@@ -27,20 +27,58 @@ var _list_popup: FilterableListPopup
 
 var _tooltip_manager: Node
 
+# Node references cached in _ready. The right-hand panels can sit in the More popup,
+# so nothing may look them up by path under the bar after that.
+var _details_panel: PanelContainer
+var _change_size_panel: PanelContainer
+var _controls_panel: PanelContainer
+var _controls_host: HBoxContainer
+var _details_body: Control
+var _refresh_rate_row: Control
+var _refresh_rate_label_node: Label
+var _neuron_row: Control
+var _synapse_row: Control
+var _split_toggle: ToggleImageDropDown
+var _activity_toggle: ToggleImageDropDown
+
+const MORE_BUTTON_TEXT: String = "\u2026"
+const MORE_BUTTON_TOOLTIP: String = "More controls: refresh rate, UI size and other settings that don't fit in this width"
+const MORE_POPUP_GAP: int = 4
+const MORE_REOPEN_GUARD_MSEC: int = 150
+var _more_button: Button
+var _more_popup: PopupPanel
+var _more_vbox: VBoxContainer
+var _more_last_hide_msec: int = -1000
+## Panels now inside the popup, rightmost first, with the bar index each one came from.
+var _overflow_moved: Array[Control] = []
+var _overflow_origin_index: Dictionary = {}
+var _top_bar_overflow_count: int = 0
+
 
 func _ready():
 	# references
-	_refresh_rate_field = $DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer/RR_Float
+	_details_panel = $DetailsPanel
+	_change_size_panel = $ChangeSize
+	_controls_panel = $TopBarControlsPanel
+	_controls_host = $TopBarControlsPanel/MarginContainer/HBoxContainer
+	_details_body = $DetailsPanel/MarginContainer/Details/Place_child_nodes_here
+	_refresh_rate_row = _details_body.get_node("HBoxContainer")
+	_refresh_rate_label_node = _refresh_rate_row.get_node("RR_Label") as Label
+	_refresh_rate_field = _refresh_rate_row.get_node("RR_Float") as FloatInput
+	_neuron_row = _details_body.get_node("HBoxContainer2")
+	_synapse_row = _details_body.get_node("HBoxContainer3")
+	_split_toggle = _controls_host.get_node("SplitViewDropDown/ToggleImageDropDown") as ToggleImageDropDown
 	_index_scale = starting_size_index
 	
 	_increase_scale_button = $ChangeSize/MarginContainer/HBoxContainer/Bigger
 	_decrease_scale_button = $ChangeSize/MarginContainer/HBoxContainer/Smaller
 	
-	_activity_visualization_dropdown = $TopBarControlsPanel/MarginContainer/HBoxContainer/ActivityVisualizationDropDown
+	_activity_visualization_dropdown = _controls_host.get_node("ActivityVisualizationDropDown") as ActivityVisualizationDropDown
+	_activity_toggle = _controls_host.get_node("ActivityVisualizationDropDown/ToggleImageDropDown") as ToggleImageDropDown
 	BV.UI.brain_monitor_activity_mode = UIManager.BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
 	
-	_neuron_count = $DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer2/neuron
-	_synapse_count = $DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer3/synapse
+	_neuron_count = _neuron_row.get_node("neuron") as TextInput
+	_synapse_count = _synapse_row.get_node("synapse") as TextInput
 	_mount_shared_combo_strip()
 	_mount_genome_history_button()
 	_mount_circuit_schematic_button()
@@ -50,6 +88,7 @@ func _ready():
 		theme_scalar_nodes_to_not_include_or_search.append(_shared_combo)
 	_apply_shared_combo_spacing_tokens()
 	
+	_build_more_overflow()
 	_setup_custom_tooltips()
 	_wire_connectivity_rules_list()
 	_wire_modulators()
@@ -122,7 +161,7 @@ func _mount_genome_history_button() -> void:
 	button.texture_pressed = load(icon_dir + "history_C.png")
 	button.texture_disabled = load(icon_dir + "history_D.png")
 	button.texture = button.texture_normal
-	var host := $TopBarControlsPanel/MarginContainer/HBoxContainer
+	var host := _controls_host
 	var settings: Node = host.get_node("SettingsButton")
 	host.add_child(button)
 	host.move_child(button, settings.get_index())
@@ -144,7 +183,7 @@ func _mount_circuit_schematic_button() -> void:
 	button.texture_disabled = load(icon_dir + "circuit_schematic_D.png")
 	button.texture = button.texture_normal
 	button.pressed.connect(func() -> void: BV.UI.show_circuit_schematic())
-	var host := $TopBarControlsPanel/MarginContainer/HBoxContainer
+	var host := _controls_host
 	var camera: Node = host.get_node("CameraAnimations")
 	host.add_child(button)
 	host.move_child(button, camera.get_index())
@@ -191,11 +230,37 @@ func _set_scale(index_movement: int) -> void:
 	_index_scale += index_movement
 	_index_scale = mini(_index_scale, len(BV.UI.possible_UI_scales) - 1)
 	_index_scale = maxi(_index_scale, 0)
-	_increase_scale_button.disabled =  _index_scale == len(BV.UI.possible_UI_scales) - 1
-	_decrease_scale_button.disabled =  _index_scale == 0
+	_update_scale_buttons()
 	print("Topbar requesting scale change to " + str(BV.UI.possible_UI_scales[_index_scale]))
-	BV.UI.request_switch_to_theme(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
+	BV.UI.request_user_theme_scale(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
 
+
+
+## The dropdown stays valid while its panel sits in the More popup.
+func get_activity_visualization_dropdown() -> ActivityVisualizationDropDown:
+	return _activity_visualization_dropdown
+
+
+func _update_scale_buttons() -> void:
+	_increase_scale_button.disabled = _index_scale == len(BV.UI.possible_UI_scales) - 1
+	_decrease_scale_button.disabled = _index_scale == 0
+
+
+## The theme scale can change on its own (dock resize), so the index follows the loaded theme.
+func _resync_index_scale() -> void:
+	var scales: Array[float] = BV.UI.possible_UI_scales
+	if scales.is_empty():
+		return
+	var current: float = BV.UI.loaded_theme_scale.x
+	var best: int = 0
+	var best_distance: float = INF
+	for i in scales.size():
+		var distance: float = absf(scales[i] - current)
+		if distance < best_distance:
+			best_distance = distance
+			best = i
+	_index_scale = best
+	_update_scale_buttons()
 
 
 func _FEAGI_on_burst_delay_change(new_delay_between_bursts_seconds: float) -> void:
@@ -233,7 +298,7 @@ func _view_selected(new_state: TempSplit.STATES) -> void:
 ## Matches the split-view icon to a layout chosen from the keyboard.
 ## Does not emit [signal request_UI_mode], so the layout is not applied twice.
 func show_split_view_state(state: TempSplit.STATES) -> void:
-	var split_toggle: ToggleImageDropDown = $TopBarControlsPanel/MarginContainer/HBoxContainer/SplitViewDropDown/ToggleImageDropDown as ToggleImageDropDown
+	var split_toggle: ToggleImageDropDown = _split_toggle
 	if split_toggle == null:
 		return
 	split_toggle.set_option(int(state), false)
@@ -465,8 +530,16 @@ func _recursive_find_node_by_class(node: Node, target_class_name: String) -> Nod
 
 func _theme_updated(new_theme: Theme) -> void:
 	theme = new_theme
+	# The More popup is its own Window and does not take the bar's theme change, so panels
+	# parked in it would keep the old scale and be measured at the wrong width.
+	if _more_popup != null:
+		_more_popup.theme = new_theme
 	_sync_refresh_rate_background_style()
 	_apply_root_combo_row_heights()
+	_resync_index_scale()
+	_apply_more_button_size()
+	# One deferred pass. Stage and overflow count are compared in _sync_top_bar_fit, so a theme
+	# change that lands on the same layout does nothing and one that does not applies once.
 	call_deferred("_sync_top_bar_fit")
 
 
@@ -475,15 +548,33 @@ var _syncing_top_bar_fit: bool = false
 var _top_bar_fit_apply_queued: bool = false
 
 
-## Compresses the bar in order: category titles, neuron and synapse counts, then the refresh label.
+## Right edge the bar may reach. The UI scale control sits on the right edge of the same
+## layer (outside this bar), so the bar must stop before it or its last panel is covered.
+func _right_edge_limit(viewport: Viewport) -> float:
+	var limit: float = viewport.get_visible_rect().size.x
+	var scale_control := get_parent().get_node_or_null("ScaleControl") as Control if get_parent() != null else null
+	if scale_control != null and scale_control.visible:
+		limit = minf(limit, scale_control.get_global_rect().position.x - float(get_theme_constant("separation")))
+	return limit
+
+
+## Compresses the bar in order: category titles, neuron and synapse counts, the refresh label,
+## then the right-hand panels move into the More popup.
 func _sync_top_bar_fit() -> void:
 	if _syncing_top_bar_fit or not is_inside_tree():
 		return
 	var viewport := get_viewport()
 	if viewport == null:
 		return
-	var available: float = viewport.get_visible_rect().size.x - position.x
+	var separation: float = float(get_theme_constant("separation"))
+	var available: float = _right_edge_limit(viewport) - position.x
 	var full_width: float = get_combined_minimum_size().x
+	# Width of the bar with every panel in it and no More button, so the measure does not
+	# change when panels move (a changing measure flips stages until the engine crashes).
+	for panel in _overflow_moved:
+		full_width += _panel_slot_width(panel, separation)
+	if _more_button != null and _more_button.visible:
+		full_width -= _more_slot_width(separation)
 	var title_width: float = 0.0
 	for label in _first_section_title_labels():
 		title_width += FirstSectionTitles.control_slot_width(label)
@@ -495,10 +586,23 @@ func _sync_top_bar_fit() -> void:
 	var refresh_label := _refresh_rate_label()
 	var refresh_savings: float = FirstSectionTitles.control_slot_width(refresh_label)
 	full_width += FirstSectionTitles.compact_refresh_extra_width(refresh_label, _refresh_rate_field)
-	var stage: int = FirstSectionTitles.compression_stage(available, full_width, title_width, count_width, refresh_savings)
-	if stage == _top_bar_fit_stage:
+	var stage: int = FirstSectionTitles.compression_stage(available, full_width, title_width, count_width, refresh_savings, true)
+	var overflow_count: int = 0
+	if stage == FirstSectionTitles.STAGE_OVERFLOW:
+		var slots: Array[float] = []
+		for panel in _overflow_candidates():
+			slots.append(_panel_slot_width(panel, separation))
+		overflow_count = FirstSectionTitles.overflow_panel_count(
+			full_width - title_width - count_width - refresh_savings, slots, _more_slot_width(separation), available
+		)
+	if stage == _top_bar_fit_stage and overflow_count == _top_bar_overflow_count:
+		# The bar is not in a container, so it never shrinks on its own: a size left over from a
+		# wider layout (before titles were hidden or panels moved) keeps the children past the edge.
+		if size.x > get_combined_minimum_size().x + 0.5:
+			call_deferred("reset_size")
 		return
 	_top_bar_fit_stage = stage
+	_top_bar_overflow_count = overflow_count
 	if _top_bar_fit_apply_queued:
 		return
 	_top_bar_fit_apply_queued = true
@@ -510,15 +614,118 @@ func _apply_queued_top_bar_fit() -> void:
 	_top_bar_fit_apply_queued = false
 	_syncing_top_bar_fit = true
 	_apply_top_bar_fit_stage(_top_bar_fit_stage)
+	reset_size()
 	_syncing_top_bar_fit = false
 	_sync_top_bar_fit()
 
 
 func _apply_top_bar_fit_stage(stage: int) -> void:
+	var compact_stage: bool = stage >= FirstSectionTitles.STAGE_SHORT_HZ
 	_set_first_section_titles_visible(stage == FirstSectionTitles.STAGE_FULL)
 	for row in _count_rows():
 		row.visible = stage < FirstSectionTitles.STAGE_NO_COUNTS
-	_apply_refresh_compact(stage == FirstSectionTitles.STAGE_SHORT_HZ)
+	_apply_refresh_compact(compact_stage)
+	_apply_overflow(_top_bar_overflow_count if stage == FirstSectionTitles.STAGE_OVERFLOW else 0)
+
+
+## Right-hand panels, rightmost first. A panel hidden in the scene (UI size) is not a candidate.
+func _overflow_candidates() -> Array[Control]:
+	var candidates: Array[Control] = []
+	for panel: Control in [_details_panel, _controls_panel, _change_size_panel]:
+		if panel != null and (panel.visible or _overflow_moved.has(panel)):
+			candidates.append(panel)
+	return candidates
+
+
+## Width a panel takes in the bar, including the gap before it. Valid inside the popup too.
+func _panel_slot_width(panel: Control, separation: float) -> float:
+	return panel.get_combined_minimum_size().x + separation
+
+
+func _more_slot_width(separation: float) -> float:
+	if _more_button == null:
+		return 0.0
+	return _more_button.get_combined_minimum_size().x + separation
+
+
+func _build_more_overflow() -> void:
+	_more_button = Button.new()
+	_more_button.name = "MoreButton"
+	_more_button.text = MORE_BUTTON_TEXT
+	_more_button.focus_mode = Control.FOCUS_NONE
+	_more_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_more_button.visible = false
+	_more_button.pressed.connect(_on_more_pressed)
+	add_child(_more_button)
+	_more_popup = PopupPanel.new()
+	_more_popup.name = "MorePopup"
+	_more_vbox = VBoxContainer.new()
+	_more_popup.add_child(_more_vbox)
+	_more_popup.popup_hide.connect(func() -> void: _more_last_hide_msec = Time.get_ticks_msec())
+	_more_popup.theme = theme
+	add_child(_more_popup)
+	_apply_more_button_size()
+
+
+## Same size as the other top-bar controls, from the loaded theme.
+func _apply_more_button_size() -> void:
+	if _more_button == null:
+		return
+	_more_button.custom_minimum_size = Vector2(BV.UI.get_minimum_size_from_loaded_theme(COMBO_STYLER.TOP_BAR_CONTROL_THEME))
+
+
+## Moves the first [param count] candidates into the popup, or returns all of them when 0.
+func _apply_overflow(count: int) -> void:
+	var candidates := _overflow_candidates()
+	var wanted: Array[Control] = []
+	for i in mini(count, candidates.size()):
+		wanted.append(candidates[i])
+	if wanted == _overflow_moved:
+		_more_button.visible = not wanted.is_empty()
+		return
+	_more_popup.hide()
+	_restore_overflow_panels()
+	for panel in wanted:
+		_overflow_origin_index[panel] = panel.get_index()
+		remove_child(panel)
+		_more_vbox.add_child(panel)
+		_more_vbox.move_child(panel, 0)
+		_overflow_moved.append(panel)
+	_more_button.visible = not wanted.is_empty()
+	if _more_button.visible:
+		move_child(_more_button, get_child_count() - 1)
+
+
+## Leftmost first, so each panel's saved index is right when it goes back.
+func _restore_overflow_panels() -> void:
+	for i in range(_overflow_moved.size() - 1, -1, -1):
+		var panel: Control = _overflow_moved[i]
+		_more_vbox.remove_child(panel)
+		add_child(panel)
+		move_child(panel, int(_overflow_origin_index.get(panel, 0)))
+	_overflow_moved.clear()
+	_overflow_origin_index.clear()
+
+
+func _on_more_pressed() -> void:
+	if _more_popup.visible:
+		_more_popup.hide()
+		return
+	# The outside click that closed the popup is this same press.
+	if Time.get_ticks_msec() - _more_last_hide_msec < MORE_REOPEN_GUARD_MSEC:
+		return
+	_more_vbox.reset_size()
+	var popup_size: Vector2i = Vector2i(_more_vbox.get_combined_minimum_size().ceil())
+	popup_size += Vector2i(_more_popup.get_theme_stylebox("panel").get_minimum_size().ceil())
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var button_origin: Vector2 = _more_button.get_global_transform_with_canvas().origin
+	var pos := Vector2i(
+		int(button_origin.x + _more_button.size.x) - popup_size.x,
+		int(button_origin.y + _more_button.size.y) + MORE_POPUP_GAP
+	)
+	pos.x = clampi(pos.x, 0, maxi(0, int(viewport_size.x) - popup_size.x))
+	pos.y = clampi(pos.y, 0, maxi(0, int(viewport_size.y) - popup_size.y))
+	_more_popup.popup_on_parent(Rect2i(pos, popup_size))
 
 
 ## Hides the refresh title and shows the value as 30Hz. Focus shows the number alone.
@@ -541,19 +748,14 @@ func _apply_refresh_compact(compact: bool) -> void:
 
 func _count_rows() -> Array[Control]:
 	var rows: Array[Control] = []
-	var paths: Array[NodePath] = [
-		NodePath("DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer2"),
-		NodePath("DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer3"),
-	]
-	for path in paths:
-		var row := get_node_or_null(path) as Control
+	for row in [_neuron_row, _synapse_row]:
 		if row != null:
 			rows.append(row)
 	return rows
 
 
 func _refresh_rate_label() -> Label:
-	return get_node_or_null("DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer/RR_Label") as Label
+	return _refresh_rate_label_node
 
 
 func _set_first_section_titles_visible(show_titles: bool) -> void:
@@ -793,30 +995,32 @@ func _setup_custom_tooltips() -> void:
 	_tooltip_manager.name = "CustomTooltipManager"
 	add_child(_tooltip_manager)
 	# Popup menu rows still had native TooltipPanel styling (wider padding than combo strip).
-	var split_toggle: ToggleImageDropDown = $TopBarControlsPanel/MarginContainer/HBoxContainer/SplitViewDropDown/ToggleImageDropDown as ToggleImageDropDown
-	var activity_toggle: ToggleImageDropDown = $TopBarControlsPanel/MarginContainer/HBoxContainer/ActivityVisualizationDropDown/ToggleImageDropDown as ToggleImageDropDown
-	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(split_toggle, false)
-	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(activity_toggle, true)
+	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(_split_toggle, false)
+	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(_activity_toggle, true)
 	# Kill nested scene-file tooltips (dropdown tiles, etc.) so only styled tooltips show.
 	CustomTopBarTooltipManager.strip_native_tooltips_recursive($Buttons)
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive($TopBarControlsPanel)
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive($DetailsPanel)
+	CustomTopBarTooltipManager.strip_native_tooltips_recursive(_controls_panel)
+	CustomTopBarTooltipManager.strip_native_tooltips_recursive(_details_panel)
 	# Visible strip is [SharedBrainObjectsCombo], not the hidden legacy [HBoxContainer] row.
 	if _shared_combo != null:
 		_shared_combo.apply_custom_topbar_tooltips()
 	_add_tooltip_to_control($Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/TextureButton, "Add connectivity rule")
 	_add_tooltip_to_control($Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/TextureButton, "Add modulator")
 	# Hover target is the toggle control; nested TextureButtons kept native-free above.
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/SplitViewDropDown/ToggleImageDropDown, "Split view: Circuit Builder, Brain Monitor, or split layout")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/ActivityVisualizationDropDown/ToggleImageDropDown, "Inspectors")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/CircuitSchematicButton, "Circuit schematic: the whole genome in one view")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/CameraAnimations, "Camera animations")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/GuideButton, "User guide and tutorials")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/GenomeHistoryButton, "Genome change history")
-	_add_tooltip_to_control($TopBarControlsPanel/MarginContainer/HBoxContainer/SettingsButton, "Brain Visualizer settings")
-	_add_tooltip_to_control($DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer/RR_Float, "FEAGI refresh rate (simulation frequency)")
-	_add_tooltip_to_control($DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer2/neuron, "Total neuron count in the genome")
-	_add_tooltip_to_control($DetailsPanel/MarginContainer/Details/Place_child_nodes_here/HBoxContainer3/synapse, "Total synapse count in the genome")
+	_add_tooltip_to_control(_split_toggle, "Split view: Circuit Builder, Brain Monitor, or split layout")
+	_add_tooltip_to_control(_activity_toggle, "Inspectors")
+	_add_tooltip_to_control(_controls_host.get_node("CircuitSchematicButton") as Control, "Circuit schematic: the whole genome in one view")
+	_add_tooltip_to_control(_controls_host.get_node("CameraAnimations") as Control, "Camera animations")
+	_add_tooltip_to_control(_controls_host.get_node("GuideButton") as Control, "User guide and tutorials")
+	_add_tooltip_to_control(_controls_host.get_node("GenomeHistoryButton") as Control, "Genome change history")
+	_add_tooltip_to_control(_controls_host.get_node("SettingsButton") as Control, "Brain Visualizer settings")
+	_add_tooltip_to_control(_refresh_rate_field, "FEAGI refresh rate (simulation frequency)")
+	_add_tooltip_to_control(_refresh_rate_label_node, "FEAGI refresh rate (simulation frequency)")
+	_add_tooltip_to_control(_neuron_count, "Total neuron count in the genome")
+	_add_tooltip_to_control(_synapse_count, "Total synapse count in the genome")
+	_add_tooltip_to_control(_decrease_scale_button, "Decrease UI size")
+	_add_tooltip_to_control(_increase_scale_button, "Increase UI size")
+	_add_tooltip_to_control(_more_button, MORE_BUTTON_TOOLTIP)
 
 func _add_tooltip_to_control(control: Control, tooltip_text: String) -> void:
 	if control == null or not is_instance_valid(control):

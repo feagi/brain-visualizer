@@ -1,0 +1,10 @@
+[target.wasm32-unknown-emscripten]
+rustflags = [
+    "-C", "link-args=-sSIDE_MODULE=2",
+    "-Zlink-native-libraries=no",
+    "-Cllvm-args=-enable-emscripten-cxx-exceptions=0",
+]
+
+# C dependencies (e.g. lz4-sys) must be position-independent to link into the Emscripten side module.
+[env]
+CFLAGS_wasm32_unknown_emscripten = "-fPIC"

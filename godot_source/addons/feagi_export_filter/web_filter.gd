@@ -66,8 +66,19 @@ func _export_file(path: String, type: String, features: PackedStringArray) -> vo
 	
 	if not features.has("web"):
 		return
-	# Strip native GDExtension configs from Web exports to avoid warnings
-	if path.ends_with(".gdextension"):
+	# Strip native-only GDExtension configs from Web exports to avoid warnings, but keep
+	# the ones that declare a wasm32 web library (the runtime needs the config in the pck
+	# to load the .wasm shipped next to index.html).
+	if path.ends_with(".gdextension") and not _has_web_library(path):
 		skip() # do not include this file
 		return
+
+func _has_web_library(path: String) -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return false
+	for key in cfg.get_section_keys("libraries") if cfg.has_section("libraries") else PackedStringArray():
+		if key.begins_with("web.") and key.ends_with(".wasm32"):
+			return true
+	return false
 
