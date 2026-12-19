@@ -11,11 +11,12 @@
 
 use feagi_basis::parallelism::block_on_thread;
 use feagi_basis::parallelism::feagi_worker::feagi_worker_builder::FeagiWorkerBuilder;
-use feagi_basis::parallelism::feagi_worker::spawner_implementations::std_thread::FeagiStdThreadSpawner;
+use feagi_basis::parallelism::feagi_worker::worker_internals::worker_spawner_implementation::impl_std::FeagiStdThreadSpawner;
 use feagi_interop::node::feagi_node_flags::FeagiNodeFlags;
 use feagi_interop::node::feagi_role::{FeagiRole, FeagiRoles};
 use feagi_interop::transport::zenoh::zenoh_configuration::ZenohConfigurationBuilder;
-use feagi_interop::transport::zenoh::zenoh_liveliness_path::FEAGI_KEY_ROOT;
+use feagi_interop::transport::zenoh::zenoh_liveliness_path::{FeagiNodeLivelinessPath, FEAGI_KEY_ROOT};
+use feagi_interop::transport::zenoh::zenoh_visualization_key::{neuron_visualization_key, ALL_NEURON_VISUALIZATION_WILDCARD_KEY};
 use feagi_interop::transport::zenoh::zenoh_worker_builder::{ZenohStdWorker, ZenohWorkerBuilder};
 use godot::prelude::*;
 use std::collections::HashSet;
@@ -69,12 +70,36 @@ struct SharedState {
     connection: Option<ZenohConnection>,
     /// Liveliness keys of the FEAGI brains currently on the network
     brain_keys: HashSet<String>,
-    /// Newest sample on the visualization key, older ones are dropped like the websocket does
+    /// The key the brain whose activity is shown streams its neuron visualization on. Stays with that
+    /// brain for as long as it is on the network, even if others join
+    visualization_key: Option<String>,
+    /// Newest sample of that brain, older ones are dropped like the websocket does
     newest_visualization_packet: Option<Vec<u8>>,
     received_packet_count: u64,
 }
 
 impl SharedState {
+    fn add_brain(&mut self, liveliness_key: &str) {
+        self.brain_keys.insert(liveliness_key.to_string());
+        if self.visualization_key.is_none() {
+            self.visualization_key = visualization_key_of(liveliness_key);
+        }
+    }
+
+    fn remove_brain(&mut self, liveliness_key: &str) {
+        self.brain_keys.remove(liveliness_key);
+        if self.visualization_key == visualization_key_of(liveliness_key) {
+            self.visualization_key = self.brain_keys.iter().find_map(|key| visualization_key_of(key));
+            self.newest_visualization_packet = None;
+        }
+    }
+
+    fn clear_network(&mut self) {
+        self.brain_keys.clear();
+        self.visualization_key = None;
+        self.newest_visualization_packet = None;
+    }
+
     fn client_state(&self) -> ClientState {
         if self.connecting {
             ClientState::Connecting
@@ -98,7 +123,7 @@ struct ZenohConnection {
     /// its own, as the worker does not expose its session
     observer: zenoh::Session,
     _brain_subscriber: zenoh::pubsub::Subscriber<()>,
-    _visualization_subscriber: Option<zenoh::pubsub::Subscriber<()>>,
+    _visualization_subscriber: zenoh::pubsub::Subscriber<()>,
 }
 
 impl ZenohConnection {
@@ -138,11 +163,11 @@ impl IRefCounted for FeagiZenohClient {
 impl FeagiZenohClient {
     /// Starts connecting to the zenoh websocket server at `server_address` (`host:port`,
     /// `ws/host:port`, or `ws://host:port`) on a background thread. Watch `poll_state()` for
-    /// the outcome. Samples on `visualization_key` (a zenoh key expression, empty for none) are
-    /// kept for `take_visualization_packet()`. Returns false if the address is invalid, or a
-    /// connection is already up or being made
+    /// the outcome. The neuron visualization of the FEAGI brain found there is kept for
+    /// `take_visualization_packet()`. Returns false if the address is invalid, or a connection is
+    /// already up or being made
     #[func]
-    pub fn connect_zenoh(&self, server_address: GString, visualization_key: GString) -> bool {
+    pub fn connect_zenoh(&self, server_address: GString) -> bool {
         let address = match parse_server_address(&server_address.to_string()) {
             Ok(address) => address,
             Err(error) => {
@@ -151,7 +176,6 @@ impl FeagiZenohClient {
                 return false;
             }
         };
-        let visualization_key = visualization_key.to_string().trim().to_string();
 
         {
             let mut shared = self.shared.lock().unwrap();
@@ -160,14 +184,13 @@ impl FeagiZenohClient {
             }
             shared.connecting = true;
             shared.error = None;
-            shared.brain_keys.clear();
-            shared.newest_visualization_packet = None;
+            shared.clear_network();
             shared.received_packet_count = 0;
         }
 
         let shared = Arc::clone(&self.shared);
         let spawned = thread::Builder::new().name("bv-feagi-zenoh-connect".to_string()).spawn(move || {
-            let result = open_connection(address, &visualization_key, &shared);
+            let result = open_connection(address, &shared);
             let mut state = shared.lock().unwrap();
             state.connecting = false;
             match result {
@@ -191,8 +214,7 @@ impl FeagiZenohClient {
         let connection = {
             let mut shared = self.shared.lock().unwrap();
             shared.error = None;
-            shared.brain_keys.clear();
-            shared.newest_visualization_packet = None;
+            shared.clear_network();
             shared.connection.take()
         };
         if let Some(connection) = connection {
@@ -263,16 +285,16 @@ fn brain_visualizer_flags() -> FeagiNodeFlags {
 }
 
 /// Joins the network through the worker, then opens the observer session watching for FEAGI
-/// brains and, if given, the visualization key
-fn open_connection(address: SocketAddr, visualization_key: &str, shared: &Arc<Mutex<SharedState>>) -> Result<ZenohConnection, String> {
+/// brains and their neuron visualization
+fn open_connection(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Result<ZenohConnection, String> {
     let mut configuration = ZenohConfigurationBuilder::new();
     configuration.set_ws_client_target(address);
     let configuration = configuration.build().map_err(|error| format!("zenoh configuration: {error}"))?;
     let (worker, ()) = ZenohWorkerBuilder::new(configuration, brain_visualizer_flags())
-        .build_worker(&FeagiStdThreadSpawner, ())
+        .build_worker(&FeagiStdThreadSpawner, None)
         .map_err(|error| format!("zenoh worker: {error}"))?;
 
-    match open_observer(address, visualization_key, shared) {
+    match open_observer(address, shared) {
         Ok((observer, brain_subscriber, visualization_subscriber)) => Ok(ZenohConnection {
             worker,
             observer,
@@ -288,9 +310,9 @@ fn open_connection(address: SocketAddr, visualization_key: &str, shared: &Arc<Mu
     }
 }
 
-type Observer = (zenoh::Session, zenoh::pubsub::Subscriber<()>, Option<zenoh::pubsub::Subscriber<()>>);
+type Observer = (zenoh::Session, zenoh::pubsub::Subscriber<()>, zenoh::pubsub::Subscriber<()>);
 
-fn open_observer(address: SocketAddr, visualization_key: &str, shared: &Arc<Mutex<SharedState>>) -> Result<Observer, String> {
+fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Result<Observer, String> {
     // Matches what the worker connects with: a client of the server's websocket, no scouting
     let mut config = zenoh::Config::default();
     let settings = [
@@ -316,31 +338,36 @@ fn open_observer(address: SocketAddr, visualization_key: &str, shared: &Arc<Mute
             }
             let mut state = brain_shared.lock().unwrap();
             match sample.kind() {
-                SampleKind::Put => state.brain_keys.insert(key.to_string()),
-                SampleKind::Delete => state.brain_keys.remove(key),
-            };
+                SampleKind::Put => state.add_brain(key),
+                SampleKind::Delete => state.remove_brain(key),
+            }
         })
         .wait()
         .map_err(|error| format!("liveliness subscriber: {error}"))?;
 
-    let visualization_subscriber = if visualization_key.is_empty() {
-        None
-    } else {
-        let packet_shared = Arc::clone(shared);
-        let subscriber = observer
-            .declare_subscriber(visualization_key.to_string())
-            .callback(move |sample| {
-                let bytes = sample.payload().to_bytes().into_owned();
-                let mut state = packet_shared.lock().unwrap();
-                state.newest_visualization_packet = Some(bytes);
-                state.received_packet_count += 1;
-            })
-            .wait()
-            .map_err(|error| format!("visualization subscriber on '{visualization_key}': {error}"))?;
-        Some(subscriber)
-    };
+    // Of every brain, as which are on the network changes while connected. A server restarting gets a
+    // new node ID for one
+    let packet_shared = Arc::clone(shared);
+    let visualization_subscriber = observer
+        .declare_subscriber(ALL_NEURON_VISUALIZATION_WILDCARD_KEY)
+        .callback(move |sample| {
+            let mut state = packet_shared.lock().unwrap();
+            if state.visualization_key.as_deref() != Some(sample.key_expr().as_str()) {
+                return;
+            }
+            state.newest_visualization_packet = Some(sample.payload().to_bytes().into_owned());
+            state.received_packet_count += 1;
+        })
+        .wait()
+        .map_err(|error| format!("visualization subscriber: {error}"))?;
 
     Ok((observer, brain_subscriber, visualization_subscriber))
+}
+
+/// The key the node with this liveliness key streams its neuron visualization on
+fn visualization_key_of(liveliness_key: &str) -> Option<String> {
+    let (node_id, _) = FeagiNodeLivelinessPath::parse_any_key(liveliness_key)?;
+    Some(neuron_visualization_key(node_id).as_str().to_string())
 }
 
 /// Whether `key` is the liveliness key (`feagi/<node id>/<flags>`) of a node with a FEAGI brain
@@ -395,7 +422,7 @@ mod tests {
     fn connects_to_brain_server() {
         let shared = Arc::new(Mutex::new(SharedState::default()));
         let address = parse_server_address("127.0.0.1:7446").unwrap();
-        let connection = open_connection(address, "", &shared).expect("connects to the brain server");
+        let connection = open_connection(address, &shared).expect("connects to the brain server");
         let mut last = None;
         let started = std::time::Instant::now();
         while started.elapsed() < std::time::Duration::from_secs(10) {

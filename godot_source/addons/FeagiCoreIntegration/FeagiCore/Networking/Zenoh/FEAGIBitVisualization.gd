@@ -23,6 +23,8 @@ const TEXTURE_WIDTH: int = 4096
 const PACKET_HEADER_SIZE: int = 3
 ## The packet version this decodes
 const SUPPORTED_PACKET_VERSION: int = 0
+## How long to wait before fetching the context again after the server failed to give it
+const CONTEXT_RETRY_SECONDS: float = 1.0
 
 ## Fired when the context changes. [param read_start_byte_indexes] maps cortical ID
 ## ([StringName]) to the byte index its bits start at. Empty when no context is known
@@ -42,6 +44,8 @@ var texture: ImageTexture:
 var _read_start_byte_indexes: Dictionary = {}
 var _context_change_counter: int = -1
 var _is_context_request_in_flight: bool = false
+## Goes up with every reset, so a context fetched before it is not applied after it
+var _reset_count: int = 0
 var _texture: ImageTexture = ImageTexture.new()
 var _texture_size: Vector2i = Vector2i.ZERO
 
@@ -53,7 +57,6 @@ func _ready() -> void:
 ## Takes one visualization packet from the server. If its connectome structure is the one the
 ## context is for, its bits are pushed to the GPU. Otherwise the context is fetched again (if it
 ## is not being fetched already) and the packet is dropped.
-# TODO called by the zenoh transport once the server publishes visualization
 func ingest_visualization_packet(packet: PackedByteArray) -> void:
 	if packet.size() < PACKET_HEADER_SIZE:
 		push_warning("[ZENOH] Visualization packet too short (%d bytes)" % packet.size())
@@ -71,37 +74,61 @@ func ingest_visualization_packet(packet: PackedByteArray) -> void:
 
 ## Forgets the context and clears the bit data, such as when the zenoh connection closes
 func reset() -> void:
+	_reset_count += 1
+	# Closing the HTTP connection drops requests without them ever finishing
+	_is_context_request_in_flight = false
 	_context_change_counter = -1
 	_set_context({})
 	_upload_bytes(PackedByteArray())
 
 
-## Fetches the context for [param change_counter] unless a fetch is already waiting on the server
+## Fetches the context as a packet had [param change_counter], unless a fetch is already waiting on
+## the server
 func _refresh_context_for(change_counter: int) -> void:
 	if _is_context_request_in_flight:
 		return
 	_is_context_request_in_flight = true
-	var context: Dictionary = await fetch_visualization_context(change_counter)
-	_is_context_request_in_flight = false
+	var reset_count: int = _reset_count
+	var context: Dictionary = await fetch_visualization_context()
 	# The connection closed while waiting, nothing to apply it to
-	if not is_inside_tree():
+	if reset_count != _reset_count or not is_inside_tree():
 		return
-	_context_change_counter = int(context.get("change_counter", change_counter))
-	_set_context(context.get("read_start_byte_indexes", {}))
+	if context.is_empty():
+		push_warning("[ZENOH] Could not fetch the visualization context for change counter %d, retrying" % change_counter)
+		await get_tree().create_timer(CONTEXT_RETRY_SECONDS).timeout
+		# The next packet fetches it again
+		if reset_count == _reset_count:
+			_is_context_request_in_flight = false
+		return
+	_is_context_request_in_flight = false
+	# May already be newer than the packet, whose successors then match it
+	_context_change_counter = context["change_counter"]
+	_set_context(context["read_start_byte_indexes"])
 
 
-## Asks the server where each cortical area's bits start (its GenomeVisualizationContext), having
-## seen packets for [param change_counter]. Returns a Dictionary with change_counter (int), the
-## connectome structure the context is for, and read_start_byte_indexes (Dictionary of cortical
-## ID [StringName] to byte index [int])
-func fetch_visualization_context(change_counter: int) -> Dictionary:
-	# TODO request the visualization context endpoint once the server serves it, taking the change
-	# counter from its response. Until then no area has bits to read, so every area is drawn
-	# without activity
-	await get_tree().process_frame
+## Asks the server where each cortical area's bits start. Returns a Dictionary with change_counter
+## (int), the connectome structure the context is for, and read_start_byte_indexes (Dictionary of
+## cortical ID [StringName] to byte index [int]). Empty if the server did not give it
+func fetch_visualization_context() -> Dictionary:
+	var http_API: FEAGIHTTPAPI = FeagiCore.network.http_API
+	if http_API == null or http_API.address_list == null:
+		return {}
+	var definition := APIRequestWorkerDefinition.define_single_GET_call(http_API.address_list.GET_corticalArea_visualizationContext)
+	definition.number_of_retries_allowed = 0 # retried here instead, without affecting the HTTP health
+	var worker := http_API.make_HTTP_call(definition)
+	await worker.worker_done
+	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	if not output.success:
+		return {}
+	var response: Dictionary = output.decode_response_as_dict()
+	if not response.has("change_counter") or not response.get("read_start_byte_indexes") is Dictionary:
+		return {}
+	var read_start_byte_indexes: Dictionary = {}
+	for cortical_ID in response["read_start_byte_indexes"]:
+		read_start_byte_indexes[StringName(cortical_ID)] = int(response["read_start_byte_indexes"][cortical_ID])
 	return {
-		"change_counter": change_counter,
-		"read_start_byte_indexes": {},
+		"change_counter": int(response["change_counter"]),
+		"read_start_byte_indexes": read_start_byte_indexes,
 	}
 
 
