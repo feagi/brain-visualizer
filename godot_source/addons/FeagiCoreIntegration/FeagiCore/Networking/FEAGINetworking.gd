@@ -124,7 +124,6 @@ func _init():
 
 	zenoh_transport = FEAGIZenohTransport.new()
 	zenoh_transport.name = "FEAGIZenohTransport"
-	zenoh_transport.visualization_sink = visualization_sink
 	zenoh_transport.zenoh_health_changed.connect(func(_prev, _cur): _refresh_visualization_link_health())
 	add_child(zenoh_transport)
 

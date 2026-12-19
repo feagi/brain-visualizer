@@ -29,8 +29,6 @@ var health: ZENOH_HEALTH:
 var last_error: String:
 	get: return _last_error
 
-## Receives every visualization packet this transport delivers. Set by [FEAGINetworking].
-var visualization_sink: FEAGIVisualizationSink = null
 ## Neural activity streamed by the server as bits, drawn by the cortical areas' bit shader
 var bit_visualization: FEAGIBitVisualization = null
 
@@ -75,7 +73,7 @@ static func resolve_server_address(full_http_address: String) -> String:
 
 
 ## Starts connecting to [param server_address]. [signal connect_attempt_finished] fires with the
-## outcome. Packets on the FEAGI_ZENOH_VISUALIZATION_KEY key expression, if set, go to the sink.
+## outcome. The neural activity the server streams goes to [member bit_visualization].
 func connect_zenoh(server_address: String) -> void:
 	disconnect_zenoh()
 	_last_error = ""
@@ -86,8 +84,7 @@ func connect_zenoh(server_address: String) -> void:
 	if _client == null:
 		_finish_connect_attempt(false, "Failed to instantiate FeagiZenohClient")
 		return
-	var visualization_key := OS.get_environment("FEAGI_ZENOH_VISUALIZATION_KEY").strip_edges()
-	if not _client.connect_zenoh(server_address, visualization_key):
+	if not _client.connect_zenoh(server_address):
 		_finish_connect_attempt(false, str(_client.poll_state().get("error", "connect refused")))
 		return
 	_is_connecting = true
@@ -141,12 +138,14 @@ func _process(_delta: float) -> void:
 			_server_missing_since_ms = 0
 			_set_health(ZENOH_HEALTH.CONNECTED)
 			var packet: PackedByteArray = _client.take_visualization_packet()
-			if packet.size() > 0 and visualization_sink != null:
-				visualization_sink.ingest_packet(packet)
+			if packet.size() > 0:
+				bit_visualization.ingest_visualization_packet(packet)
 		"waiting_for_server":
 			# The server's token is gone (it stopped, or the link dropped). zenoh reconnects on its own
 			if _server_missing_since_ms == 0:
 				_server_missing_since_ms = now_ms
+				# If it returns it may have restarted with another connectome, yet the same change counter
+				bit_visualization.reset()
 				print("[ZENOH] FEAGI server token gone - waiting up to %.0fs for it to return" % SERVER_LOSS_TIMEOUT_SECONDS)
 			_set_health(ZENOH_HEALTH.RETRYING)
 			if now_ms - _server_missing_since_ms > int(SERVER_LOSS_TIMEOUT_SECONDS * 1000.0):

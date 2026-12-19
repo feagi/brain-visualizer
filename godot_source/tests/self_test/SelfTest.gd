@@ -9,7 +9,7 @@ extends Node
 ##   (none)                         legacy FEAGI over WebSocket: protocol, recorder, inspector, drop recovery
 ##   FEAGI_VIZ_NEURONS_SHM=<path>   shared memory configured at startup
 ##   SELFTEST_SHM_PATH=<path>       switch to shared memory mid-session
-##   SELFTEST_EXPECT_PROTOCOL=ZENOH against a zenoh-style server (FEAGI_API_URL/FEAGI_WS_HOST/FEAGI_WS_PORT)
+##   SELFTEST_EXPECT_PROTOCOL=ZENOH against feagi-core's designer_brain_server example, whose genome has activity
 ## Real mouse input is blocked while the test runs so it cannot cancel the simulated hover.
 
 const MAIN_SCENE := "res://BrainVisualizer/BrainVisualizer.tscn"
@@ -212,12 +212,36 @@ func _test_zenoh_detection() -> void:
 			and net.visualization_link_health == FEAGINetworking.VISUALIZATION_LINK_HEALTH.CONNECTED,
 			"transport=%s connection_state=%s link=%s zenoh_error='%s'" % [FEAGINetworking.TRANSPORT_MODE.keys()[net.transport_mode],
 			FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state], _link_name(net.visualization_link_health), net.zenoh_transport.last_error])
+		await _test_bit_visualization(net.zenoh_transport.bit_visualization)
 	else:
 		_check("no stream registration on zenoh", net.transport_registration_failed and net.connection_state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED,
 			"registration_failed=%s connection_state=%s" % [net.transport_registration_failed, FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state]])
 	var out: FeagiRequestOutput = await FeagiCore.requests.refresh_agent_capabilities_cache(true)
 	_check("agent request gated", out.failed_requirement_key == &"FEAGI_FEATURE_UNSUPPORTED",
 		"refresh_agent_capabilities_cache -> failed_requirement=%s" % out.failed_requirement_key)
+
+
+## Every cortical area must have a start in the streamed bits, and some of them must fire
+func _test_bit_visualization(bits: FEAGIBitVisualization) -> void:
+	var waited := 0.0
+	while waited < 60.0 and (bits.context_change_counter < 0 or FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY):
+		await _wait(0.5)
+		waited += 0.5
+	var starts := bits.read_start_byte_indexes
+	var area_ids: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys()
+	var all_have_starts := not area_ids.is_empty()
+	for cortical_ID in area_ids:
+		all_have_starts = all_have_starts and starts.has(cortical_ID)
+	_check("visualization context", all_have_starts, "change_counter=%d starts=%s cached_areas=%s" % [bits.context_change_counter, starts, area_ids])
+
+	var fired: Dictionary = {} # how many of the samples below the first voxel of each area fired in
+	for i in 40:
+		await _wait(0.05)
+		var bytes := bits.texture.get_image().get_data()
+		for cortical_ID in starts:
+			if bytes[starts[cortical_ID]] & 1 != 0:
+				fired[cortical_ID] = int(fired.get(cortical_ID, 0)) + 1
+	_check("activity reaches the GPU", not fired.is_empty(), "samples the first voxel fired in, of 40: %s" % fired)
 
 
 func _finish() -> void:

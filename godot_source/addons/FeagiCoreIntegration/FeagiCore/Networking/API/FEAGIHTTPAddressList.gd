@@ -41,6 +41,7 @@ var GET_morphology_list_types: StringName = '/v1/morphology/list/types'
 var GET_morphology_morphologies: StringName = '/v1/morphology/morphologies'
 var GET_region_regionsMembers: StringName = '/v1/region/regions_members'
 var GET_corticalArea_corticalVisibility: StringName = '/v1/cortical_area/cortical_visibility'
+var GET_corticalArea_visualizationContext: StringName = '/v1/cortical_area/visualization_context'
 var GET_system_corticalAreaVisualizationSkipRate: StringName = "/v1/system/cortical_area_visualization_skip_rate"
 var GET_system_corticalAreaVisualizationSupressionThreshold: StringName = "/v1/system/cortical_area_visualization_suppression_threshold"
 var GET_neuroplasticity_plasticityQueueDepth: StringName = "/v1/neuroplasticity/plasticity_queue_depth"
