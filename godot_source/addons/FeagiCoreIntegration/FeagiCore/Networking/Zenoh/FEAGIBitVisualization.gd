@@ -56,20 +56,21 @@ func _ready() -> void:
 
 ## Takes one visualization packet from the server. If its connectome structure is the one the
 ## context is for, its bits are pushed to the GPU. Otherwise the context is fetched again (if it
-## is not being fetched already) and the packet is dropped.
-func ingest_visualization_packet(packet: PackedByteArray) -> void:
+## is not being fetched already) and the packet is dropped. Returns whether the packet was used.
+func ingest_visualization_packet(packet: PackedByteArray) -> bool:
 	if packet.size() < PACKET_HEADER_SIZE:
 		push_warning("[ZENOH] Visualization packet too short (%d bytes)" % packet.size())
-		return
+		return false
 	var version: int = packet.decode_u8(0)
 	if version != SUPPORTED_PACKET_VERSION:
 		push_warning("[ZENOH] Unsupported visualization packet version %d" % version)
-		return
+		return false
 	var change_counter: int = packet.decode_u16(1)
 	if change_counter != _context_change_counter:
 		_refresh_context_for(change_counter)
-		return
+		return false
 	_upload_bytes(packet.slice(PACKET_HEADER_SIZE))
+	return true
 
 
 ## Forgets the context and clears the bit data, such as when the zenoh connection closes

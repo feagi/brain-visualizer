@@ -1062,8 +1062,11 @@ func _start_visibility_timer() -> void:
 	_neuron_display_start_time = Time.get_ticks_msec() / 1000.0
 	
 	# CRITICAL: Neurons should stay visible for exactly one simulation timestep
-	# This matches the FEAGI simulation cycle duration
+	# This matches the FEAGI simulation cycle duration. Longer when FEAGI sends fewer frames than it
+	# bursts: then they stay until the next frame is due, or Power would flicker.
 	var timeout = delay_between_bursts
+	if FeagiCore.network != null and FeagiCore.network.visualization_sink != null:
+		timeout = maxf(timeout, FeagiCore.network.visualization_sink.activity_hold_seconds)
 	
 	_visibility_timer.wait_time = timeout
 	_visibility_timer.start()

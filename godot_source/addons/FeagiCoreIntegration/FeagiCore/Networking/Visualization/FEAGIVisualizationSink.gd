@@ -1,7 +1,7 @@
 extends Node
 class_name FEAGIVisualizationSink
 ## Single consumer of the FEAGI data stream, whatever transport delivered it (WebSocket, shared
-## memory, later zenoh). Transports hand raw packet bytes to [method ingest_packet]; this node routes
+## memory, zenoh). Transports hand raw packet bytes to [method ingest_packet]; this node routes
 ## them, decodes Type 11 neuron data and drives Brain Monitor MultiMeshes, bulk-array consumers, the
 ## firing recorder and the live inspector.
 
@@ -11,6 +11,8 @@ signal feagi_return_visual_data(SingleRawImage: PackedByteArray)
 
 const MISSING_AREA_WARNING_INTERVAL: float = 10.0  # Only warn every 10 seconds per area
 const _BV_FAST_CACHE_REFRESH_INTERVAL_MS: int = 1000
+## A longer time between two frames is a break in the stream, not its rate
+const _LONGEST_FRAME_INTERVAL_MS: int = 1000
 
 # Rate-limited apply diagnostics (logging only)
 const _DIAGNOSTICS_ENABLED: bool = false
@@ -25,9 +27,19 @@ var bulk_decode_registry: Type11BulkDecodeRegistry = Type11BulkDecodeRegistry.ne
 ## Name of the decoder in use, or "none" when BV cannot decode this FEAGI's stream.
 var frame_decoder_name: String:
 	get: return _frame_decoder.get_format_name() if _frame_decoder != null else "none"
+## Where the new feagi-core's areas have their bits, set by [FEAGINetworking]
+var bit_visualization: FEAGIBitVisualization = null
+## How long an area stays lit after it fired, at least. The new feagi-core sends fewer frames than it
+## bursts, so one burst is shorter than the time to the next frame, and areas would flicker. 0 for
+## streams with a frame per burst.
+var activity_hold_seconds: float:
+	get: return _activity_hold_seconds
 ## Cortical areas currently drawn through the MultiMesh fast path.
 var fast_path_area_count: int:
 	get: return _bv_fast_multimeshes_by_id.size()
+
+var _activity_hold_seconds: float = 0.0
+var _last_frame_ms: int = 0
 
 # Decodes frames for the stream format in use; null when BV has no decoder for it.
 var _frame_decoder: VisualizationFrameDecoder = null
@@ -252,7 +264,9 @@ func ingest_frame(frame: PackedByteArray) -> void:
 			var why := "no decoder for this FEAGI's stream format" if _frame_decoder == null else "%s decoder is not available (build/enable rust_extensions/feagi_data_deserializer)" % _frame_decoder.get_format_name()
 			push_warning("[VIZ] Neural activity is not being processed: %s." % why)
 		return
-	if _frame_decoder.supports_multimesh_apply():
+	if _frame_decoder.areas_draw_themselves():
+		_ingest_for_self_drawn_areas(frame)
+	elif _frame_decoder.supports_multimesh_apply():
 		_ingest_with_multimesh_fast_path(frame)
 	else:
 		_ingest_decoding_all_areas(frame)
@@ -263,6 +277,8 @@ func set_frame_decoder(decoder: VisualizationFrameDecoder) -> void:
 	_frame_decoder = decoder
 	_decoder_missing_warned = false
 	_pending_frames.clear()
+	_activity_hold_seconds = 0.0
+	_last_frame_ms = 0
 	set_process(false)
 	request_bv_fastpath_cache_rebuild()
 	print("[VIZ] Frame decoder: %s" % ("none" if decoder == null else decoder.get_format_name()))
@@ -273,8 +289,7 @@ func set_frame_decoder(decoder: VisualizationFrameDecoder) -> void:
 func select_frame_decoder_for_protocol(protocol: FEAGINetworking.FEAGI_PROTOCOL) -> void:
 	match protocol:
 		FEAGINetworking.FEAGI_PROTOCOL.ZENOH:
-			# The feagi-interop stream format is not defined yet.
-			set_frame_decoder(null)
+			set_frame_decoder(BitFrameDecoder.new(bit_visualization) if bit_visualization != null else null)
 		_:
 			# Choose by capability, checked now (not cached): the GDExtension accepts FeagiByteContainer v4.
 			if ClassDB.class_exists("FeagiDataDeserializer"):
@@ -355,6 +370,34 @@ func _ingest_decoding_all_areas(frame: PackedByteArray) -> void:
 			print("   ❌ ERROR: %s decode failed: %s" % [_frame_decoder.get_format_name(), err])
 		return
 	apply_decoded_areas(decoded.areas)
+
+
+## Frames whose areas the graphics card draws: tell the areas that fire (Power lights up, name labels favor
+## firing areas), and give the firing recorder its voxels. The live inspector gets nothing, as these frames
+## have no membrane potential.
+func _ingest_for_self_drawn_areas(frame: PackedByteArray) -> void:
+	_note_frame_interval()
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	for cortical_ID in _frame_decoder.get_firing_areas(frame):
+		var area: AbstractCorticalArea = areas.get(cortical_ID)
+		if area != null:
+			area.BV_notify_directpoints_activity(1)
+	var recorded_ids := bulk_decode_registry.get_source_ids(Type11BulkDecodeRegistry.SOURCE_RECORDER)
+	if recorded_ids.is_empty():
+		return
+	var decoded: Dictionary = _frame_decoder.decode_areas(frame, recorded_ids)["areas"]
+	for cortical_ID: StringName in decoded:
+		var voxels: Dictionary = decoded[cortical_ID]
+		FEAGI_sent_direct_neural_points_bulk.emit(cortical_ID, voxels["x_array"], voxels["y_array"], voxels["z_array"], PackedFloat32Array())
+
+
+## Keeps [member activity_hold_seconds] above the longest recent time between frames, as they come unevenly
+func _note_frame_interval() -> void:
+	var now_ms := Time.get_ticks_msec()
+	var interval_ms := now_ms - _last_frame_ms
+	_last_frame_ms = now_ms
+	if interval_ms <= _LONGEST_FRAME_INTERVAL_MS:
+		_activity_hold_seconds = maxf(interval_ms * 1.5 / 1000.0, _activity_hold_seconds * 0.95)
 
 
 func _ingest_with_multimesh_fast_path(bytes: PackedByteArray) -> void:

@@ -1,7 +1,7 @@
 extends RefCounted
 class_name VisualizationFrameDecoder
 ## Decodes one visualization frame for [FEAGIVisualizationSink]. One implementation per stream format
-## (Type 11 byte containers today; the feagi-interop/zenoh format later). The sink only talks to this
+## (Type 11 byte containers, and the bits of the new feagi-core). The sink only talks to this
 ## interface, so the MultiMesh fast path, bulk-decode registry, recorder and live inspector work with
 ## any format.
 
@@ -26,6 +26,18 @@ func queue_until_available() -> bool:
 ## [method decode_areas].
 func supports_multimesh_apply() -> bool:
 	return false
+
+
+## Whether areas are drawn from the stream without this decoder. Then the sink only tells them that they
+## fire ([method get_firing_areas]), and decodes just the areas the firing recorder asks for.
+func areas_draw_themselves() -> bool:
+	return false
+
+
+## Cortical IDs of the areas with a neuron firing in [param frame]. Only for decoders with
+## [method areas_draw_themselves].
+func get_firing_areas(_frame: PackedByteArray) -> Array[StringName]:
+	return []
 
 
 ## Write [param frame] straight into Brain Monitor MultiMeshes keyed by cortical ID. Returns

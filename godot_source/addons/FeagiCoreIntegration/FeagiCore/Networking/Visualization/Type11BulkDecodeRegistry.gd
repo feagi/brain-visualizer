@@ -41,6 +41,11 @@ func source_has(source: StringName, cortical_id: String) -> bool:
 	return ids.has(cortical_id.to_lower())
 
 
+## The IDs registered under [param source], lowercase.
+func get_source_ids(source: StringName) -> PackedStringArray:
+	return PackedStringArray(_source_ids.get(source, {}).keys())
+
+
 ## Call when cortical areas are added, removed or reloaded.
 func invalidate_areas() -> void:
 	_areas_dirty = true
