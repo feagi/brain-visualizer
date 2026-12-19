@@ -76,6 +76,9 @@ Only on request, with `python build.py --extension feagi_zenoh_client`:
 - **feagi_zenoh_client**: connects BV to the new feagi-core over zenoh. It builds against a `feagi-core`
   checkout next to this repository, because the new core is not published yet. The build installs its
   `.gdextension` file together with the library, so BV and its exports work without it.
+  For the web, `scripts/export_web.sh --with-zenoh` builds it for `wasm32-unknown-emscripten`, installs its
+  `.wasm` and manifest next to the other web libraries, and adds it to the export checks. It is a flag because
+  the release build has no `feagi-core` checkout. Without the flag the export is unchanged.
 
 For each extension, it:
 - Builds debug and/or release versions based on flags

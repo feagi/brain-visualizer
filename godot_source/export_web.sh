@@ -16,8 +16,8 @@ if [[ -z "$GODOT_BIN" ]]; then
   exit 1
 fi
 
-# Opt-in: keep the .gdextension files that have a web entry (wasm32) so the Rust
-# GDExtensions ship in the web export. Default (flag absent) strips them all.
+# Opt-in: keep the .gdextension files that have a web entry (wasm32) and whose web library file
+# is there, so the Rust GDExtensions ship in the web export. Default (flag absent) strips them all.
 KEEP_WEB_EXT=0
 ARGS=()
 for a in "$@"; do
@@ -49,8 +49,13 @@ rsync -a --delete "${RSYNC_EXCL[@]}" "$PROJECT_DIR/" "$TMP_PROJ/"
 echo "Sanitizing temp project (removing any *.gdextension and native libs)..."
 if [[ $KEEP_WEB_EXT -eq 1 ]]; then
   echo "Keeping .gdextension files with a web entry (--keep-web-extensions)..."
+  # A manifest also goes when a web library it names is not there: a desktop build of an extension
+  # installs its manifest without the .wasm, and the export would fail on it
   while IFS= read -r f; do
-    if ! grep -qE '^web\.[a-z]+\.wasm32' "$f"; then echo "$f"; rm -f "$f"; fi
+    if ! grep -qE '^web\.[a-z]+\.wasm32' "$f"; then echo "$f"; rm -f "$f"; continue; fi
+    while IFS= read -r lib; do
+      if [[ ! -e "$(dirname "$f")/$lib" ]]; then echo "$f (web library $lib is missing)"; rm -f "$f"; break; fi
+    done < <(sed -nE 's/^web\.[a-z]+\.wasm32[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$f")
   done < <(find "$TMP_PROJ" -type f -name "*.gdextension")
 else
   find "$TMP_PROJ" -type f -name "*.gdextension" -print -delete || true

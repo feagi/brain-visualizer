@@ -684,6 +684,7 @@ dependencies = [
  "serde_json",
  "thingbuf",
  "thiserror 2.0.21",
+ "tracing",
  "uuid",
 ]
 
@@ -734,7 +735,11 @@ dependencies = [
  "feagi-basis",
  "feagi-interop",
  "godot",
+ "tungstenite",
  "zenoh",
+ "zenoh-buffers",
+ "zenoh-codec",
+ "zenoh-protocol",
 ]
 
 [[package]]
