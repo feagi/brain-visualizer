@@ -303,8 +303,11 @@ func get_burst_delay() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI Burst rate delay!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_retrieved_burst_rate(response.to_float())
+	var delay: float = FEAGI_response_data.decode_response_as_number("simulation_timestep")
+	if is_nan(delay) or delay <= 0.0:
+		push_error("FEAGI Requests: Unreadable FEAGI Burst rate delay: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_retrieved_burst_rate(delay)
 	return FEAGI_response_data
 
 ## Helper to extract device entries from device_grouping, including device_properties (resolution, etc).
@@ -703,8 +706,11 @@ func get_skip_rate() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI skip rate!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_recieved_skip_rate(response.to_int())
+	var skip_rate: float = FEAGI_response_data.decode_response_as_number("skip_rate")
+	if is_nan(skip_rate):
+		push_error("FEAGI Requests: Unreadable FEAGI skip rate: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_recieved_skip_rate(int(skip_rate))
 	return FEAGI_response_data
 
 
@@ -743,8 +749,11 @@ func get_supression_threshold() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI supression threshold!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_recieved_supression_threshold(response.to_int())
+	var threshold: float = FEAGI_response_data.decode_response_as_number("threshold")
+	if is_nan(threshold):
+		push_error("FEAGI Requests: Unreadable FEAGI supression threshold: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_recieved_supression_threshold(int(threshold))
 	return FEAGI_response_data
 
 
@@ -960,6 +969,9 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 		var region_dict_to_send: Dictionary = {}
 		for brain_region in brain_regions_to_move.keys():
 			region_dict_to_send[(brain_region as BrainRegion).region_ID] = {"coordinate_2d": FEAGIUtils.vector2i_to_array(brain_regions_to_move[brain_region])}
+		if FeagiCore.network.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.ZENOH:
+			# The new core takes the regions in a named field, the older one takes them bare
+			region_dict_to_send = {"regions": region_dict_to_send}
 		
 		var region_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_relocate_members, region_dict_to_send)
 		
@@ -3526,13 +3538,14 @@ func get_mappings_between_2_cortical_areas(source_cortical_ID: StringName, desti
 	if source_cortical_ID not in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys() or destination_cortical_ID not in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys():
 		push_error("FEAGI Requests: Retrieved cortical mapping refers to a cortical area no longer in the cache!")
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
-	var response: Array = FEAGI_response_data.decode_response_as_array()
+	var rules: Variant = FEAGI_response_data.decode_response_as_value("rules")
+	if not rules is Array:
+		# Keep the rules we know. An unreadable answer is not an empty mapping
+		push_error("FEAGI Requests: Unreadable mapping of %s toward %s!" % [source_cortical_ID, destination_cortical_ID])
+		return FEAGI_response_data
 	var source_area: AbstractCorticalArea =  FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[source_cortical_ID]
 	var destination_area: AbstractCorticalArea =  FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[destination_cortical_ID]
-	var raw_dicts: Array = []
-	raw_dicts.assign(response)
-	
-	FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, raw_dicts)
+	FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, rules)
 
 	# CRITICAL NEW FEATURE: Process brain region I/O data from response if available (robust extraction)
 	var full_response: Dictionary = FEAGI_response_data.decode_response_as_dict()

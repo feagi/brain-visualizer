@@ -316,11 +316,9 @@ func _get_feagi_burst_frequency() -> float:
 		push_warning("[FEAGI] [REG] Failed to get burst frequency")
 		return 0.0
 	
-	var timestep_str = out.decode_response_as_string()
-	var timestep = timestep_str.to_float()
-	
-	if timestep <= 0.0:
-		push_warning("[FEAGI] [REG] Invalid timestep: " + timestep_str)
+	var timestep: float = out.decode_response_as_number("simulation_timestep")
+	if is_nan(timestep) or timestep <= 0.0:
+		push_warning("[FEAGI] [REG] Invalid timestep: " + out.decode_response_as_string())
 		return 0.0
 	
 	# Convert timestep to frequency

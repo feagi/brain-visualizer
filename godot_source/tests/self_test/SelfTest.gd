@@ -213,12 +213,39 @@ func _test_zenoh_detection() -> void:
 			"transport=%s connection_state=%s link=%s zenoh_error='%s'" % [FEAGINetworking.TRANSPORT_MODE.keys()[net.transport_mode],
 			FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state], _link_name(net.visualization_link_health), net.zenoh_transport.last_error])
 		await _test_bit_visualization(net.zenoh_transport.bit_visualization)
+		await _test_answer_shapes()
 	else:
 		_check("no stream registration on zenoh", net.transport_registration_failed and net.connection_state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED,
 			"registration_failed=%s connection_state=%s" % [net.transport_registration_failed, FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state]])
 	var out: FeagiRequestOutput = await FeagiCore.requests.refresh_agent_capabilities_cache(true)
 	_check("agent request gated", out.failed_requirement_key == &"FEAGI_FEATURE_UNSUPPORTED",
 		"refresh_agent_capabilities_cache -> failed_requirement=%s" % out.failed_requirement_key)
+
+
+## The new core names single values in an object and lists in a field. The refresh rate must be read, and
+## reading a connection again must not lose its rules
+func _test_answer_shapes() -> void:
+	FeagiCore.feagi_retrieved_burst_rate(0.0)
+	await FeagiCore.requests.get_burst_delay()
+	_check("refresh rate", FeagiCore.delay_between_bursts > 0.0, "delay_between_bursts=%s" % FeagiCore.delay_between_bursts)
+
+	var pairs := 0
+	var lost: Array[String] = []
+	for source: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+		for destination: AbstractCorticalArea in source.efferent_mappings.keys():
+			var before: int = source.get_mapping_array_toward_cortical_area(destination).size()
+			await FeagiCore.requests.get_mappings_between_2_cortical_areas(source.cortical_ID, destination.cortical_ID)
+			pairs += 1
+			if source.get_mapping_array_toward_cortical_area(destination).size() != before:
+				lost.append("%s -> %s" % [source.friendly_name, destination.friendly_name])
+	_check("connections survive a read", pairs > 0 and lost.is_empty(), "read=%d lost=%s" % [pairs, lost])
+
+	for region: BrainRegion in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values():
+		if region.is_root_region():
+			continue
+		var moved: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D({region: region.coordinates_2D + Vector2i(7, 9)})
+		_check("moving a circuit", moved.success, "code=%d" % moved.response_code)
+		break
 
 
 ## Every cortical area must have a start in the streamed bits, and some of them must fire
