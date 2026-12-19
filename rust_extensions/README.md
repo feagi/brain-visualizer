@@ -72,6 +72,10 @@ The automated build script compiles and installs:
 2. **feagi_shared_video**: Shared memory video reader
 3. **feagi_agent_client**: FEAGI agent client bridge required by `FeagiCoreIntegration`
 
+Only on request, with `python build.py --extension feagi_zenoh_client`:
+- **feagi_zenoh_client**: connects BV to the new feagi-core over zenoh. It builds against a `feagi-core`
+  checkout next to this repository, because the new core is not published yet.
+
 For each extension, it:
 - Builds debug and/or release versions based on flags
 - Copies libraries to Godot addon directories (`godot_source/addons/`)

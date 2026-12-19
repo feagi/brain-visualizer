@@ -27,6 +27,11 @@ SUPPORTED_EXTENSIONS = {
     "feagi_zenoh_client",
 }
 
+# Built only when named with --extension. feagi_zenoh_client depends by path on a feagi-core
+# checkout next to this repository, so a plain build would depend on what that checkout holds.
+# TODO build it by default once feagi-core is published
+ON_REQUEST_EXTENSIONS = {"feagi_zenoh_client"}
+
 
 def parse_selected_extensions(argv):
     """Parse repeatable '--extension <name>' arguments."""
@@ -50,6 +55,13 @@ def parse_selected_extensions(argv):
         print(f"[INFO] Supported values: {', '.join(sorted(SUPPORTED_EXTENSIONS))}")
         sys.exit(1)
     return set(selected)
+
+
+def is_extension_selected(extension_name, selected_extensions):
+    """Whether to build an extension: the named ones, or every default one when none is named."""
+    if selected_extensions:
+        return extension_name in selected_extensions
+    return extension_name not in ON_REQUEST_EXTENSIONS
 
 
 def get_library_extension():
@@ -367,7 +379,7 @@ def main():
     built_zenoh_client = False
 
     def should_build(extension_name):
-        return not selected_extensions or extension_name in selected_extensions
+        return is_extension_selected(extension_name, selected_extensions)
     
     # Build feagi_data_deserializer (deploy to BOTH addon locations for compatibility)
     if should_build("feagi_data_deserializer"):
@@ -480,12 +492,12 @@ def main():
             print(f"[INFO] Skipping universal binary build (using local {platform.machine()} only)")
         built_agent_client = True
     
-    # Build feagi_zenoh_client (zenoh fallback transport). It depends on a feagi-core checkout next
-    # to this repository by path, so it is skipped when there is none
+    # Build feagi_zenoh_client (zenoh fallback transport), only when named with --extension
     if should_build("feagi_zenoh_client"):
         feagi_core_checkout = root_dir.parent.parent / "feagi-core"
         if not (feagi_core_checkout / "crates" / "feagi-interop").exists():
-            print(f"[SKIP] feagi_zenoh_client: no feagi-core checkout at {feagi_core_checkout}")
+            print(f"[ERROR] feagi_zenoh_client needs a feagi-core checkout at {feagi_core_checkout}")
+            sys.exit(1)
         else:
             project5_path, addon5_path, lib5_name = build_rust_library(
                 "feagi_zenoh_client",
