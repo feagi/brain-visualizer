@@ -103,6 +103,10 @@ godot_source/addons/FeagiCoreIntegration/*.dll
 godot_source/addons/FeagiCoreIntegration/*.so
 godot_source/addons/FeagiCoreIntegration/target/
 godot_source/addons/FeagiCoreIntegration/target/**/*
+# Installed by rust_extensions/build.py together with its library; the tracked copy is in
+# rust_extensions/feagi_zenoh_client/. A manifest without its library makes Godot exports lose others
+godot_source/addons/FeagiCoreIntegration/feagi_zenoh_client.gdextension
+godot_source/addons/FeagiCoreIntegration/feagi_zenoh_client.gdextension.uid
 
 # feagi_shared_video: binaries at addon root (if any) are local build artifacts
 godot_source/addons/feagi_shared_video/*.dylib
