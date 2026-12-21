@@ -117,8 +117,8 @@ layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "Plasticity constant"
 alignment = 1
-script = ExtResource("2_float")
-initial_float = 1.0
+script = ExtResource("3_int")
+initial_int = 1
 
 [node name="WindowLabel" type="Label" parent="AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows"]
 layout_mode = 2
@@ -146,8 +146,8 @@ layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "Long-term potentiation multiplier"
 alignment = 1
-script = ExtResource("2_float")
-initial_float = 1.0
+script = ExtResource("3_int")
+initial_int = 1
 
 [node name="LTDLabel" type="Label" parent="AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows"]
 layout_mode = 2
@@ -160,5 +160,5 @@ layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "Long-term depression multiplier"
 alignment = 1
-script = ExtResource("2_float")
-initial_float = 1.0
+script = ExtResource("3_int")
+initial_int = 1

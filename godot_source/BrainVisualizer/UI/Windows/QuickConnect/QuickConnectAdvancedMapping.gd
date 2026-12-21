@@ -17,10 +17,10 @@ var _psp: FloatInput
 var _inhibitory: ToggleButton
 var _synaptic_delay: IntInput
 var _plasticity: ToggleButton
-var _plasticity_constant: FloatInput
+var _plasticity_constant: IntInput
 var _plasticity_window: IntInput
-var _ltp_multiplier: FloatInput
-var _ltd_multiplier: FloatInput
+var _ltp_multiplier: IntInput
+var _ltd_multiplier: IntInput
 var _loaded_morphology_name: StringName = &""
 var _associative_memory: bool = false
 
@@ -40,8 +40,12 @@ func _ready() -> void:
 	_plasticity_constant = get_node(NodePath(str(_ROWS) + "/PlasticityRows/PlasticityConstant"))
 	_plasticity_window = get_node(NodePath(str(_ROWS) + "/PlasticityRows/PlasticityWindow"))
 	_plasticity_window.min_value = SingleMappingDefinition.MIN_PLASTICITY_WINDOW
+	_plasticity_window.max_value = SingleMappingDefinition.MAX_PLASTICITY_WINDOW
 	_ltp_multiplier = get_node(NodePath(str(_ROWS) + "/PlasticityRows/LTP"))
 	_ltd_multiplier = get_node(NodePath(str(_ROWS) + "/PlasticityRows/LTD"))
+	for multiplier: IntInput in [_ltp_multiplier, _ltd_multiplier]:
+		multiplier.min_value = SingleMappingDefinition.MIN_LTP_LTD_MULTIPLIER
+		multiplier.max_value = SingleMappingDefinition.MAX_LTP_LTD_MULTIPLIER
 	_plasticity.toggled.connect(_on_plasticity_toggled)
 	_apply_toggle_theme_size(_inhibitory)
 	_apply_toggle_theme_size(_plasticity)
@@ -92,10 +96,10 @@ func load_for_morphology(morphology: BaseMorphology) -> void:
 	_synaptic_delay.current_int = defaults.synaptic_delay_bursts
 	_plasticity.set_toggle_no_signal(defaults.is_plastic or _associative_memory)
 	_plasticity.disabled = _associative_memory
-	_plasticity_constant.current_float = defaults.plasticity_constant
+	_plasticity_constant.current_int = roundi(defaults.plasticity_constant)
 	_plasticity_window.current_int = defaults.plasticity_window
-	_ltp_multiplier.current_float = defaults.LTP_multiplier
-	_ltd_multiplier.current_float = defaults.LTD_multiplier
+	_ltp_multiplier.current_int = roundi(defaults.LTP_multiplier)
+	_ltd_multiplier.current_int = roundi(defaults.LTD_multiplier)
 	_refresh_plasticity_rows()
 
 
@@ -139,9 +143,9 @@ func export_mapping(morphology: BaseMorphology) -> SingleMappingDefinition:
 		_DEFAULT_SCALAR,
 		psp,
 		plastic,
-		_plasticity_constant.current_float,
-		_ltp_multiplier.current_float,
-		_ltd_multiplier.current_float,
+		_plasticity_constant.current_int,
+		_ltp_multiplier.current_int,
+		_ltd_multiplier.current_int,
 		maxi(SingleMappingDefinition.MIN_PLASTICITY_WINDOW, _plasticity_window.current_int),
 		maxi(1, _synaptic_delay.current_int),
 		mode,

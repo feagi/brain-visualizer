@@ -202,9 +202,9 @@ func _test_associative_overrides_keep_existing_rule() -> int:
 	}
 	var patched: Dictionary = Tunables.apply_associative_overrides(existing, {
 		"plasticity_window": 7,
-		"plasticity_constant": 0.5,
-		"ltp_multiplier": 1.2,
-		"ltd_multiplier": 0.8,
+		"plasticity_constant": 2,
+		"ltp_multiplier": 3,
+		"ltd_multiplier": 4,
 	})
 	if patched.get("morphology_id", "") != "associative_memory":
 		push_error("associative apply must keep morphology_id")
@@ -215,7 +215,7 @@ func _test_associative_overrides_keep_existing_rule() -> int:
 	if int(patched.get("plasticity_window", 0)) != 7:
 		push_error("associative apply must write plasticity_window")
 		return 1
-	if float(patched.get("plasticity_constant", 0.0)) != 0.5:
+	if float(patched.get("plasticity_constant", 0.0)) != 2.0:
 		push_error("associative apply must write plasticity_constant")
 		return 1
 	if not bool(patched.get("plasticity_flag", false)):
@@ -365,11 +365,17 @@ func _test_numeric_defaults_are_one() -> int:
 		if float(Tunables.numeric_or_default(0, spec)) != 1.0:
 			push_error("%s must treat 0 as the default of 1" % String(spec["key"]))
 			return 1
-		if String(spec.get("kind", "int")) == "int" and int(spec.get("min", 0)) < 1:
+		if String(spec["kind"]) != "int":
+			push_error("%s must be a whole number, FEAGI refuses fractions" % String(spec["key"]))
+			return 1
+		if String(spec["key"]) in ["plasticity_window", "synaptic_delay_bursts"] and int(spec.get("min", 0)) < 1:
 			push_error("%s must not allow 0" % String(spec["key"]))
 			return 1
-	if float(Tunables.numeric_or_default(0.5, Tunables.ASSOCIATIVE_FIELD_SPECS[1])) != 0.5:
-		push_error("associative floats must keep an explicit non-zero value")
+		if String(spec["key"]) in ["ltp_multiplier", "ltd_multiplier"] and [spec.get("min"), spec.get("max")] != [-128, 127]:
+			push_error("%s must stay within -128 to 127" % String(spec["key"]))
+			return 1
+	if int(Tunables.numeric_or_default(-3, Tunables.ASSOCIATIVE_FIELD_SPECS[2])) != -3:
+		push_error("associative values must keep an explicit non-zero value")
 		return 1
 	if int(Tunables.numeric_or_default(9, Tunables.MEMORY_FIELD_SPECS[0])) != 9:
 		push_error("memory ints must keep an explicit non-zero value")

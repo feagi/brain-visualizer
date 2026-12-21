@@ -5698,8 +5698,7 @@ func _would_overflow_capacity(candidate_dims: Vector3i) -> bool:
 		return false
 	var old_count: int = _manipulation_area.neuron_count
 	var new_count: int = AbstractCorticalArea.get_neuron_count(candidate_dims, float(_manipulation_area.cortical_neuron_per_vox_count))
-	var projected_total: int = FeagiCore.feagi_local_cache.neuron_count_current - old_count + new_count
-	return projected_total > FeagiCore.feagi_local_cache.neuron_count_max
+	return FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(new_count - old_count)
 
 func _axis_dir_world(axis: int) -> Vector3:
 	match axis:

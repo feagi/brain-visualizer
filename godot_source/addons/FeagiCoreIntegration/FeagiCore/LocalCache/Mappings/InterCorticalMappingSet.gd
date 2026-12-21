@@ -81,7 +81,7 @@ func is_same_rules_as(other_mappings: Array[SingleMappingDefinition]) -> bool:
 			return false
 		if a.plasticity_mode != b.plasticity_mode or a.eligibility_decay_bursts != b.eligibility_decay_bursts:
 			return false
-		if a.modulator_ids != b.modulator_ids:
+		if a.modulator_ids != b.modulator_ids or a.unshown_learning_settings != b.unshown_learning_settings:
 			return false
 	return true
 

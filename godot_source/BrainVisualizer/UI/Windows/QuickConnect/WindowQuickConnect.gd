@@ -210,11 +210,10 @@ func establish_connection_button() -> void:
 				destination_area,
 				_selected_morphology,
 			)
-		if out.failed_requirement and out.failed_requirement_key in [
-			&"USER_CANCELLED_ALL_TO_ALL",
-		]:
-			return
 		if not out.success:
+			var message: String = FEAGIRequests.describe_unsaved_connection(out)
+			if message != "":
+				BV.NOTIF.add_notification(message)
 			return
 	close_window()
 

@@ -2579,11 +2579,11 @@ func mass_delete_cortical_areas(deleting_areas: Array[AbstractCorticalArea]) -> 
 	
 	# Define Request
 	var ID_list: Array[StringName] = AbstractCorticalArea.cortical_area_array_to_ID_array(deleting_areas)
-	# Rust API expects DELETE payload as top-level JSON sequence (Vec<String>), not an object wrapper.
+	# The core expects {"cortical_ids": [..]} as the DELETE body.
 	var area_list_strings: Array[String] = []
 	for id in ID_list:
 		area_list_strings.append(String(id))
-	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, area_list_strings)
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, {"cortical_ids": area_list_strings})
 
 	# Send request and await results
 	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
@@ -3461,6 +3461,26 @@ func _await_all_to_all_mapping_confirmation(
 
 
 ## When the server rejects a cross-region mapping (cache missed pre-check or other client), show a clear popup.
+## What to tell the user when a connection wasn't saved. Empty if there is nothing to add: it was saved, the
+## user cancelled, or the region popup below already explained it. FEAGI's own error text only goes to the log.
+static func describe_unsaved_connection(output: FeagiRequestOutput) -> String:
+	if output == null:
+		return "FEAGI didn't save this connection. Your changes are still in this window."
+	if output.success or output.failed_requirement_key == &"USER_CANCELLED_ALL_TO_ALL":
+		return ""
+	var reply: String = output.decode_response_as_string()
+	if "area is designated as a region" in reply.to_lower():
+		return ""
+	var reason: String = "Your changes are still in this window."
+	if "UnsupportedMorphologyScalar" in reply:
+		reason = "This version of FEAGI only supports a scalar of 1, 1, 1."
+	elif "UnsupportedRewardGatedPlasticity" in reply:
+		reason = "This version of FEAGI doesn't support R-STDP yet."
+	elif "UnsupportedModulators" in reply:
+		reason = "This version of FEAGI doesn't support modulators on connections yet."
+	return "FEAGI didn't save this connection. " + reason
+
+
 func _show_region_io_policy_mapping_failure_popup_if_needed(
 	output: FeagiRequestOutput,
 	source_area: AbstractCorticalArea,

@@ -586,7 +586,10 @@ func _make_spec_control(spec: Dictionary) -> Control:
 	int_field.custom_minimum_size = Vector2(120, 0)
 	int_field.size_flags_horizontal = Control.SIZE_SHRINK_END
 	int_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	int_field.min_value = int(spec.get("min", 1))
+	if spec.has("min"):
+		int_field.min_value = int(spec["min"])
+	if spec.has("max"):
+		int_field.max_value = int(spec["max"])
 	return int_field
 
 
@@ -704,6 +707,7 @@ func _mapping_with_associative_overrides(mapping: SingleMappingDefinition, overr
 		mapping.eligibility_decay_bursts,
 	)
 	overridden.set_modulator_ids(mapping.modulator_ids)
+	overridden.unshown_learning_settings = mapping.unshown_learning_settings
 	return overridden
 
 

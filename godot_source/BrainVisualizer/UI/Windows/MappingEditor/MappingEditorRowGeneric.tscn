@@ -184,8 +184,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "Constant: base size of each trace change per burst.\nBoth fired: trace += Constant x LTP x. One side fired: trace -= Constant x LTD x. Each step is clamped to 0-255."
 alignment = 1
-script = ExtResource("4_y0rve")
-initial_float = 1.0
+script = ExtResource("15_7qf8u")
+initial_int = 1
 
 [node name="Label_LTP" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -199,8 +199,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "LTP x: scales the trace increase when both neurons fired within the Window (Constant x LTP x). 0 disables potentiation."
 alignment = 1
-script = ExtResource("4_y0rve")
-initial_float = 1.0
+script = ExtResource("15_7qf8u")
+initial_int = 1
 
 [node name="Label_LTD" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -214,8 +214,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "LTD x: scales the trace decrease when only one neuron fired within the Window (Constant x LTD x). Ignored on associative-memory mappings."
 alignment = 1
-script = ExtResource("4_y0rve")
-initial_float = 1.0
+script = ExtResource("15_7qf8u")
+initial_int = 1
 
 [node name="EligibilityGroup" type="HBoxContainer" parent="SubRow/Panel/Fields"]
 layout_mode = 2

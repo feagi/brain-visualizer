@@ -187,8 +187,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "Plasticity Constant"
 alignment = 1
-script = ExtResource("8_wad2m")
-initial_float = 1.0
+script = ExtResource("15_8f0j2")
+initial_int = 1
 
 [node name="Label_LTP" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -202,8 +202,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "Long-Term Potentiation Multiplier"
 alignment = 1
-script = ExtResource("8_wad2m")
-initial_float = 1.0
+script = ExtResource("15_8f0j2")
+initial_int = 1
 
 [node name="Label_LTD" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -217,8 +217,8 @@ size_flags_horizontal = 0
 size_flags_vertical = 4
 tooltip_text = "Long-Term Depression Multiplier"
 alignment = 1
-script = ExtResource("8_wad2m")
-initial_float = 1.0
+script = ExtResource("15_8f0j2")
+initial_int = 1
 
 [node name="EligibilityGroup" type="HBoxContainer" parent="SubRow/Panel/Fields"]
 layout_mode = 2

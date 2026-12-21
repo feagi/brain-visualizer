@@ -13,6 +13,14 @@ const DEFAULT_LTD_MULTIPLIER: float = 1.0
 const DEFAULT_PLASTICITY_WINDOW: int = 3
 ## Smallest plasticity window the editors may store. FEAGI rejects 0.
 const MIN_PLASTICITY_WINDOW: int = 1
+## Largest plasticity window FEAGI stores.
+const MAX_PLASTICITY_WINDOW: int = 32767
+## Range FEAGI stores for the LTP and LTD multipliers. They and the plasticity constant are whole numbers.
+const MIN_LTP_LTD_MULTIPLIER: int = -128
+const MAX_LTP_LTD_MULTIPLIER: int = 127
+## Learning settings FEAGI stores that no editor shows. FEAGI resets the ones a save leaves out,
+## so they travel with the rule unchanged.
+const UNSHOWN_LEARNING_KEYS: Array[String] = ["plasticity_eta", "max_weight", "one_sided_firing"]
 ## Whole bursts from presynaptic fire until PSP is applied (minimum 1; genome / API key: synaptic_delay_bursts).
 const DEFAULT_SYNAPTIC_DELAY_BURSTS: int = 1
 
@@ -64,6 +72,10 @@ var eligibility_decay_bursts: int:
 ## Gate, reward and punishment effects are all expressed this way; there are no per-rule source areas.
 var modulator_ids: Array[String]:
 	get: return _modulator_ids
+## Values of [constant UNSHOWN_LEARNING_KEYS] as FEAGI sent them; keys FEAGI left out are absent.
+var unshown_learning_settings: Dictionary:
+	get: return _unshown_learning_settings
+	set(v): _unshown_learning_settings = v.duplicate()
 
 var _morphology_used: BaseMorphology
 var _scalar: Vector3i # must all be non-zero positive
@@ -77,6 +89,7 @@ var _synaptic_delay_bursts: int
 var _plasticity_mode: String = ""
 var _eligibility_decay_bursts: int = 0
 var _modulator_ids: Array[String] = []
+var _unshown_learning_settings: Dictionary = {}
 
 ## Creates a mapping with default settings (given a morphology)
 static func create_default_mapping(morphology: BaseMorphology) -> SingleMappingDefinition:
@@ -187,7 +200,11 @@ static func _from_FEAGI_JSON_dict_rule(mapping_property: Dictionary) -> SingleMa
 	if morphology_cached.name == &"associative_memory":
 		plasticity = true
 	var delay_parsed: int = maxi(1, int(mapping_property.get("synaptic_delay_bursts", DEFAULT_SYNAPTIC_DELAY_BURSTS)))
-	if !plasticity:
+	# A learning rule that is switched off arrives as mode "off" with its stored settings, which the window
+	# needs when learning is switched on again. A rule that never learned has no window (0 or absent).
+	var switched_off: bool = !plasticity and str(mapping_property.get("plasticity_mode", "")).to_lower() == "off" \
+		and int(mapping_property.get("plasticity_window", 0)) >= MIN_PLASTICITY_WINDOW
+	if !plasticity and !switched_off:
 		var static_defn := SingleMappingDefinition.new(
 			morphology_cached,
 			scalar_used,
@@ -223,6 +240,9 @@ static func _from_FEAGI_JSON_dict_rule(mapping_property: Dictionary) -> SingleMa
 	)
 	defn._plasticity_mode = plasticity_mode_used
 	defn._eligibility_decay_bursts = eligibility_decay_used
+	for key in UNSHOWN_LEARNING_KEYS:
+		if mapping_property.get(key) != null:
+			defn._unshown_learning_settings[key] = mapping_property[key]
 	defn.set_modulator_ids(mapping_property.get("modulators", []))
 	return defn
 
@@ -342,6 +362,7 @@ func to_FEAGI_JSON() -> Dictionary:
 			out["plasticity_mode"] = _plasticity_mode
 		if _eligibility_decay_bursts > 0:
 			out["eligibility_decay_bursts"] = _eligibility_decay_bursts
+		out.merge(_unshown_learning_settings)
 		if not _modulator_ids.is_empty():
 			out["modulators"] = _modulator_ids
 		return out

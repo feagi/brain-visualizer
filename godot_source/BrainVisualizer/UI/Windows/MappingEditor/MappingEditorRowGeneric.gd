@@ -33,14 +33,16 @@ var _synaptic_delay: IntInput
 var _inhibitory: ToggleButton
 var _plasticity_mode: OptionButton  # Off / STDP / R-STDP
 var _modulators: MappingEditorModulatorChips
+## Learning settings of the loaded rule that this row does not show; handed back unchanged on export.
+var _unshown_learning_settings: Dictionary = {}
 var _main_row: HBoxContainer
 var _sub_row: HBoxContainer
 var _eligibility_group: HBoxContainer
 var _warning: Label
 var _plasticity_window: IntInput
-var _plasticity_constant: FloatInput
-var _LTP_multiplier: FloatInput
-var _LTD_multiplier: FloatInput
+var _plasticity_constant: IntInput
+var _LTP_multiplier: IntInput
+var _LTD_multiplier: IntInput
 var _eligibility_decay: IntInput
 var _edit: TextureButton
 var _sub_row_top_gap: Control
@@ -66,9 +68,13 @@ func _ready() -> void:
 	_plasticity_mode = $MainRow/Plasticity_Mode
 	_plasticity_window = $SubRow/Panel/Fields/Plasticity_Window
 	_plasticity_window.min_value = SingleMappingDefinition.MIN_PLASTICITY_WINDOW
+	_plasticity_window.max_value = SingleMappingDefinition.MAX_PLASTICITY_WINDOW
 	_plasticity_constant = $SubRow/Panel/Fields/Plasticity_Constant
 	_LTP_multiplier = $SubRow/Panel/Fields/LTP_Multiplier
 	_LTD_multiplier = $SubRow/Panel/Fields/LTD_Multiplier
+	for multiplier: IntInput in [_LTP_multiplier, _LTD_multiplier]:
+		multiplier.min_value = SingleMappingDefinition.MIN_LTP_LTD_MULTIPLIER
+		multiplier.max_value = SingleMappingDefinition.MAX_LTP_LTD_MULTIPLIER
 	_eligibility_group = $SubRow/Panel/Fields/EligibilityGroup
 	_eligibility_decay = $SubRow/Panel/Fields/EligibilityGroup/Eligibility_Decay_Bursts
 	_warning = $SubRow/Panel/Fields/Warning
@@ -314,11 +320,12 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_select_plasticity_mode(mode_index)
 
 	_plasticity_window.current_int = mapping.plasticity_window
-	_plasticity_constant.current_float = mapping.plasticity_constant
-	_LTP_multiplier.current_float = mapping.LTP_multiplier
-	_LTD_multiplier.current_float = mapping.LTD_multiplier
+	_plasticity_constant.current_int = roundi(mapping.plasticity_constant)
+	_LTP_multiplier.current_int = roundi(mapping.LTP_multiplier)
+	_LTD_multiplier.current_int = roundi(mapping.LTD_multiplier)
 	_eligibility_decay.current_int = mapping.eligibility_decay_bursts
 	_modulators.set_ids(mapping.modulator_ids)
+	_unshown_learning_settings = mapping.unshown_learning_settings
 
 	_apply_associative_plasticity_mode(mapping.morphology_used)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -338,10 +345,10 @@ func export_mapping() -> SingleMappingDefinition:
 		mode_index = _MODE_STDP
 
 	var is_plastic: bool = mode_index != _MODE_OFF
-	var plasticity_constant: float = _plasticity_constant.current_float
+	var plasticity_constant: float = _plasticity_constant.current_int
 	var plasticity_window: int = maxi(SingleMappingDefinition.MIN_PLASTICITY_WINDOW, _plasticity_window.current_int)
-	var LTP_multiplier: float = _LTP_multiplier.current_float
-	var LTD_multiplier: float = _LTD_multiplier.current_float
+	var LTP_multiplier: float = _LTP_multiplier.current_int
+	var LTD_multiplier: float = _LTD_multiplier.current_int
 	var delay_bursts: int = maxi(1, _synaptic_delay.current_int)
 
 	# R-STDP-only fields. We only forward them when mode == R-STDP so STDP and Off rules
@@ -371,6 +378,7 @@ func export_mapping() -> SingleMappingDefinition:
 		eligibility_decay_bursts,
 	)
 	mapping.set_modulator_ids(_modulators.get_ids())
+	mapping.unshown_learning_settings = _unshown_learning_settings
 	return mapping
 
 ## Returns a user-facing message when this row cannot be sent to FEAGI, or "" when it is fine.

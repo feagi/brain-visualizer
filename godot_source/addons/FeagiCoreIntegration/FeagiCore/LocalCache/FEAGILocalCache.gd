@@ -306,6 +306,12 @@ var neuron_count_max: int:
 		if v != _neuron_count_max:
 			_neuron_count_max = v
 			neuron_count_max_changed.emit(v)
+
+## True when adding [param added] neurons would pass FEAGI's neuron capacity.
+## FEAGI reports 0 when it does not know its capacity; nothing is refused then.
+func would_exceed_neuron_capacity(added: int) -> bool:
+	return _neuron_count_max > 0 and neuron_count_current + added > _neuron_count_max
+
 var synapse_count_max: int:
 	get: return _synapse_count_max
 	set(v): 

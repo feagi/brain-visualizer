@@ -182,6 +182,7 @@ func _user_pressed_set_mappings() -> void:
 				mapping.morphology_used.name
 			)
 			if classifier_result == null or not classifier_result.success:
+				_notify_unsaved_connection(classifier_result)
 				return
 		close_window()
 		return
@@ -199,12 +200,16 @@ func _user_pressed_set_mappings() -> void:
 		_destination_button.current_selected as AbstractCorticalArea,
 		mappings,
 	)
-	if out.failed_requirement and out.failed_requirement_key in [
-		&"USER_CANCELLED_ALL_TO_ALL",
-	]:
-		return
 	if out.success:
 		close_window()
+	else:
+		_notify_unsaved_connection(out)
+
+
+func _notify_unsaved_connection(result: FeagiRequestOutput) -> void:
+	var message: String = FEAGIRequests.describe_unsaved_connection(result)
+	if message != "":
+		BV.NOTIF.add_notification(message)
 
 
 func _source_button_picked(genome_object: GenomeObject) -> void:

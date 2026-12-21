@@ -459,7 +459,7 @@ func _fetch_template_metadata() -> void:
 		print("PartSpawnCorticalAreaIOPU: ✓ Fetched template metadata for %d types" % _template_metadata.size())
 		print("PartSpawnCorticalAreaIOPU: Available template keys: %s" % str(_template_metadata.keys()))
 	else:
-		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.error)
+		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % [response.decode_response_as_generic_error_code()])
 		_template_metadata = {}
 
 func _ensure_subunit_configs_container() -> void:
