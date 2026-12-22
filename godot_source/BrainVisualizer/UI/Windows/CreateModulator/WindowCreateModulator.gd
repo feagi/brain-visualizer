@@ -27,6 +27,13 @@ const HEADER_CHOOSE_KIND: String = "What should it act on?"
 const HEADER_CHOOSE_MAPPING_TYPE: String = "Pick a synaptic modulator"
 const HEADER_CHOOSE_AREA_TYPE: String = "Pick a neuromodulator"
 const HEADER_DONE: String = "Modulator added"
+const DELETE_BUTTON: String = "Delete"
+const DELETE_TITLE: StringName = &"Delete modulator"
+const TRIGGER_DELETED_NOTE: String = "Its trigger area was deleted, so nothing sets it off."
+const NEW_TRIGGER_LABEL: String = "New trigger area"
+const USE_AREA_BUTTON: String = "Use this area"
+const REFUSAL_DRIVER_TAKEN: String = "That area already starts another modulator."
+const REFUSAL_LEARNING_INTO_REWARD: String = "Something learns into that area, so the brain could learn to reward itself."
 ## [scope, title, subtitle, description, examples, tooltip] per kind of modulator.
 const _KINDS: Array = [
 	["mapping", "Mappings", "Synaptic modulators", "Change how connections pass signal or learn.", "Reward \u00b7 Gain \u00b7 Gate \u00b7 Learning rate", "Synaptic modulators act on the mappings between areas."],
@@ -76,6 +83,9 @@ var _create_button: Button
 var _trigger_box: VBoxContainer
 var _usage_box: VBoxContainer
 var _edit_mode: bool = false
+var _delete_button: Button
+## Edit mode: the settings as stored, sent back with a new trigger area.
+var _loaded_definition: Dictionary = {}
 ## Id the modulator has on FEAGI right now (edit mode); a different Name triggers a rename on Save.
 var _original_id: String = ""
 ## Set once the user types a Name, so type changes stop overwriting the suggestion.
@@ -126,6 +136,8 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_build_form()
 	_edit_mode = true
 	_original_id = instance_id
+	_loaded_definition = definition.duplicate(true)
+	_delete_button.visible = true
 	var raw_type := str(definition.get("type", ""))
 	_type = raw_type
 	_type_tile_holder.add_child(_make_tile(_Effect.type_info(raw_type), false))
@@ -415,6 +427,10 @@ func _build_form() -> void:
 	buttons.name = "Buttons"
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 8)
+	_delete_button = _big_button(DELETE_BUTTON, _on_delete_pressed)
+	_delete_button.name = "Delete"
+	_delete_button.visible = false
+	buttons.add_child(_delete_button)
 	_back_button = _big_button("Back", _on_back_pressed)
 	_back_button.name = "Back"
 	buttons.add_child(_back_button)
@@ -738,7 +754,73 @@ func _build_trigger_section(driver_id: String) -> void:
 	show_button.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(area))
 	row.add_child(show_button)
 	_trigger_box.add_child(row)
-	_add_note(_trigger_box, "This modulator takes effect when this area fires. Wire your trigger into it.")
+	if not driver_id.is_empty():
+		_add_note(_trigger_box, "This modulator takes effect when this area fires. Wire your trigger into it.")
+		return
+	_add_note(_trigger_box, TRIGGER_DELETED_NOTE)
+	_build_new_trigger_row()
+
+
+## A list of areas and a button: FEAGI gives a modulator that lost its trigger area an existing one.
+func _build_new_trigger_row() -> void:
+	var list := OptionButton.new()
+	list.name = "NewTriggerArea"
+	list.clip_text = true
+	var areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+	areas.sort_custom(func(a, b) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0)
+	for area in areas:
+		list.add_item(String(area.friendly_name))
+		list.set_item_metadata(list.item_count - 1, area.cortical_ID)
+	list.selected = -1
+	_trigger_box.add_child(_labeled_row(NEW_TRIGGER_LABEL, list))
+	var use_button := _big_button(USE_AREA_BUTTON, func() -> void: _on_use_area_pressed(str(list.get_item_metadata(list.selected))))
+	use_button.name = "UseThisArea"
+	use_button.disabled = true
+	use_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	list.item_selected.connect(func(_index: int) -> void: use_button.disabled = false)
+	_trigger_box.add_child(use_button)
+
+
+func _on_use_area_pressed(cortical_id: String) -> void:
+	var body := _loaded_definition.duplicate(true)
+	body["driver_cortical_id"] = cortical_id
+	# Godot reads every number as a float, and FEAGI takes only whole numbers for these.
+	for key in ["effect_duration_bursts", "rest_bursts", "recency_window_bursts"]:
+		if body.has(key):
+			body[key] = int(body[key])
+	_set_status("Saving...")
+	var result: FeagiRequestOutput = await FeagiCore.requests.update_modulator(_original_id, body)
+	if not is_instance_valid(self):
+		return
+	if result == null or result.has_errored or not result.success:
+		_report_failure(result, "Save failed")
+		return
+	_set_status("")
+	_loaded_definition = body
+	for child in _trigger_box.get_children():
+		_trigger_box.remove_child(child)
+		child.queue_free()
+	_build_trigger_section(cortical_id)
+	_shrink_after_layout.call_deferred()
+
+
+func _on_delete_pressed() -> void:
+	var popup := ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		DELETE_TITLE, StringName("Delete %s?" % _original_id), _delete_confirmed, DELETE_BUTTON)
+	BV.WM.spawn_popup(popup)
+
+
+func _delete_confirmed() -> void:
+	_delete_button.disabled = true
+	var result: FeagiRequestOutput = await FeagiCore.requests.delete_modulator(_original_id)
+	if result == null or result.has_errored or not result.success:
+		if is_instance_valid(self):
+			_delete_button.disabled = false
+			_report_failure(result, "Delete failed")
+		return
+	await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
+	if is_instance_valid(self):
+		close_window()
 
 
 func _build_usage_section(instance_id: String) -> void:
@@ -915,4 +997,17 @@ func _report_failure(result: FeagiRequestOutput, fallback: String) -> void:
 	if result != null:
 		var detail := result.decode_response_as_string()
 		if not detail.is_empty():
-			_set_status(detail)
+			_set_status(describe_refusal(detail, _original_id))
+
+
+## FEAGI's refusal in words, or the reply itself if there are none for it.
+static func describe_refusal(reply: String, modulator_id: String) -> String:
+	if reply.contains("DriverTaken"):
+		return REFUSAL_DRIVER_TAKEN
+	if reply.contains("LearningIntoRewardDriver"):
+		return REFUSAL_LEARNING_INTO_REWARD
+	var parsed: Variant = JSON.parse_string(reply) if reply.begins_with("{") else null
+	if parsed is Dictionary and (parsed as Dictionary).get("ModulatorInUse") is Dictionary:
+		var users: int = int(parsed["ModulatorInUse"].get("users", 0))
+		return "%s is still used by %d %s. Take it off them first." % [modulator_id, users, "area or connection" if users == 1 else "areas or connections"]
+	return reply

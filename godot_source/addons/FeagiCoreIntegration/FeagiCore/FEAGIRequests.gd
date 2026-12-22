@@ -2552,6 +2552,19 @@ func update_modulator(modulator_id: String, definition: Dictionary) -> FeagiRequ
 	return FEAGI_response_data
 
 
+## Deletes a modulator that nothing uses, and the trigger area FEAGI made for it.
+func delete_modulator(modulator_id: String) -> FeagiRequestOutput:
+	if !FeagiCore.can_interact_with_feagi():
+		push_error("FEAGI Requests: Not ready for requests!")
+		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_modulator_modulator, {"modulator_id": modulator_id})
+	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
+	await worker.worker_done
+	var response: FeagiRequestOutput = worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(response):
+		push_error("FEAGI Requests: Unable to delete modulator %s" % modulator_id)
+	return response
+
 ## Renames a modulator instance; FEAGI rewrites every subscriber reference. Errors with a conflict when [param new_id] exists.
 func rename_modulator(old_id: String, new_id: String) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():

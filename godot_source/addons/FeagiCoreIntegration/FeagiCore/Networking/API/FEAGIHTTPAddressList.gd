@@ -58,6 +58,7 @@ var GET_input_vision: StringName = "/v1/input/vision"
 var GET_modulator_modulators: StringName = "/v1/modulator/modulators"
 var POST_modulator_modulator: StringName = "/v1/modulator/modulator"
 var PUT_modulator_modulator: StringName = "/v1/modulator/modulator"
+var DELETE_modulator_modulator: StringName = "/v1/modulator/modulator"
 var PUT_modulator_rename: StringName = "/v1/modulator/rename"
 var GET_modulator_usage: StringName = "/v1/modulator/usage"
 
