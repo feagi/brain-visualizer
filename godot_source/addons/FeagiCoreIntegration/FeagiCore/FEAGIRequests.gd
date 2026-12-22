@@ -2427,7 +2427,7 @@ func _await_forgetting_resize_confirmation(resizing: Array[AbstractCorticalArea]
 			state["done"] = true,
 		MemoryForgetting.CONFIRM_BUTTON)
 	var definition := ConfigurablePopupDefinition.new(
-		MemoryForgetting.TITLE, StringName(MemoryForgetting.resize_message(resized, rows, twin_names)), [b_cancel, b_forget], Vector2i(520, 0))
+		MemoryForgetting.TITLE, StringName(MemoryForgetting.resize_message(resized, rows, twin_names, int(refusal.get("not_listed", 0)))), [b_cancel, b_forget], Vector2i(520, 0))
 	var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(definition)
 	popup_window.call_deferred("focus_button_with_text", MemoryForgetting.CANCEL_BUTTON)
 	# Closing the window any other way is a Cancel.
