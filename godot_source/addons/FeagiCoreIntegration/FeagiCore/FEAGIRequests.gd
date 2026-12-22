@@ -6,6 +6,7 @@ static var _clone_operation_in_progress: bool = false
 
 ## IO preset that puts one area in both designated_inputs and designated_outputs of its region.
 const IO_PRESET_INPUT_AND_OUTPUT: StringName = &"Input & output"
+const MemoryForgetting = preload("res://addons/FeagiCoreIntegration/FeagiCore/MemoryForgetting.gd")
 
 #region Genome and FEAGI general
 
@@ -1435,8 +1436,8 @@ func get_voxel_neurons(cortical_id: String, x: int, y: int, z: int, synapse_page
 	await worker.worker_done
 	return worker.retrieve_output_and_close()
 
-## GET /v1/cortical_area/memory — memory area runtime stats and paginated memory neuron ids.
-func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int = 50) -> FeagiRequestOutput:
+## GET /v1/cortical_area/memory — memory area runtime stats and a page of its memories (at most 32).
+func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int = 32) -> FeagiRequestOutput:
 	var network_check = _check_network_components_ready()
 	if network_check != null:
 		return network_check
@@ -1448,12 +1449,12 @@ func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int
 	await worker.worker_done
 	return worker.retrieve_output_and_close()
 
-## GET /v1/connectome/memory_neuron — plasticity + synapse detail for one memory neuron id.
-func get_memory_neuron(neuron_id: int) -> FeagiRequestOutput:
+## GET /v1/connectome/memory_neuron — one memory, named by its area and its number in that area.
+func get_memory_neuron(cortical_id: String, number: int) -> FeagiRequestOutput:
 	var network_check = _check_network_components_ready()
 	if network_check != null:
 		return network_check
-	var q: String = "neuron_id=%d" % neuron_id
+	var q: String = "cortical_id=%s&number=%d" % [cortical_id.uri_encode(), number]
 	var full_path: StringName = StringName(str(FeagiCore.network.http_API.address_list.GET_connectome_memoryNeuron) + "?" + q)
 	var req: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_path)
 	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(req)
@@ -2381,6 +2382,75 @@ func clone_brain_region_pending(source_region: BrainRegion, region_name: StringN
 
 ## Attempts to update the property of a cortical area. Ensure your properties dict is properly formatted for FEAGI!
 ## When [param refresh_cache_from_server] is false, the caller applies the sent values locally and refetches once the gesture ends.
+## Asks before a resize that makes memory areas forget. [param refusal] is FEAGI's list of them.
+func _await_forgetting_resize_confirmation(resizing: Array[AbstractCorticalArea], properties: Dictionary, refusal: Dictionary) -> bool:
+	var cache = FeagiCore.feagi_local_cache.cortical_areas
+	var listed: Array = refusal.get("memory_areas", [])
+	var twin_names: Array = []
+	var twins: Array = []
+	var forgetting: Array = []
+	for entry in listed:
+		forgetting.append(cache.try_to_get_cortical_area_by_ID(StringName(str(entry.get("cortical_id", "")))))
+		if entry.get("twin") != null:
+			var twin: AbstractCorticalArea = cache.try_to_get_cortical_area_by_ID(StringName(str(entry["twin"])))
+			if twin != null and not twin in twins:
+				twins.append(twin)
+				twin_names.append(String(twin.friendly_name))
+	var rows: Array = []
+	for i in listed.size():
+		var memory: AbstractCorticalArea = forgetting[i]
+		var direct: bool = bool(listed[i].get("learned_directly", false))
+		var learned_from: String = ""
+		if memory != null:
+			for source in memory.afferent_mappings.keys():
+				if source in resizing if direct else (source != memory and (source in forgetting or source in twins)):
+					learned_from = String(source.friendly_name)
+					break
+		if learned_from.is_empty() and direct and resizing.size() == 1:
+			learned_from = String(resizing[0].friendly_name)
+		rows.append({
+			"name": String(memory.friendly_name) if memory != null else "(area not loaded)",
+			"memories": int(listed[i].get("memories", 0)),
+			"learned_from": learned_from,
+		})
+	var to: Array = properties.get("cortical_dimensions", [])
+	var resized: Array = []
+	for area in resizing:
+		resized.append({"name": String(area.friendly_name), "from": area.dimensions_3D, "to": Vector3i(int(to[0]), int(to[1]), int(to[2])) if to.size() == 3 else area.dimensions_3D})
+
+	var state := {"done": false, "accepted": false}
+	var b_cancel: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
+		func() -> void: state["done"] = true, MemoryForgetting.CANCEL_BUTTON)
+	var b_forget: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
+		func() -> void:
+			state["accepted"] = true
+			state["done"] = true,
+		MemoryForgetting.CONFIRM_BUTTON)
+	var definition := ConfigurablePopupDefinition.new(
+		&"", StringName(MemoryForgetting.resize_message(resized, rows, twin_names)), [b_cancel, b_forget], Vector2i(520, 0))
+	var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(definition)
+	popup_window.call_deferred("focus_button_with_text", MemoryForgetting.CANCEL_BUTTON)
+	# Closing the window any other way is a Cancel.
+	while not state["done"] and is_instance_valid(popup_window):
+		await Engine.get_main_loop().process_frame
+	return state["accepted"]
+
+
+## Re-reads what a resize or another Temporal Depth changed besides the edited areas.
+func _refresh_after_forgetting(reply: Dictionary) -> void:
+	for twin_id in reply.get("resized_twins", []):
+		await get_cortical_area(StringName(str(twin_id)))
+	var forgot: Array[StringName] = []
+	for entry in reply.get("forgotten_memories", []):
+		forgot.append(StringName(str(entry.get("cortical_id", ""))))
+	if forgot.is_empty():
+		return
+	FeagiCore.feagi_local_cache.note_memory_neurons_cleared(forgot)
+	var inspector: WindowMemoryInspector = BV.WM.loaded_windows.get(WindowMemoryInspector.WINDOW_NAME, null) as WindowMemoryInspector
+	if inspector != null:
+		inspector.reload_if_showing(forgot)
+
+
 func update_cortical_area(editing_ID: StringName, properties: Dictionary, refresh_cache_from_server: bool = true) -> FeagiRequestOutput:
 	# Requirement checking
 	if !FeagiCore.can_interact_with_feagi():
@@ -2417,7 +2487,14 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 		print("🔴 FEAGI REQUEST: ❌ PUT request failed for %s - Error code: %s, Description: %s" % [editing_ID, error_details[0], error_details[1]])
 		print("🔴 FEAGI REQUEST: ❌ Raw response body: %s" % raw_response)
 		print("🔴 FEAGI REQUEST: ❌ Request data sent: %s" % properties)
-		return FEAGI_response_data
+		var one_area: Array[AbstractCorticalArea] = [FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[editing_ID]]
+		var refusal: Dictionary = MemoryForgetting.resize_refusal(raw_response)
+		if refusal.is_empty() or properties.has("forget_memories"):
+			return FEAGI_response_data
+		if not await _await_forgetting_resize_confirmation(one_area, properties, refusal):
+			return FeagiRequestOutput.requirement_fail("USER_CANCELLED_RESIZE")
+		properties["forget_memories"] = true
+		return await update_cortical_area(editing_ID, properties, refresh_cache_from_server)
 	
 	# Re-fetch the cortical area from FEAGI to ensure cache is synchronized with backend
 	var response_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
@@ -2432,6 +2509,7 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 		await get_cortical_area(updated_id)
 	else:
 		print("FEAGI REQUEST: PUT succeeded for %s" % updated_id)
+	await _refresh_after_forgetting(response_dict)
 	print("FEAGI REQUEST: Successfully updated cortical area %s" % [ updated_id])
 	return FEAGI_response_data
 
@@ -2532,6 +2610,12 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 		var raw_response = FEAGI_response_data.decode_response_as_string()
 		print("🔴 FEAGI REQUEST: API Error - Code: %s, Description: %s" % [error_details[0], error_details[1]])
 		print("🔴 FEAGI REQUEST: Raw response: %s" % raw_response)
+		var refusal: Dictionary = MemoryForgetting.resize_refusal(raw_response)
+		if not refusal.is_empty() and not properties.has("forget_memories"):
+			if not await _await_forgetting_resize_confirmation(editing_areas, properties, refusal):
+				return FeagiRequestOutput.requirement_fail("USER_CANCELLED_RESIZE")
+			properties["forget_memories"] = true
+			return await update_cortical_areas(editing_areas, properties)
 	
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update %d cortical area!" % len(editing_areas))
@@ -2540,6 +2624,7 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 	# Re-fetch all updated cortical areas from FEAGI to ensure cache is synchronized with backend
 	print("🔵 FEAGI REQUEST: Multi-PUT succeeded for %d areas, re-fetching from FEAGI to sync cache" % len(editing_areas))
 	await get_cortical_areas(editing_areas)
+	await _refresh_after_forgetting(FEAGI_response_data.decode_response_as_dict())
 	print("🔵 FEAGI REQUEST: Successfully updated %d cortical area!" % len(editing_areas))
 	return FEAGI_response_data
 

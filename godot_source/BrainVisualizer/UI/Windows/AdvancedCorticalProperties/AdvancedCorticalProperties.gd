@@ -853,6 +853,9 @@ func _send_update(send_button: Button) -> void:
 		var update_data: Dictionary = _growing_cortical_update[send_button.name].duplicate(true)
 		if send_button == _button_firing_send:
 			_strip_memory_inapplicable_firing_keys(update_data)
+		# The warning under the field was the question; this is the user's go.
+		if send_button == _button_memory_send and update_data.has("temporal_depth") and _differs_from_stored_temporal_depth(int(update_data["temporal_depth"])):
+			update_data["forget_memories"] = true
 		if update_data.is_empty():
 			send_button.disabled = true
 			_growing_cortical_update.erase(send_button.name)
@@ -2321,7 +2324,39 @@ func _init_memory() -> void:
 		_dropdown_ltm_eviction.option_changed.connect(_on_ltm_eviction_changed)
 	
 	_button_memory_send.pressed.connect(_send_update.bind(_button_memory_send))
+	_init_temporal_depth_warning()
 	_init_learning_row()
+
+## Another temporal depth makes a memory area forget, so the window says so while the field differs
+## from what is stored, and Apply then tells FEAGI to go ahead.
+const _TEMPORAL_DEPTH_WARNING: String = "Changing Temporal Depth makes this area forget its memories."
+var _temporal_depth_warning: Label
+
+func _init_temporal_depth_warning() -> void:
+	if _temporal_depth_warning != null or _line_temporal_depth == null:
+		return
+	var depth_row: Node = _line_temporal_depth.get_parent()
+	_temporal_depth_warning = Label.new()
+	_temporal_depth_warning.name = "TemporalDepthWarning"
+	_temporal_depth_warning.text = _TEMPORAL_DEPTH_WARNING
+	_temporal_depth_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_temporal_depth_warning.custom_minimum_size = Vector2(240, 0)
+	_temporal_depth_warning.visible = false
+	depth_row.get_parent().add_child(_temporal_depth_warning)
+	depth_row.get_parent().move_child(_temporal_depth_warning, depth_row.get_index() + 1)
+	_line_temporal_depth.text_changed.connect(func(text: String) -> void: _sync_temporal_depth_warning(text))
+	_line_temporal_depth.int_confirmed.connect(func(value: int) -> void: _sync_temporal_depth_warning(str(value)))
+
+func _sync_temporal_depth_warning(text: String) -> void:
+	if _temporal_depth_warning != null:
+		_temporal_depth_warning.visible = text.is_valid_int() and _differs_from_stored_temporal_depth(int(text))
+
+func _differs_from_stored_temporal_depth(value: int) -> bool:
+	for area in _cortical_area_refs:
+		var stored: Variant = area.return_property_by_name_and_section("memory_parameters", "temporal_depth")
+		if stored != null and int(stored) != value:
+			return true
+	return false
 
 ## Learning on/off for memory areas: a Summary row right after Neuron Count (visible in simple mode too, since the
 ## Summary panel is). Runtime state of the running brain, not a genome property, so it applies at once (PUT, then
@@ -2434,6 +2469,8 @@ func _refresh_from_cache_memory() -> void:
 	_update_control_with_value_from_areas(_line_lifespan_growth_rate, "memory_parameters", "lifespan_growth_rate")
 	_update_control_with_value_from_areas(_line_longterm_memory_threshold, "memory_parameters", "longterm_memory_threshold")
 	_update_control_with_value_from_areas(_line_temporal_depth, "memory_parameters", "temporal_depth")
+	if _temporal_depth_warning != null:
+		_temporal_depth_warning.visible = false
 	_update_control_with_value_from_areas(_dropdown_mp_encoding, "memory_parameters", "mp_encoding")
 	_update_control_with_value_from_areas(_line_mp_delta_quantization, "memory_parameters", "mp_delta_quantization")
 	_update_control_with_value_from_areas(_line_mp_ratio_quantization, "memory_parameters", "mp_ratio_quantization")

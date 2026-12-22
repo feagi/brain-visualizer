@@ -1,16 +1,17 @@
 extends BaseDraggableWindow
 class_name WindowMemoryInspector
 
-## Memory cortical area + single memory neuron JSON from FEAGI `/v1/cortical_area/memory` and `/v1/connectome/memory_neuron`.
+## The memories of a memory area as readable lines, from `/v1/cortical_area/memory`; a clicked memory is read
+## from `/v1/connectome/memory_neuron`. The JSON of both is under "Technical details".
 
 const WINDOW_NAME: StringName = "memory_inspector"
 
 const DEFAULT_WINDOW_SIZE: Vector2 = Vector2(780, 760)
 const MIN_WINDOW_WIDTH: int = 400
 const MIN_WINDOW_HEIGHT: int = 280
-const DEFAULT_PAGE_SIZE: int = 50
+const DEFAULT_PAGE_SIZE: int = 32 ## The most FEAGI sends
+const _TECHNICAL_DETAILS: String = "Technical details"
 
-var _hint_label: Label
 var _st_value: IntInput
 var _ltm_value: IntInput
 var _pattern_cache_value: IntInput
@@ -24,8 +25,9 @@ var _inspect_btn: Button
 var _page_prev_btn: Button
 var _page_next_btn: Button
 var _page_value_label: Label
-var _neuron_id_field: LineEdit
-var _fetch_neuron_btn: Button
+var _memory_list: ItemList
+var _technical_toggle: Button
+var _technical_box: VBoxContainer
 
 var _last_query_cortical_id: StringName = &""
 var _displayed_page: int = 0
@@ -41,7 +43,6 @@ const _RESIZE_MARGIN: int = 16
 
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
-	_hint_label = $WindowPanel/WindowMargin/WindowInternals/HintLabel
 	var summary_root: Node = $WindowPanel/WindowMargin/WindowInternals/SummarySection
 	_st_value = summary_root.get_node("ShortTermRow/Value") as IntInput
 	_ltm_value = summary_root.get_node("LongTermRow/Value") as IntInput
@@ -49,15 +50,16 @@ func setup() -> void:
 	_upstream_count_value = summary_root.get_node("UpstreamCountRow/Value") as IntInput
 	_inc_syn_value = summary_root.get_node("IncSynRow/Value") as IntInput
 	_out_syn_value = summary_root.get_node("OutSynRow/Value") as IntInput
-	_area_json = $WindowPanel/WindowMargin/WindowInternals/AreaJsonText
-	_neuron_json = $WindowPanel/WindowMargin/WindowInternals/NeuronJsonText
+	_memory_list = $WindowPanel/WindowMargin/WindowInternals/MemoryList
+	_technical_toggle = $WindowPanel/WindowMargin/WindowInternals/TechnicalToggle
+	_technical_box = $WindowPanel/WindowMargin/WindowInternals/TechnicalDetails
+	_area_json = _technical_box.get_node("AreaJsonText")
+	_neuron_json = _technical_box.get_node("NeuronJsonText")
 	_cortical_dropdown = $WindowPanel/WindowMargin/WindowInternals/InspectorControls/CorticalRow/CorticalAreaDropdown
 	_inspect_btn = $WindowPanel/WindowMargin/WindowInternals/InspectorControls/InspectButton
 	_page_prev_btn = $WindowPanel/WindowMargin/WindowInternals/PaginationRow/PagePrevButton
 	_page_next_btn = $WindowPanel/WindowMargin/WindowInternals/PaginationRow/PageNextButton
 	_page_value_label = $WindowPanel/WindowMargin/WindowInternals/PaginationRow/PageValueLabel
-	_neuron_id_field = $WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow/NeuronIdField
-	_fetch_neuron_btn = $WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow/FetchNeuronButton
 	_area_json.editable = false
 	_neuron_json.editable = false
 	custom_minimum_size = DEFAULT_WINDOW_SIZE
@@ -68,7 +70,9 @@ func setup() -> void:
 	_inspect_btn.pressed.connect(_on_inspect_pressed)
 	_page_prev_btn.pressed.connect(_on_page_prev_pressed)
 	_page_next_btn.pressed.connect(_on_page_next_pressed)
-	_fetch_neuron_btn.pressed.connect(_on_fetch_neuron_pressed)
+	_memory_list.item_selected.connect(_on_memory_selected)
+	_technical_toggle.pressed.connect(func() -> void: _set_technical_open(not _technical_box.visible))
+	_set_technical_open(false)
 	set_empty_state()
 	# IntInput _ready() runs after setup and applies initial_int; re-apply empty placeholders (same as Voxel Inspector).
 	call_deferred("_clear_summary_display")
@@ -149,6 +153,8 @@ func _on_inspect_pressed() -> void:
 	if area == null:
 		set_error_line("Select a memory cortical area.")
 		return
+	if area.cortical_ID != _last_query_cortical_id:
+		_memory_list.clear()
 	_last_query_cortical_id = area.cortical_ID
 	if _neuron_json != null:
 		_neuron_json.clear()
@@ -175,22 +181,52 @@ func _on_page_next_pressed() -> void:
 	BV.UI.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page + 1, _page_size_used)
 
 
-func _on_fetch_neuron_pressed() -> void:
-	if BV == null or BV.UI == null:
+func _on_memory_selected(index: int) -> void:
+	if BV == null or BV.UI == null or String(_last_query_cortical_id).is_empty():
 		return
-	var raw: String = _neuron_id_field.text.strip_edges()
-	if raw.is_empty():
-		set_neuron_error_line("Enter a memory neuron id.")
-		return
-	if not raw.is_valid_int():
-		set_neuron_error_line("Neuron id must be an integer.")
-		return
-	var nid: int = int(raw)
-	BV.UI.request_memory_neuron_detail_fetch(nid)
+	BV.UI.request_memory_neuron_detail_fetch(_last_query_cortical_id, int(_memory_list.get_item_metadata(index)))
+
+
+func _set_technical_open(open: bool) -> void:
+	_technical_box.visible = open
+	_technical_toggle.text = ("\u25be " if open else "\u25b8 ") + _TECHNICAL_DETAILS
+
+
+## One memory as a line, for example "Memory 12   long-term    recalled 48 times   last 230 bursts ago".
+## A memory that was never recalled has no "last" part; a long-term one doesn't expire.
+static func format_memory_line(memory: Dictionary) -> String:
+	var is_long_term: bool = bool(memory.get("is_long_term", false))
+	var parts: PackedStringArray = [
+		"Memory %d" % int(memory.get("number", 0)),
+		("long-term" if is_long_term else "short-term").rpad(10),
+		("recalled %s" % _count(int(memory.get("times_recalled", 0)), "time")).rpad(17),
+	]
+	if memory.get("bursts_since_last_recall") != null:
+		parts.append(("last %s ago" % _count(int(memory["bursts_since_last_recall"]), "burst")).rpad(19))
+	if not is_long_term and memory.get("bursts_left") != null:
+		parts.append("expires in %s" % _count(int(memory["bursts_left"]), "burst"))
+	return "   ".join(parts).strip_edges()
+
+
+static func _count(count: int, unit: String) -> String:
+	return "%d %s%s" % [count, unit, "" if count == 1 else "s"]
+
+
+## Shows the page's memories, keeping the selected one selected if it is still on the page.
+func update_memory_list_from_response(d: Dictionary) -> void:
+	var selected: int = -1
+	if not _memory_list.get_selected_items().is_empty():
+		selected = int(_memory_list.get_item_metadata(_memory_list.get_selected_items()[0]))
+	_memory_list.clear()
+	for memory in d.get("memories", []):
+		var index: int = _memory_list.add_item(format_memory_line(memory))
+		_memory_list.set_item_metadata(index, int(memory.get("number", 0)))
+		if int(memory.get("number", 0)) == selected:
+			_memory_list.select(index)
 
 
 func set_empty_state() -> void:
-	_hint_label.visible = true
+	_memory_list.clear()
 	_area_json.clear()
 	_neuron_json.clear()
 	_last_query_cortical_id = &""
@@ -207,7 +243,6 @@ func set_empty_state() -> void:
 
 
 func set_loading() -> void:
-	_hint_label.visible = true
 	_area_json.text = "Loading…"
 	_clear_summary_display()
 	if _page_prev_btn != null:
@@ -217,13 +252,14 @@ func set_loading() -> void:
 
 
 func set_area_json_content(text: String) -> void:
-	_hint_label.visible = true
 	_area_json.text = text
 
 
+## A failed read shows in the technical details, which open so it isn't missed.
 func set_error_line(text: String) -> void:
-	_hint_label.visible = true
+	_memory_list.clear()
 	_area_json.text = text
+	_set_technical_open(true)
 	_clear_summary_display()
 
 
@@ -237,6 +273,7 @@ func set_neuron_json_content(text: String) -> void:
 
 func set_neuron_error_line(text: String) -> void:
 	_neuron_json.text = text
+	_set_technical_open(true)
 
 
 func update_area_pagination_from_response(d: Dictionary) -> void:

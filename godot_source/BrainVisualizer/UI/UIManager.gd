@@ -1765,8 +1765,8 @@ func _memory_inspector_window() -> WindowMemoryInspector:
 	return _window_manager.loaded_windows.get(WindowMemoryInspector.WINDOW_NAME) as WindowMemoryInspector
 
 
-## Fetch `/v1/cortical_area/memory` for the selected memory cortical area (paginated neuron id list in JSON).
-func request_memory_inspector_fetch(cortical_id: StringName, page: int = 0, page_size: int = 50) -> void:
+## Fetch `/v1/cortical_area/memory` for the selected memory cortical area (a page of its memories).
+func request_memory_inspector_fetch(cortical_id: StringName, page: int = 0, page_size: int = 32) -> void:
 	if brain_monitor_activity_mode != BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR:
 		return
 	var win := _memory_inspector_window()
@@ -1797,13 +1797,14 @@ func _memory_inspector_query_async(cortical_id: StringName, page: int, page_size
 		win.set_area_json_content(_format_voxel_inspector_response(d))
 		win.update_summary_from_response(d)
 		win.update_area_pagination_from_response(d)
+		win.update_memory_list_from_response(d)
 	else:
 		win.set_error_line(out.decode_response_as_string())
 		win.restore_pagination_after_failed_fetch()
 
 
-## Fetch `/v1/connectome/memory_neuron` for a single memory neuron id (detail JSON).
-func request_memory_neuron_detail_fetch(neuron_id: int) -> void:
+## Fetch `/v1/connectome/memory_neuron` for one memory, by its area and number (detail JSON).
+func request_memory_neuron_detail_fetch(cortical_id: StringName, number: int) -> void:
 	if brain_monitor_activity_mode != BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR:
 		return
 	var win := _memory_inspector_window()
@@ -1815,11 +1816,11 @@ func request_memory_neuron_detail_fetch(neuron_id: int) -> void:
 	_memory_neuron_fetch_generation += 1
 	var gen: int = _memory_neuron_fetch_generation
 	win.set_neuron_loading()
-	_memory_neuron_query_async(neuron_id, gen)
+	_memory_neuron_query_async(cortical_id, number, gen)
 
 
-func _memory_neuron_query_async(neuron_id: int, gen: int) -> void:
-	var out: FeagiRequestOutput = await FeagiCore.requests.get_memory_neuron(neuron_id)
+func _memory_neuron_query_async(cortical_id: StringName, number: int, gen: int) -> void:
+	var out: FeagiRequestOutput = await FeagiCore.requests.get_memory_neuron(str(cortical_id), number)
 	if gen != _memory_neuron_fetch_generation:
 		return
 	var win := _memory_inspector_window()
