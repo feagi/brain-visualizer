@@ -2,6 +2,7 @@ extends RefCounted
 ## What FEAGI says when a resize would make memory areas forget, and the question put to the user about it.
 
 const RESIZE_REFUSAL: String = "ResizeForgetsMemories"
+const TITLE: StringName = &"Resize and forget memories"
 const CONFIRM_BUTTON: String = "Resize and forget"
 const CANCEL_BUTTON: String = "Cancel"
 
