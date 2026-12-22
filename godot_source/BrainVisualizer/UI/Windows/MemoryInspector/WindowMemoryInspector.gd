@@ -26,6 +26,8 @@ var _page_prev_btn: Button
 var _page_next_btn: Button
 var _page_value_label: Label
 var _memory_list: ItemList
+var _empty_label: Label
+var _details_label: Label
 var _technical_toggle: Button
 var _technical_box: VBoxContainer
 
@@ -51,6 +53,8 @@ func setup() -> void:
 	_inc_syn_value = summary_root.get_node("IncSynRow/Value") as IntInput
 	_out_syn_value = summary_root.get_node("OutSynRow/Value") as IntInput
 	_memory_list = $WindowPanel/WindowMargin/WindowInternals/MemoryList
+	_empty_label = $WindowPanel/WindowMargin/WindowInternals/NoMemoriesLabel
+	_details_label = $WindowPanel/WindowMargin/WindowInternals/DetailsScroll/Details
 	_technical_toggle = $WindowPanel/WindowMargin/WindowInternals/TechnicalToggle
 	_technical_box = $WindowPanel/WindowMargin/WindowInternals/TechnicalDetails
 	_area_json = _technical_box.get_node("AreaJsonText")
@@ -155,6 +159,8 @@ func _on_inspect_pressed() -> void:
 		return
 	if area.cortical_ID != _last_query_cortical_id:
 		_memory_list.clear()
+		_empty_label.visible = false
+		clear_memory_details()
 	_last_query_cortical_id = area.cortical_ID
 	if _neuron_json != null:
 		_neuron_json.clear()
@@ -192,12 +198,12 @@ func _set_technical_open(open: bool) -> void:
 	_technical_toggle.text = ("\u25be " if open else "\u25b8 ") + _TECHNICAL_DETAILS
 
 
-## One memory as a line, for example "Memory 12   long-term    recalled 48 times   last 230 bursts ago".
+## One memory as a line, for example "Memory with ID 12   long-term    recalled 48 times   last 230 bursts ago".
 ## A memory that was never recalled has no "last" part; a long-term one doesn't expire.
 static func format_memory_line(memory: Dictionary) -> String:
 	var is_long_term: bool = bool(memory.get("is_long_term", false))
 	var parts: PackedStringArray = [
-		"Memory %d" % int(memory.get("number", 0)),
+		_memory_name(int(memory.get("number", 0))),
 		("long-term" if is_long_term else "short-term").rpad(10),
 		("recalled %s" % _count(int(memory.get("times_recalled", 0)), "time")).rpad(17),
 	]
@@ -206,6 +212,58 @@ static func format_memory_line(memory: Dictionary) -> String:
 	if not is_long_term and memory.get("bursts_left") != null:
 		parts.append("expires in %s" % _count(int(memory["bursts_left"]), "burst"))
 	return "   ".join(parts).strip_edges()
+
+
+static func _memory_name(number: int) -> String:
+	return "Memory with ID %d" % number
+
+
+## What a clicked memory shows, from the `/v1/connectome/memory_neuron` reply. A part with nothing in it is
+## left out. Area names come as "cortical_name"; the caller puts the area's label there.
+static func format_memory_details(d: Dictionary) -> String:
+	var memory: Dictionary = d.get("memory", {})
+	var lines: PackedStringArray = [
+		_memory_name(int(memory.get("number", 0))),
+		"Formed %s ago" % _count(int(memory.get("bursts_since_formed", 0)), "burst"),
+	]
+	var sources: Array = d.get("learned_from", [])
+	if not sources.is_empty():
+		lines.append("Learned from:")
+		for source in sources:
+			var kept: String = _count(int(source.get("neuron_count", 0)), "neuron") if bool(source.get("neurons_kept", false)) else "neurons not kept"
+			lines.append("    %s: %s" % [source.get("cortical_name", ""), kept])
+	var links: PackedStringArray = []
+	for direction in [["to", "outgoing"], ["from", "incoming"]]:
+		for area in d.get(direction[1], []):
+			links.append("    %s %s: %d" % [direction[0], area.get("cortical_name", ""), int(area.get("link_count", 0))])
+	if not links.is_empty():
+		lines.append("Learned connections:")
+		lines.append_array(links)
+	return "\n".join(lines)
+
+
+func show_memory_details(d: Dictionary) -> void:
+	for key in ["learned_from", "outgoing", "incoming"]:
+		for entry in d.get(key, []):
+			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(StringName(str(entry.get("cortical_id", ""))))
+			if area != null:
+				entry["cortical_name"] = String(area.friendly_name)
+	_show_details(format_memory_details(d))
+
+
+## A memory can be forgotten between the list and the click.
+func show_memory_forgotten(number: int) -> void:
+	_show_details("%s has been forgotten." % _memory_name(number))
+
+
+func clear_memory_details() -> void:
+	_details_label.text = ""
+	_details_label.get_parent().visible = false
+
+
+func _show_details(text: String) -> void:
+	_details_label.text = text
+	_details_label.get_parent().visible = true
 
 
 static func _count(count: int, unit: String) -> String:
@@ -218,6 +276,7 @@ func update_memory_list_from_response(d: Dictionary) -> void:
 	if not _memory_list.get_selected_items().is_empty():
 		selected = int(_memory_list.get_item_metadata(_memory_list.get_selected_items()[0]))
 	_memory_list.clear()
+	_empty_label.visible = int(d.get("total_memory_neuron_ids", 0)) == 0
 	for memory in d.get("memories", []):
 		var index: int = _memory_list.add_item(format_memory_line(memory))
 		_memory_list.set_item_metadata(index, int(memory.get("number", 0)))
@@ -227,6 +286,8 @@ func update_memory_list_from_response(d: Dictionary) -> void:
 
 func set_empty_state() -> void:
 	_memory_list.clear()
+	_empty_label.visible = false
+	clear_memory_details()
 	_area_json.clear()
 	_neuron_json.clear()
 	_last_query_cortical_id = &""
@@ -258,12 +319,15 @@ func set_area_json_content(text: String) -> void:
 ## A failed read shows in the technical details, which open so it isn't missed.
 func set_error_line(text: String) -> void:
 	_memory_list.clear()
+	_empty_label.visible = false
+	clear_memory_details()
 	_area_json.text = text
 	_set_technical_open(true)
 	_clear_summary_display()
 
 
 func set_neuron_loading() -> void:
+	clear_memory_details()
 	_neuron_json.text = "Loading…"
 
 

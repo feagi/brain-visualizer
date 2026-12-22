@@ -159,6 +159,11 @@ script = ExtResource("4_int_in")
 [node name="SummaryDivider" type="HSeparator" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 
+[node name="NoMemoriesLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
+visible = false
+layout_mode = 2
+text = "No memories yet."
+
 [node name="MemoryList" type="ItemList" parent="WindowPanel/WindowMargin/WindowInternals"]
 custom_minimum_size = Vector2(0, 220)
 layout_mode = 2
@@ -181,6 +186,18 @@ text = "0"
 layout_mode = 2
 disabled = true
 text = "Next"
+
+[node name="DetailsScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+visible = false
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Details" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/DetailsScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
 
 [node name="TechnicalToggle" type="Button" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2

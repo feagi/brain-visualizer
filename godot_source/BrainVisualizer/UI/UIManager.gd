@@ -1829,6 +1829,10 @@ func _memory_neuron_query_async(cortical_id: StringName, number: int, gen: int) 
 	if out.success:
 		var d: Dictionary = out.decode_response_as_dict()
 		win.set_neuron_json_content(_format_voxel_inspector_response(d))
+		win.show_memory_details(d)
+	elif out.decode_response_as_string().contains("MemoryForgotten"):
+		win.set_neuron_json_content(out.decode_response_as_string())
+		win.show_memory_forgotten(number)
 	else:
 		win.set_neuron_error_line(out.decode_response_as_string())
 
