@@ -49,7 +49,7 @@ Press **K** anywhere outside a text field to open the keyboard shortcuts. Press 
 
 ### Interface & Navigation
 - [Getting Started](getting_started.md) - First steps with Brain Visualizer
-- [Navigation Basics](navigation.md) - Moving around in 2D and 3D views, including Search (**Ctrl+S**, **Cmd+S** on macOS)
+- [Navigation Basics](navigation.md) - Moving around in 2D and 3D views, including Search (**Ctrl+F**, **Cmd+F** on macOS)
 - [Navigation Action Reference](navigation_actions_reference.md) - Action-to-input quick lookup table
 - [Camera Controls](camera_controls.md) - Advanced camera navigation
 - [Camera Animations](camera_animations.md) - Recording and playing camera paths
@@ -83,7 +83,7 @@ Press **K** anywhere outside a text field to open the keyboard shortcuts. Press 
 - Use the **Search bar** at the top of the guide to quickly find topics
 - Click topic buttons on the left to browse by category
 - Follow links within guides to jump between related topics
-- Access this guide anytime by clicking the guide icon in the top toolbar
+- Access this guide anytime from the **Help** menu
 
 ![Guide Icon](../UI/GenericResources/ButtonIcons/guide_C.jpg)
 

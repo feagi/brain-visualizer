@@ -9,6 +9,7 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 		return {"ok": false, "save_failed": false}
 	if FeagiCore == null or FeagiCore.requests == null or FeagiCore.feagi_local_cache == null:
 		return {"ok": false, "save_failed": false}
+	var area_moves_3d: Dictionary = {}
 	var area_moves_2d: Dictionary = {}
 	var region_moves_2d: Dictionary = {}
 	for index in edit.entry_count():
@@ -19,8 +20,10 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 		if space == PositionEdit.SPACE_3D:
 			var position_3d: Vector3i = edit.vector_at(index, forward)
 			if kind == PositionEdit.KIND_CORTICAL_AREA:
-				if not await _apply_cortical_3d(object_id, position_3d):
+				var moved: AbstractCorticalArea = _cortical_area(object_id)
+				if moved == null:
 					return {"ok": false, "save_failed": false}
+				area_moves_3d[moved] = position_3d
 			elif kind == PositionEdit.KIND_BRAIN_REGION:
 				if not await _apply_region_3d(object_id, position_3d):
 					return {"ok": false, "save_failed": false}
@@ -42,6 +45,8 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			region_moves_2d[region] = position_2d
 		else:
 			return {"ok": false, "save_failed": false}
+	if not area_moves_3d.is_empty() and not (await FeagiCore.requests.move_cortical_areas_3D(area_moves_3d)).is_empty():
+		return {"ok": false, "save_failed": false}
 	if not area_moves_2d.is_empty():
 		var area_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(area_moves_2d)
 		if area_result == null or area_result.has_errored:
@@ -57,20 +62,8 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 		for region in region_moves_2d.keys():
 			var moved_region := region as BrainRegion
 			moved_region.FEAGI_change_coordinates_2D(region_moves_2d[region])
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	return {"ok": true, "save_failed": save_result == null or save_result.has_errored}
-
-
-static func _apply_cortical_3d(cortical_id: StringName, position: Vector3i) -> bool:
-	var area: AbstractCorticalArea = _cortical_area(cortical_id)
-	if area == null:
-		return false
-	var payload := {"coordinates_3d": FEAGIUtils.vector3i_to_array(position)}
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(cortical_id, payload)
-	if result == null or result.has_errored:
-		return false
-	area.FEAGI_change_coordinates_3D(position)
-	return true
+	FeagiCore.requests.save_genome_soon()
+	return {"ok": true, "save_failed": false}
 
 
 static func _apply_region_3d(region_id: StringName, position: Vector3i) -> bool:

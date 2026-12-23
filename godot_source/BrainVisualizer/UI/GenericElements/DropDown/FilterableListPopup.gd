@@ -219,9 +219,11 @@ func _emphasize_add_new_button() -> void:
 	var pressed_style := _add_new_button.get_theme_stylebox(&"pressed")
 	if hover_style != null:
 		_add_new_button.add_theme_stylebox_override(&"normal", hover_style)
+		_add_new_button.add_theme_color_override(&"font_color", _add_new_button.get_theme_color(&"font_hover_color"))
 	if pressed_style != null:
 		_add_new_button.add_theme_stylebox_override(&"hover", pressed_style)
 		_add_new_button.add_theme_stylebox_override(&"pressed", pressed_style)
+		_add_new_button.add_theme_color_override(&"font_hover_color", _add_new_button.get_theme_color(&"font_pressed_color"))
 	var button_height := 0
 	if theme != null and theme.has_constant(&"size_y", &"Button"):
 		button_height = theme.get_constant(&"size_y", &"Button")

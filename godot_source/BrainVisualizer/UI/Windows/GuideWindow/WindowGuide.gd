@@ -161,7 +161,6 @@ func _setup_resize_handle() -> void:
 	var overlay := Control.new()
 	overlay.name = "ResizeOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
 	_window_panel.add_child(overlay)
 	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
 	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
@@ -214,7 +213,7 @@ func _apply_resize_drag() -> void:
 
 ## Draw resize grip indicator in bottom-right corner.
 func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
+	var grip_color := UIColors.GRIP
 	var inset := 3.0
 	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
 	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)

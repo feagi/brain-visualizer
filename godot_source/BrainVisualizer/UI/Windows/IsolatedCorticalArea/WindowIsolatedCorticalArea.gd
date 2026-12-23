@@ -11,7 +11,7 @@ const IsolatedAreaInspectLib = preload("res://addons/UI_BrainMonitor/IsolatedAre
 ## Smallest size the user can drag to.
 const MIN_VIEW_SIZE: Vector2 = Vector2(280, 200)
 const RESIZE_EDGE: float = 14.0
-const BORDER_COLOR: Color = Color(0.72, 0.58, 0.28, 0.95)
+const BORDER_COLOR: Color = UIColors.BORDER_STRONG
 const BORDER_WIDTH: int = 2
 
 var _click_point: Vector2 = Vector2.ZERO
@@ -54,7 +54,7 @@ func setup(area: AbstractCorticalArea) -> void:
 	_window_internals.add_child(_monitor)
 	_monitor.enable_startup_camera_intro = false
 	_monitor.setup_isolated_cortical_area(area)
-	_monitor.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
+	_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
 	_monitor.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
 	_monitor.cortical_area_selected_neurons_changed.connect(BV.UI._handle_voxel_selection_changed)
 	_monitor.cortical_area_selected_neurons_changed_delta.connect(BV.UI._handle_voxel_selection_changed_delta)
@@ -110,7 +110,7 @@ func _apply_visible_border() -> void:
 	if _window_panel == null:
 		return
 	var border := StyleBoxFlat.new()
-	border.bg_color = Color(0, 0, 0, 0)
+	border.bg_color = UIColors.CLEAR
 	border.border_color = BORDER_COLOR
 	border.set_border_width_all(BORDER_WIDTH)
 	_window_panel.add_theme_stylebox_override(&"panel", border)
@@ -186,7 +186,7 @@ func _apply_resize() -> void:
 
 
 func _draw_resize_grip(handle: Control) -> void:
-	var color := Color(0.75, 0.78, 0.82, 0.9)
+	var color := UIColors.GRIP
 	var inset := 3.0
 	handle.draw_line(Vector2(inset, RESIZE_EDGE - inset), Vector2(RESIZE_EDGE - inset, inset), color, 1.5)
 	handle.draw_line(Vector2(inset + 4.0, RESIZE_EDGE - inset), Vector2(RESIZE_EDGE - inset, inset + 4.0), color, 1.5)

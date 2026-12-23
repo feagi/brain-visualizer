@@ -29,6 +29,22 @@ var current_vector: Vector3i:
 		_field_y.current_int = v.y
 		_field_z.current_int = v.z
 
+## Shows what [param values] have in common. An axis on which they differ gets a "*" and stays as it is until the user types.
+func set_common(values: Array[Vector3i]) -> void:
+	current_vector = values[0]
+	for axis in 3:
+		if values.any(func(value: Vector3i) -> bool: return value[axis] != values[0][axis]):
+			[_field_x, _field_y, _field_z][axis].set_text_as_invalid()
+
+
+## [param value] with every axis that says something put in.
+func put_into(value: Vector3i) -> Vector3i:
+	for axis in 3:
+		if [_field_x, _field_y, _field_z][axis].previous_text.is_valid_int():
+			value[axis] = current_vector[axis]
+	return value
+
+
 var editable: bool:
 	get: return _editable
 	set(v):

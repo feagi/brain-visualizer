@@ -4,6 +4,8 @@ class_name NotificationSystem
 var _notification_prefab: PackedScene = preload("res://BrainVisualizer/UI/Notifications/NotificationSystemNotification.tscn")
 var _last_notification_emit_ms: Dictionary = {}
 var _top_bar_bottom: float = 0.0
+var _right_panel: float = 0.0
+var _bottom_bar: float = 0.0
 const MAX_VISIBLE_NOTIFICATIONS: int = 8
 const _COLUMN_THEME := &"NotificationSystem"
 
@@ -14,9 +16,11 @@ func _ready() -> void:
 	BV.UI.theme_changed.connect(update_theme)
 	_apply_column_metrics()
 
-## Place the column under the top bar. Width and inset come from the theme.
-func place_below_top_bar(top_bar_bottom: float) -> void:
-	_top_bar_bottom = top_bar_bottom
+## Place the column in the top right corner of [param area]. Width and inset come from the theme.
+func place_in(area: Rect2, window: Vector2) -> void:
+	_top_bar_bottom = area.position.y
+	_right_panel = window.x - area.end.x
+	_bottom_bar = window.y - area.end.y
 	_apply_column_metrics()
 
 ## Right-column offsets. x = left, y = top, z = right, w = bottom.
@@ -109,10 +113,10 @@ func _apply_column_metrics() -> void:
 	if theme.has_constant("separation", _COLUMN_THEME):
 		add_theme_constant_override("separation", theme.get_constant("separation", _COLUMN_THEME))
 	var offsets := column_offsets(_top_bar_bottom, width, inset)
-	offset_left = offsets.x
+	offset_left = offsets.x - _right_panel
 	offset_top = offsets.y
-	offset_right = offsets.z
-	offset_bottom = offsets.w
+	offset_right = offsets.z - _right_panel
+	offset_bottom = offsets.w - _bottom_bar
 
 func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new_state: FEAGINetworking.CONNECTION_STATE):
 	match(new_state):

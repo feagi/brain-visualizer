@@ -68,7 +68,7 @@ func is_on() -> bool:
 
 ## Lock the value slider, number, or toggle. Min and max stay editable.
 func set_value_editable(enabled: bool) -> void:
-	var tint := Color.WHITE if enabled else Color(0.62, 0.62, 0.62, 1.0)
+	var tint := UIColors.MODULATE_NONE if enabled else UIColors.MODULATE_OFF
 	if _slider != null:
 		_slider.editable = enabled
 		_slider.modulate = tint

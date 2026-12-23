@@ -54,13 +54,11 @@ Split View divides your workspace into two panels, each independently showing:
 
 The easiest way to enter split view:
 
-1. In Circuit Builder, right-click a **brain circuit** node
-2. Select **Open 3D Tab** from Quick Menu
-3. Split View automatically activates:
-   - Circuit Builder for that region (primary panel, 40%)
-   - Brain Monitor for that region (secondary panel, 60%)
+1. Right-click a **brain circuit**
+2. Select **Open Circuit in 3D Tab** from the Quick Menu. The circuit opens in 3D and gets the whole panel
+3. For the 2D view as well, select **Open Circuit in 2D** from the same menu. Circuit Builder opens beside the 3D tabs
 
-Both panels show the same region from different perspectives.
+Close the last Circuit Builder tab to hide 2D again. Your 3D tabs stay. In Circuit Builder, **Key** at the bottom left shows what the colors and lines mean.
 
 ### Method 2: Keyboard
 
@@ -76,8 +74,8 @@ Ctrl/Cmd with **1**, **2**, or **3** is unchanged: hold that chord and click a c
 
 Create split view manually:
 
-1. Hover **Split view** on the root scene top bar
-2. Choose Circuit Builder, Brain Monitor, vertical split, or horizontal split
+1. Open the **View** menu
+2. Choose **Main View Only**, **Vertical Split**, **Horizontal Split** or **Show Circuit Builder**
 
 ### Method 4: View Controls
 
@@ -198,7 +196,7 @@ Each panel can have multiple tabs:
 
 **Opening Tabs:**
 - Right-click a circuit and choose **Open 3D Tab**
-- Hover **Circuits** and select an entry to focus it in the current view
+- Double-click a circuit in the outliner to open it
 - Switch using the tab bar
 
 **Closing Tabs:**
@@ -294,7 +292,7 @@ For genomes with many areas:
 ### Return to Single View
 
 **Method 1:**
-- Press **1**, or hover **Split view** on the root scene top bar and choose Brain Monitor
+- Press **1**, or choose **Main View Only** in the **View** menu
 - Shows only the main 3D scene
 - Split tabs stay in place and come back with **2** or **3**
 

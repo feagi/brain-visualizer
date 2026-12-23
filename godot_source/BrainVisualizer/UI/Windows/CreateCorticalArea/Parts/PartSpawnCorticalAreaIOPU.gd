@@ -5,6 +5,10 @@ const _IoPerDeviceDimensions = preload("res://BrainVisualizer/UI/Windows/CreateC
 
 signal calculated_dimensions_updated(new_size: Vector3i)
 signal location_changed_from_dropdown(new_location: Vector3i)
+
+## What the tick and the cross beside the preview do.
+var on_preview_accepted: Callable = Callable()
+var on_preview_cancelled: Callable = Callable()
 signal unit_id_validation_changed(is_valid: bool, message: String)
 
 var location: Vector3iSpinboxField
@@ -175,11 +179,13 @@ func _activate_relocation_on_primary_preview() -> void:
 	for preview in _preview_boxes:
 		if preview != null and is_instance_valid(preview):
 			_relocation_anchor_preview = preview
-			if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-				_active_brain_monitor.start_cortical_preview_relocation(
+			if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+				_active_brain_monitor.transforms.start_cortical_preview_relocation(
 					_relocation_anchor_preview,
 					location.current_vector,
-					Callable(self, "_on_preview_moved_via_gizmo")
+					Callable(self, "_on_preview_moved_via_gizmo"),
+					on_preview_accepted,
+					on_preview_cancelled
 				)
 			return
 
@@ -241,8 +247,8 @@ func _get_anchor_relative_offset() -> Vector3i:
 func _stop_preview_relocation() -> void:
 	if _relocation_anchor_preview == null:
 		return
-	if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-		_active_brain_monitor.stop_cortical_preview_relocation(_relocation_anchor_preview)
+	if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.stop_cortical_preview_relocation(_relocation_anchor_preview)
 	_relocation_anchor_preview = null
 
 func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
@@ -415,14 +421,14 @@ func _validate_unit_id() -> void:
 				var area_name: String = existing_areas[cortical_id].friendly_name
 				var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area_name]
 				_unit_id_status_label.text = message
-				_unit_id_status_label.modulate = Color(1.0, 0.5, 0.5)  # Red tint
+				_unit_id_status_label.modulate = UIColors.ERROR
 				unit_id_validation_changed.emit(false, message)
 				return
 	
 	# Unit ID is available
 	var message: String = "✓ Unit ID %d is available" % selected_unit_id
 	_unit_id_status_label.text = message
-	_unit_id_status_label.modulate = Color(0.5, 1.0, 0.5)  # Green tint
+	_unit_id_status_label.modulate = UIColors.GOOD
 	unit_id_validation_changed.emit(true, "")
 
 func get_selected_unit_id() -> int:
@@ -459,7 +465,7 @@ func _fetch_template_metadata() -> void:
 		print("PartSpawnCorticalAreaIOPU: ✓ Fetched template metadata for %d types" % _template_metadata.size())
 		print("PartSpawnCorticalAreaIOPU: Available template keys: %s" % str(_template_metadata.keys()))
 	else:
-		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.error)
+		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.decode_response_as_string())
 		_template_metadata = {}
 
 func _ensure_subunit_configs_container() -> void:

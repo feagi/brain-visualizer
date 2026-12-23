@@ -25,6 +25,8 @@ var _on_save: Callable
 ## Whether interactive hover mode is active (multiple sources + relative destination)
 var _hover_mode_active: bool = false
 
+var _saved_form_values: Array = []
+
 func _ready() -> void:
 	super()
 	_form_source = $WindowPanel/WindowMargin/WindowInternals/FormRow/SourceField
@@ -44,7 +46,7 @@ func _ready() -> void:
 	_hover_hint_label = Label.new()
 	_hover_hint_label.text = "Hover over a source cell to preview its destination connections"
 	_hover_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hover_hint_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3, 0.9))
+	_hover_hint_label.add_theme_color_override("font_color", UIColors.WARNING)
 	_hover_hint_label.visible = false
 	$WindowPanel/WindowMargin/WindowInternals.add_child(_hover_hint_label)
 	$WindowPanel/WindowMargin/WindowInternals.move_child(_hover_hint_label, 2)
@@ -85,6 +87,13 @@ func setup(initial_pair: PatternVector3Pairs, on_save: Callable) -> void:
 	_update_z_prev_buttons()
 
 	_refresh_grids()
+	_saved_form_values = _form_values()
+
+func has_unsaved_changes() -> bool:
+	return _form_values() != _saved_form_values
+
+func _form_values() -> Array:
+	return [str(_form_source.current_vector), str(_form_dest.current_vector)]
 
 func _on_form_changed(_pv: PatternVector3) -> void:
 	_refresh_grids()

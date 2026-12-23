@@ -1,6 +1,6 @@
 extends BaseDraggableWindow
 class_name WindowGlobalSearch
-## Floating genome search. Ctrl/Cmd+S opens and closes it.
+## Floating genome search. Ctrl/Cmd+F opens and closes it.
 ##
 ## The field stays focused. Arrow keys move the highlight. Enter or a click
 ## runs the same action as the matching top-bar list.
@@ -13,8 +13,8 @@ const VIEWPORT_MARGIN: float = 48.0
 ## Sits in the upper part of the screen so the list has room under the field.
 const VERTICAL_BIAS: float = 0.22
 
-const _ROW_SELECTED := Color(0.45, 0.62, 0.86, 0.34)
-const _ROW_HOVER := Color(1.0, 1.0, 1.0, 0.08)
+const _ROW_SELECTED := UIColors.SELECTED_WASH
+const _ROW_HOVER := UIColors.HOVER_WASH
 const _CHIP_RADIUS: int = 10
 const _ROW_RADIUS: int = 6
 
@@ -309,7 +309,7 @@ func _row_plate(index: int) -> StyleBoxFlat:
 	elif index == _hover_index:
 		plate.bg_color = _ROW_HOVER
 	else:
-		plate.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		plate.bg_color = UIColors.CLEAR
 	return plate
 
 

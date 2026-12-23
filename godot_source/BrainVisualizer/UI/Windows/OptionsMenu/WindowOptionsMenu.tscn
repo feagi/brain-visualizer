@@ -104,25 +104,13 @@ theme_override_constants/separation = 14
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer2"]
 custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
-text = "UI Magnification"
+text = "Interface Size"
 
 [node name="OptionButton" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer2"]
 custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 fit_to_longest_item = false
-item_count = 6
-popup/item_0/text = "0.5 Scale"
-popup/item_1/text = "0.75 Scale"
-popup/item_1/id = 1
-popup/item_2/text = "1.0 Scale"
-popup/item_2/id = 2
-popup/item_3/text = "1.25 Scale"
-popup/item_3/id = 3
-popup/item_4/text = "1.5 Scale"
-popup/item_4/id = 4
-popup/item_5/text = "2.0 Scale"
-popup/item_5/id = 5
 
 [node name="VBoxContainer3" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General"]
 layout_mode = 2

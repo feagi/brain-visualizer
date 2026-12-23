@@ -694,15 +694,19 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 			return FeagiRequestOutput.requirement_fail(&"UNKNOWN_MODE")
 	if pairs.is_empty():
 		return FeagiRequestOutput.requirement_fail(&"NO_PATTERN_PAIRS")
+	FeagiCore.requests.changes.begin("connection from %s to %s" % [source_area.friendly_name, destination_area.friendly_name], self)
 	var create_out: FeagiRequestOutput = await FeagiCore.requests.add_pattern_morphology(morphology_name, pairs)
 	if not create_out.success:
+		FeagiCore.requests.changes.end(self)
 		return create_out
 	var new_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name]
-	return await FeagiCore.requests.append_default_mapping_between_corticals(
+	var mapped: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
 		source_area,
 		destination_area,
 		new_morphology,
 	)
+	FeagiCore.requests.changes.end(self)
+	return mapped
 
 
 func _establish() -> void:
@@ -714,6 +718,12 @@ func _establish() -> void:
 	_confirm_establish_mapping()
 
 func _confirm_establish_mapping() -> void:
+	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	await _confirm_establish_mapping_in_one_step()
+	FeagiCore.requests.changes.end(self)
+
+
+func _confirm_establish_mapping_in_one_step() -> void:
 	if _establishing:
 		return
 	_establishing = true
@@ -889,3 +899,7 @@ func close_window():
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON)
 	# Backward-safe cleanup in case a stale QUICK_CONNECT override was previously added.
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
+
+
+func _footer() -> Control:
+	return _establish_button

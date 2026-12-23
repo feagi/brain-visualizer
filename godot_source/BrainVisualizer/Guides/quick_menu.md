@@ -229,8 +229,8 @@ See [Brain Circuits](brain_circuits.md) for more details.
 - Does NOT delete the area or connections
 
 **Confirmation:**
-- Requires confirmation before proceeding
-- Cannot be undone
+- Memory areas and classifiers ask first, because this deletes what they learned. It cannot be undone
+- Other areas only lose their momentary state, and reset right away
 
 **Classifier:**
 - Shown on a classifier the same way it is on a memory area
@@ -348,7 +348,7 @@ See [Split View](split_view.md) for more details.
 **Confirmation:**
 - Shows what will be affected
 - Lists contained areas and sub-circuits
-- Cannot be undone
+- **Ctrl+Z** (Cmd+Z on macOS) brings back areas, circuits and their connections, but not what was learned. A deletion that cannot be undone says so in its question
 
 **Use When:**
 - Simplifying hierarchy
@@ -370,6 +370,7 @@ When multiple cortical areas are selected:
 **Arrange:**
 - Shown when at least 2 selected areas are in the same circuit
 - **Align X, Y, or Z** snaps that axis to the lowest value in the selection
+- **S, then X, Y or Z, then 0** on the keyboard organizes them instead: level on that axis, evenly spaced, no overlap
 - **Distribute X, Y, or Z** needs at least 3 areas, keeps the outermost areas fixed, and spaces the others evenly
 - Disabled when the selection includes a reserved core area or areas from more than one circuit
 - The menu stays open after Arrange runs
@@ -388,10 +389,9 @@ When multiple cortical areas are selected:
 Right-clicking empty space in Circuit Builder:
 
 **Available Options:**
-- **Create Cortical Area**: Open creation wizard
-- **Create Region**: Create new brain circuit
+- **Create Cortical Area**: Add an area to this circuit
+- **Create Circuit**: Add a circuit to this one
 - **Fit All**: Zoom to show all objects
-- **Layout Options**: Auto-arrange (if available)
 
 **Use When:**
 - Starting new structures
@@ -445,7 +445,7 @@ While Quick Menu is open:
 - Frequently-used operations
 - Workflow speed
 
-**Use Top Toolbar For:**
+**Use the Menu Bar For:**
 - Creating new objects from scratch
 - Global operations
 - Settings and preferences

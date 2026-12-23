@@ -17,7 +17,7 @@ script = ExtResource("1_1ef3e")
 
 [node name="TitleBar" parent="." instance=ExtResource("2_shuhl")]
 layout_mode = 2
-title = "Edit Neural Circuit"
+title = "Neural Circuit Details"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2

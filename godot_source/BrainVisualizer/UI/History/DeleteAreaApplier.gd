@@ -7,6 +7,8 @@ class_name DeleteAreaApplier
 ## Areas whose group cannot be created again are omitted.
 static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 	var edit := DeleteAreaEdit.new()
+	if FeagiCore.feagi_local_cache.IPU_templates.is_empty() or FeagiCore.feagi_local_cache.OPU_templates.is_empty():
+		await FeagiCore.requests.get_cortical_templates()
 	for area in areas:
 		if not DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
 			continue
@@ -38,6 +40,7 @@ static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 			"template_id": template_id,
 			"properties": properties,
 			"incoming": _incoming_mappings(area),
+			"twin_edges": _twin_edges(area),
 		})
 	return edit
 
@@ -55,8 +58,8 @@ static func apply(edit: DeleteAreaEdit, forward: bool) -> Dictionary:
 	else:
 		if not await _recreate(edit):
 			return {"ok": false, "save_failed": false}
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	return {"ok": true, "save_failed": save_result == null or save_result.has_errored}
+	FeagiCore.requests.save_genome_soon()
+	return {"ok": true, "save_failed": false}
 
 
 static func _recreate(edit: DeleteAreaEdit) -> bool:
@@ -73,16 +76,29 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 		var mapping_result: FeagiRequestOutput = await FeagiCore.requests.restore_mapping_rules(
 			StringName(String(write["source_id"])),
 			StringName(String(write["destination_id"])),
-			rules
+			GenomeChangeLog.whole_numbers(rules)
 		)
 		if not _accepted(mapping_result):
 			return false
-	return true
+	return await FeagiCore.requests.restore_twin_connections(edit.twin_edges())
+
+
+static func _twin_edges(area: AbstractCorticalArea) -> Array:
+	var edges: Array = []
+	for memory in area.efferent_mappings:
+		edges.append_array(FEAGIRequests.twin_connections(area, memory))
+	for source in area.afferent_mappings:
+		edges.append_array(FEAGIRequests.twin_connections(source, area))
+	return edges
 
 
 static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 	var restored := edit.restored_id_at(index)
 	if restored != "" and _cortical_area(StringName(restored)) != null:
+		return true
+	if restored == "" and _cortical_area(StringName(edit.original_id_at(index))) != null:
+		# An I/O unit comes back with all of its areas at once, under the ids they had.
+		edit.set_restored_id(index, edit.original_id_at(index))
 		return true
 	var snapshot: Dictionary = edit.snapshot_at(index)
 	var properties: Dictionary = snapshot["properties"]
@@ -107,7 +123,10 @@ static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 	if new_id == "":
 		push_error("Delete undo: FEAGI created %s without returning an id" % properties["cortical_name"])
 		return false
+	var old_id := edit.original_id_at(index)
 	edit.set_restored_id(index, new_id)
+	if new_id != old_id:
+		FeagiCore.requests.changes.area_ids_changed.emit({old_id: new_id})
 	return true
 
 
@@ -139,14 +158,15 @@ static func _create_area(snapshot: Dictionary, properties: Dictionary, parent: B
 			if not (data_type_field["value"] is Dictionary):
 				push_error("Delete undo: I/O area %s has an unreadable subunit data type config" % snapshot["original_id"])
 				return null
-			data_types = data_type_field["value"]
+			data_types = GenomeChangeLog.whole_numbers(data_type_field["value"])
 		return await FeagiCore.requests.add_IOPU_cortical_area(template, int(device_count_field["value"]), position, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), data_types)
 	return await FeagiCore.requests.add_custom_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
 
 
 static func _restore_properties(edit: DeleteAreaEdit, index: int) -> bool:
 	var payload: Dictionary = DeleteAreaEdit.update_payload(edit.snapshot_at(index)["properties"])
-	payload = DeleteAreaEdit.remap_value(payload, edit.id_map())
+	# Read from JSON, so 5 is 5.0 here. FEAGI skips "5.0" for a setting that counts something.
+	payload = GenomeChangeLog.whole_numbers(DeleteAreaEdit.remap_value(payload, edit.id_map()))
 	if payload.is_empty():
 		return true
 	var restored_id := StringName(edit.restored_id_at(index))
@@ -205,9 +225,10 @@ static func _template_for_area(area: AbstractCorticalArea, group: String) -> Cor
 	var by_id: CorticalTemplate = _template_by_id(area.cortical_ID, group)
 	if by_id != null:
 		return by_id
-	if area.cortical_subtype == "":
-		return null
-	return _template_by_id(StringName(area.cortical_subtype), group)
+	if area.cortical_subtype != "":
+		return _template_by_id(StringName(area.cortical_subtype), group)
+	# The first four bytes of an input's or output's id are its type.
+	return _template_by_id(StringName(Marshalls.base64_to_raw(area.cortical_ID).slice(0, 4).get_string_from_ascii()), group)
 
 
 static func _template_by_id(template_id: StringName, group: String) -> CorticalTemplate:

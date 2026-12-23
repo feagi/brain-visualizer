@@ -70,12 +70,10 @@ Create an empty region and add areas later:
 
 Add areas later using "Add to Region" operation.
 
-### Method 3: From Top Toolbar
+### Method 3: From the Add Menu
 
-Quick access from anywhere:
-
-1. Hover **Circuits** on the top bar
-2. Click **Add new**. The square info button to its left opens this page.
+1. Open the **Add** menu
+2. Choose **Circuit...**
 3. Configure region properties
 4. Choose parent circuit
 5. Click **Create**
@@ -89,9 +87,9 @@ Quick access from anywhere:
 - The view switches to show that region's contents
 
 **Method 2: Circuits list**
-- Hover **Circuits** on the top bar
-- Select a circuit from the list
-- The current view focuses on that circuit. This does not open a new tab.
+- Find the circuit in the outliner
+- Double-click it
+- The circuit opens in its own 3D view.
 
 **Method 3: Quick Menu**
 - Right-click region node
@@ -101,15 +99,12 @@ Quick access from anywhere:
 
 To return to parent circuit:
 - Use the navigation breadcrumbs (if visible)
-- Hover **Circuits** and select the parent circuit
+- Double-click the parent circuit in the outliner
 - Close the current region tab
 
 ### Viewing Hierarchy
 
-The **Circuits** list is a flat name list, not a tree:
-- On the root scene top bar, every circuit under the main circuit
-- On a tab bar, the circuits directly inside the open region
-- The main circuit itself is not in the list
+The outliner on the left shows circuits as a tree, each with its areas and circuits inside it.
 
 ## Region Structure
 
@@ -269,7 +264,7 @@ Remove a circuit and optionally its contents:
    - **Delete Region and Contents**: Remove everything
 4. Confirm deletion
 
-**Warning:** Deleting region and contents removes all cortical areas inside (recursive). This cannot be undone.
+**Warning:** Deleting region and contents removes all cortical areas inside (recursive). **Ctrl+Z** (Cmd+Z on macOS) brings back areas, circuits and their connections, but not what was learned. A deletion that cannot be undone says so in its question.
 
 ## Working with Region Tabs
 
@@ -285,7 +280,7 @@ Each region can open in its own Circuit Builder tab:
 
 **Opening Tabs:**
 - Right-click a circuit and choose **Open 3D Tab**
-- Hover **Circuits** and select an entry to focus it in the current view
+- Double-click a circuit in the outliner to open it
 - Switch tabs using the tab bar
 
 **Closing Tabs:**
@@ -296,17 +291,15 @@ Each region can open in its own Circuit Builder tab:
 
 View region contents in isolated 3D view:
 
-1. Right-click region in Circuit Builder
-2. Select **Open 3D Tab**
-3. Split view opens with:
-   - Circuit Builder for that region (left/top)
-   - Brain Monitor showing region in 3D (right/bottom)
+1. Right-click the circuit
+2. Select **Open Circuit in 3D Tab**. It opens in 3D beside the whole brain
+3. For the 2D view as well, select **Open Circuit in 2D**
 
 **Benefits:**
 - Focus on specific subsystem
 - Less visual clutter
 - Better performance with large genomes
-- Synchronized 2D/3D view of region
+- 2D view beside it when you want it
 
 See [Split View](split_view.md) for more details.
 
@@ -485,9 +478,9 @@ For genomes with 100+ cortical areas:
 
 **"Can't find my cortical area"**
 - Check which region it's in
-- Press **Ctrl+S** (**Cmd+S** on macOS) and type the area name. See [Navigation Basics](navigation.md)
+- Press **Ctrl+F** (**Cmd+F** on macOS) and type the area name. See [Navigation Basics](navigation.md)
 - Navigate through region hierarchy
-- Hover **Circuits** on the root scene top bar to list circuits under the main circuit
+- Look through the outliner on the left
 
 **"Region appears empty"**
 - Ensure you've navigated into it (double-click or open)
@@ -500,7 +493,7 @@ For genomes with 100+ cortical areas:
 - Ensure no references elsewhere
 
 **"Lost in hierarchy"**
-- Hover **Circuits** to list circuits by name. The list is not a tree of the whole hierarchy.
+- The outliner shows every circuit with its areas. The list is not a tree of the whole hierarchy.
 - Click on parent circuits to go up
 - Open Main Circuit to start over
 

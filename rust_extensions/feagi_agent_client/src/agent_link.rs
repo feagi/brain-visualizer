@@ -98,4 +98,3 @@ pub fn decode_auth_token(b64: &str) -> Result<AuthToken, String> {
     }
     AuthToken::from_base64(b64).ok_or_else(|| "auth_token: must be base64 of 32 bytes".to_string())
 }
-

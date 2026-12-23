@@ -1,0 +1,145 @@
+extends Node
+class_name UI_BrainMonitor_CompactView
+## Keeps the areas of a view together when the genome has some of them far away or high up. Display only: no position in
+## the genome changes, and while something is being moved or placed, everything stands where the genome has it.
+
+const CircuitCompact = preload("res://addons/UI_BrainMonitor/CircuitCompact.gd")
+
+var _scene: UI_BrainMonitor_3DScene = null
+var _placing: int = 0 # open previews
+var _pending: bool = false
+var _built_from: Array = []
+var _to_packed: Dictionary = {} # cortical id -> from where the area is drawn to where it is with the gaps closed
+var _put_all_back: bool = false # a genome change has put areas at their genome position
+
+
+func _init(scene: UI_BrainMonitor_3DScene) -> void:
+	name = "CompactView"
+	_scene = scene
+
+
+var enabled: bool = true:
+	set(value):
+		if value != enabled:
+			enabled = value
+			request()
+
+
+func request() -> void:
+	if not _pending:
+		_pending = true
+		apply.call_deferred()
+
+
+## Areas that stand at their genome position. The others are placed by a plate or a row.
+func free_areas() -> Array[UI_BrainMonitor_CorticalArea]:
+	var free: Array[UI_BrainMonitor_CorticalArea] = []
+	for viz in _scene._all_cortical_visualizations():
+		if viz != null and is_instance_valid(viz) and not viz.is_output_twin and viz.cortical_area.coordinates_3D_updated.is_connected(viz.set_new_position):
+			free.append(viz)
+	return free
+
+
+## Genome positions that would match what is shown now: area or circuit to position. Empty when they match already.
+func shown_positions() -> Dictionary[GenomeObject, Vector3i]:
+	var moves: Dictionary[GenomeObject, Vector3i] = {}
+	if _placing > 0 or not enabled:
+		return moves
+	for viz in free_areas():
+		var area: AbstractCorticalArea = viz.cortical_area
+		var shown: Vector3i = viz.get_meta(&"compact_at", area.coordinates_3D)
+		if shown != area.coordinates_3D and not AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
+			moves[area] = shown
+	if _places_circuits():
+		for circuit in _scene.circuit_boxes._region_vizs():
+			if circuit.display_offset() != Vector3i.ZERO:
+				moves[circuit.representing_region] = circuit.representing_region.coordinates_3D + circuit.display_offset()
+	return moves
+
+
+## On the root view the circuits have places of their own.
+func _places_circuits() -> bool:
+	return not _scene._monitor_is_root_scene()
+
+
+func apply(_what: Variant = null) -> void:
+	_pending = false
+	if not is_inside_tree() or _scene._isolated_cortical_area != null:
+		return
+	var areas := free_areas()
+	var circuits: Array[UI_BrainMonitor_BrainRegion3D] = []
+	var boxes: Array[AABB] = []
+	for viz in areas:
+		var area: AbstractCorticalArea = viz.cortical_area
+		for changed in [area.coordinates_3D_updated, area.dimensions_3D_updated]:
+			if not changed.is_connected(_on_changed):
+				changed.connect(_on_changed)
+		boxes.append(UI_BrainMonitor_CircuitInside.own_box(Vector3(area.coordinates_3D), Vector3(area.dimensions_3D)))
+	var fixed_box: AABB = _scene.fixed_world_aabb()
+	if _places_circuits():
+		for circuit in _scene.circuit_boxes._region_vizs():
+			if not circuit.circuit_box_changed.is_connected(request): # also when it has no size yet
+				circuit.circuit_box_changed.connect(request)
+			var box: AABB = circuit.get_circuit_base_world_aabb()
+			if box.size != Vector3.ZERO:
+				var offset: Vector3i = circuit.display_offset()
+				box.position -= Vector3(offset.x, offset.y, -offset.z)
+				circuits.append(circuit)
+				boxes.append(box)
+	if fixed_box.size != Vector3.ZERO:
+		boxes.append(fixed_box)
+	var signature: Array = [_placing, enabled, areas, circuits, boxes]
+	if signature == _built_from and not _put_all_back:
+		return
+	_built_from = signature
+	var by: Array[Vector3] = []
+	by.resize(boxes.size())
+	var packed: Array[Vector3] = CircuitCompact.shifts(boxes, boxes.size() - 1 if fixed_box.size != Vector3.ZERO else -1)
+	if _placing == 0 and enabled:
+		by = packed
+	_to_packed.clear()
+	for index in areas.size():
+		_to_packed[areas[index].cortical_area.cortical_ID] = (packed[index] - by[index]).round()
+		var to: Vector3i = areas[index].cortical_area.coordinates_3D + _to_feagi(by[index])
+		if _put_all_back or areas[index].get_meta(&"compact_at", areas[index].cortical_area.coordinates_3D) != to:
+			areas[index].set_new_position(to)
+			areas[index].set_meta(&"compact_at", to)
+	_put_all_back = false
+	for index in circuits.size():
+		circuits[index].set_display_offset(_to_feagi(by[areas.size() + index]))
+	_scene.on_view_compacted()
+
+
+## From where an area is drawn to where it is with the gaps closed. Circuits on the root view keep to the latter, so that they
+## stay where they are when this view is switched.
+func to_packed(cortical_id: StringName) -> Vector3:
+	return _to_packed.get(cortical_id, Vector3.ZERO)
+
+
+func _on_changed(_what: Variant = null) -> void:
+	_put_all_back = true
+	request()
+
+
+static func _to_feagi(by: Vector3) -> Vector3i:
+	return Vector3i(roundi(by.x), roundi(by.y), roundi(-by.z))
+
+
+## Shows genome positions until [param preview] is gone. The camera follows [param area], so it stays where it was on screen.
+func show_true_positions_during(preview: Node, area: AbstractCorticalArea) -> void:
+	_placing += 1
+	if _placing == 1:
+		_apply_following(area)
+	preview.tree_exited.connect(func() -> void:
+		_placing -= 1
+		if _placing == 0 and is_inside_tree() and is_instance_valid(_scene):
+			_apply_following(area), CONNECT_ONE_SHOT)
+
+
+func _apply_following(area: AbstractCorticalArea) -> void:
+	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(area.cortical_ID) if area != null else null
+	var follows: bool = viz != null and is_instance_valid(viz) and viz in free_areas()
+	var before: Vector3 = viz.get_volume_world_aabb().get_center() if follows else Vector3.ZERO
+	apply()
+	if follows:
+		_scene.shift_camera(viz.get_volume_world_aabb().get_center() - before)

@@ -41,6 +41,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
+	get_viewport().gui_release_focus() # Enter is for this window, not for the outliner
 	_cloning_cortical_area = cloning_cortical_area
 	var new_name: StringName = cloning_cortical_area.friendly_name + NAME_APPEND
 	if new_name.length() > NAME_MAX_LENGTH:
@@ -70,21 +71,28 @@ func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 		false  # no full reframe on drag; gizmo path uses frustum-nudge instead
 	)
 	_preview.connect_UI_signals(move_signals, resize_signals, closing_signals)
-	if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-		_active_brain_monitor.start_cortical_preview_relocation(
+	if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.start_cortical_preview_relocation(
 			_preview,
 			_field_3d_location.current_vector,
-			Callable(self, "_on_preview_moved_via_gizmo")
+			Callable(self, "_on_preview_moved_via_gizmo"),
+			_clone_pressed,
+			close_window
 		)
 
 
+var _cloning: bool = false
+
 func _clone_pressed():
+	if _cloning: # a double click is one wish
+		return
 	#TODO check for conflicting name and alert user
 	var target_parent_region: BrainRegion = _cloning_cortical_area.current_parent_region
 	if target_parent_region == null:
 		push_error("WindowCloneCorticalArea: Cannot clone '%s' because its parent region is null" % _cloning_cortical_area.cortical_ID)
 		return
-	await FeagiCore.requests.clone_cortical_area(
+	_cloning = true
+	var result: FeagiRequestOutput = await FeagiCore.requests.clone_cortical_area(
 		_cloning_cortical_area,
 		_field_cortical_name.text,
 		_field_2d_location.current_vector,
@@ -92,6 +100,10 @@ func _clone_pressed():
 		target_parent_region,
 		_field_wiring_toggle.button_pressed
 	)
+	_cloning = false
+	if result == null or not result.success: # keep what was filled in, for another try
+		BV.NOTIF.add_notification("FEAGI could not clone %s." % _cloning_cortical_area.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		return
 	# Explicitly clean up preview before closing window
 	_cleanup_preview()
 	close_window()
@@ -102,8 +114,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_preview() -> void:
 	if _preview and is_instance_valid(_preview):
-		if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-			_active_brain_monitor.stop_cortical_preview_relocation(_preview)
+		if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+			_active_brain_monitor.transforms.stop_cortical_preview_relocation(_preview)
 		_preview.queue_free()
 		_preview = null
 

@@ -56,16 +56,16 @@ func _run() -> void:
 	while t < 120.0:
 		if FeagiCore.network != null:
 			sink = FeagiCore.network.visualization_sink
-		if sink != null and FeagiCore.genome_load_state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY and BV.UI != null and sink.fast_path_area_count > 0:
+		if sink != null and FeagiCore.genome_load_state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY and BV.UI != null and sink.drawn_area_count > 0:
 			break
 		await _wait(1.0)
 		t += 1.0
 	if t >= 120.0:
-		_check("startup", false, "genome/fast path not ready after 120s")
+		_check("startup", false, "genome/drawn areas not ready after 120s")
 		_finish()
 		return
 	var net := FeagiCore.network
-	_log("ready after %.0fs; fast path areas=%d; link=%s" % [t, sink.fast_path_area_count, _link_name(net.visualization_link_health)])
+	_log("ready after %.0fs; drawn areas=%d; link=%s" % [t, sink.drawn_area_count, _link_name(net.visualization_link_health)])
 	net.visualization_link_health_changed.connect(func(prev, cur): _link_events.append("%s->%s" % [_link_name(prev), _link_name(cur)]))
 	await _wait(3.0)
 

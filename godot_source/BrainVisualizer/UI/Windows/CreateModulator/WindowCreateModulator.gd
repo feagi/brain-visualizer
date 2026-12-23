@@ -332,7 +332,7 @@ func _card_label(node_name: String, text: String, variation: StringName, align: 
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(_TILE_WIDTH - 2 * _TILE_PADDING, 0)
 	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	label.modulate = Color(1, 1, 1, alpha)
+	label.modulate = Color(UIColors.MODULATE_NONE, alpha)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
@@ -492,7 +492,7 @@ func _build_step2() -> void:
 func _summary_panel(content: Control) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.06)
+	style.bg_color = UIColors.HOVER_WASH
 	style.set_corner_radius_all(4)
 	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
@@ -706,7 +706,7 @@ func _note_label(text: String) -> Label:
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(400, 0)
-	label.modulate = Color(1, 1, 1, 0.7)
+	label.modulate = UIColors.TEXT_FAINT
 	return label
 
 
@@ -823,6 +823,12 @@ func _build_body() -> Dictionary:
 
 
 func _on_create() -> void:
+	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	await _on_create_in_one_step()
+	FeagiCore.requests.changes.end(self)
+
+
+func _on_create_in_one_step() -> void:
 	var new_id := _instance_id.text.strip_edges()
 	if new_id.is_empty():
 		_set_status("Name is required")
@@ -886,7 +892,7 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 		row.name = "WireRow"
 		row.add_theme_constant_override("separation", 12)
 		var line := _note_label("1. Wire your trigger into %s \u2014 the modulator acts when that area fires." % str(area.friendly_name))
-		line.modulate = Color(1, 1, 1, 1)
+		line.modulate = UIColors.MODULATE_NONE
 		line.custom_minimum_size = Vector2(300, 0)
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(line)
@@ -899,10 +905,10 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 		_next_steps_box.add_child(row)
 	else:
 		var line := _note_label("1. FEAGI created a trigger area for it. Wire your trigger into it \u2014 the modulator acts when that area fires.")
-		line.modulate = Color(1, 1, 1, 1)
+		line.modulate = UIColors.MODULATE_NONE
 		_next_steps_box.add_child(line)
 	var subscribe := _note_label("2. Subscribe it: open a mapping's Modulators field (mappings) / an area's Modulations section (areas).")
-	subscribe.modulate = Color(1, 1, 1, 1)
+	subscribe.modulate = UIColors.MODULATE_NONE
 	_next_steps_box.add_child(subscribe)
 	_header.text = HEADER_DONE
 	_show_step(Step.DONE)

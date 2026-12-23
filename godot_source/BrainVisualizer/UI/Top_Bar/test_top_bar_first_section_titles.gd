@@ -56,7 +56,7 @@ func _test_compression_drops_counts_before_the_refresh_label() -> int:
 		return 1
 	# Stage 2 width is 1500 - 200 - 250 = 1050. Exact fit keeps the long refresh label.
 	if Titles.compression_stage(1050.0, full, titles, counts, savings) != Titles.STAGE_NO_COUNTS:
-		push_error("An exact fit after hiding counts must keep Refresh Rate (Hz)")
+		push_error("An exact fit after hiding counts must keep Burst Rate (Hz)")
 		return 1
 	return 0
 

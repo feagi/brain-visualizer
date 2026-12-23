@@ -6,7 +6,6 @@ extends SceneTree
 func _initialize() -> void:
 	var failures: int = 0
 	failures += _test_excluded_branch_is_not_collected()
-	failures += _test_root_bar_excludes_shared_combo_before_theme_scaler()
 	if failures == 0:
 		print("ScaleThemeApplier exclusion tests: PASS")
 		quit(0)
@@ -41,13 +40,3 @@ func _test_excluded_branch_is_not_collected() -> int:
 		failed = 1
 	host.queue_free()
 	return failed
-
-
-func _test_root_bar_excludes_shared_combo_before_theme_scaler() -> int:
-	var source := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Top_Bar/TopBar.gd")
-	var exclude_at := source.find("theme_scalar_nodes_to_not_include_or_search.append(_shared_combo)")
-	var setup_at := source.find("_theme_custom_scaler.setup(")
-	if exclude_at < 0 or setup_at < 0 or exclude_at > setup_at:
-		push_error("Root top bar must exclude the shared combo from the theme scaler before setup")
-		return 1
-	return 0

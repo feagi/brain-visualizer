@@ -184,9 +184,9 @@ Once configured:
 ### In Circuit Builder
 
 Mappings appear as lines between cortical areas:
-- **Green**: excitatory
+- **Light gray**: excitatory
 - **Red**: inhibitory
-- **Yellow**: episodic (`episodic_memory` and `episodic_scan`)
+- **Sand**: episodic (`episodic_memory` and `episodic_scan`)
 - **Dashed**: plastic
 - **Arrows**: Show direction of information flow
 
@@ -194,7 +194,7 @@ Mappings appear as lines between cortical areas:
 
 ### In Brain Monitor
 
-Outside a text field, press the backtick key (`` ` ``) to show every mapping at once. Press it again, press Escape, or use Stop Inspector to hide them. The same control is under **Inspectors** on the main top bar and the Brain Monitor tab bar.
+Outside a text field, press the backtick key (`` ` ``) to show every mapping at once. Press it again, press Escape, or use Stop Inspector to hide them. The same control is **Connections** in the status bar.
 
 Hover over a cortical area to see:
 - Outgoing connections (from this area)
@@ -431,7 +431,7 @@ Task Area (what to attend) → Sensory Area (what's attended)
 ## Synapse Budget
 
 Mappings consume synapses:
-- Check current vs max synapse count in top toolbar
+- Check the synapse count in the status bar
 - All-to-All mappings use the most
 - Sparse patterns conserve synapses
 - Plan ahead for large genomes

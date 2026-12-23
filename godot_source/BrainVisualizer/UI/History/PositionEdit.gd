@@ -95,6 +95,12 @@ static func cortical_3d_moves(move_label: String, cortical_ids: Array[StringName
 	return edit
 
 
+func remap_areas(ids: Dictionary) -> void:
+	for entry in _entries:
+		if entry["kind"] == KIND_CORTICAL_AREA:
+			entry["id"] = StringName(remapped(entry["id"], ids))
+
+
 func vector_at(index: int, forward: bool) -> Variant:
 	var entry: Dictionary = _entries[index]
 	if forward:

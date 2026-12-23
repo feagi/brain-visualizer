@@ -1,5 +1,6 @@
 extends RefCounted
-## Per-agent IO plate pairs on the root scene, plus one Unassigned pair.
+## Per-agent IO plate pairs on the root scene, plus one "Unused" pair for the areas that no agent owns.
+## FEAGI calls those "unassigned". The pair is left out when there are none.
 ## Pure data and wording: parses GET /v1/connectome/io_plates, builds the pair plan,
 ## and owns every approved string. Nothing here touches the scene tree.
 ##
@@ -11,15 +12,16 @@ extends RefCounted
 
 const KIND_AGENT: StringName = &"agent"
 const KIND_UNASSIGNED: StringName = &"unassigned"
-## Label under the Unassigned pair.
-const UNASSIGNED_TITLE: String = "Unassigned Inputs/Outputs"
-## Short name used in hover text ("Unassigned IO (INPUT)").
-const UNASSIGNED_HOVER_NAME: String = "Unassigned"
+const UNASSIGNED_TITLE: String = "Unused"
+const UNASSIGNED_OPEN_TOOLTIP: String = "Open in 3D Tab"
+## Shown smaller and packed tighter than a circuit.
+const UNASSIGNED_TITLE_SCALE: float = 0.6
+const UNASSIGNED_AREA_GAP: float = 2.0
 const TAG_INPUT: String = "INPUT"
 const TAG_OUTPUT: String = "OUTPUT"
 const FORGET_MENU_TEXT: String = "Forget agent"
 const FORGET_CONFIRM_TEXT: String = "Forget"
-const FORGET_TOOLTIP: String = "Forget this agent: move its IO areas to Unassigned and remove their wiring"
+const FORGET_TOOLTIP: String = "Forget this agent: move its IO areas to Unused and remove their wiring"
 const CANCEL_BUTTON_TEXT: String = "Cancel"
 const MOVE_TOOLTIP: String = "Relocate these IO plates (3D gizmo)"
 ## The contract gives the Unassigned pair no anchor. The scene places it from the core plate
@@ -44,7 +46,7 @@ static func display_label(owner_agent_uuid: String, label: Variant) -> String:
 
 ## Parses a response body. Returns {"valid": false} for anything that is not the contract
 ## (including a null body from a 404). Otherwise {"valid": true, "pairs": [spec, ...]}:
-## one spec per agent plate in response order, then exactly one Unassigned spec.
+## one spec per agent plate in response order, then one Unassigned spec when it has areas.
 ## spec: kind, uuid, label, title, anchor (Vector3i), input_ids, output_ids, connected,
 ##       input_dashed, output_dashed (a side with no areas is drawn as the dashed placeholder).
 static func parse_response(body: Variant) -> Dictionary:
@@ -80,6 +82,8 @@ static func parse_response(body: Variant) -> Dictionary:
 	var unassigned: Dictionary = root["unassigned"]
 	var un_inputs: Array = _string_ids(unassigned.get("input_area_ids"))
 	var un_outputs: Array = _string_ids(unassigned.get("output_area_ids"))
+	if un_inputs.is_empty() and un_outputs.is_empty():
+		return {"valid": true, "pairs": pairs}
 	pairs.append({
 		"kind": KIND_UNASSIGNED,
 		"uuid": "",
@@ -127,7 +131,7 @@ static func _anchor_from(value: Variant) -> Vector3i:
 ## Hover text for one side. [param side] is "INPUT" or "OUTPUT".
 static func hover_text(spec: Dictionary, side: String) -> String:
 	if spec.get("kind") == KIND_UNASSIGNED:
-		return "%s IO (%s)" % [UNASSIGNED_HOVER_NAME, side]
+		return "Unused %ss. No robot or program uses these." % side.to_lower()
 	if bool(spec.get("connected", true)):
 		return "Agent - %s (%s)" % [spec.get("label", ""), side]
 	return "Agent - %s (%s, offline)" % [spec.get("label", ""), side]
@@ -148,7 +152,7 @@ static func confirm_title(label: String) -> String:
 
 
 static func confirm_text(label: String, area_total: int) -> String:
-	return "Its %d IO areas move to the Unassigned plates and all their connections are removed. This cannot be undone. If %s connects again, it gets new plates without connections." % [area_total, label]
+	return "Its %d IO areas move to Unused and all their connections are removed. This cannot be undone. If %s connects again, it gets new plates without connections." % [area_total, label]
 
 
 static func delete_blocked_tooltip(label: String) -> String:

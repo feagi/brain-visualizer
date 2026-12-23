@@ -62,8 +62,8 @@ Neural activity is visualized through:
 
 - **W/S**: Move forward/backward
 - **A/D**: Move left/right
-- **Q/E**: Move up/down
-- **Arrow Keys**: Pan view
+- **Q/E**: Move down/up
+- **Arrow Keys**: Move, like W/A/S/D
 - **T**: Top view of the brain in this viewport
 - **B**: Bottom view
 - **F**: Front view
@@ -112,8 +112,10 @@ Hold **Shift** to keep those lines after the pointer leaves the area. While Shif
 
 - **Outgoing connections**: Lines from this area to others
 - **Incoming connections**: Lines from other areas to this
-- **Connection strength**: Line thickness or opacity
-- **Connection type**: Green is excitatory, red is inhibitory, yellow is episodic (`episodic_memory` and `episodic_scan`). Dashed lines are plastic.
+- **Direction**: a line gets brighter toward the area it ends in, and ends in an arrow there. A flat bar instead of an arrow means it inhibits
+- **Signals**: while the source fires, short streaks run along the line, green when the connection excites and red when it inhibits
+- **Connection type**: Light gray is excitatory, red is inhibitory, dotted is episodic (`episodic_memory` and `episodic_scan`). Dashed lines are plastic. Dash and dot is associative memory, or two areas that learn from each other
+- **Reward and punishment**: a small plus or minus on the line
 - **Mixed polarity**: Brain Monitor does not roll the colour up into one. If the mappings between two areas differ in polarity, it draws one arc for each polarity present. Circuit Builder draws a single line instead, see [Circuit Builder](circuit_builder.md)
 
 ### Brain Circuits
@@ -206,17 +208,29 @@ Neural activity can be visualized in different ways:
 - Useful for high-level understanding
 
 **Connection Activity**
-- Connection lines pulse or glow when data flows
+- White pulses run along a connection line while its source area is firing
 - Shows information pathways
 - Helps debug connectivity issues
 
 ### Global Neural Connections Toggle
 
-Hover **Inspectors** on the main top bar or the Brain Monitor tab bar, then choose the connection inspector. Outside a text field, the backtick key (`` ` ``) does the same thing:
+Turn on **Connections** in the status bar. Outside a text field, the backtick key (`` ` ``) does the same thing:
 - **Enable**: Show all mappings globally
+- **Reading it**: with many connections, lines are thin and see-through. Lines that go the same way run together in a bundle, and a bundle with more lines is brighter. Point at or select an area to bring out its own connections at full strength. The others nearly disappear
 - **Disable**: Show mappings only on hover. Press backtick again, press Escape, or use Stop Inspector
 - Useful for understanding overall architecture
 - Can be visually overwhelming with many connections
+
+### Firing Chain
+
+Turn on **Firing Chain** in the status bar to draw only the connections that carry firing now: both areas are firing, and the connection does not only inhibit. With an area selected, you see just the chains that lead to it and on from it.
+
+### Why a Neuron Fires or Stays Silent
+
+Select one neuron, in 3D or in the **Neurons** section of the properties. Below the layer you then see:
+- One line on why it fired or stayed silent
+- Its **Membrane Potential** and **Firing Threshold**
+- **Inputs**: the areas that feed it, how many synapses each has on it, and what they add when they all fire. Areas that inhibit it have a minus. The amount includes the PSP multiplier, PSP Uniformity (when it is off, each neuron's output is divided among all its synapses), MP Driven PSP and any gain or gate modulators. "From" means a neuron that sends its own potential has not fired yet, so its threshold is used. Hover the amount to see what went into it. Click an area to go to it
 
 ## Camera Features
 
@@ -240,13 +254,13 @@ Quickly return to important views:
 ### Focus Operations
 
 **Focus on Cortical Area:**
-1. Hover a top bar title and select the area
+1. Double-click the area in the outliner
 2. Or, with the mouse over Brain Monitor, press **Home** to frame the whole brain, or **T**, **B**, **F**, **L**, or **R** for one side
 
 **Focus on Brain Circuit:**
-1. Hover **Circuits** on the top bar
-2. Select a circuit
-3. The camera focuses on that circuit. This does not open a new tab.
+1. Find the circuit in the outliner
+2. Double-click it
+3. The circuit opens in its own 3D view.
 
 ## Advanced Features
 
@@ -274,7 +288,7 @@ Manipulate objects directly in 3D space:
 
 ### Indicator Flashing
 
-When navigating from a top bar list:
+When you go to an object from the outliner:
 - Selected object flashes briefly
 - Helps locate object in busy scenes
 - Visual confirmation of focus target
@@ -319,7 +333,7 @@ For large genomes:
 Neural activity updates at the burst rate frequency:
 - Higher burst rates = more frequent updates
 - Lower rates reduce visual updates but save performance
-- Adjust burst rate in top toolbar if needed
+- Adjust the burst rate in the status bar if needed
 
 ## Visual Customization
 
@@ -339,7 +353,7 @@ Configure what's visible:
 - Activity rendering quality
 - Transparency effects
 
-Access via **Options** menu in top toolbar.
+Open **File**, then **Settings...**.
 
 ## Common Workflows
 
@@ -393,7 +407,7 @@ Access via **Options** menu in top toolbar.
 
 **"Can't see my cortical areas"**
 - Zoom out to get overview
-- Hover **Circuits** and select a circuit to focus it
+- Double-click a circuit in the outliner to open it
 - Check you're in correct region tab
 - Verify areas exist in FEAGI
 
@@ -411,7 +425,7 @@ Access via **Options** menu in top toolbar.
 **"Lost my position"**
 - Press **Home** to frame the whole brain from the front
 - Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right
-- Hover **Circuits** and select a circuit for quick navigation
+- Double-click a circuit in the outliner to open it
 
 ## Tips for Effective Monitoring
 

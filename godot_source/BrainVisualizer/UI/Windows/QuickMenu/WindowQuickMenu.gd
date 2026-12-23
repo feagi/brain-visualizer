@@ -34,7 +34,10 @@ func _ready() -> void:
 
 
 ## Menu for a root-scene agent IO plate: one Forget agent button. [param on_unlock] runs after the user confirms.
-func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable()) -> void:
+var _on_open_io_plate: Callable = Callable()
+
+
+func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable(), on_open: Callable = Callable()) -> void:
 	_mode = GenomeObject.ARRAY_MAKEUP.UNKNOWN
 	_selection = []
 	_selection_context = SelectionSystem.SOURCE_CONTEXT.UNKNOWN
@@ -47,6 +50,14 @@ func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = C
 	_titlebar.title = String(spec.get("title", ""))
 	show_io_plate_move_button(spec, on_move)
 	focus_exited.connect(_on_focus_lost)
+	if on_open.is_valid():
+		_on_open_io_plate = on_open
+		var open_button: TextureButton = _window_internals.get_node("ToolbarGrid/Open3DTab")
+		open_button.visible = true
+		open_button.disabled = false
+		open_button.tooltip_text = IOPlatesLib.UNASSIGNED_OPEN_TOOLTIP
+		_reposition_near_mouse_after_layout()
+		return
 	var unlock_button: Button = Button.new()
 	unlock_button.name = "UnlockIOPlates"
 	unlock_button.text = IOPlatesLib.FORGET_MENU_TEXT
@@ -137,6 +148,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				_btn_relocate_2d.tooltip_text = "Relocate this cortical area (2D)" if is_circuit_builder_context else _btn_relocate_2d.tooltip_text
 			open_3d_tab_button.visible = false  # Hide 3D tab button for cortical areas
 			details_button.tooltip_text = "View Cortical Area Properties"
+			details_button.visible = not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT) # they are in the panel already
 			quick_connect_button.tooltip_text = "Quick Connet: Map two areas together."
 			move_to_region_button.tooltip_text = "Add to a circuit..."
 			clone_button.tooltip_text = "Clone Cortical Area..."
@@ -309,6 +321,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			quick_connect_N_CA_button.visible = false
 			quick_connect_N_N_button.visible = false
 			details_button.tooltip_text = "View Details of these Cortical Areas"
+			details_button.visible = not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT)
 			move_to_region_button.tooltip_text = "Add to a circuit..."
 			_titlebar.title = "Selected multiple areas"
 			
@@ -396,6 +409,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				delete_button.tooltip_text = mix_lock
 			
 	_sync_reset_weights_button(reset_button)
+	_add_open_2d_button(open_3d_tab_button)
 	# Position after mode-specific visibility/layout changes so vertical distance is consistent.
 	_fit_toolbar()
 	_apply_icon_tooltips()
@@ -506,6 +520,12 @@ func _button_reset() -> void:
 			BV.NOTIF.add_notification("No cortical areas selected to reset")
 		close_window()
 		return
+	BV.WM.confirm_memory_reset(areas, _reset_areas.bind(areas, resetting_classifier))
+	close_window()
+
+
+## Static, because this menu may be closed before the user confirms.
+static func _reset_areas(areas: Array[AbstractCorticalArea], resetting_classifier: bool) -> void:
 	if resetting_classifier:
 		BV.NOTIF.add_notification("Resetting classifier memory...")
 	else:
@@ -519,7 +539,6 @@ func _button_reset() -> void:
 			BV.NOTIF.add_notification("Classifier memory reset")
 		else:
 			BV.NOTIF.add_notification("Cortical areas reset")
-	close_window()
 
 
 ## "Reset learned weights" sits right after Reset. Built from a copy of Reset so the scene stays untouched.
@@ -528,7 +547,7 @@ func _sync_reset_weights_button(reset_button: TextureButton) -> void:
 	if _btn_reset_weights == null:
 		_btn_reset_weights = reset_button.duplicate() as TextureButton
 		_btn_reset_weights.name = "ResetWeights"
-		_btn_reset_weights.modulate = Color(1.0, 0.75, 0.4)
+		_btn_reset_weights.modulate = UIColors.WARNING
 		reset_button.get_parent().add_child(_btn_reset_weights)
 		reset_button.get_parent().move_child(_btn_reset_weights, reset_button.get_index() + 1)
 		_btn_reset_weights.pressed.connect(_button_reset_weights)
@@ -556,7 +575,7 @@ func _button_reset_weights() -> void:
 	close_window()
 
 ## The reset response does not push new ST/LT counts. Reload every open readout for these areas.
-func _publish_memory_reset(areas: Array[AbstractCorticalArea]) -> void:
+static func _publish_memory_reset(areas: Array[AbstractCorticalArea]) -> void:
 	var area_ids: Array[StringName] = AbstractCorticalArea.cortical_area_array_to_ID_array(areas)
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
 		FeagiCore.feagi_local_cache.note_memory_neurons_cleared(area_ids)
@@ -597,7 +616,30 @@ func region_blocks_interior(selection: Array[GenomeObject]) -> bool:
 	return GenomeClassifier.region_hides_interior(selection[0] as BrainRegion)
 
 
+## Beside "open in 3D", and shown for the same selections: the 2D Circuit Builder opens only when asked for.
+func _add_open_2d_button(open_3d: TextureButton) -> void:
+	if not open_3d.visible:
+		return
+	var button := open_3d.duplicate(0) as TextureButton
+	button.name = "Open2D"
+	button.texture_normal = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_S.png")
+	button.texture_hover = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_H.png")
+	button.texture_pressed = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_C.png")
+	button.texture_disabled = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_D.png")
+	if not button.disabled:
+		button.tooltip_text = "Open Circuit in 2D (Circuit Builder)"
+	open_3d.add_sibling(button)
+	button.pressed.connect(func() -> void:
+		var region := _selection[0] as BrainRegion
+		close_window()
+		BV.UI.open_circuit_in_2d(region))
+
+
 func _button_open_3d_tab() -> void:
+	if _on_open_io_plate.is_valid():
+		close_window(false)
+		_on_open_io_plate.call()
+		return
 	_debug_selection_state("_button_open_3d_tab start")
 	# 🚨 SAFETY CHECK: Ensure selection array is not empty and contains a brain region
 	if _selection.size() == 0:
@@ -674,7 +716,7 @@ func _button_move_3d() -> void:
 			))
 			close_window()
 			return
-		bm.start_brain_region_manipulation(region)
+		bm.transforms.start_brain_region_manipulation(region)
 		close_window(false)
 		return
 	if _mode == GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
@@ -698,7 +740,7 @@ func _button_move_3d() -> void:
 			))
 			close_window()
 			return
-		bm_multi.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_3DScene.MANIPULATION_MODE.MOVE)
+		bm_multi.transforms.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
 		close_window(false)
 		return
 	if _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
@@ -727,9 +769,9 @@ func _button_move_3d() -> void:
 			close_window()
 			return
 		if moves_circuit:
-			bm_classifier.start_brain_region_manipulation(host)
+			bm_classifier.transforms.start_brain_region_manipulation(host)
 		else:
-			bm_classifier.start_cortical_area_manipulation(stamp, UI_BrainMonitor_3DScene.MANIPULATION_MODE.MOVE)
+			bm_classifier.transforms.start_cortical_area_manipulation(stamp, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
 		close_window(false)
 		return
 	if _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_CORTICAL_AREA:
@@ -752,9 +794,9 @@ func _button_move_3d() -> void:
 		close_window()
 		return
 	if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) or area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
-		bm.start_core_cluster_cortical_manipulation(area)
+		bm.transforms.start_core_cluster_cortical_manipulation(area)
 	else:
-		bm.start_cortical_area_manipulation(area, UI_BrainMonitor_3DScene.MANIPULATION_MODE.MOVE)
+		bm.transforms.start_cortical_area_manipulation(area, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
 	close_window(false)
 
 func _button_resize_3d() -> void:
@@ -791,7 +833,7 @@ func _button_resize_3d() -> void:
 		))
 		close_window()
 		return
-	bm.start_cortical_area_manipulation(area, UI_BrainMonitor_3DScene.MANIPULATION_MODE.RESIZE)
+	bm.transforms.start_cortical_area_manipulation(area, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.RESIZE)
 	close_window(false)
 
 func _button_relocate_2d() -> void:
@@ -831,7 +873,7 @@ func _button_relocate_2d() -> void:
 			BV.NOTIF.add_notification("No active Brain Monitor tab found for selected areas.")
 			close_window()
 			return
-		bm.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_3DScene.MANIPULATION_MODE.MOVE)
+		bm.transforms.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
 		close_window(false)
 		return
 	var cb := _get_active_cb_from_ui()
@@ -883,7 +925,7 @@ func _search_for_active_cb_in_view(ui_view: UIView) -> CircuitBuilder:
 func _sync_arrange_button(areas: Array[AbstractCorticalArea]) -> void:
 	if _btn_arrange == null:
 		return
-	var block_reason := _arrange_block_reason(areas)
+	var block_reason := SelectionActions.arrange_block_reason(areas)
 	_btn_arrange.visible = true
 	_btn_arrange.disabled = not block_reason.is_empty()
 	_btn_arrange.tooltip_text = block_reason if not block_reason.is_empty() else "Arrange"
@@ -893,104 +935,16 @@ func _sync_arrange_button(areas: Array[AbstractCorticalArea]) -> void:
 	)
 
 
-func _arrange_block_reason(areas: Array[AbstractCorticalArea]) -> String:
-	if areas.size() < SelectionArrange.ALIGN_MINIMUM_COUNT:
-		return "Select at least 2 areas to arrange them."
-	var parent_region: BrainRegion = areas[0].current_parent_region
-	if parent_region == null:
-		return "Arrange requires every selected area to belong to a circuit."
-	for area in areas:
-		if area == null:
-			return "Arrange requires every selected area to belong to a circuit."
-		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
-			return "Reserved core areas cannot be arranged."
-		if area.current_parent_region != parent_region:
-			return "Arrange requires all selected areas to be in the same circuit."
-	return ""
-
-
-func _record_position_edit(edit: PositionEdit) -> void:
-	if BV == null or BV.UI == null:
-		return
-	BV.UI.record_position_edit(edit)
-
-
 ## Align or distribute the current multi-area selection on one axis, then save the genome once.
 func _button_arrange(action: StringName, axis: int) -> void:
 	if _btn_arrange != null:
 		_btn_arrange.close_menu()
 	if _arrange_in_progress:
 		return
-	var areas: Array[AbstractCorticalArea] = AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
-	var block_reason := _arrange_block_reason(areas)
-	if not block_reason.is_empty():
-		BV.NOTIF.add_notification(block_reason)
-		return
-	if action == SelectionArrange.ACTION_DISTRIBUTE and areas.size() < SelectionArrange.DISTRIBUTE_MINIMUM_COUNT:
-		BV.NOTIF.add_notification("Select at least 3 areas to distribute them.")
-		return
-	if not SelectionArrange.is_axis(axis):
-		return
-	var current: Array[Vector3i] = []
-	for area in areas:
-		current.append(area.coordinates_3D)
-	var planned: Array[Vector3i] = SelectionArrange.plan_positions(action, current, axis)
-	var axis_label := SelectionArrange.axis_label(axis)
-	var pending_areas: Array[AbstractCorticalArea] = []
-	var pending_positions: Array[Vector3i] = []
-	var pending_befores: Array[Vector3i] = []
-	for index in areas.size():
-		if current[index] == planned[index]:
-			continue
-		pending_areas.append(areas[index])
-		pending_positions.append(planned[index])
-		pending_befores.append(current[index])
-	if pending_areas.is_empty():
-		var already := "aligned" if action == SelectionArrange.ACTION_ALIGN else "distributed"
-		BV.NOTIF.add_notification("Selected areas are already %s on %s." % [already, axis_label])
-		return
-	if FeagiCore == null or FeagiCore.requests == null:
-		BV.NOTIF.add_notification("Arrange unavailable: FEAGI is not ready.")
-		return
 	_arrange_in_progress = true
-	var failed: Array[String] = []
-	var moved_ids: Array[StringName] = []
-	var moved_befores: Array[Vector3i] = []
-	var moved_afters: Array[Vector3i] = []
-	for index in pending_areas.size():
-		var payload := {"coordinates_3d": FEAGIUtils.vector3i_to_array(pending_positions[index])}
-		var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(pending_areas[index].cortical_ID, payload)
-		if not is_instance_valid(self):
-			return
-		if result.has_errored:
-			failed.append(String(pending_areas[index].cortical_ID))
-			continue
-		moved_ids.append(pending_areas[index].cortical_ID)
-		moved_befores.append(pending_befores[index])
-		moved_afters.append(pending_positions[index])
-		if is_instance_valid(pending_areas[index]):
-			pending_areas[index].FEAGI_change_coordinates_3D(pending_positions[index])
-	_record_position_edit(PositionEdit.cortical_3d_moves("Arrange", moved_ids, moved_befores, moved_afters))
-	if not failed.is_empty():
+	await SelectionActions.arrange(AbstractCorticalArea.genome_array_to_cortical_area_array(_selection), action, axis)
+	if is_instance_valid(self): # the menu may be closed meanwhile
 		_finish_arrange_request()
-		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
-			"Arrange failed",
-			"FEAGI rejected %d of %d position updates.\n\n%s" % [failed.size(), pending_areas.size(), ", ".join(failed)]
-		))
-		return
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	if not is_instance_valid(self):
-		return
-	_finish_arrange_request()
-	if save_result.has_errored:
-		var save_details = save_result.decode_response_as_generic_error_code()
-		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
-			"Save failed",
-			"Saved positions but failed to save genome.\n\n%s\n%s" % [save_details[0], save_details[1]]
-		))
-		return
-	var done := "Aligned" if action == SelectionArrange.ACTION_ALIGN else "Distributed"
-	BV.NOTIF.add_notification("%s %d areas on %s." % [done, areas.size(), axis_label])
 
 
 func _finish_arrange_request() -> void:
@@ -1071,7 +1025,9 @@ func _reposition_near_mouse() -> void:
 	if position_to_spawn.y < 0:
 		position_to_spawn.y = mouse_pos.y + SPAWN_DISTANCE_PX
 		position_to_spawn.y = min(position_to_spawn.y, viewport_size.y - window_size.y)
-	position = position_to_spawn
+	# The pointer may be outside the window, for example after Enter in the search field.
+	var room: Rect2 = BV.WM.window_room()
+	position = Vector2(position_to_spawn).clamp(room.position, (room.end - Vector2(window_size)).max(room.position))
 
 func _reposition_near_mouse_after_layout() -> void:
 	await get_tree().process_frame

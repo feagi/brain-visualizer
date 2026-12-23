@@ -9,7 +9,7 @@
 [ext_resource type="PackedScene" uid="uid://c0v1sjxbjdmgb" path="res://BrainVisualizer/UI/GenericElements/Morphology_Views/UIMorphologyDeleteButton/UIMorphologyDeleteButton.tscn" id="7_26hxb"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vxism"]
-bg_color = Color(0.2, 0.223529, 0.270588, 1)
+bg_color = Color(0.3464, 0.3464, 0.3464, 1)
 
 [node name="UIMorphologyOverviews" type="HBoxContainer" node_paths=PackedStringArray("controls_to_scale_by_min_size")]
 theme_override_constants/separation = 12

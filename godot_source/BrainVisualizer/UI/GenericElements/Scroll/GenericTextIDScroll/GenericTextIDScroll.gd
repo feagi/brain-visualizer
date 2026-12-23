@@ -5,8 +5,8 @@ signal item_selected(ID: Variant)
 
 @export var enable_filter_box: bool = true
 @export var setup_filter_by_name: bool = true
-@export var button_selected_color: Color = Color.GRAY
-@export var button_unselected_color: Color = Color.DIM_GRAY
+@export var button_selected_color: Color = UIColors.BORDER_STRONG
+@export var button_unselected_color: Color = UIColors.BUTTON
 @export var minimum_height_for_buttons: int = 0
 
 var _text_button_prefab: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Scroll/GenericTextIDScroll/GenericScrollItemText.tscn")

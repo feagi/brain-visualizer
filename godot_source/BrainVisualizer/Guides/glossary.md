@@ -252,7 +252,7 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 **Modulator**
 - Changes neurons or synapses while its driver neuron is firing
 - A neuromodulator acts on cortical areas. A synaptic modulator acts on a mapping
-- Each instance owns a 1x1x1 driver area. Hover **Modulators** on the root scene top bar to list or add one
+- Each instance owns a 1x1x1 driver area. Add one from the **Add** menu, and find them under **Edit**, **Modulators**
 - See also: [Cortical Area](#c), [Mapping](#m)
 
 ---
@@ -345,7 +345,7 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 ## S
 
 **Search**
-- **Ctrl+S** (**Cmd+S** on macOS) opens a window over the views. The same keys close it
+- **Ctrl+F** (**Cmd+F** on macOS) opens a window over the views. The same keys close it
 - Type part of a name. Matching ignores letter case, and a kind word such as `input`, `rule`, or `core` lists objects of that kind
 - Covers cores, inputs, outputs, memory areas, interconnect areas, modulator areas, circuits, connectivity rules, and classifiers
 - Choosing an area moves the camera to it. A red arrow points at the area, and its name is placed ahead of others while the arrow shows. An area inside a sub-circuit opens that circuit's tab first
@@ -377,7 +377,7 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 - Carries signal between neurons
 - Has strength (post-synaptic potential)
 - Can strengthen or weaken over time
-- Total synapse count tracked in top bar
+- The total synapse count is in the status bar
 
 **Synaptic Attractivity**
 - How attractive a cortical area is for incoming connections
@@ -401,11 +401,12 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 ## U
 
 **Undo**
-- **Ctrl+Z** (Cmd+Z on macOS) reverses the last saved move or cortical-area delete
+- **Ctrl+Z** (Cmd+Z on macOS) reverses the last change
 - **Shift+Ctrl+Z** (Shift+Cmd+Z) applies that step again
 - Covers 3D drags, Arrange, Circuit Builder moves, layout, and area position edits
 - Undoing a delete recreates the area and its mappings. The area gets a new id. Learned synapse weights are not restored
-- Circuit, classifier, core, and interconnect deletes are not undone
+- Undoing a circuit delete recreates the circuit, its areas and its mappings
+- Classifier and core-area deletes are not undone
 - Cleared when another genome loads
 - See also: [Arrange](#a), [Quick Menu](#q)
 

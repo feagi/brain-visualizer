@@ -232,7 +232,7 @@ func _test_catalog() -> int:
 			if context.find("active 3D scene") < 0:
 				push_error("backtick should be limited to the active 3D scene")
 				return 1
-		if keys == "Ctrl/Cmd + S":
+		if keys == "Ctrl/Cmd + F":
 			has_search = true
 		if keys == "Ctrl/Cmd + Z":
 			has_undo = true

@@ -334,12 +334,12 @@ func _draw() -> void:
 			var x: int = col - _radius
 			var y: int = _radius - row
 			var rect: Rect2 = Rect2(origin + Vector2(col * cs, row * cs), Vector2(cs, cs))
-			draw_rect(rect, Color(0.5, 0.5, 0.5, 0.8))
-			var fill: Color = Color(0.2, 0.6, 0.9, 0.7) if _is_selected(x, y) else Color(0.15, 0.15, 0.15, 0.5)
+			draw_rect(rect, UIColors.CELL_BORDER)
+			var fill: Color = UIColors.CELL_ON if _is_selected(x, y) else UIColors.CELL_OFF
 			draw_rect(Rect2(rect.position + Vector2(inset, inset), rect.size - Vector2(inset * 2, inset * 2)), fill)
 
 	# Center crosshair
 	var c: float = _radius * cs + cs / 2.0
 	var arm: float = minf(6.0, cs / 2.0)
-	draw_line(origin + Vector2(c - arm, c), origin + Vector2(c + arm, c), Color(1, 0.5, 0.5))
-	draw_line(origin + Vector2(c, c - arm), origin + Vector2(c, c + arm), Color(1, 0.5, 0.5))
+	draw_line(origin + Vector2(c - arm, c), origin + Vector2(c + arm, c), UIColors.CELL_ORIGIN)
+	draw_line(origin + Vector2(c, c - arm), origin + Vector2(c, c + arm), UIColors.CELL_ORIGIN)

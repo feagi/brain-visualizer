@@ -9,16 +9,10 @@ The Circuit Builder uses a 2D camera for navigating the node graph.
 ### Panning (Moving the View)
 
 **Mouse:**
-- **Middle Mouse Drag**: Click and hold middle button, then move mouse
-- **Shift + Left Mouse Drag**: Hold Shift, click and hold left button, move mouse
-
-**Keyboard:**
-- **Arrow Keys**: Move view in that direction
-- **W/A/S/D**: Alternative movement keys
+- **Left Mouse Drag** on empty space, or **Middle Mouse Drag** anywhere
+- **Shift + Left Mouse Drag** draws a selection box; it does not pan
 
 **Tips:**
-- Pan smoothly for precision
-- Use keyboard for incremental adjustments
 - Combine with zoom for efficient navigation
 
 ### Zooming
@@ -26,12 +20,7 @@ The Circuit Builder uses a 2D camera for navigating the node graph.
 **Mouse:**
 - **Scroll Wheel Up**: Zoom in (get closer)
 - **Scroll Wheel Down**: Zoom out (see more)
-- **Shift + Scroll Wheel or trackpad scroll**: Move closer or farther at double speed
-
-**Keyboard:**
-- **Page Up**: Zoom in
-- **Page Down**: Zoom out
-- **+/-**: Alternative zoom keys
+- **Two-finger trackpad drag or pinch**: Zoom
 
 **Tips:**
 - Zoom centers on mouse cursor position
@@ -42,12 +31,11 @@ The Circuit Builder uses a 2D camera for navigating the node graph.
 
 Auto-frame all visible objects:
 
-**Method 1:**
-- Right-click empty space in Circuit Builder
-- Select **Fit All**
+**In Circuit Builder:**
+- Right-click empty space and select **Fit All**
 
-**Method 2:**
-- In Brain Monitor, move the mouse over that view and press **Home**
+**In Brain Monitor:**
+- Move the mouse over that view and press **Home**
 - This frames the whole brain from the front
 
 **Use Cases:**
@@ -55,12 +43,14 @@ Auto-frame all visible objects:
 - After creating many areas
 - Quick overview of entire circuit
 
+**View > Frame Selected** goes to the selected area or circuit. **View > All Area Names** names areas in the view of the whole brain wherever a name fits.
+
 ### Focus on Object
 
 Center view on a specific object:
 
 **Method 1:**
-1. Hover **Circuits**, **Inputs**, or **Outputs** on the root scene top bar, or **Circuits**, **Interconnect Areas**, or **Memory Areas** on a tab bar
+1. Find it in the outliner, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on a tab bar
 2. Select an entry from the list
 3. The current view focuses on it
 
@@ -115,7 +105,7 @@ Move camera sideways without rotating:
 
 **Keyboard:**
 - **A/D**: Move left/right
-- **Q/E**: Move up/down
+- **Q/E**: Move down/up
 
 **Tips:**
 - Use to reposition without changing angle
@@ -134,7 +124,6 @@ Move camera closer or farther:
 
 **Keyboard:**
 - **W/S**: Move forward/backward
-- **Page Up/Down**: Alternative zoom
 
 **Tips:**
 - Use to get close for details
@@ -150,8 +139,8 @@ Auto-frame cortical areas or regions:
 2. The quick menu opens for that area
 
 **Method 2:**
-1. Hover the matching title on the root scene top bar or on a tab bar
-2. Select the area or circuit
+1. Find the area or circuit in the outliner
+2. Double-click it
 3. The camera focuses on it
 
 **Method 3:**
@@ -171,7 +160,7 @@ Unrestricted camera movement:
 - **W**: Forward in view direction
 - **S**: Backward in view direction
 - **A/D**: Strafe left/right
-- **Q/E**: Move up/down in world space
+- **Q/E**: Move down/up
 
 **Use Cases:**
 - Flying through complex structures
@@ -197,7 +186,7 @@ Customize camera behavior:
 
 ### Access Settings
 
-1. Click **Options** in top toolbar
+1. Open **File**, then **Settings...**
 2. Navigate to **Camera** section
 3. Adjust preferences
 
@@ -269,15 +258,15 @@ Use split views on multiple screens:
 
 ### Exploring New Genome
 
-1. **Start zoomed out**: Get overview with Fit All
+1. **Start zoomed out**: Press **Home** for an overview
 2. **Identify regions**: Note spatial organization
-3. **Focus on a circuit**: Hover **Circuits** and select it
+3. **Focus on a circuit**: Double-click it in the outliner
 4. **Explore details**: Zoom in on specific areas
 5. **Return to overview**: Press **Home**
 
 ### Working on Specific Area
 
-1. **Use a top bar list**: Hover the matching title and select the area
+1. **Use the outliner**: Double-click the area
 2. **Press F**: Frame the brain from the front
 3. **Zoom in**: Get close for details
 4. **Isolate in tab**: Open region in dedicated 3D tab
@@ -326,16 +315,16 @@ Press **K** anywhere outside a text field to open the full shortcuts table. Pres
 - These do not type into a text field. Ctrl/Cmd+1, 2, or 3 with a click still frames a cortical area
 
 ### Circuit Builder (2D)
-- **Arrow Keys**: Pan view
+- **Left Drag** on empty space: Pan view
 - **Mouse wheel**: Zoom
 - **Right-click empty space → Fit All**: Show everything
-- **Shift + Drag**: Pan with mouse
+- **Shift + Drag**: Draw a selection box
 
 ### Brain Monitor (3D)
 - **W/S**: Move forward/backward
 - **A/D**: Move left/right
-- **Q/E**: Move up/down
-- **Arrow Keys**: Rotate camera
+- **Q/E**: Move down/up
+- **Arrow Keys**: Move, like W/A/S/D
 - **T**: Top view
 - **B**: Bottom view
 - **F**: Front view
@@ -352,7 +341,7 @@ Press **K** anywhere outside a text field to open the full shortcuts table. Pres
 
 ### In Circuit Builder
 
-1. **Use a top bar list for long distances**: Faster than panning
+1. **Use the outliner for long distances**: Faster than panning
 2. **Fit All frequently**: Regain orientation
 3. **Focus shortcuts**: Quick navigation to specific objects
 4. **Tabs**: Keep important views open
@@ -381,13 +370,13 @@ Press **K** anywhere outside a text field to open the full shortcuts table. Pres
 **"Lost my position"**
 - Press **Home** to frame the whole brain from the front
 - Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right
-- Hover **Circuits** and select a known circuit
+- Double-click a known circuit in the outliner
 
 **"Can't see what I'm looking for"**
-- Use Fit All to see everything
+- Press **Home** in Brain Monitor, or use **Fit All** in Circuit Builder
 - Try different zoom levels
 - Check you're in the correct region/tab
-- Press **Ctrl+S** (**Cmd+S** on macOS) to search by name, or hover a top bar title. See [Navigation Basics](navigation.md)
+- Press **Ctrl+F** (**Cmd+F** on macOS) to search by name, or use the outliner. See [Navigation Basics](navigation.md)
 
 **"Camera feels sluggish"**
 - Disable inertia in Options

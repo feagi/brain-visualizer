@@ -523,7 +523,7 @@ static func circuit_interior_closed(is_classifier_circuit: bool, holds_classifie
 ## A classifier circuit is the region FEAGI marks, or the region that holds the classifier.
 ## Area names do not close an ordinary circuit.
 static func region_hides_interior(region: BrainRegion) -> bool:
-	if region == null:
+	if region == null or region.is_root_region(): # the whole brain can hold a classifier and is still open
 		return false
 	var holds_classifier := not region.contained_classifiers.is_empty()
 	if not holds_classifier:

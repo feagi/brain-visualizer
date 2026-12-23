@@ -18,12 +18,12 @@ func is_available() -> bool:
 	return _deserializer != null
 
 
-func supports_multimesh_apply() -> bool:
+func supports_firing_store() -> bool:
 	return true
 
 
-func apply_to_multimeshes(frame: PackedByteArray, multimeshes_by_id: Dictionary, dimensions_by_id: Dictionary, clear_all_before_apply: bool) -> Dictionary:
-	return _deserializer.apply_type11_packet_to_multimeshes(frame, multimeshes_by_id, dimensions_by_id, clear_all_before_apply)
+func push_to_firing_store(store: RefCounted, frame: PackedByteArray, now_ms: int) -> String:
+	return store.push_packet(frame, now_ms)
 
 
 func decode_areas(frame: PackedByteArray, cortical_ids: PackedStringArray = PackedStringArray()) -> Dictionary:

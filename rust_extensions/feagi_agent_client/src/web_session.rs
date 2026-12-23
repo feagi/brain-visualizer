@@ -8,7 +8,9 @@
 //! bridge reports an active link, only then sends the registration request, waits for the
 //! response, then hands the session to the shared [`HeartbeatTicker`].
 
-use crate::agent_link::{decode_agent_descriptor, decode_auth_token, endpoint_to_string, AgentLink};
+use crate::agent_link::{
+    decode_agent_descriptor, decode_auth_token, endpoint_to_string, AgentLink,
+};
 use crate::bridge::BridgeHandle;
 use crate::heartbeat::{HeartbeatConfig, HeartbeatTicker, SessionLink, TickStatus};
 use base64::Engine;
@@ -42,7 +44,10 @@ pub struct TickReport {
 
 enum Phase {
     /// Waiting for the link to be active, then the registration response.
-    Registering { started: Instant, request_sent: bool },
+    Registering {
+        started: Instant,
+        request_sent: bool,
+    },
     /// Registered and heartbeating.
     Registered {
         ticker: HeartbeatTicker,

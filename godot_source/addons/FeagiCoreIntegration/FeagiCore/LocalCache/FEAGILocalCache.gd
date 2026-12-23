@@ -103,6 +103,8 @@ func _load_mapping_restrictions_async() -> void:
 		push_warning("FEAGI CACHE: Failed to load mapping restrictions from server")
 
 ## Deletes the genome from cache (safely). Emits cache_cleared when done.
+var is_clearing: bool = false ## The old brain is being dropped for another one
+
 func clear_whole_genome() -> void:
 	var _stack: Array = get_stack()
 	var _caller: String = "unknown"
@@ -112,7 +114,9 @@ func clear_whole_genome() -> void:
 	_frozen_memory_area_ids = {}
 	_frozen_mapping_pairs = {}
 	mapping_data.FEAGI_delete_all_mappings()
+	is_clearing = true # these areas are not being deleted
 	cortical_areas.FEAGI_hard_wipe_available_cortical_areas()
+	is_clearing = false
 	
 	# CRITICAL: Ensure brain regions are also completely cleared  
 	brain_regions.FEAGI_clear_all_regions()
@@ -123,8 +127,6 @@ func clear_whole_genome() -> void:
 		if stale is GenomeClassifier:
 			(stale as GenomeClassifier).FEAGI_prepare_delete()
 	classifiers.clear()
-	_cortical_summary_hashes.clear()
-	_regions_summary_hash = 0
 	_partial_summary_signatures.clear()
 	_classifier_summary_hashes.clear()
 	_mapping_summary_hash_valid = false
@@ -145,6 +147,7 @@ func FEAGI_mass_update_2D_positions(genome_objects_to_locations: Dictionary) -> 
 		if genome_object is BrainRegion:
 			regions[genome_object as BrainRegion] = genome_objects_to_locations[genome_object]
 	cortical_areas.FEAGI_mass_update_2D_positions(corticals)
+	brain_regions.FEAGI_mass_update_2D_positions(regions)
 
 ## Deletes all mappings involving a cortical area before deleting the area itself
 ## FEAGI may have recreated the area (same ID, new object) while the caller awaited HTTP; the cached
@@ -391,9 +394,7 @@ var _genome_change_cooldown_ms: int = 10000  # 10 second cooldown
 var _last_seen_feagi_session: int = 0
 
 # Hash change detection tracking (event-driven hashes from health_check)
-var _previous_brain_regions_hash: int = 0
-var _previous_cortical_areas_hash: int = 0
-var _previous_brain_geometry_hash: int = 0
+var _previous_structure_hash: int = 0
 var _previous_morphologies_hash: int = 0
 var _previous_cortical_mappings_hash: int = 0
 var _previous_classifiers_hash: int = 0
@@ -403,10 +404,6 @@ var _pending_hash_values: Dictionary = {}
 var _active_hash_refresh_target: Dictionary = {}
 var _hash_refresh_methods: Dictionary = {}
 var _cortical_absence_streaks: Dictionary = {}
-## Last FEAGI summary hash seen per cortical id / classifier id / regions / mappings. A hash-driven refresh only
-## emits its reload signal when one of these differs, so a no-op refresh does not rebuild the Brain Monitor.
-var _cortical_summary_hashes: Dictionary = {}
-var _regions_summary_hash: int = 0
 ## Per-region signature of the raw summary inputs/outputs last established as partial mappings.
 ## A region whose signature is unchanged keeps its partial mappings (no clear + re-create, no 3D rebuild).
 var _partial_summary_signatures: Dictionary = {}
@@ -969,8 +966,8 @@ func FEAGI_remap_cortical_id(old_id: StringName, new_id: StringName) -> void:
 	if _OPU_cortical_ID_to_capability_key.has(old_id):
 		_OPU_cortical_ID_to_capability_key[new_id] = _OPU_cortical_ID_to_capability_key[old_id]
 		_OPU_cortical_ID_to_capability_key.erase(old_id)
+	FeagiCore.requests.changes.area_ids_changed.emit({String(old_id): String(new_id)})
 	# Notify BV listeners so any ID-keyed caches/visuals refresh immediately after remap.
-	_cortical_summary_hashes.erase(old_id)
 	cortical_id_remapped.emit()
 	cortical_areas_reloaded.emit()
 	mappings_reloaded.emit()
@@ -1026,6 +1023,8 @@ func _on_brain_region_about_to_be_removed(region: BrainRegion) -> void:
 	if region.cortical_area_removed_from_region.is_connected(_on_cortical_area_removed_from_region):
 		region.cortical_area_removed_from_region.disconnect(_on_cortical_area_removed_from_region)
 
+var _regions_to_refresh: Dictionary = {}
+
 ## Called when a cortical area is added to a brain region - refresh that region's cache
 func _on_cortical_area_added_to_region(area: AbstractCorticalArea) -> void:
 	# A partial mapping may point into a sub-region or at a re-created area: re-establish on the next summary.
@@ -1033,7 +1032,7 @@ func _on_cortical_area_added_to_region(area: AbstractCorticalArea) -> void:
 	var region = area.current_parent_region
 	if region:
 		_cache_info("FEAGI CACHE: Auto-refreshing brain region cache due to area addition: %s added to %s" % [area.cortical_ID, region.region_ID])
-		_refresh_single_brain_region_cache(region)
+		_queue_region_refresh(region)
 
 ## Called when a cortical area is removed from a brain region - refresh that region's cache  
 func _on_cortical_area_removed_from_region(area: AbstractCorticalArea) -> void:
@@ -1045,8 +1044,22 @@ func _on_cortical_area_removed_from_region(area: AbstractCorticalArea) -> void:
 	# Since the area might have been moved, refresh all regions to be safe
 	# This is less efficient but ensures correctness
 	for region_id in brain_regions.available_brain_regions.keys():
-		var region = brain_regions.available_brain_regions[region_id]
-		_refresh_single_brain_region_cache(region)
+		_queue_region_refresh(brain_regions.available_brain_regions[region_id])
+
+
+## Deleting a circuit moves hundreds of areas in one go: each circuit is refreshed once, after all of them.
+func _queue_region_refresh(region: BrainRegion) -> void:
+	if _regions_to_refresh.is_empty():
+		_refresh_queued_regions.call_deferred()
+	_regions_to_refresh[region] = true
+
+
+func _refresh_queued_regions() -> void:
+	var queued := _regions_to_refresh
+	_regions_to_refresh = {}
+	for region: BrainRegion in queued:
+		if brain_regions.available_brain_regions.get(region.region_ID) == region:
+			_refresh_single_brain_region_cache(region)
 
 ## Refreshes brain region input/output cache designations when cortical mappings change
 func _refresh_brain_region_cache_for_mapping(mapping: InterCorticalMappingSet) -> void:
@@ -1072,23 +1085,11 @@ func _process_hash_change_detection(health: Dictionary) -> void:
 	if not _should_process_hash_refreshes():
 		return
 	
-	_previous_brain_regions_hash = _check_hash_and_queue(
-		&"brain_regions_hash",
-		health.get("brain_regions_hash", null),
-		_previous_brain_regions_hash,
-		&"_refresh_brain_regions_from_feagi"
-	)
-	_previous_cortical_areas_hash = _check_hash_and_queue(
-		&"cortical_areas_hash",
-		health.get("cortical_areas_hash", null),
-		_previous_cortical_areas_hash,
-		&"_refresh_cortical_areas_from_feagi"
-	)
-	_previous_brain_geometry_hash = _check_hash_and_queue(
-		&"brain_geometry_hash",
-		health.get("brain_geometry_hash", null),
-		_previous_brain_geometry_hash,
-		&"_refresh_brain_geometry_from_feagi"
+	_previous_structure_hash = _check_hash_and_queue(
+		&"structure_hash",
+		_structure_hash_from(health),
+		_previous_structure_hash,
+		&"_refresh_structure_from_feagi"
 	)
 	_previous_morphologies_hash = _check_hash_and_queue(
 		&"morphologies_hash",
@@ -1113,6 +1114,14 @@ func _process_hash_change_detection(health: Dictionary) -> void:
 		_previous_agent_data_hash
 	)
 
+## Circuits, areas and their geometry are read with the same two calls, so a change to any of them is one refresh.
+## Null while FEAGI reports none of them.
+static func _structure_hash_from(health: Dictionary) -> Variant:
+	var parts: Array = [health.get("brain_regions_hash"), health.get("cortical_areas_hash"), health.get("brain_geometry_hash")]
+	if parts.all(func(part: Variant) -> bool: return part == null):
+		return null
+	return maxi(1, hash(parts)) # 0 means "nothing seen yet"
+
 ## Determines if hash-driven refreshes should run
 func _should_process_hash_refreshes() -> bool:
 	if not FeagiCore:
@@ -1136,6 +1145,9 @@ func _should_process_hash_refreshes() -> bool:
 	if _last_genome_change_time > 0 and millis_since_change < _genome_change_cooldown_ms:
 		return false
 	if cortical_areas.available_cortical_areas.size() == 0:
+		return false
+	# During a run of edits everything would be read again after each one. Read once, when the run ends.
+	if FeagiCore.requests.is_editing():
 		return false
 	return true
 
@@ -1180,15 +1192,7 @@ func _queue_hash_refresh(hash_key: StringName, new_hash: int, refresh_method: St
 ## Runs the refresh method and updates the hash when successful
 func _run_hash_refresh(hash_key: StringName, refresh_method: StringName) -> void:
 	_active_hash_refresh_target[hash_key] = int(_pending_hash_values.get(hash_key, 0))
-	var call_result = call(refresh_method)
-	if typeof(call_result) == TYPE_OBJECT and call_result.has_signal("completed"):
-		call_result.completed.connect(_on_hash_refresh_completed.bind(hash_key), CONNECT_ONE_SHOT)
-		return
-	_finalize_hash_refresh(hash_key, call_result)
-
-## Handles completion of async hash refresh calls
-func _on_hash_refresh_completed(result: Variant, hash_key: StringName) -> void:
-	_finalize_hash_refresh(hash_key, result)
+	_finalize_hash_refresh(hash_key, await call(refresh_method))
 
 ## Applies refresh results and updates tracked hash values
 func _finalize_hash_refresh(hash_key: StringName, result: Variant) -> void:
@@ -1209,12 +1213,8 @@ func _finalize_hash_refresh(hash_key: StringName, result: Variant) -> void:
 ## Applies the latest successful hash value to the tracked state
 func _set_previous_hash_value(hash_key: StringName, value: int) -> void:
 	match hash_key:
-		&"brain_regions_hash":
-			_previous_brain_regions_hash = value
-		&"cortical_areas_hash":
-			_previous_cortical_areas_hash = value
-		&"brain_geometry_hash":
-			_previous_brain_geometry_hash = value
+		&"structure_hash":
+			_previous_structure_hash = value
 		&"morphologies_hash":
 			_previous_morphologies_hash = value
 		&"cortical_mappings_hash":
@@ -1226,88 +1226,63 @@ func _set_previous_hash_value(hash_key: StringName, value: int) -> void:
 		_:
 			pass
 
-## Refresh brain regions (and dependent cortical areas) from FEAGI
+## Refresh circuits and areas from FEAGI and tell listeners that circuits were reloaded.
 func _refresh_brain_regions_from_feagi() -> FeagiRequestOutput:
+	return await _refresh_structure_from_feagi(true)
+
+## Refresh circuits and areas from FEAGI.
+func _refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
+	return await _refresh_structure_from_feagi()
+
+## Reads circuits, then area geometry, and applies what differs. Listeners only hear about real differences, so
+## reading back the user's own edit does not rebuild the scene. [param announce_regions] reports circuits regardless.
+func _refresh_structure_from_feagi(announce_regions: bool = false) -> FeagiRequestOutput:
+	# Circuits go first, so each area's parent matches FEAGI before its geometry is applied.
 	var regions_output: FeagiRequestOutput = await FeagiCore.requests.get_regions_summary()
 	if regions_output.has_errored or not regions_output.success:
 		return regions_output
-	
 	var regions_summary: Dictionary = regions_output.decode_response_as_dict()
-	if _region_reload_debug_enabled():
-		print("[REGION-DBG][Cache] refresh_brain_regions summary_regions=%d root_present=%s before_cache_regions=%d" % [
-			regions_summary.size(),
-			str(brain_regions.summary_has_root_region(regions_summary)),
-			brain_regions.available_brain_regions.size(),
-		])
-	var prior_region_ids: Array = brain_regions.available_brain_regions.keys()
-	var area_mapping: Dictionary = brain_regions.FEAGI_apply_region_summary_diff(regions_summary)
-	if _region_reload_debug_enabled():
-		print("[REGION-DBG][Cache] refresh_brain_regions diff_done area_mapping=%d after_cache_regions=%d prior_regions=%d" % [
-			area_mapping.size(),
-			brain_regions.available_brain_regions.size(),
-			prior_region_ids.size(),
-		])
-	_connect_to_existing_brain_region_signals()
-	
-	var cortical_output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area_geometry()
-	if cortical_output.has_errored or not cortical_output.success:
-		return cortical_output
-	
-	_apply_cortical_area_refresh(cortical_output.decode_response_as_dict(), area_mapping)
-	_refresh_partial_mappings_from_summary(regions_summary)
-	if _region_reload_debug_enabled():
-		print("[REGION-DBG][Cache] refresh_brain_regions emit brain_regions_reloaded root=%s regions=%d corticals=%d" % [
-			String(brain_regions.get_root_region().region_ID) if brain_regions.get_root_region() != null else "none",
-			brain_regions.available_brain_regions.size(),
-			cortical_areas.available_cortical_areas.size(),
-		])
-	brain_regions_reloaded.emit()
-	cortical_areas_reloaded.emit()
-	_emit_new_region_added_signals(prior_region_ids)
-	return cortical_output
-
-## Refresh cortical areas and properties from FEAGI
-func _refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
-	# Apply region summary first so parent_region_id / subtree matches FEAGI before cortical geometry updates.
-	# Cortical-only hash refreshes previously used an empty area→region mapping and could leave BV's region
-	# graph out of sync, breaking LCA/path logic when ConnectionChain rebuilds on reparent signals.
+	var has_root: bool = brain_regions.summary_has_root_region(regions_summary)
 	var area_mapping: Dictionary = {}
-	var regions_summary_for_partials: Dictionary = {}
-	var can_refresh_partials_from_summary: bool = false
-	var regions_changed: bool = false
-	var regions_output: FeagiRequestOutput = await FeagiCore.requests.get_regions_summary()
-	if regions_output.has_errored or not regions_output.success:
-		push_warning("FEAGI CACHE: Region summary failed before cortical refresh; cortical parent resolution may be incomplete.")
+	var prior_region_ids: Array = brain_regions.available_brain_regions.keys()
+	var regions_before: Array = _regions_fingerprint()
+	if has_root:
+		area_mapping = brain_regions.FEAGI_apply_region_summary_diff(regions_summary)
+		_connect_to_existing_brain_region_signals()
 	else:
-		regions_summary_for_partials = regions_output.decode_response_as_dict()
-		if brain_regions.summary_has_root_region(regions_summary_for_partials):
-			var regions_hash: int = regions_summary_for_partials.hash()
-			regions_changed = regions_hash != _regions_summary_hash
-			_regions_summary_hash = regions_hash
-			area_mapping = brain_regions.FEAGI_apply_region_summary_diff(regions_summary_for_partials)
-			_connect_to_existing_brain_region_signals()
-			can_refresh_partials_from_summary = true
-		else:
-			push_warning("FEAGI CACHE: Region summary missing root before cortical refresh; skipping region diff this cycle.")
+		push_warning("FEAGI CACHE: The circuit list has no root circuit; keeping the known circuits this time.")
 
+	var asked_at: int = Time.get_ticks_usec()
 	var cortical_output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area_geometry()
 	if cortical_output.has_errored or not cortical_output.success:
 		return cortical_output
-
-	var areas_changed: bool = _apply_cortical_area_refresh(cortical_output.decode_response_as_dict(), area_mapping)
-	# Partial mappings reference cortical areas by ID; they must run after geometry refresh populates the cache
-	# (same order as _refresh_brain_regions_from_feagi).
-	if can_refresh_partials_from_summary:
-		_refresh_partial_mappings_from_summary(regions_summary_for_partials)
-	# Only a real change (area added/removed/changed, or region summary changed) notifies listeners; a refresh
-	# that found nothing new must not make the Brain Monitor reconcile its visuals.
-	if areas_changed or regions_changed or not can_refresh_partials_from_summary:
+	var areas_changed: bool = _apply_cortical_area_refresh(cortical_output.decode_response_as_dict(), area_mapping, asked_at)
+	# Partial mappings refer to areas by ID, so they come after the areas.
+	if has_root:
+		_refresh_partial_mappings_from_summary(regions_summary)
+	var regions_changed: bool = announce_regions or regions_before != _regions_fingerprint()
+	if _region_reload_debug_enabled():
+		print("[REGION-DBG][Cache] refresh regions_changed=%s areas_changed=%s regions=%d areas=%d" % [
+			regions_changed, areas_changed, brain_regions.available_brain_regions.size(), cortical_areas.available_cortical_areas.size()])
+	if regions_changed:
+		brain_regions_reloaded.emit()
+	if areas_changed or regions_changed:
 		cortical_areas_reloaded.emit()
+	if regions_changed:
+		_emit_new_region_added_signals(prior_region_ids)
 	return cortical_output
 
-## Refresh brain geometry (positions/dimensions) from FEAGI
-func _refresh_brain_geometry_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_cortical_areas_from_feagi()
+## Everything about circuits that a view draws, for telling a real change from an echo.
+func _regions_fingerprint() -> Array:
+	var rows: Array = []
+	for region: BrainRegion in brain_regions.available_brain_regions.values():
+		rows.append([
+			region.region_ID, region.friendly_name, region.coordinates_2D, region.coordinates_3D,
+			region.current_parent_region.region_ID if region.current_parent_region != null else &"",
+			region.contained_cortical_areas.map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID),
+			region.contained_regions.size(),
+		])
+	return rows
 
 ## Refresh morphologies from FEAGI
 func _refresh_morphologies_from_feagi() -> FeagiRequestOutput:
@@ -1440,7 +1415,7 @@ func _area_geometry_summary_contains_id(area_summary_data: Dictionary, cortical_
 
 ## Update cortical areas cache using summary data without wiping the entire genome
 ## Returns true when any area was added, removed or its FEAGI summary differs from the last one applied.
-func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_region_ID_mapping: Dictionary) -> bool:
+func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_region_ID_mapping: Dictionary, asked_at: int) -> bool:
 	var any_change: bool = false
 	var previous_suppress_state = cortical_areas.suppress_update_notifications
 	cortical_areas.suppress_update_notifications = true
@@ -1464,13 +1439,11 @@ func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_regi
 		if miss_count >= HASH_REFRESH_ABSENCE_REMOVAL_THRESHOLD:
 			cortical_areas.remove_cortical_area(existing_id)
 			_cortical_absence_streaks.erase(existing_id)
-			_cortical_summary_hashes.erase(existing_id)
 			any_change = true
 	
 	for cortical_area_ID in area_summary_data.keys():
 		var area_JSON_summary: Dictionary = area_summary_data[cortical_area_ID]
 		_cortical_absence_streaks.erase(cortical_area_ID)
-		var summary_hash: int = area_JSON_summary.hash()
 		var resolved_id: Variant = cortical_area_ID
 		if not (cortical_area_ID in cortical_areas.available_cortical_areas):
 			var tid := String(cortical_area_ID).strip_edges()
@@ -1481,20 +1454,25 @@ func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_regi
 		if resolved_id in cortical_areas.available_cortical_areas:
 			# Ensure update targets the cache dictionary key (String vs StringName skew from HTTP).
 			area_JSON_summary["cortical_id"] = resolved_id
-			if int(_cortical_summary_hashes.get(resolved_id, 0)) != summary_hash:
-				any_change = true
-			_cortical_summary_hashes[resolved_id] = summary_hash
-			cortical_areas.FEAGI_update_cortical_area_from_dict(area_JSON_summary)
+			var area: AbstractCorticalArea = cortical_areas.available_cortical_areas[resolved_id]
+			var before: Array = _area_fingerprint(area)
+			if AbstractCorticalArea.is_core_cluster_slaved_to_power_layout(resolved_id):
+				area_JSON_summary.erase("coordinates_3d") # BV lines these up beside the power area itself
+			cortical_areas.FEAGI_update_cortical_area_from_dict(area_JSON_summary, asked_at)
+			any_change = any_change or before != _area_fingerprint(area)
 		else:
 			var parent_region = _resolve_parent_region_for_area(area_JSON_summary, cortical_area_ID, area_ID_to_region_ID_mapping)
 			if parent_region == null:
 				push_error("CORE CACHE: Unable to resolve parent region for new cortical area %s" % cortical_area_ID)
 				continue
 			cortical_areas.FEAGI_add_cortical_area_from_dict(area_JSON_summary, parent_region, cortical_area_ID)
-			_cortical_summary_hashes[cortical_area_ID] = summary_hash
 			any_change = true
 	cortical_areas.suppress_update_notifications = previous_suppress_state
 	return any_change
+
+## What a view draws of an area. Everything else about it reaches listeners through the area's own signals.
+func _area_fingerprint(area: AbstractCorticalArea) -> Array:
+	return [area.friendly_name, area.coordinates_2D, area.coordinates_3D, area.dimensions_3D, area.visualization_voxel_granularity]
 
 ## Resolve parent region for a cortical area using API data or fallback mapping
 func _resolve_parent_region_for_area(area_JSON_summary: Dictionary, cortical_area_ID: StringName, area_ID_to_region_ID_mapping: Dictionary) -> BrainRegion:
@@ -1635,7 +1613,7 @@ func _clear_region_partial_mappings(region: BrainRegion) -> void:
 	
 	for mapping in mappings_to_remove:
 		# Trigger the removal signal and cleanup
-		mapping.mappings_about_to_be_deleted.emit(mapping)
+		mapping.FEAGI_deleted_mapping_set()
 
 ## Rebuild IO partial mappings from a fresh `regions_members`-style summary (e.g. after designated IO preset change).
 func refresh_partial_mappings_from_regions_summary_dict(region_summary_data: Dictionary) -> void:

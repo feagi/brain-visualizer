@@ -17,7 +17,7 @@ func _initialize() -> void:
 	if source.find("host.size.x - chip_size.x + overhang") < 0 or source.find("-overhang") < 0:
 		push_error("The IC chip must hang off the top-right corner of the circuit image")
 		failures += 1
-	if source.find("IC_CHIP_BACKGROUND: Color = Color(0.92, 0.72, 0.16, 1)") < 0 or source.find("IC_CHIP_TEXT: Color = Color(0, 0, 0, 1)") < 0:
+	if source.find("IC_CHIP_BACKGROUND: Color = UIColors.SHARED") < 0 or source.find("IC_CHIP_TEXT: Color = UIColors.TEXT_ON_LIGHT") < 0:
 		push_error("The IC chip must use a gold plate and dark text")
 		failures += 1
 	if source.find("carbon.png") < 0:

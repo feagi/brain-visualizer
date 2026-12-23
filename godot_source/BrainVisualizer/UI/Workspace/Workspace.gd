@@ -1,0 +1,184 @@
+extends Node
+class_name Workspace
+## Places the panels around the 3D view: the menu bar on top, the outliner left, the properties right, the status bar below.
+## [member area] is what is left for the views. Everything that floats over a view stays inside it.
+
+signal area_changed(area: Rect2)
+
+enum SIDE { LEFT, RIGHT }
+const SIDE_NONE: int = -1
+
+const LEFT_WIDTH: float = 300.0
+const RIGHT_WIDTH: float = 455.0
+const MIN_WIDTH: float = 220.0
+const GRIP_WIDTH: float = 7.0
+## The views keep at least this share of the window. The panels give way, and hide when they would get too narrow.
+const MIN_VIEW_SHARE: float = 0.4
+
+var area: Rect2:
+	get: return _area
+var _area: Rect2 = Rect2()
+var _panels: Dictionary = {} # SIDE -> Control
+var _grips: Dictionary = {} # SIDE -> Control
+var _wanted: Dictionary = {SIDE.LEFT: true, SIDE.RIGHT: true}
+var _widths: Dictionary = {} # unscaled
+var _bottom: Control = null
+var _dragged: int = -1
+var _views: Array[Control] = [] # fill the area
+var _queued: bool = false
+
+
+func setup(left: Control, right: Control, bottom: Control) -> void:
+	_bottom = bottom
+	add_child(bottom)
+	for side: SIDE in [SIDE.LEFT, SIDE.RIGHT]:
+		var panel: Control = left if side == SIDE.LEFT else right
+		_panels[side] = panel
+		_wanted[side] = UserLayout.read("workspace", "shown_%d" % side, true)
+		_widths[side] = UserLayout.read("workspace", "width_%d" % side, LEFT_WIDTH if side == SIDE.LEFT else RIGHT_WIDTH)
+		panel.clip_contents = true
+		add_child(panel)
+		var grip := Control.new()
+		grip.name = "Grip%d" % side
+		grip.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+		grip.gui_input.connect(_on_grip_input.bind(side))
+		_grips[side] = grip
+		add_child(grip)
+	bottom.minimum_size_changed.connect(refresh)
+	BV.UI.screen_size_changed.connect(func(_size: Vector2) -> void: refresh())
+	BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _apply_theme())
+	_apply_theme()
+
+
+## [param view] fills the area from now on.
+func add_view(view: Control) -> void:
+	_views.append(view)
+	_place_view(view)
+
+
+func is_shown(side: SIDE) -> bool:
+	return _panels.has(side) and (_panels[side] as Control).visible
+
+
+func set_shown(side: SIDE, shown: bool) -> void:
+	_wanted[side] = shown
+	UserLayout.write("workspace", "shown_%d" % side, shown)
+	_place()
+
+
+func toggle(side: SIDE) -> void:
+	set_shown(side, not is_shown(side))
+
+
+func panel_rect(side: SIDE) -> Rect2:
+	return (_panels[side] as Control).get_global_rect()
+
+
+## Where the panel of [param side] is, or would be. For a window that stands in for it.
+func dock_rect(side: SIDE) -> Rect2:
+	if is_shown(side):
+		return panel_rect(side)
+	var width: float = minf(float(_widths[side]) * BV.UI.loaded_theme_scale.x, _area.size.x)
+	return Rect2(_area.position.x if side == SIDE.LEFT else _area.end.x - width, _area.position.y, width, _area.size.y)
+
+
+func bottom_height() -> float:
+	return _bottom.size.y if _bottom != null and _bottom.is_visible_in_tree() else 0.0
+
+
+## Several causes in one frame give one layout.
+func refresh() -> void:
+	if _queued:
+		return
+	_queued = true
+	(func() -> void: _queued = false; _place()).call_deferred()
+
+
+## Widths of the two panels that leave the views enough room. 0 hides a panel. The right one gives way first.
+static func fit_widths(window: float, left: float, right: float, least: float) -> Vector2:
+	var room: float = window * (1.0 - MIN_VIEW_SHARE)
+	if left + right > room:
+		right = maxf(room - left, minf(right, least))
+	if left + right > room:
+		left = maxf(room - right, minf(left, least))
+	if left + right > room:
+		right = 0.0
+	if left + right > room:
+		left = 0.0
+	return Vector2(left, right)
+
+
+func _apply_theme() -> void:
+	for control: Control in _panels.values() + [_bottom]:
+		control.theme = BV.UI.loaded_theme
+	refresh()
+
+
+func _place() -> void:
+	if _panels.is_empty():
+		return
+	var window: Vector2 = BV.UI.screen_size
+	var bar: Control = BV.UI.top_bar
+	bar.size = Vector2(window.x, bar.get_combined_minimum_size().y)
+	_bottom.call(&"fit", window.x)
+	var top: float = ceilf(bar.position.y + bar.size.y) if bar.visible else 0.0
+	var bottom: float = window.y - ceilf(_bottom.get_combined_minimum_size().y)
+	var widths := fit_widths(window.x,
+		float(_widths[SIDE.LEFT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.LEFT] else 0.0,
+		float(_widths[SIDE.RIGHT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.RIGHT] else 0.0,
+		MIN_WIDTH * BV.UI.loaded_theme_scale.x)
+	var left_width: float = roundf(widths.x)
+	var right_width: float = roundf(widths.y)
+	_put(_bottom, Rect2(0.0, bottom, window.x, window.y - bottom))
+	_put(_panels[SIDE.LEFT], Rect2(0.0, top, left_width, bottom - top))
+	_put(_panels[SIDE.RIGHT], Rect2(window.x - right_width, top, right_width, bottom - top))
+	_put(_grips[SIDE.LEFT], Rect2(left_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if left_width > 0.0 else 0.0, bottom - top))
+	_put(_grips[SIDE.RIGHT], Rect2(window.x - right_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if right_width > 0.0 else 0.0, bottom - top))
+	_area = Rect2(left_width, top, window.x - left_width - right_width, bottom - top)
+	for i in range(_views.size() - 1, -1, -1):
+		if is_instance_valid(_views[i]):
+			_place_view(_views[i])
+		else:
+			_views.remove_at(i)
+	area_changed.emit(_area)
+
+
+func refresh_main_view() -> void:
+	if BV.UI.temp_root_bm in _views:
+		_place_view(BV.UI.temp_root_bm)
+
+
+func _put(control: Control, rect: Rect2) -> void:
+	control.visible = rect.size.x > 0.0
+	control.position = rect.position
+	control.size = rect.size
+
+
+func _place_view(view: Control) -> void:
+	if _area.size.x <= 0.0:
+		return
+	var place := _area
+	if view == BV.UI.temp_root_bm: # beside a split, not behind it: then "show everything" shows everything
+		place = (BV.UI.get_node("CB_Holder") as TempSplit).free_part(_area)
+	view.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	view.position = place.position
+	view.size = place.size
+
+
+func _on_grip_input(event: InputEvent, side: SIDE) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_dragged = side if event.is_pressed() else -1
+		if not event.is_pressed():
+			UserLayout.write("workspace", "width_%d" % side, _widths[side])
+	elif event is InputEventMouseMotion and _dragged == side:
+		var x: float = (_grips[side] as Control).get_global_transform().origin.x + (event as InputEventMouseMotion).position.x
+		var width: float = x if side == SIDE.LEFT else BV.UI.screen_size.x - x
+		_widths[side] = maxf(width / BV.UI.loaded_theme_scale.x, MIN_WIDTH)
+		_place()
+
+
+## O shows or hides the outliner, N the properties. Returns SIDE_NONE for any other key.
+static func panel_for_key(event: InputEventKey) -> int:
+	if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or event.shift_pressed:
+		return SIDE_NONE
+	return {KEY_O: SIDE.LEFT, KEY_N: SIDE.RIGHT}.get(event.keycode, SIDE_NONE)

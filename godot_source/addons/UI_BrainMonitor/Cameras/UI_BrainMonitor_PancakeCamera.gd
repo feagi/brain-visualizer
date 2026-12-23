@@ -20,6 +20,7 @@ const TANK_CAMERA_TURN_SPEED = 200
 const TANK_CAMERA_MOVEMENT_SPEED: float =  2.0
 ## Pan depth used when neither a hit under the cursor nor an orbit pivot is found.
 const PAN_FALLBACK_DEPTH: float = 50.0
+const WHEEL_ZOOM_SHARE: float = 0.12 ## of the distance to what is under the pointer, per notch
 ## Mouse turns are an angle per fraction of the view height, so a drag feels the same at any view size.
 ## Orbit, tumble and roll: dragging the full view height turns a full circle.
 const ORBIT_ANGLE_PER_VIEW_HEIGHT: float = TAU
@@ -307,6 +308,8 @@ func apply_key_input(event: InputEvent) -> void:
 				if _is_mouse_hovering_viewport:
 					camera_reset_requested.emit()
 				return
+			if key_event.ctrl_pressed or key_event.meta_pressed: # held Ctrl+S or Ctrl+A is no movement
+				return
 			if Input.is_action_pressed("forward"):
 				dir += Vector3(0, 0, -1)
 			if Input.is_action_pressed("backward"):
@@ -315,9 +318,15 @@ func apply_key_input(event: InputEvent) -> void:
 				dir += Vector3(-1, 0, 0)
 			if Input.is_action_pressed("right"):
 				dir += Vector3(1, 0, 0)
+			if Input.is_physical_key_pressed(KEY_E):
+				dir += Vector3(0, 1, 0)
+			if Input.is_physical_key_pressed(KEY_Q):
+				dir += Vector3(0, -1, 0)
 			var speed: float = TANK_CAMERA_MOVEMENT_SPEED
 			if ModifierKeys.is_key_held(key_tank_fast_camera):
 				speed *= TANK_CAMERA_FAST_MULTIPLIER
+			if dir != Vector3.ZERO:
+				speed *= _distance_factor(get_viewport().get_visible_rect().size * 0.5)
 			dir = dir.normalized() * speed
 			translate(dir)
 	var held_bm_buttons: Array[UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON] = _mouse_bitmask_to_selection_array(Input.get_mouse_button_mask())
@@ -370,6 +379,8 @@ func _process(delta):
 		MODE.ANIMATION:
 			return
 		MODE.FPS:
+			if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+				return
 			var direction = Vector3(
 				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 				float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)), 
@@ -391,16 +402,32 @@ func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
 	var fast := _scroll_is_fast(wheel_event)
 	if horizontal and not fast:
 		return
-	var zoom_step: float = TANK_CAMERA_MOVEMENT_SPEED
+	var zoom_step: float = maxf(TANK_CAMERA_MOVEMENT_SPEED, _depth_ahead(wheel_event.position) * WHEEL_ZOOM_SHARE)
 	if fast:
 		zoom_step *= TANK_CAMERA_SCROLL_FAST_MULTIPLIER
 	var move_away := button == MOUSE_BUTTON_WHEEL_DOWN or button == MOUSE_BUTTON_WHEEL_RIGHT
 	translate(Vector3(0, 0, zoom_step if move_away else -zoom_step))
 
 
+var _depth_ahead_cache: float = PAN_FALLBACK_DEPTH
+var _depth_ahead_until: int = 0
+
+## How far away the thing at [param screen_pos] is. Steps grow with it, so a large brain and a single area zoom alike.
+func _depth_ahead(screen_pos: Vector2) -> float:
+	if Time.get_ticks_msec() > _depth_ahead_until: # looking it up for every notch of a fast wheel would cost frames
+		_depth_ahead_until = Time.get_ticks_msec() + 100
+		_depth_ahead_cache = _pick_pan_depth(screen_pos)
+	return _depth_ahead_cache
+
+
+## Moving is as quick as before up to this distance, and in proportion beyond it.
+func _distance_factor(screen_pos: Vector2) -> float:
+	return maxf(1.0, _depth_ahead(screen_pos) / PAN_FALLBACK_DEPTH)
+
+
 ## Trackpad scroll. Shift keeps the motion close or far and doubles it, including when macOS reports that scroll on X.
 func _apply_trackpad_scroll(pan_event: InputEventPanGesture) -> void:
-	var pan_delta: Vector2 = pan_event.delta
+	var pan_delta: Vector2 = pan_event.delta * _distance_factor(pan_event.position)
 	if not _scroll_is_fast(pan_event):
 		translate(Vector3(pan_delta.x, 0, pan_delta.y))
 		return

@@ -4,22 +4,22 @@ Use this quick lookup for navigation and camera actions currently implemented in
 
 ## Global Navigation Actions
 
-- **Open or close Search** -> Ctrl+S (Cmd+S on macOS). Type part of a name. Click a row, or press Enter, to open it. Escape closes Search and leaves the 3D selection in place
-- **Show or hide every mapping** -> Backtick (`` ` ``), or hover Inspectors and choose the connection inspector. Draws every mapping in Brain Monitor. Does not type into a text field. Press backtick again, press Escape, or use Stop Inspector to hide them
+- **Go to Search** -> Ctrl+F (Cmd+F on macOS). Type part of a name. Click a row, or press Enter, to open it. Escape closes Search and leaves the 3D selection in place
+- **Show or hide every mapping** -> Backtick (`` ` ``), or **Connections** in the status bar. Draws every mapping in Brain Monitor. Does not type into a text field. Press backtick again, press Escape, or use Stop Inspector to hide them
 - **Jump to a searched cortical area** -> Search -> choose the area. The camera moves to it, a red 3D arrow points at it, and the area title stays visible while that arrow is showing. An area inside a sub-circuit opens that circuit's tab first
-- **Jump to a searched circuit** -> Search -> choose the circuit. The current view moves to it
-- **Open a searched connectivity rule** -> Search -> choose the rule. The Connectivity Rules Manager opens on that rule
+- **Jump to a searched circuit** -> Search -> choose the circuit. It opens in its own 3D view
 - **Open a searched classifier** -> Search -> choose the classifier. The classifier editor opens
-- **Jump to an input area** -> Hover Inputs on the root scene top bar (or on a main-circuit tab) -> choose area
-- **Jump to a circuit** -> Hover Circuits -> choose circuit. The current view focuses on it. This does not open a new tab.
-- **Jump to an output area** -> Hover Outputs on the root scene top bar (or on a main-circuit tab) -> choose area
+- **Jump to an input area** -> Outliner, Inputs -> double-click the area
+- **Jump to a circuit** -> Outliner -> double-click the circuit. It opens in its own 3D view.
+- **Jump to an output area** -> Outliner, Outputs -> double-click the area
 - **Jump to an interconnect or memory area** -> Hover that title on a Circuit Builder or Brain Monitor tab bar -> choose area
-- **Open one connectivity rule** -> Hover Connectivity Rules on the root scene top bar -> choose rule. The manager opens on that rule.
+- **Open one connectivity rule** -> Edit, Connectivity Rules -> choose the rule in the list
 - **Deselect voxels and cortical areas** -> Escape. Also stops continuous voxel fire and closes the quick menu. If a move, resize, or box select is in progress, Escape cancels that instead. With nothing selected, Escape closes the front window.
 
 ## 2D Navigation
 
-- **Pan** -> Middle Drag or Shift + Left Drag
+- **Pan** -> Left Drag on empty space, or Middle Drag
+- **Select several** -> Shift + Left Drag a box, or Ctrl + Click
 - **Zoom** -> Mouse Wheel
 - **Fit all objects** -> Right-click empty space -> Fit All
 - **Open region in Brain Monitor** -> Right-click region -> Open 3D Tab
@@ -32,6 +32,7 @@ Use this quick lookup for navigation and camera actions currently implemented in
 - **Zoom camera** -> Mouse Wheel Up/Down
 - **Zoom camera at double speed** -> Shift + mouse wheel, or Shift + trackpad scroll
 - **Move camera in X/Z plane** -> W/A/S/D or Arrow Keys
+- **Move camera down or up** -> Q or E
 - **Move camera faster** -> Hold Shift while moving (speed boost)
 - **Keep mapping lines and open one** -> Hold Shift over a cortical area. The lines stay after the pointer leaves. Click the count in the middle of a line to open the mapping editor. Release Shift and the lines hide, unless the pointer is still over the area
 - **Frame the whole brain** -> Home (when mouse is over that Brain Monitor viewport). Faces the front
@@ -64,7 +65,7 @@ Use this quick lookup for navigation and camera actions currently implemented in
 
 ## 3D Voxel Clipboard
 
-- **Open Voxel Selection Capture panel** -> Select 2+ voxels with Shift + Click
+- **Open Voxel Selection Capture panel** -> Select 2+ voxels with Shift + Click, or **Inspect > Voxel Selection Capture**
 - **Copy selected voxels JSON to clipboard** -> Ctrl + C (Cmd + C on macOS), or Voxel Selection Capture panel -> Copy JSON to clipboard
 - **Open Area Firing Recorder panel** -> Ctrl + Click one or more cortical areas
 - **Record fired voxels during simulation** -> Area Firing Recorder -> Start Recording
@@ -76,8 +77,15 @@ Use this quick lookup for navigation and camera actions currently implemented in
 
 - **Align selected areas on X, Y, or Z** -> Multi-select 2 or more areas in one circuit -> Quick Menu -> Arrange -> Align
 - **Distribute selected areas on X, Y, or Z** -> Multi-select 3 or more areas in one circuit -> Quick Menu -> Arrange -> Distribute
-- **Undo last saved move or area delete** -> Ctrl+Z (Cmd+Z on macOS)
-- **Redo that step** -> Shift+Ctrl+Z (Shift+Cmd+Z)
+- **Save the brain to a file** -> Ctrl+S (Cmd+S on macOS). Shift+Ctrl+S saves to another file
+- **Open a genome or connectome** -> Ctrl+O (Cmd+O on macOS)
+- **Undo the last change** -> Ctrl+Z (Cmd+Z on macOS)
+- **Redo that step** -> Ctrl+Y or Shift+Ctrl+Z (Cmd+Y or Shift+Cmd+Z)
+- **Select everything in the circuit you see** -> Ctrl+A (Cmd+A)
+- **Duplicate the selected area or circuit** -> Ctrl+D (Cmd+D)
+- **Rename the selected area, circuit or classifier** -> F2
+- **Delete the selected areas and circuits** -> Delete, with no voxels selected
+- **Organize the selected areas evenly** -> S, then X, Y or Z, then 0
 
 Align snaps the chosen axis to the lowest value in the selection. Distribute keeps the outermost areas fixed. Reserved core areas cannot be arranged. Text fields keep their own undo. History clears when another genome loads. See [Navigation Basics](navigation.md).
 

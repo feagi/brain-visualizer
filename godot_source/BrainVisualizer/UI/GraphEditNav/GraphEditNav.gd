@@ -32,12 +32,18 @@ var _press_scroll: Vector2 = Vector2.ZERO
 var _prev_cursor: int = Control.CURSOR_ARROW
 
 
+## True once the user moved or zoomed the view. Until then it is fitted again whenever its space changes.
+var was_used: bool = false
+
+
 func is_panning() -> bool:
 	return _panning
 
 
 ## Returns true when the event was consumed (the caller must accept_event()).
 func handle_input(graph_edit: GraphEdit, event: InputEvent) -> bool:
+	if event is InputEventMouseButton or event is InputEventPanGesture or event is InputEventMagnifyGesture:
+		was_used = true
 	if event is InputEventMouseButton:
 		return _on_button(graph_edit, event as InputEventMouseButton)
 	if event is InputEventMouseMotion:
@@ -135,6 +141,8 @@ func _reset(graph_edit: GraphEdit) -> void:
 static func _is_empty_space(graph_edit: GraphEdit, pos: Vector2) -> bool:
 	for child in graph_edit.get_children():
 		if not (child is GraphElement) or not (child as GraphElement).visible:
+			continue
+		if (child as GraphElement).mouse_filter == Control.MOUSE_FILTER_IGNORE: # a layer of lines
 			continue
 		if (child as GraphElement).get_rect().grow(NODE_HIT_MARGIN_PX).has_point(pos):
 			return false

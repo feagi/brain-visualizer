@@ -177,17 +177,20 @@ func _test_2d_move_keeps_start_coordinate() -> int:
 
 func _test_position_writers_record_history() -> int:
 	var sources: PackedStringArray = PackedStringArray([
-		"res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd",
-		"res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.gd",
+		"res://addons/UI_BrainMonitor/UI_BrainMonitor_TransformSession.gd",
+		"res://BrainVisualizer/UI/SelectionActions.gd",
 		"res://BrainVisualizer/UI/CircuitBuilder/CircuitBuilder.gd",
-		"res://BrainVisualizer/UI/Windows/EditRegion/WindowEditRegion.gd",
-		"res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/AdvancedCorticalProperties.gd",
 		"res://BrainVisualizer/UI/UIManager.gd",
 	])
 	for path in sources:
 		var text := FileAccess.get_file_as_string(path)
 		if not text.contains("record_position_edit"):
 			push_error("Position changes in %s must record history" % path)
+			return 1
+	# FEAGIRequests reports what these windows change. Recording it here as well would take two undos.
+	for path in ["res://BrainVisualizer/UI/Windows/EditRegion/WindowEditRegion.gd", "res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/AdvancedCorticalProperties.gd"]:
+		if FileAccess.get_file_as_string(path).contains("record_position_edit"):
+			push_error("%s must leave history to the change log" % path)
 			return 1
 	var ui_text := FileAccess.get_file_as_string("res://BrainVisualizer/UI/UIManager.gd")
 	if not ui_text.contains("GenomeEditApplier.apply"):
@@ -209,6 +212,7 @@ func _test_position_scripts_compile() -> int:
 		"res://BrainVisualizer/UI/History/GenomePositionApplier.gd",
 		"res://BrainVisualizer/UI/UIManager.gd",
 		"res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd",
+		"res://addons/UI_BrainMonitor/UI_BrainMonitor_TransformSession.gd",
 		"res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.gd",
 		"res://BrainVisualizer/UI/CircuitBuilder/CircuitBuilder.gd",
 		"res://BrainVisualizer/UI/Windows/EditRegion/WindowEditRegion.gd",

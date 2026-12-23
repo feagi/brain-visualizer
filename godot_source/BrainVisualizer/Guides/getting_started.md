@@ -16,10 +16,7 @@ Brain Visualizer requires a running FEAGI instance to connect to. When you launc
 
 ### Connection Status
 
-The **State Indicator** in the top bar shows your connection status:
-- **Green**: Connected and operational
-- **Yellow**: Connecting or syncing
-- **Red**: Disconnected or error state
+The right end of the status bar, at the bottom, shows whether FEAGI is connected.
 
 ## Understanding the Interface
 
@@ -27,12 +24,13 @@ The **State Indicator** in the top bar shows your connection status:
 
 Brain Visualizer's interface consists of several key areas:
 
-**Top Toolbar**
-- Connection status and genome statistics
-- Burst rate control (neural processing speed)
-- Root scene bar: Circuits, Inputs, Outputs, Connectivity Rules, and Modulators. Hover any of those titles to list them. **Add new** creates one. The square info button to its left opens the user guide for that list.
-- Circuit Builder and Brain Monitor tab bars: shown only while the pointer is on that tab. Circuits, Interconnect Areas, and Memory Areas. Those bars are two UI sizes smaller. Hover a title to list them. **Add new** creates one. The square info button to its left opens the user guide for that list.
-- Split view, inspectors, camera animations, this guide, and settings
+**Menu bar** (top): everything you can do, in menus, with undo, redo and save next to them
+
+**Outliner** (left): search, and a tree of all circuits and areas
+
+**Properties** (right): the settings of the selected area, and a picker for its neurons
+
+**Status bar** (bottom): view switches, counts, burst rate and the FEAGI connection
 
 **Circuit Builder (2D View)**
 - Node-based graph showing your cortical areas as boxes
@@ -70,41 +68,20 @@ When Brain Visualizer loads, you'll see:
 - **Select**: Left-click a cortical area
 - **Multi-select**: Ctrl + Click to add or remove an area, or **Shift + Left Drag** a rectangle around several areas
 - **Front view**: Press F with the pointer over Brain Monitor
-- **Search**: **Ctrl+S** (**Cmd+S** on macOS). Type a name to find a core, input, output, memory area, interconnect, modulator, circuit, connectivity rule, or classifier. Choosing an area moves the camera to it. An area inside a sub-circuit opens that circuit first
+- **Search**: **Ctrl+F** (**Cmd+F** on macOS). Type a name to find a core, input, output, memory area, interconnect, modulator, circuit, or classifier. Choosing an area moves the camera to it. An area inside a sub-circuit opens that circuit first
 - **Area titles**: Each area that has room shows its name; zoom in to see more. Names that don't fit are counted, for example "6 input areas"
 - **Mapping lines**: Hover a cortical area to see its connections. Hold **Shift** to keep those lines, then click the count in the middle of a line to open the mapping editor
 
 See [Navigation Basics](navigation.md) for more details.
 
-## Top Bar Quick Reference
-
-### Left Section (Genome Info)
-- **Neuron Count**: Current number of neurons / maximum
-- **Synapse Count**: Current number of synapses / maximum
-- **Burst Rate**: Neural processing frequency in Hz
-
-### Middle Section (Quick Access)
-
-- **Root scene top bar:** Circuits, Inputs, Outputs, Connectivity Rules, and Modulators. Hover any of those titles to open that list. **Add new** creates one. The square info button to its left opens the user guide for that list. Choosing a circuit, input, output, or modulator moves the view to it. Choosing a connectivity rule opens the Connectivity Rules Manager on that rule.
-
-![Circuits](../UI/GenericResources/ButtonIcons/architecture.png) ![Inputs](../UI/GenericResources/ButtonIcons/input.png) ![Outputs](../UI/GenericResources/ButtonIcons/output.png) ![Connectivity Rules](../UI/GenericResources/ButtonIcons/neuron.png) ![Modulators](../UI/GenericResources/ButtonIcons/modulators.png)
-
-- **Circuit Builder and Brain Monitor tab bars:** Shown only while the pointer is on that tab. Circuits, Interconnect Areas, and Memory Areas, in that order. The whole tab bar is two UI sizes smaller than the root bar. Hover a title to open its list. **Add new** creates one. The square info button to its left opens the user guide for that list. Choosing an entry moves the view to it. A tab opened on the main circuit also shows Inputs and Outputs. There is no Elements menu and no separate list icon.
-- **Add new** on Circuits includes Create New, packaged genomes or connectomes such as Logic AND and Logic OR, and Classifier. Classifier is an integrated circuit, marked by a gold IC chip on the top-right of its image. See [Integrated Circuits](integrated_circuits.md).
-
-### Right Section (Tools)
-- **Options**: Application settings and preferences
-- **Camera Animations**: Save and play camera paths
-- **Guide**: Open this help system
-- **Activity Toggle**: Show/hide global neural connections
-- **UI Scale**: Increase or decrease interface size
+See [UI Controls](ui_controls.md) for each menu and panel.
 
 ## Creating Your First Cortical Area
 
 Let's create a simple input area:
 
-1. Hover **Inputs** on the root scene top bar
-2. Click the **+** button to create a new input
+1. Open the **Add** menu
+2. Choose **Input Area...**
 3. Select a template (e.g., "Vision" or "Generic Input")
 4. Set the device count (typically 1 to start)
 5. Open **Advanced** to change per-device width, height, or depth on the axes that template allows
@@ -147,7 +124,7 @@ For the best workflow, use **Split View** to see both Circuit Builder and Brain 
 2. Select **Open 3D Tab** from the Quick Menu
 3. The interface will split, showing both views side-by-side
 
-Alternatively, press **2** for a vertical split or **3** for a horizontal split. **1** returns to the main 3D scene and keeps the split tabs. The same choices are on the split view control in the top bar.
+Alternatively, press **2** for a vertical split or **3** for a horizontal split. **1** returns to the main 3D scene and keeps the split tabs. The same choices are in the **View** menu.
 
 See [Split View](split_view.md) for more details.
 

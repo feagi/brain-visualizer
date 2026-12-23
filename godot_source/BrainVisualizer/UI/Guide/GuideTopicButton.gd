@@ -28,9 +28,9 @@ func setup(title: String, topic_path: String, heading: String = "", compact: boo
 ## Mark the section that is currently open.
 func set_selected(selected: bool) -> void:
 	if selected:
-		add_theme_color_override("font_color", Color("8ab4f8"))
-		add_theme_color_override("font_hover_color", Color("8ab4f8"))
-		add_theme_color_override("font_pressed_color", Color("8ab4f8"))
+		add_theme_color_override("font_color", UIColors.LINK)
+		add_theme_color_override("font_hover_color", UIColors.LINK)
+		add_theme_color_override("font_pressed_color", UIColors.LINK)
 	else:
 		remove_theme_color_override("font_color")
 		remove_theme_color_override("font_hover_color")

@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" path="res://BrainVisualizer/UI/GenericElements/BrainObjectsCombo/BrainObjectsCombo.tscn" id="2_combo"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_74usq"]
-bg_color = Color(0.14902, 0.14902, 0.14902, 1)
+bg_color = Color(0.243, 0.243, 0.243, 1)
 
 [node name="CircuitBuilder" type="GraphEdit"]
 custom_minimum_size = Vector2(64, 64)

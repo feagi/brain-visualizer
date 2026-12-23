@@ -20,6 +20,9 @@ var _generic_mapping_settings_partial: GenericMappingDetailSettingsPartial
 var _set_mapping_button: Button
 var _classifier_destination: GenomeClassifier = null
 var _reset_weights_button: Button
+var _loaded_source: GenomeObject = null
+var _loaded_destination: GenomeObject = null
+var _saved_mapping_values: Array = []
 
 
 ## Source / Destination cortical are or region, or null.
@@ -57,6 +60,13 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 
 
 func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> void:
+	_loaded_source = source
+	_loaded_destination = destination
+	_load_ends(source, destination, partial_mapping)
+	_saved_mapping_values = _mapping_values()
+
+
+func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet) -> void:
 	_classifier_destination = null
 	# Learning needs a plain cortical-area pair; cleared here, set again below for that case only.
 	_generic_mapping_settings.set_learning_pair(null, null)
@@ -207,13 +217,34 @@ func _user_pressed_set_mappings() -> void:
 		close_window()
 
 
+## The mapping as FEAGI would receive it, so only real differences count as edits.
+func _mapping_values() -> Array:
+	if _generic_mapping_settings.visible:
+		return SingleMappingDefinition.to_FEAGI_JSON_array(_generic_mapping_settings.export_mappings())
+	if _memory_mapping_setting.visible:
+		return SingleMappingDefinition.to_FEAGI_JSON_array(_memory_mapping_setting.export_mappings())
+	return []
+
+func has_unsaved_changes() -> bool:
+	return _generic_mapping_settings != null and _mapping_values() != _saved_mapping_values
+
 func _source_button_picked(genome_object: GenomeObject) -> void:
-	set_ends(genome_object, _destination_button.current_selected)
+	_change_ends(genome_object, _destination_button.current_selected)
 	#_source_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 func _destination_button_picked(genome_object: GenomeObject) -> void:
-	set_ends(_source_button.current_selected, genome_object)
+	_change_ends(_source_button.current_selected, genome_object)
 	#_destination_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
+
+## Picking another end loads another mapping, so edits to the current one are asked about first.
+func _change_ends(source: GenomeObject, destination: GenomeObject) -> void:
+	if not has_unsaved_changes():
+		set_ends(source, destination)
+		return
+	# The picker already shows the new end. Show the end being edited until the user decides.
+	_source_button.update_selection_no_signal(_loaded_source)
+	_destination_button.update_selection_no_signal(_loaded_destination)
+	ask_to_discard_changes(set_ends.bind(source, destination))
 
 func _import_partial_mapping(mapping: SingleMappingDefinition) -> void:
 	_generic_mapping_settings.import_single_mapping(mapping)

@@ -3,7 +3,7 @@ class_name WindowCreateClassifier
 
 const WINDOW_NAME: StringName = "create_classifier"
 const _Tunables = preload("res://BrainVisualizer/UI/Windows/EditClassifier/EditClassifierTunables.gd")
-const _VALIDATION_ERROR_COLOR: Color = Color(1.0, 0.35, 0.35)
+const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 const _VECTOR_FIELD_PREFAB: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Vectors/Vector3iSpinBoxField.tscn")
 var _name_input: LineEdit
 var _vector: Vector3iSpinboxField
@@ -114,11 +114,13 @@ func _refresh_stamp_preview() -> void:
 			true,
 			true
 		)
-		if _host_bm.has_method("start_cortical_preview_relocation"):
-			_host_bm.start_cortical_preview_relocation(
+		if _host_bm.transforms.has_method("start_cortical_preview_relocation"):
+			_host_bm.transforms.start_cortical_preview_relocation(
 				_preview,
 				position_3d,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_on_create_pressed,
+				close_window
 			)
 	else:
 		_preview.set_new_position(position_3d)
@@ -134,8 +136,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_stamp_preview() -> void:
 	if _preview != null and is_instance_valid(_preview):
-		if _host_bm != null and _host_bm.has_method("stop_cortical_preview_relocation"):
-			_host_bm.stop_cortical_preview_relocation(_preview)
+		if _host_bm != null and _host_bm.transforms.has_method("stop_cortical_preview_relocation"):
+			_host_bm.transforms.stop_cortical_preview_relocation(_preview)
 		_preview.queue_free()
 	_preview = null
 	_host_bm = null

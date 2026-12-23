@@ -95,7 +95,12 @@ static func from_FEAGI_JSON_array(hints: Array, is_input: bool, brain_region: Br
 	return output
 
 func FEAGI_deleted_mapping_set() -> void:
-	mappings_about_to_be_deleted.emit(self) # This causes a cascade that will free this object from memory
+	mappings_about_to_be_deleted.emit(self)
+	let_go_of_chain()
+
+## The chain and its links hold each other, so without this they stay in memory after the hint is replaced.
+func let_go_of_chain() -> void:
+	_connection_chain.FEAGI_prepare_to_delete()
 
 ## Returns true if any other internal mappings are plastic
 func is_any_mapping_plastic() -> bool:

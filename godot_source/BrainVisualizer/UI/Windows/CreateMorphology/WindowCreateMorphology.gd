@@ -50,6 +50,7 @@ func _ready():
 
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
+	track_unsaved_input()
 	
 
 func _step_1_pick_type():

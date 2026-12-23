@@ -97,21 +97,7 @@ func _ensure_brain_monitor_for_parent_circuit(parent_region: BrainRegion) -> UI_
 		if root_bm != null:
 			return root_bm
 		return BV.UI.temp_root_bm
-	var root_UI_view: UIView = BV.UI.root_UI_view
-	if root_UI_view == null:
-		return BV.UI.get_brain_monitor_for_region(parent_region)
-	if root_UI_view.mode != UIView.MODE.SPLIT:
-		root_UI_view.setup_as_split()
-	var temp_split: TempSplit = BV.UI.get_node("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-	var primary_tab_container: UITabContainer = root_UI_view._get_primary_child() as UITabContainer
-	var secondary_tab_container: UITabContainer = root_UI_view.get_secondary_tab_container()
-	if primary_tab_container == null or secondary_tab_container == null:
-		push_error("WindowAmalgamationRequest: Tab containers not found after split setup")
-		return BV.UI.get_brain_monitor_for_region(parent_region)
-	root_UI_view.show_or_create_CB_of_region(parent_region, primary_tab_container)
-	root_UI_view.show_or_create_BM_of_region(parent_region, secondary_tab_container)
+	BV.UI.open_circuit_in_3d(parent_region)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	return BV.UI.get_brain_monitor_for_region(parent_region)
@@ -153,11 +139,13 @@ func _attach_placement_preview() -> void:
 			false,
 			false
 		)
-		if bm.has_method("start_brain_region_preview_relocation"):
-			bm.start_brain_region_preview_relocation(
+		if bm.transforms.has_method("start_brain_region_preview_relocation"):
+			bm.transforms.start_brain_region_preview_relocation(
 				_region_preview,
 				_field_3d_location.current_vector,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_import_pressed,
+				close_window
 			)
 	else:
 		_preview_host_bm = bm
@@ -173,11 +161,13 @@ func _attach_placement_preview() -> void:
 			false
 		)
 		_interactive_preview.connect_UI_signals(move_signals, resize_signals, closed_signals)
-		if bm.has_method("start_cortical_preview_relocation"):
-			bm.start_cortical_preview_relocation(
+		if bm.transforms.has_method("start_cortical_preview_relocation"):
+			bm.transforms.start_cortical_preview_relocation(
 				_interactive_preview,
 				placement,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_import_pressed,
+				close_window
 			)
 
 
@@ -190,13 +180,13 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_placement_previews() -> void:
 	if _region_preview != null and is_instance_valid(_region_preview):
-		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.has_method("stop_brain_region_preview_relocation"):
-			_preview_host_bm.stop_brain_region_preview_relocation(_region_preview)
+		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.transforms.has_method("stop_brain_region_preview_relocation"):
+			_preview_host_bm.transforms.stop_brain_region_preview_relocation(_region_preview)
 		_region_preview.cleanup()
 	_region_preview = null
 	if _interactive_preview != null and is_instance_valid(_interactive_preview):
-		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.has_method("stop_cortical_preview_relocation"):
-			_preview_host_bm.stop_cortical_preview_relocation(_interactive_preview)
+		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.transforms.has_method("stop_cortical_preview_relocation"):
+			_preview_host_bm.transforms.stop_cortical_preview_relocation(_interactive_preview)
 		_interactive_preview.queue_free()
 		_interactive_preview = null
 	_preview_host_bm = null

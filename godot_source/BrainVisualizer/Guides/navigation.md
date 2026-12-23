@@ -14,29 +14,14 @@ Each has its own navigation system optimized for its purpose.
 
 ### Direct Navigation (Fastest)
 
-Use the **top bar lists** to jump directly to an object. Hover the title. The list opens. There is no separate list icon.
+Use the **outliner** on the left:
 
-**Root scene top bar:**
-1. Hover **Circuits**, **Inputs**, **Outputs**, or **Connectivity Rules**. **Modulators** sits to the right of Connectivity Rules.
-2. Select an entry
-3. A circuit, input, or output is shown in the current view. A connectivity rule opens the Connectivity Rules Manager on that rule.
+1. Find the area or circuit in the tree, or press **Ctrl+F** (**Cmd+F** on macOS) and type part of its name
+2. Double-click it. The view moves to an area. A circuit opens in its own 3D view
 
-**Circuit Builder and Brain Monitor tab bars:**
-The bar is shown only while the pointer is on that tab.
-1. Hover **Circuits**, **Interconnect Areas**, or **Memory Areas**
-2. Select an entry
-3. The current view moves to that object
-4. A tab opened on the main circuit also lists Inputs and Outputs the same way
+A single click selects it without moving the view.
 
-This method works from anywhere and is the fastest way to navigate.
-
-### Focus Navigation
-
-Jump to an object from the top bar:
-
-1. Hover a category title and select an entry
-2. The current view focuses on it
-3. Connectivity Rules is the exception: that selection opens the manager
+In a split view, the tab bars also have lists: hover **Circuits**, **Interconnect Areas** or **Memory Areas** while the pointer is on that tab.
 
 ### Manual Navigation
 
@@ -59,17 +44,11 @@ See [Camera Controls](camera_controls.md) for complete details.
 
 ## Finding Objects
 
-Press **Ctrl+S** (**Cmd+S** on macOS) to search the loaded genome by name. The full behavior is in [Search](#search) below.
+Press **Ctrl+F** (**Cmd+F** on macOS) to search the loaded genome by name. The full behavior is in [Search](#search) below.
 
-### Using Lists
+### Using the Outliner
 
-Browse the hover lists:
-- **Inputs** and **Outputs** on the root scene top bar, and on a tab opened on the main circuit: areas of that type, by name
-- **Circuits** on the root scene top bar: every circuit under the main circuit, by name. On a tab bar, Circuits lists the circuits directly inside the open region.
-- **Interconnect Areas** and **Memory Areas**: on Circuit Builder and Brain Monitor tab bars
-- **Connectivity Rules** on the root scene top bar: the same rows as the manager's left list. Selecting one opens that rule in the manager.
-
-Selecting a circuit or cortical area moves the current view to it. It does not open a new tab.
+The outliner shows every circuit with its areas inside it. Inputs, outputs and core areas have their own groups below the circuits. Connectivity rules are under **Edit > Connectivity Rules**. Click the arrow of a row to open it.
 
 ### Using Hierarchy
 
@@ -79,9 +58,37 @@ Navigate through region hierarchy:
 3. View contents
 4. Navigate up/down through structure
 
+### Inside a Circuit
+
+A circuit opened in its own 3D tab shows the names of its areas wherever there is room. Zoom in to see more of them. In the view of the whole brain, a name appears when you hover, select or search.
+
+### Areas Placed Far Away
+
+Areas that the genome has far away or high up are shown close to the rest of their circuit. Only the picture changes. The coordinates in the area's details are the real ones, and they are what you see while you move or place something.
+
+### Organizing a Circuit
+
+1. Open the circuit in its own tab
+2. Press **Ctrl+A** (Cmd+A) to select everything in it
+3. Press **S**, then **X**, **Y** or **Z**, then **0**
+
+Everything goes onto one level sheet with even gaps:
+
+- **S Z 0**: an upright sheet, seen from the front
+- **S X 0**: an upright sheet, seen from the side
+- **S Y 0**: a flat sheet, on the floor
+
+Order is kept: what was left stays left, and what was above stays above. Areas that were far away come in with the rest. Circuits inside the circuit move as one block. You can press one after another; the last one decides how the sheet lies.
+
+This moves the areas in the genome. Each time is one **Ctrl+Z** step. In the view of the whole brain, circuits and core areas stay where they are.
+
+### Unused Inputs and Outputs
+
+Inputs and outputs that no connected robot or program uses stand together under the small name **Unused**. Click the name and choose **Open in 3D Tab** to see just those. The strip is not shown when everything is in use.
+
 ## Search
 
-**Ctrl+S** (**Cmd+S** on macOS) opens the Search window. The same keys close it. The field at the top is where you type. Matches are listed under it. This searches the genome loaded in Brain Visualizer. The search bar inside this user guide is a separate control and only finds help topics.
+**Ctrl+F** (**Cmd+F** on macOS) goes to the search field above the outliner. If the outliner is hidden, it comes back. The tree then shows only what matches. The search bar inside this user guide is a separate control and only finds help topics.
 
 ### What a query matches
 
@@ -93,32 +100,37 @@ Type part of a name. Matching ignores letter case. A query also matches the kind
 - `interconnect` lists interconnect areas
 - `modulator` lists modulator areas
 - `circuit` lists circuits
-- `rule` lists connectivity rules
 - `core` lists cores
 - `classifier` lists classifiers
 
-An empty field shows **Type a name**. A query with nothing in the genome shows **No matches**. Results are ordered by name, then by kind. Each row shows the name and then its kind: Core, IPU, OPU, Memory, Interconnect, Modulator, Circuit, Connectivity rule, or Classifier.
+An empty field shows the whole tree again.
 
-Search lists those named objects: cortical areas, circuits, connectivity rules, and classifiers.
+To find one neuron, type the name of its area and the neuron's X, Y and Z, for example `MF_Mat 3 58 0`. **Enter** goes to the area and selects the neuron.
+
+### Which areas to show
+
+The list beside the search field works together with what you type:
+
+- **Firing**: areas that are firing now. The tree follows along live
+- **Inhibited**: silent areas that a firing area inhibits
+- **No Input**: areas that no other area connects to. Inputs and core areas are left out
+- **No Output**: areas that connect to no other area. Outputs and core areas are left out
+- **Learning**: areas with a plastic connection coming in
 
 ### Choosing a match
 
-Click a row, or press **Enter** on the highlighted row. Search closes, then one of these happens:
+Double-click a row, or press **Enter**. Then one of these happens:
 
 - **Cortical area** (core, input, output, memory, interconnect, or modulator): the camera moves to that area. An area that belongs to a sub-circuit opens that circuit's tab first, then the camera moves onto the area there. An area on the main circuit stays in the current view.
 - A red 3D arrow points at the area. Its name is placed ahead of others while the arrow shows. See Area Titles in [Brain Monitor](brain_monitor.md) for how names are shown.
-- **Circuit**: the current view moves to that circuit. Choosing a circuit keeps you in the current view.
-- **Connectivity rule**: the Connectivity Rules Manager opens with that rule shown.
+- **Circuit**: it opens in its own 3D view.
 - **Classifier**: the classifier editor opens.
-
-The same arrow and title appear when a top bar list jumps the camera to an area.
 
 ### Search keys
 
-- **Ctrl+S** (**Cmd+S** on macOS): open Search, or close it if it is already open. This works while a text field is focused
-- **Escape**: close Search and leave the current 3D selection in place
-- **Up** and **Down**: move the highlight, while the search field or the match list has focus
-- **Enter**: open the highlighted match
+- **Ctrl+F** (**Cmd+F** on macOS): go to the search field
+- **Enter**: go to the match
+- **Escape**: clear the search and leave the field
 
 ## Selection Techniques
 
@@ -164,7 +176,7 @@ The same arrow and title appear when a top bar list jumps the camera to an area.
 - **Ctrl+Z** (Cmd+Z on macOS) reverses the last saved step
 - **Shift+Ctrl+Z** (Shift+Cmd+Z) applies that step again
 - You can step backward through several changes, then forward again
-- One step is one 3D drag, Arrange, Circuit Builder move, automatic layout, circuit position edit, area position edit, or area delete
+- One step is one 3D drag, Arrange, Circuit Builder move, automatic layout, properties edit, or delete
 - A text field keeps its own undo. Ctrl+Z there does not change the genome
 - Ctrl+Z is ignored while a 3D move is still being dragged
 - The history lasts for this genome session and clears when another genome loads
@@ -175,7 +187,8 @@ The same arrow and title appear when a top bar list jumps the camera to an area.
 - Learned synapse weights are not restored
 - One multi-select delete is one step. Only the areas FEAGI deleted are in that step
 - Custom areas, memory areas, and input/output areas can be restored. Input and output areas need their device type to still be available
-- Circuit deletes, classifier deletes, core-area deletes, and interconnect deletes are not undone
+- A deleted circuit comes back with its areas and mappings
+- Classifier deletes and core-area deletes are not undone
 
 ### Clear Selection
 
@@ -210,7 +223,7 @@ See [Brain Monitor](brain_monitor.md) for the full probing workflow.
 
 ### Voxel Selection Capture Panel
 
-When you have **2 or more voxels** selected, a **Voxel Selection Capture** panel appears at the bottom-right of the view.
+When you have **2 or more voxels** selected, a **Voxel Selection Capture** panel appears at the bottom-right of the view. While the properties are shown, neurons of a single area appear in their **Neurons** section instead. **Inspect > Voxel Selection Capture** shows the panel for every selection.
 
 The panel shows:
 - Total voxel count and number of source areas
@@ -324,7 +337,7 @@ Understanding flow helps navigate purposefully.
 Navigate hierarchically:
 1. View Main Circuit (top level)
 2. Identify major regions
-3. Double-click a circuit, or hover **Circuits** and select it, to focus it
+3. Double-click a circuit in 3D or in the outliner to open it
 4. Explore contents
 5. Return to parent as needed
 
@@ -334,7 +347,7 @@ Navigate hierarchically:
 
 **Finding Lost Objects:**
 - Right-click → Fit All to see everything
-- Hover a top bar title and select the object
+- Double-click the object in the outliner
 - Check you're in the correct region
 
 **Organizing for Navigation:**
@@ -343,14 +356,14 @@ Navigate hierarchically:
 - Name areas descriptively
 
 **Quick Operations:**
-- Hover a top bar title to jump to an area or circuit
+- Double-click an area or circuit in the outliner to go to it
 - Right-click empty space and choose **Fit All** to see everything
 - Tabs keep multiple views open
 
 ### In Brain Monitor (3D)
 
 **Getting Oriented:**
-- Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right
+- Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right. With something selected, the view shows that. Front looks down a little when things stand behind one another
 - Press **Home** to frame the whole brain from the front
 - Zoom out for overview, in for details
 
@@ -390,14 +403,25 @@ See [Split View](split_view.md) for more details.
 - **2**: Vertical split. The main 3D scene sits beside the split tabs
 - **3**: Horizontal split. The main 3D scene sits above the split tabs
 - **Hold Shift** over a cortical area: Keep its mapping lines after the pointer leaves. Each line shows a count of the mappings between the two areas. Click the count to open the mapping editor. Release Shift and the lines hide, unless the pointer is still over the area
-- **T / B / F / L / R**: Top, bottom, front, left, and right camera views in Brain Monitor. The mouse must be over that viewport
+- **T / B / F / L / R**: Top, bottom, front, left, and right camera views in Brain Monitor, of the selection or else of everything. The mouse must be over that viewport
 - **Home**: Frame the whole Brain Monitor from the front
-- **Arrow Keys**: Pan (2D) or Rotate (3D)
-- **Page Up/Down**: Zoom in/out
-- **Ctrl+S** (**Cmd+S** on macOS): Open or close Search. See [Search](#search)
-- **Escape**: Deselect voxels and cortical areas. Cancels an in-progress move, resize, or box select first. Also stops continuous voxel fire and closes the quick menu. With nothing selected, closes the front window. While Search is open, Escape closes Search and leaves the 3D selection in place
-- **Ctrl+Z** (Cmd+Z on macOS): Undo the last saved move or area delete
+- **W/A/S/D** or **Arrow Keys**: Move in 3D. **Q/E**: Down and up
+- **Ctrl+F** (**Cmd+F** on macOS): Go to the search field. See [Search](#search)
+- **O**: Show or hide the outliner on the left
+- **N**: Show or hide the properties on the right
+- **Escape**: Deselect voxels and cortical areas. Cancels an in-progress move, resize, or box select first. Also stops continuous voxel fire and closes the quick menu. With nothing selected, closes the front window. In the search field, Escape clears the search
+- **Ctrl+S** (Cmd+S on macOS): Save the brain to a file. The first time asks where. Pick **genome** for the design, or **connectome** for the design and what it learned
+- **Shift+Ctrl+S** (Shift+Cmd+S): Save to another file
+- **Ctrl+O** (Cmd+O): Open a genome or connectome. It replaces the brain running in FEAGI, so BV asks first
+- BV asks before it closes when the brain has changes that are not in a file. It does not know about new learning, so save a **connectome** to keep that
+- **Ctrl+Z** (Cmd+Z on macOS): Undo the last change
 - **Shift+Ctrl+Z** (Shift+Cmd+Z): Redo that step
+- **Ctrl+Y** (Cmd+Y): Also redo
+- Undo, redo and save also have buttons in the menu bar
+- **Ctrl+A** (Cmd+A): Select everything in the circuit you see
+- **Ctrl+D** (Cmd+D): Duplicate the selected area or circuit
+- **F2**: Rename the selected area, circuit or classifier
+- **S, then X, Y or Z, then 0**: Organize the selected areas: level on that axis, in evenly spaced rows, nothing overlapping. Needs at least two areas of one circuit. While that many are selected, **S** does not move the camera. **Esc** cancels. See **Organizing a Circuit** below
 
 ### Brain Monitor Selection Shortcuts
 
@@ -407,7 +431,7 @@ See [Split View](split_view.md) for more details.
 - **Shift + Click**: Toggle voxel selection (hold Shift, then click voxels)
 - **Space**: Fire selected voxels once (release Shift first if you were picking voxels)
 - **Shift + Space**: Continuously fire selected voxels until Space
-- **Delete**: Clear all selected voxels (also stops continuous fire)
+- **Delete**: Clear all selected voxels (also stops continuous fire). With no voxels selected, delete the selected areas and circuits after asking
 - **Ctrl + C** (Cmd + C on macOS): Copy selected voxels JSON to clipboard
 - **Ctrl + V** (Cmd + V on macOS): Paste clipboard voxels into hovered cortical area
 
@@ -465,20 +489,20 @@ Access via **Options** → **Display** or **Developer Options**.
 
 ### For Small Genomes (< 20 areas)
 
-- Fit All usually shows everything
+- **Home** in Brain Monitor, or **Fit All** in Circuit Builder, shows everything
 - Direct manual navigation works well
 - Minimal region organization needed
 
 ### For Medium Genomes (20-100 areas)
 
 - Use regions to organize
-- Combine manual navigation with the top bar lists
+- Combine manual navigation with the outliner
 - Split view for efficiency
 
 ### For Large Genomes (100+ areas)
 
 - Heavy use of regions and hierarchy
-- Primarily the top bar lists
+- Primarily the outliner and its search
 - Region-specific tabs
 - Camera animations for presentations
 
@@ -487,16 +511,16 @@ Access via **Options** → **Display** or **Developer Options**.
 **"I'm lost and can't find anything"**
 - In Brain Monitor, press **Home** to frame the whole brain, or **T**, **B**, **F**, **L**, or **R** for a side
 - In Circuit Builder, right-click empty space and choose **Fit All**
-- Close the region tab, or open the main circuit from its parent view. The Circuits list does not include the main circuit itself.
+- Close the region tab, or open the main circuit from its parent view. The outliner does not list the main circuit itself.
 - Close all tabs and start over
 
 **"Object isn't where I expected"**
-- Check which region it is in. Hover **Circuits** to list circuits by name.
+- Check which region it is in. The outliner shows every circuit with its areas.
 - Verify you're viewing correct region
-- Press **Ctrl+S** (**Cmd+S** on macOS) and type the name. See [Search](#search)
+- Press **Ctrl+F** (**Cmd+F** on macOS) and type the name. See [Search](#search)
 
 **"Navigation is too slow"**
-- Hover a top bar title instead of panning across the genome
+- Use the outliner instead of panning across the genome
 - Learn and use keyboard shortcuts
 - Increase camera speed in Options
 
@@ -513,8 +537,8 @@ Access via **Options** → **Display** or **Developer Options**.
 ## Best Practices
 
 1. **Learn Keyboard Shortcuts**: Much faster than mouse-only
-2. **Use the Top Bar Lists for Long Distances**: Don't manually pan across large circuits
-3. **Name Objects Clearly**: Makes the hover lists easier to scan
+2. **Use the Outliner for Long Distances**: Don't manually pan across large circuits
+3. **Name Objects Clearly**: Makes the outliner easier to scan
 4. **Organize with Regions**: Essential for large genomes
 5. **Use Split View**: Best for understanding structure + activity
 6. **Save Important Views**: Camera animations preserve your work

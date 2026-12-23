@@ -72,11 +72,14 @@ func _test_three_pairs_one_unassigned_dashed_side() -> void:
 		if spec["kind"] == IOPlatesLib.KIND_UNASSIGNED:
 			unassigned_count += 1
 	_eq(unassigned_count, 1, "exactly one Unassigned pair")
+	var none_unused: Dictionary = _fixture()
+	none_unused["unassigned"] = {"input_area_ids": [], "output_area_ids": []}
+	_eq(IOPlatesLib.parse_response(none_unused)["pairs"].size(), 2, "no pair when nothing is unused")
 	_eq(pairs[2]["kind"], IOPlatesLib.KIND_UNASSIGNED, "Unassigned pair comes last")
 	_eq(pairs[0]["title"], "Arm", "agent plate title is the label")
 	_eq(pairs[1]["title"], "Agent bbbbbbbb", "null label falls back to Agent + 8 chars of uuid")
-	_eq(pairs[2]["title"], "Unassigned Inputs/Outputs", "Unassigned title")
-	_eq(pairs[2]["label"], "Unassigned Inputs/Outputs", "Unassigned label")
+	_eq(pairs[2]["title"], "Unused", "Unassigned title")
+	_eq(pairs[2]["label"], "Unused", "Unassigned label")
 	_eq(pairs[0]["anchor"], Vector3i(10, 20, 30), "agent plate sits at its anchor")
 	_eq(pairs[2]["input_dashed"], true, "Unassigned with 0 inputs: INPUT side is dashed")
 	_eq(pairs[2]["output_dashed"], false, "Unassigned OUTPUT side holds an area")
@@ -100,8 +103,8 @@ func _test_hover_strings() -> void:
 	_eq(IOPlatesLib.hover_text(pairs[0], "OUTPUT"), "Agent - Arm (OUTPUT)", "connected agent output hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "INPUT"), "Agent - Agent bbbbbbbb (INPUT, offline)", "offline agent input hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "OUTPUT"), "Agent - Agent bbbbbbbb (OUTPUT, offline)", "offline agent output hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Unassigned IO (INPUT)", "Unassigned input hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Unassigned IO (OUTPUT)", "Unassigned output hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Unused inputs. No robot or program uses these.", "Unassigned input hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Unused outputs. No robot or program uses these.", "Unassigned output hover")
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	var frame: Node3D = region_script.new()
 	frame._io_pair_spec = pairs[1]
@@ -115,12 +118,12 @@ func _test_confirm_and_tooltips() -> void:
 	_eq(IOPlatesLib.area_count(pairs[0]), 3, "N counts the agent's input + output areas")
 	_eq(IOPlatesLib.confirm_title("Arm"), "Forget Arm?", "confirm title")
 	_eq(IOPlatesLib.confirm_text("Arm", 3),
-		"Its 3 IO areas move to the Unassigned plates and all their connections are removed. This cannot be undone. If Arm connects again, it gets new plates without connections.",
+		"Its 3 IO areas move to Unused and all their connections are removed. This cannot be undone. If Arm connects again, it gets new plates without connections.",
 		"confirm text")
 	_eq(IOPlatesLib.FORGET_MENU_TEXT, "Forget agent", "forget menu text")
 	_eq(IOPlatesLib.FORGET_CONFIRM_TEXT, "Forget", "forget confirm text")
 	_eq(IOPlatesLib.CANCEL_BUTTON_TEXT, "Cancel", "cancel button text")
-	_eq(IOPlatesLib.FORGET_TOOLTIP, "Forget this agent: move its IO areas to Unassigned and remove their wiring", "forget tooltip")
+	_eq(IOPlatesLib.FORGET_TOOLTIP, "Forget this agent: move its IO areas to Unused and remove their wiring", "forget tooltip")
 	_eq(IOPlatesLib.delete_blocked_tooltip("Arm"), "Assigned to Arm. Forget the agent first to delete it.", "greyed delete tooltip")
 
 

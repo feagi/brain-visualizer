@@ -142,7 +142,26 @@ func _rebuild_connection_chain_links(complete_chain_path: Array[GenomeObject]) -
 		involved_object.parent_region_updated.connect(_involved_object_changed_parent)
 		_connected_parent_watchers.append(involved_object)
 
+## While many objects move at once, each chain is rebuilt a single time, by [method release].
+static var _holding: bool = false
+static var _held: Dictionary = {}
+
+static func hold() -> void:
+	_holding = true
+
+
+static func release() -> void:
+	_holding = false
+	var chains := _held.keys()
+	_held = {}
+	for chain: ConnectionChain in chains:
+		chain._involved_object_changed_parent(null, null)
+
+
 func _involved_object_changed_parent(_irrelevant1, _irrelevant2) -> void:
+	if _holding:
+		_held[self] = true
+		return
 	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_source, _destination)
 	_rebuild_connection_chain_links(_total_chain_path)
 

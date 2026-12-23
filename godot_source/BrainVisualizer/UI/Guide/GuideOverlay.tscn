@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://BrainVisualizer/UI/Guide/GuideMarkdownView.gd" id="2_guide_markdown"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_guide_panel"]
-bg_color = Color(0.08, 0.1, 0.14, 0.58)
+bg_color = Color(0.2429, 0.2429, 0.2429, 0.58)
 corner_radius_top_left = 12
 corner_radius_top_right = 12
 corner_radius_bottom_right = 12

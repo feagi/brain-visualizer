@@ -41,14 +41,14 @@ func setup(editing_region: BrainRegion) -> void:
 	for regions in editing_region.contained_regions:
 		_load_internal_listing(regions)
 	
-	# Create brain region preview to show where it will be positioned
-	_create_brain_region_preview()
-	
 	# Connect 3D position changes to update preview
-	if _region_3D_position.user_updated_vector.connect(_update_preview_position):
-		print("🔮 Connected brain region preview to 3D position updates")
-	else:
-		push_warning("Failed to connect brain region preview to position updates")
+	_region_3D_position.user_updated_vector.connect(_update_preview_position)
+	track_unsaved_input()
+
+## Also when the window is closed without asking it: a preview left behind would keep the circuits at their genome positions.
+func _exit_tree() -> void:
+	_cleanup_preview()
+
 
 func _load_internal_listing(genome_object: GenomeObject) -> void:
 	if genome_object == null:
@@ -63,7 +63,7 @@ func _create_brain_region_preview() -> void:
 		return
 	
 	# Create the preview
-	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D)
+	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D, false, false)
 	print("🔮 Brain region preview created for editing: %s" % _editing_region.friendly_name)
 
 func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
@@ -80,7 +80,12 @@ func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
 	
 	return null
 
+## The preview shows circuits at their genome positions, so it only comes once the position is being changed.
 func _update_preview_position(new_position: Vector3i) -> void:
+	if not _brain_region_preview:
+		if new_position == _editing_region.coordinates_3D: # the field also reports its first value
+			return
+		_create_brain_region_preview()
 	if _brain_region_preview:
 		_brain_region_preview.update_position_with_new_FEAGI_coordinate(new_position)
 		print("🔮 Updated preview position to: %s" % new_position)
@@ -99,39 +104,17 @@ func close_window() -> void:
 func _on_press_cancel():
 	close_window()
 
-## Opens split view (Circuit Builder + Brain Monitor) and shows or creates both tabs for this circuit.
+## Opens this circuit in its own 3D tab.
 func _on_press_open_circuit() -> void:
-	var root_UI_view: UIView = BV.UI.root_UI_view
-	if root_UI_view == null:
-		push_error("WindowEditRegion: No root UI view.")
-		return
-	if root_UI_view.mode != UIView.MODE.SPLIT:
-		root_UI_view.setup_as_split()
-	var temp_split: TempSplit = BV.UI.get_node("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-	var primary_tab_container: UITabContainer = root_UI_view._get_primary_child() as UITabContainer
-	var secondary_tab_container: UITabContainer = root_UI_view.get_secondary_tab_container()
-	if primary_tab_container == null or secondary_tab_container == null:
-		push_error("WindowEditRegion: Tab containers not found after split setup.")
-		return
-	root_UI_view.show_or_create_CB_of_region(_editing_region, primary_tab_container)
-	root_UI_view.show_or_create_BM_of_region(_editing_region, secondary_tab_container)
+	BV.UI.open_circuit_in_3d(_editing_region)
 
 
 func _on_press_update() -> void:
-	var before_pos: Vector3i = _editing_region.coordinates_3D
 	var after_pos: Vector3i = _region_3D_position.current_vector
-	var region_id: StringName = _editing_region.region_ID
 	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(_editing_region, _editing_region_parent, _region_name.text, StringName(_region_description.text), _editing_region.coordinates_2D, after_pos)
 	if result == null or result.has_errored:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Circuit update failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
-	if before_pos != after_pos and BV != null and BV.UI != null:
-		var edit := PositionEdit.new()
-		edit.label = "Move"
-		edit.add_region_3d(region_id, before_pos, after_pos)
-		BV.UI.record_position_edit(edit)
 	close_window()
 

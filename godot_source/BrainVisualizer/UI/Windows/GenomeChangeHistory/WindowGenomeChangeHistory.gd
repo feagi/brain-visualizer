@@ -20,8 +20,8 @@ const _RESIZE_EDGE: float = 14.0
 const _TIME_SAMPLE: String = "0000-00-00 00:00:00"
 const _ACTION_WIDTH: float = 240.0
 const _TARGET_WIDTH: float = 180.0
-const _WHO_COLOR: Color = Color("8ab4f8")
-const _TARGET_COLOR: Color = Color("f5bd6b")
+const _WHO_COLOR: Color = UIColors.LINK
+const _TARGET_COLOR: Color = UIColors.WARNING
 
 var _rows: VBoxContainer
 var _header_time: Label
@@ -43,7 +43,7 @@ func setup() -> void:
 	_setup_resize_handle()
 	_window_internals.add_child(_header_row())
 	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.14)
+	rule.color = UIColors.BORDER_FAINT
 	rule.custom_minimum_size = Vector2(0, 1)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_window_internals.add_child(rule)
@@ -151,7 +151,6 @@ func _setup_resize_handle() -> void:
 	var overlay := Control.new()
 	overlay.name = "ResizeOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
 	_window_panel.add_child(overlay)
 	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
 	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
@@ -203,7 +202,7 @@ func _apply_resize_drag() -> void:
 
 
 func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
+	var grip_color := UIColors.GRIP
 	var inset := 3.0
 	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
 	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)
@@ -244,7 +243,7 @@ func _refresh() -> void:
 
 func _header_row() -> HBoxContainer:
 	var row := _column_row()
-	var header_color := Color(0.62, 0.66, 0.72)
+	var header_color := UIColors.TEXT_FAINT
 	_header_time = _plain_cell("Time", _time_column_width(), false, false, header_color)
 	row.add_child(_header_time)
 	_header_who = _plain_cell("Who", _measure_text("Who", true), false, false, header_color)
@@ -256,10 +255,10 @@ func _header_row() -> HBoxContainer:
 
 func _data_row(columns: Dictionary, time_width: float, who_width: float, tips: Dictionary = {}) -> HBoxContainer:
 	var row := _column_row()
-	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, Color(0.82, 0.84, 0.88)))
+	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, UIColors.TEXT_DIM))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("who", "")), who_width, false, true, _WHO_COLOR), str(tips.get("who", ""))))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
-	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH, true, false, Color(0.9, 0.91, 0.93)))
+	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH, true, false, UIColors.TEXT))
 	return row
 
 

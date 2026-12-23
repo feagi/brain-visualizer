@@ -11,7 +11,7 @@ const WAVE_AMPLITUDE_CANVAS: float = 6.0
 const WAVE_LENGTH_CANVAS: float = 32.0
 const LABEL_MIN_SCREEN_LENGTH_PX: float = 90.0
 const LABEL_FONT_SIZE_PX: float = 13.0
-const MIXED_COLOR: Color = Color(0.62, 0.62, 0.66)
+const MIXED_COLOR: Color = UIColors.WIRE_MIXED
 ## Alpha of a line (and its count label) that is not related to the hovered area.
 const DIM_ALPHA: float = 0.2
 
@@ -212,8 +212,8 @@ func _draw() -> void:
 		if label == null or label[2] * zoom < LABEL_MIN_SCREEN_LENGTH_PX:
 			continue
 		var alpha: float = 1.0 if _line_is_bright(line) else DIM_ALPHA
-		draw_string_outline(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(4.0 / zoom)), Color(0, 0, 0, 0.85 * alpha))
-		draw_string(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, alpha))
+		draw_string_outline(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(4.0 / zoom)), Color(UIColors.TEXT_OUTLINE, 0.85 * alpha))
+		draw_string(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(UIColors.TEXT_STRONG, alpha))
 
 
 func _bezier(start: Vector2, finish: Vector2, segments: int = SEGMENTS_PER_CURVE) -> PackedVector2Array:

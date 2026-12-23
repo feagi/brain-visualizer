@@ -111,7 +111,6 @@ func _setup_resize_handle() -> void:
 	_resize_handle.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_resize_handle.offset_left = -_RESIZE_MARGIN
 	_resize_handle.offset_top = -_RESIZE_MARGIN
-	_resize_handle.z_index = 1000
 
 
 func _on_resize_handle_gui_input(event: InputEvent) -> void:
@@ -134,7 +133,7 @@ func _on_resize_handle_gui_input(event: InputEvent) -> void:
 
 
 func _draw_resize_grip(control: Control) -> void:
-	var grip_color := Color(0.6, 0.6, 0.6, 0.9)
+	var grip_color := UIColors.GRIP
 	var square_size := 8
 	var x_pos := _RESIZE_MARGIN - square_size
 	var y_pos := (_RESIZE_MARGIN - square_size) / 2.0

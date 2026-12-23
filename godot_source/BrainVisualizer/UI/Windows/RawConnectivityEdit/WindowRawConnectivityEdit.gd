@@ -30,14 +30,15 @@ func setup(mode: MODE, initial_json: String, on_save: Callable) -> void:
 	_text_edit.text = initial_json
 	_clear_error()
 	_titlebar.title = "Raw Edit - " + ("Vectors" if mode == MODE.VECTORS else "Patterns")
+	track_unsaved_input()
 
 func _clear_error() -> void:
 	_error_label.text = ""
-	_error_label.add_theme_color_override("font_color", Color.WHITE)
+	_error_label.add_theme_color_override("font_color", UIColors.TEXT_STRONG)
 
 func _show_error(msg: String) -> void:
 	_error_label.text = msg
-	_error_label.add_theme_color_override("font_color", Color.RED)
+	_error_label.add_theme_color_override("font_color", UIColors.ERROR)
 
 func _on_save_pressed() -> void:
 	_clear_error()

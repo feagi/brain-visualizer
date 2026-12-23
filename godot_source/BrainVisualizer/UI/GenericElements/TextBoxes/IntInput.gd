@@ -36,5 +36,13 @@ func _set_input_text_valid(input_text: String) -> String:
 		return str(full_int)
 	return ""
 
+func _note_for(typed: String, used: String) -> String:
+	if used == "":
+		return "\"%s\" is not a whole number. The old value stays." % typed.left(20)
+	if typed.to_int() != used.to_int():
+		return "%s is the nearest value allowed here." % used
+	return ""
+
+
 func _proxy_emit_confirmed_value(value_as_string: String) -> void:
 	int_confirmed.emit(value_as_string.to_int())

@@ -13,10 +13,6 @@ class_name AdvancedCorticalProperties
 
 const WINDOW_NAME: StringName = "adv_cortical_properties"
 const UPDATE_FAILED_POPUP_MIN_SIZE: Vector2i = Vector2i(440, 0)
-const INITIAL_WINDOW_LEFT_X: int = 0
-const INITIAL_WINDOW_BOTTOM_MARGIN: int = 0
-const INITIAL_WINDOW_EXTRA_BOTTOM_CLEARANCE_PX: int = 8
-const MIN_SCROLLABLE_HEIGHT: int = 180
 const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const CountFieldLayout = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalCountFieldLayout.gd")
 const ModulationsSection = preload("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/CorticalModulationsSection.gd")
@@ -97,7 +93,9 @@ func _ensure_window_content_scroll_container() -> void:
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	# Always leaves room for the bar. The layer grid is taller when it is wider, so a bar that takes width can make the panel
+	# fit without it and overflow with it, over and over within one frame, until Godot's message queue is full and it crashes.
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 
 	_window_margin.add_child(scroll)
 	_window_margin.move_child(scroll, 0)
@@ -106,34 +104,39 @@ func _ensure_window_content_scroll_container() -> void:
 	_window_internals.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_content_scroll = scroll
 
-## On open, place window under top bar on the left and reserve bottom HUD space.
-func _apply_initial_window_geometry() -> void:
-	if BV == null or BV.UI == null:
+const FLOATING_HEIGHT: float = 0.85 ## of the space beside it
+var docked: bool = true ## In the right panel, not a window of its own
+var _floating_position: Vector2 = Vector2.INF
+
+func fit_into(_room: Rect2) -> void:
+	fit_to_dock()
+
+
+## Fills the right panel of the workspace. While that panel is hidden, this is a window of its own: it can be moved and
+## closed, and it stays on its areas when something else is selected.
+func fit_to_dock() -> void:
+	var rect: Rect2 = BV.UI.workspace.dock_rect(Workspace.SIDE.RIGHT)
+	_window_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var was_docked := docked
+	docked = BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT)
+	_titlebar.mouse_filter = Control.MOUSE_FILTER_IGNORE if docked else Control.MOUSE_FILTER_STOP
+	_titlebar.enable_close_button = not docked
+	_window_panel.theme_type_variation = &"WorkspacePanel" if docked else &""
+	if docked:
+		position = rect.position
+		size = rect.size
 		return
-	var viewport_height: int = int(get_viewport_rect().size.y)
-	var top_bar_bottom_y: int = 0
-	if BV.UI.top_bar != null:
-		top_bar_bottom_y = int(BV.UI.top_bar.position.y + BV.UI.top_bar.size.y)
+	size = Vector2(rect.size.x, rect.size.y * FLOATING_HEIGHT)
+	var room: Rect2 = BV.WM.window_room()
+	if was_docked:
+		position = _floating_position if _floating_position != Vector2.INF else rect.position
+	position = position.clamp(room.position, (room.end - size).max(room.position))
 
-	position = Vector2i(INITIAL_WINDOW_LEFT_X, top_bar_bottom_y)
-	var reserved_bottom_hud_height: int = (
-		UIManager.MOUSE_CONTEXT_HEIGHT_PX
-		+ (UIManager.MOUSE_CONTEXT_MARGIN_PX * 2)
-		+ INITIAL_WINDOW_EXTRA_BOTTOM_CLEARANCE_PX
-	)
-	var available_window_height: int = maxi(
-		MIN_SCROLLABLE_HEIGHT,
-		viewport_height - top_bar_bottom_y - INITIAL_WINDOW_BOTTOM_MARGIN - reserved_bottom_hud_height
-	)
-	size = Vector2i(size.x, available_window_height)
 
-	if _window_panel != null:
-		_window_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if _window_margin != null:
-		_window_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if _content_scroll != null and is_instance_valid(_content_scroll):
-		var titlebar_height: int = int(_titlebar.size.y) if _titlebar != null else 0
-		_content_scroll.custom_minimum_size.y = maxi(MIN_SCROLLABLE_HEIGHT, available_window_height - titlebar_height)
+func _delay_shrink_window() -> void:
+	fit_to_dock()
+
 
 func _are_all_io_areas() -> bool:
 	if _cortical_area_refs == null or _cortical_area_refs.is_empty():
@@ -208,13 +211,18 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	BV.UI.advanced_mode_setting_changed.connect(_toggle_visiblity_based_on_advanced_mode)
 	
 	_setup_base_window(WINDOW_NAME)
-	_apply_initial_window_geometry()
+	_window_panel.remove_theme_stylebox_override("panel")
+	fit_to_dock()
 	_cortical_area_refs = cortical_area_references
 	
 	# Some sections are only in single cortical area mode
 	if len(cortical_area_references) == 1:
 		_section_connections.visible = true
+		_window_internals.move_child(_section_connections, _section_summary.get_index() + 1)
 		_setup_connection_info(cortical_area_references[0])
+		if not cortical_area_references[0] is MemoryCorticalArea:
+			_add_neuron_picker(cortical_area_references[0])
+		_limit_connection_list()
 	else:
 		_section_connections.visible = false
 	
@@ -298,8 +306,36 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 			FeagiCore.feagi_local_cache.agent_capabilities_updated.connect(_on_agent_capabilities_updated_for_delete_guard)
 	_apply_agent_device_registration_delete_guard()
 	
-	# Establish connections from core to the UI elements
-	#TODO
+	for area in _cortical_area_refs:
+		for changed: Signal in [area.coordinates_3D_updated, area.dimensions_3D_updated, area.friendly_name_updated]:
+			if not changed.is_connected(refresh_soon):
+				changed.connect(refresh_soon)
+	var updated := FeagiCore.feagi_local_cache.cortical_areas.cortical_area_mass_updated
+	if not updated.is_connected(_on_any_area_updated):
+		updated.connect(_on_any_area_updated)
+
+
+func _on_any_area_updated(area: AbstractCorticalArea) -> void:
+	if area in _cortical_area_refs:
+		refresh_soon()
+
+
+func _is_being_edited() -> bool:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	return _pending_io_preset != &"" or not _growing_cortical_update.is_empty() or (focused is LineEdit and is_ancestor_of(focused))
+
+
+var _refresh_queued: bool = false
+
+## Something else changed these areas: an undo, a drag in the 3D view, a rename in the outliner.
+func refresh_soon(_what: Variant = null) -> void:
+	if _refresh_queued:
+		return
+	_refresh_queued = true
+	(func() -> void:
+		_refresh_queued = false
+		if is_inside_tree() and not is_queued_for_deletion() and not _is_being_edited() and _cortical_area_refs.all(func(area: Variant) -> bool: return is_instance_valid(area) and area.current_parent_region != null):
+			_refresh_all_relevant()).call_deferred()
 
 ## Ensure isvi layout signals are connected once.
 func _connect_isvi_layout_signals() -> void:
@@ -325,25 +361,71 @@ func close_window() -> void:
 	_isvi_segment_previews.clear()
 
 func _refresh_all_relevant() -> void:
-	_refresh_from_cache_summary() # all cortical areas have these
+	# A section with unsent edits keeps showing them, so Apply in one section never discards another's.
+	if not _has_unsent_edits(_button_summary_send):
+		_refresh_from_cache_summary() # all cortical areas have these
 	_refresh_from_cache_monitoring()
 	
-	if _are_all_io_areas():
+	if _are_all_io_areas() and not _has_unsent_edits(_button_coding_send):
 		_refresh_from_cache_neuron_coding()
-		if AbstractCorticalArea.boolean_property_of_all_cortical_areas_are_true(_cortical_area_refs, "has_neuron_firing_parameters"):
-			_refresh_from_cache_firing_parameters()
-	elif AbstractCorticalArea.boolean_property_of_all_cortical_areas_are_true(_cortical_area_refs, "has_neuron_firing_parameters"):
+	if not _has_unsent_edits(_button_firing_send) and AbstractCorticalArea.boolean_property_of_all_cortical_areas_are_true(_cortical_area_refs, "has_neuron_firing_parameters"):
 		_refresh_from_cache_firing_parameters()
-	if AbstractCorticalArea.boolean_property_of_all_cortical_areas_are_true(_cortical_area_refs, "has_memory_parameters"):
+	if not _has_unsent_edits(_button_memory_send) and AbstractCorticalArea.boolean_property_of_all_cortical_areas_are_true(_cortical_area_refs, "has_memory_parameters"):
 		_refresh_from_cache_memory()
-	if true: # currently, all cortical areas have this
+	if not _has_unsent_edits(_button_pspp_send): # currently, all cortical areas have this
 		_refresh_from_cache_psp()
-	_refresh_from_cache_rate_modulated_leak()
+	if not _has_unsent_edits(_button_rml_apply) and not _has_refused_leak_edit:
+		_refresh_from_cache_rate_modulated_leak()
 	
 	# Ensure per-type UI permissions are re-applied after refresh (some refresh methods
 	# adjust editability based on internal toggles, e.g. PSP).
 	_apply_type_based_ui_restrictions()
 	_apply_agent_device_registration_delete_guard()
+
+
+## True when the section owned by [param send_button] holds edits that were not sent to FEAGI yet.
+func _has_unsent_edits(send_button: Button) -> bool:
+	if send_button == null:
+		return false
+	if send_button == _button_summary_send:
+		if _pending_io_preset != &"":
+			return true
+		for segment in _isvi_all_segments:
+			if segment.cortical_ID in _growing_cortical_update:
+				return true
+	return send_button.name in _growing_cortical_update
+
+
+## True when any section holds edits FEAGI does not have yet, including a value still being typed.
+func has_unsaved_changes() -> bool:
+	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused != null and is_ancestor_of(focused):
+		_commit_focused_editor()
+	return _pending_io_preset != &"" or not _growing_cortical_update.is_empty() or _has_unsent_modulator_text() or _has_refused_leak_edit
+
+
+func _on_keep_editing() -> void:
+	var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
+	if not shows_areas(selected):
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_many_to_highlighted(_cortical_area_refs)
+
+
+func shows_areas(cortical_areas: Array[AbstractCorticalArea]) -> bool:
+	if cortical_areas.size() != _cortical_area_refs.size():
+		return false
+	for area in cortical_areas:
+		if area not in _cortical_area_refs:
+			return false
+	return true
+
+
+## Forgets the edits of one section after FEAGI accepted them. Other sections keep theirs.
+func _discard_sent_edits(send_button: Button) -> void:
+	_growing_cortical_update.erase(send_button.name)
+	if send_button == _button_summary_send:
+		for segment in _isvi_all_segments:
+			_growing_cortical_update.erase(segment.cortical_ID)
 
 
 func _is_core_type_context() -> bool:
@@ -371,6 +453,13 @@ func _apply_type_based_ui_restrictions() -> void:
 	_apply_core_type_restrictions()
 
 
+func _add_neuron_picker(area: AbstractCorticalArea) -> void:
+	var section := NeuronPicker.build(area)
+	section.add_theme_stylebox_override("panel", _section_dangerzone.get_theme_stylebox("panel"))
+	_window_internals.add_child(section)
+	_window_internals.move_child(section, 0)
+
+
 func _ensure_modulations_section() -> void:
 	if _section_dangerzone == null:
 		return
@@ -390,6 +479,8 @@ func _ensure_modulations_section() -> void:
 	_connect_modulator_button("SubscribeExisting", _on_modulator_subscribe_existing)
 	_connect_modulator_button("CreateAndSubscribe", _on_modulator_create_and_subscribe)
 	_connect_modulator_button("ApplySubscriptions", _on_modulator_subscriptions_apply)
+	(_modulations_node("ModulatorIds") as LineEdit).text_changed.connect(_on_modulator_text_changed)
+	_on_modulator_text_changed()
 
 
 ## Theme scaler runs before this panel exists, so the arrow must copy a sibling's scaled size.
@@ -446,6 +537,23 @@ func _modulator_ids_from_field(field: LineEdit) -> PackedStringArray:
 	return ids
 
 
+## The list of subscriptions as it was opened or last sent.
+var _sent_modulator_text: String = ""
+## Leak values that cannot be sent yet, because the lowest is above the highest.
+var _has_refused_leak_edit: bool = false
+
+
+func _has_unsent_modulator_text() -> bool:
+	var field := _modulations_node("ModulatorIds") as LineEdit
+	return field != null and field.text != _sent_modulator_text
+
+
+func _on_modulator_text_changed(_text: String = "") -> void:
+	var apply := _modulations_node("ApplySubscriptions") as Button
+	if apply != null:
+		apply.disabled = not _has_unsent_modulator_text()
+
+
 func _on_modulator_subscriptions_apply() -> void:
 	if _cortical_area_refs == null or _cortical_area_refs.is_empty():
 		return
@@ -456,14 +564,17 @@ func _on_modulator_subscriptions_apply() -> void:
 	for instance_id in _modulator_ids_from_field(field):
 		ids.append(instance_id)
 	FeagiCore.requests.update_cortical_areas(_cortical_area_refs, {"modulators": ids})
+	_sent_modulator_text = field.text
+	_on_modulator_text_changed()
 
 
 func _on_modulator_subscribe_existing() -> void:
 	var existing := _modulations_node("ExistingModulator") as OptionButton
-	if existing == null or existing.item_count == 0:
+	if existing == null:
 		return
-	var instance_id := existing.get_item_text(existing.selected)
+	var instance_id := existing.get_item_text(existing.selected) if existing.item_count > 0 and existing.selected >= 0 else "("
 	if instance_id.begins_with("("):
+		BV.NOTIF.add_notification("Pick an instance first. Refresh instances lists them.")
 		return
 	_append_modulator_subscription(instance_id)
 	_on_modulator_subscriptions_apply()
@@ -499,6 +610,12 @@ func _on_modulator_create_and_subscribe() -> void:
 		return
 	var instance_id := new_id.text.strip_edges()
 	if instance_id.is_empty():
+		BV.NOTIF.add_notification("Give the new instance an id first.")
+		new_id.grab_focus()
+		return
+	if not magnitude.text.is_valid_float():
+		BV.NOTIF.add_notification("The magnitude has to be a number.")
+		magnitude.grab_focus()
 		return
 	var created: FeagiRequestOutput = await FeagiCore.requests.create_modulator(instance_id, {
 		"type": type_list.get_item_text(type_list.selected),
@@ -508,6 +625,7 @@ func _on_modulator_create_and_subscribe() -> void:
 		"graded": false,
 	})
 	if created == null or created.has_errored:
+		BV.NOTIF.add_notification("FEAGI could not create %s." % instance_id, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
 	_append_modulator_subscription(instance_id)
 	_on_modulator_subscriptions_apply()
@@ -707,6 +825,12 @@ func _update_control_with_value_from_areas(control: Control, composition_section
 	if control == null:
 		push_error("AdvancedCorticalProperties: Attempted to update null control for property '%s'" % property_name)
 		return
+	if control is Vector3iField:
+		var values: Array[Vector3i] = []
+		for area in _cortical_area_refs:
+			values.append(area.return_property_by_name_and_section(composition_section_name, property_name))
+		(control as Vector3iField).set_common(values)
+		return
 	if AbstractCorticalArea.do_cortical_areas_have_matching_values_for_property(_cortical_area_refs, composition_section_name, property_name):
 		_set_control_to_value(control, _cortical_area_refs[0].return_property_by_name_and_section(composition_section_name, property_name))
 	else:
@@ -820,6 +944,34 @@ func _add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringN
 		print("🔵 UI: Added %s = %s to update dict for button %s" % [key_name, value, send_button.name])
 	send_button.disabled = false
 
+## Several areas may have sizes of which the user changed only one axis: each keeps its others.
+func _update_areas(update_data: Dictionary) -> FeagiRequestOutput:
+	if update_data.has("parent_region_id"): # another circuit is a move, like the one in the quick menu
+		var circuit: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(StringName(update_data["parent_region_id"]), null)
+		update_data.erase("parent_region_id")
+		var moving: Array[GenomeObject] = []
+		moving.assign(_cortical_area_refs)
+		var moved: FeagiRequestOutput = await FeagiCore.requests.move_objects_to_region(circuit, moving)
+		if moved.has_errored or update_data.is_empty():
+			return moved
+	if not update_data.has("cortical_dimensions"):
+		return await FeagiCore.requests.update_cortical_areas(_cortical_area_refs, update_data)
+	var by_size: Dictionary = {}
+	for area in _cortical_area_refs:
+		var same: Array[AbstractCorticalArea] = []
+		by_size.get_or_add(_vector_dimensions_nonspin.put_into(area.dimensions_3D), same).append(area)
+	var result: FeagiRequestOutput = null
+	FeagiCore.requests.changes.begin("%s of %d areas" % [GenomeChangeLog.name_for_settings(update_data.keys()), _cortical_area_refs.size()], self)
+	for new_size: Vector3i in by_size:
+		var data: Dictionary = update_data.duplicate(true)
+		data["cortical_dimensions"] = FEAGIUtils.vector3i_to_array(new_size)
+		result = await FeagiCore.requests.update_cortical_areas(by_size[new_size], data)
+		if result.has_errored:
+			break
+	FeagiCore.requests.changes.end(self)
+	return result
+
+
 func _send_update(send_button: Button) -> void:
 	_commit_focused_editor()
 	# Check if FeagiCore and requests are available
@@ -867,8 +1019,7 @@ func _send_update(send_button: Button) -> void:
 				area_names.append(area.cortical_ID)
 			var area_names_str = ", ".join(area_names)  # Join array elements with commas
 			print("UI: Attempting to update %d cortical areas %s with data: %s" % [len(_cortical_area_refs), area_names_str, update_data])
-			var position_edit := _position_edit_from_shared_payload(_cortical_area_refs, update_data)
-			var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_areas(_cortical_area_refs, update_data)
+			var result: FeagiRequestOutput = await _update_areas(update_data)
 			if result.has_errored:
 				# Get detailed error information
 				var error_details = result.decode_response_as_generic_error_code()
@@ -886,9 +1037,9 @@ func _send_update(send_button: Button) -> void:
 				# Show popup with more detailed error message
 				var detailed_popup_message = "FEAGI was unable to update cortical areas %s.\n\n%s\n\nCheck console for full details." % [area_names_str, error_message]
 				BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
-				close_window()
+				send_button.disabled = false # Keep the edits so the user can correct them and try again
 			else:
-				_record_position_edit(position_edit)
+				_discard_sent_edits(send_button)
 				print("✅ UI: Successfully updated cortical areas %s" % area_names_str)
 				print("🔵 UI: Refreshing UI from cache to show updated values...")
 				# Refresh UI from cache to show updated values
@@ -901,9 +1052,8 @@ func _send_update(send_button: Button) -> void:
 				
 				var success_count = 0
 				var failed_areas = []
-				var position_edit := PositionEdit.new()
-				position_edit.label = "Move"
 				
+				FeagiCore.requests.changes.begin("", self) # one step of undo for the whole view
 				# Send updates for all segments that have changes
 				for segment in _isvi_all_segments:
 					var segment_update_data: Dictionary = {}
@@ -916,22 +1066,19 @@ func _send_update(send_button: Button) -> void:
 					
 					if segment_update_data.is_empty():
 						continue
-					var before_pos: Vector3i = segment.coordinates_3D
-					var parsed_position: Dictionary = PositionEdit.parse_vector3i(segment_update_data.get("coordinates_3d", null))
 					var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(segment.cortical_ID, segment_update_data)
 					if result.has_errored:
 						failed_areas.append(segment.cortical_ID)
 					else:
 						success_count += 1
-						if bool(parsed_position.get("ok", false)):
-							position_edit.add_cortical_3d(segment.cortical_ID, before_pos, parsed_position["value"])
 				
+				FeagiCore.requests.changes.end(self)
 				if len(failed_areas) > 0:
 					var error_message = "Failed to update %d/%d isvi segments: %s" % [len(failed_areas), len(_isvi_all_segments), ", ".join(failed_areas)]
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Partial Update Failure", error_message))
 				else:
 					print("UI: Successfully updated all %d isvi segments" % success_count)
-				_record_position_edit(position_edit)
+				_discard_sent_edits(send_button)
 				# Refresh UI from cache to show updated values
 				_refresh_all_relevant()
 			else:
@@ -956,11 +1103,10 @@ func _send_update(send_button: Button) -> void:
 					if new_id != "":
 						print("BV [NEURAL-CODING]: Requesting ID update %s -> %s" % [cortical_id, new_id])
 				if remaining_update_data.is_empty():
+					_discard_sent_edits(send_button)
 					_refresh_all_relevant()
-					_growing_cortical_update.clear()
 					return
 				print("UI: Attempting to update cortical area '%s' with data: %s" % [cortical_id, remaining_update_data])
-				var position_edit := _position_edit_from_shared_payload(_cortical_area_refs, remaining_update_data)
 				var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(cortical_id, remaining_update_data)
 				if result.has_errored:
 					# Get detailed error information
@@ -979,38 +1125,15 @@ func _send_update(send_button: Button) -> void:
 					# Show popup with more detailed error message
 					var detailed_popup_message = "FEAGI was unable to update cortical area '%s'.\n\n%s\n\nCheck console for full details." % [cortical_id, error_message]
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
-					close_window()
+					send_button.disabled = false # Keep the edits so the user can correct them and try again
 				else:
-					_record_position_edit(position_edit)
+					_discard_sent_edits(send_button)
 					print("✅ UI: Successfully updated cortical area '%s'" % cortical_id)
 					print("🔵 UI: Refreshing UI from cache to show updated values...")
 					# Refresh UI from cache to show updated values
 					_refresh_all_relevant()
 					if len(_cortical_area_refs) > 0:
 						print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
-		
-		# Clear the update dictionary
-		_growing_cortical_update.clear()
-
-
-func _position_edit_from_shared_payload(areas: Array, payload: Dictionary) -> PositionEdit:
-	var edit := PositionEdit.new()
-	edit.label = "Move"
-	var parsed: Dictionary = PositionEdit.parse_vector3i(payload.get("coordinates_3d", null))
-	if not bool(parsed.get("ok", false)):
-		return edit
-	var after_pos: Vector3i = parsed["value"]
-	for area in areas:
-		if area is AbstractCorticalArea:
-			var cortical := area as AbstractCorticalArea
-			edit.add_cortical_3d(cortical.cortical_ID, cortical.coordinates_3D, after_pos)
-	return edit
-
-
-func _record_position_edit(edit: PositionEdit) -> void:
-	if BV == null or BV.UI == null:
-		return
-	BV.UI.record_position_edit(edit)
 
 
 func _should_confirm_unit_id_update(update_data: Dictionary) -> bool:
@@ -1161,38 +1284,31 @@ func _enable_button(send_button: Button) -> void:
 ## OVERRIDDEN from Window manager, to save previous position and collapsible states
 func export_window_details() -> Dictionary:
 	return {
-		"position": position,
-		"toggles": _get_expanded_sections()
+		"position": position if not docked else _floating_position if _floating_position != Vector2.INF else Vector2.ZERO,
+		"floated": not docked or _floating_position != Vector2.INF,
+		"sections": _get_expanded_sections()
 	}
 
 ## OVERRIDDEN from Window manager, to load previous position and collapsible states
 func import_window_details(previous_data: Dictionary) -> void:
-	position = previous_data["position"]
-	if "toggles" in previous_data.keys():
-		_set_expanded_sections(previous_data["toggles"])
+	if previous_data.get("floated", false):
+		_floating_position = Vector2(previous_data["position"])
+	docked = true # so that it is placed again
+	fit_to_dock()
+	_set_expanded_sections(previous_data.get("sections", {}))
 
-## Flexible method to return all collapsed sections in Cortical Properties
-func _get_expanded_sections() -> Array[bool]:
-	var output: Array[bool] = []
+## Which sections are open, by name
+func _get_expanded_sections() -> Dictionary:
+	var output: Dictionary = {}
 	for child in _window_internals.get_children():
-		if child is VerticalCollapsibleHiding:
-			output.append((child as VerticalCollapsibleHiding).is_open)
+		if child is VerticalCollapsibleHiding and child.name != NeuronPicker.SECTION_NAME:
+			output[String(child.name)] = (child as VerticalCollapsibleHiding).is_open
 	return output
 
-## Flexible method to set all collapsed sections in Cortical Properties
-func _set_expanded_sections(expanded: Array[bool]) -> void:
-	var collapsibles: Array[VerticalCollapsibleHiding] = []
-	
+func _set_expanded_sections(expanded: Dictionary) -> void:
 	for child in _window_internals.get_children():
-		if child is VerticalCollapsibleHiding:
-			collapsibles.append((child as VerticalCollapsibleHiding))
-	
-	var masimum: int = len(collapsibles)
-	if len(expanded) < masimum:
-		masimum = len(expanded)
-	
-	for i: int in masimum:
-		collapsibles[i].is_open = expanded[i]
+		if child is VerticalCollapsibleHiding and expanded.has(String(child.name)):
+			(child as VerticalCollapsibleHiding).is_open = expanded[String(child.name)]
 
 func _setup_bm_prevew() -> void:
 	# Determine the cortical area context (if any)
@@ -1538,7 +1654,10 @@ func _init_summary() -> void:
 		if voxel_row != null:
 			voxel_row.visible = not is_all_io
 	if not is_all_io:
+		_line_voxel_neuron_density.min_value = 1
 		_connect_control_to_update_button(_line_voxel_neuron_density, "cortical_neuron_per_vox_count", _button_summary_send)
+	_line_synaptic_attractivity.min_value = 0 # percent
+	_line_synaptic_attractivity.max_value = 100
 	_connect_control_to_update_button(_line_synaptic_attractivity, "cortical_synaptic_attractivity", _button_summary_send)
 	if _line_neuron_count != null:
 		_line_neuron_count.editable = false
@@ -1556,7 +1675,9 @@ func _init_summary() -> void:
 	if len(_cortical_area_refs) != 1:
 		_line_cortical_name.text = "Multiple Selected"
 		_line_cortical_name.editable = false
-		_region_button.text = "Multiple Selected"
+		var circuit: BrainRegion = _cortical_area_refs[0].current_parent_region
+		var in_one: bool = circuit != null and _cortical_area_refs.all(func(area: AbstractCorticalArea) -> bool: return area.current_parent_region == circuit)
+		_region_button.text = circuit.friendly_name if in_one else &"Multiple Selected"
 		_line_cortical_ID.text = "Multiple Selected"
 		if _line_unit_id != null:
 			_line_unit_id.editable = false
@@ -2199,6 +2320,9 @@ func _user_press_edit_region() -> void:
 	window.final_selection.connect(_user_edit_region)
 
 func _user_edit_region(selected_objects: Array[GenomeObject]) -> void:
+	if selected_objects.is_empty() or selected_objects[0] == _cortical_area_refs[0].current_parent_region:
+		return
+	_region_button.text = selected_objects[0].friendly_name
 	_add_to_dict_to_send(selected_objects[0].genome_ID, _button_summary_send, "parent_region_id")
 
 func _refresh_ipu_opu_decoded_info() -> void:
@@ -2512,9 +2636,9 @@ func _apply_post_synaptic_line_for_mp_driven_state() -> void:
 	if _button_MP_Driven_PSP.button_pressed:
 		_line_Post_Synaptic_Potential.text = _PSP_LINE_PLACEHOLDER_MP_DRIVEN
 		_line_Post_Synaptic_Potential.previous_text = _PSP_LINE_PLACEHOLDER_MP_DRIVEN
-		_line_Post_Synaptic_Potential.modulate = Color(0.62, 0.62, 0.62, 1.0)
+		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_OFF
 	else:
-		_line_Post_Synaptic_Potential.modulate = Color.WHITE
+		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_NONE
 		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
 	_sync_psp_post_synaptic_tooltip(_button_MP_Driven_PSP.button_pressed)
 
@@ -2527,9 +2651,9 @@ func _on_mp_driven_psp_toggled(is_on: bool) -> void:
 			_psp_backup_float = _line_Post_Synaptic_Potential.current_float
 		_line_Post_Synaptic_Potential.text = _PSP_LINE_PLACEHOLDER_MP_DRIVEN
 		_line_Post_Synaptic_Potential.previous_text = _PSP_LINE_PLACEHOLDER_MP_DRIVEN
-		_line_Post_Synaptic_Potential.modulate = Color(0.62, 0.62, 0.62, 1.0)
+		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_OFF
 	else:
-		_line_Post_Synaptic_Potential.modulate = Color.WHITE
+		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_NONE
 		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
 	_line_Post_Synaptic_Potential.editable = !is_on
 	_sync_psp_post_synaptic_tooltip(is_on)
@@ -2587,10 +2711,39 @@ var _recursive_rows: Dictionary = {}
 var _afferent_rows: Dictionary = {}
 var _efferent_rows: Dictionary = {}
 
+const CONNECTION_LIST_HEIGHT: float = 300.0
+var _connection_scroll: ScrollContainer = null
+
+## Hundreds of connections scroll in their own section instead of pushing everything else down.
+func _limit_connection_list() -> void:
+	var list: Control = _scroll_afferent.get_parent()
+	_connection_scroll = ScrollContainer.new()
+	_connection_scroll.name = "ConnectionScroll"
+	_connection_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_connection_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE # see _ensure_window_content_scroll_container
+	list.get_parent().add_child(_connection_scroll)
+	list.reparent(_connection_scroll)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.minimum_size_changed.connect(_fit_connection_list)
+	_fit_connection_list()
+
+
+func _fit_connection_list() -> void:
+	var list: Control = _scroll_afferent.get_parent()
+	_connection_scroll.custom_minimum_size.y = minf(list.get_combined_minimum_size().y, CONNECTION_LIST_HEIGHT * BV.UI.loaded_theme_scale.x)
+
+
+## The header tells how many there are, also while the section is folded.
+func _show_connection_count() -> void:
+	var title: Label = _section_connections.get_node("VerticalCollapsible/HBoxContainer/Section_Title")
+	title.text = "Connections (%d in, %d out)" % [_afferent_rows.size() + _recursive_rows.size(), _efferent_rows.size() + _recursive_rows.size()]
+
+
 func _setup_connection_info(cortical_reference: AbstractCorticalArea) -> void:
 	_clear_flat_rows(_scroll_recursive, _recursive_rows)
 	_clear_flat_rows(_scroll_afferent, _afferent_rows)
 	_clear_flat_rows(_scroll_efferent, _efferent_rows)
+	_show_connection_count()
 	# Recursive
 	for recursive_area: AbstractCorticalArea in cortical_reference.recursive_mappings.keys():
 		_add_recursive_area(recursive_area)
@@ -2632,6 +2785,7 @@ func _add_recursive_area(area: AbstractCorticalArea, _irrelevant_mapping = null)
 			popup_window.call_deferred("focus_button_with_text", "Yes")
 	)
 	_recursive_rows[area] = row
+	_show_connection_count()
 
 func _add_afferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
 	if _afferent_rows.has(area):
@@ -2654,6 +2808,7 @@ func _add_afferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) 
 			popup_window.call_deferred("focus_button_with_text", "Yes")
 	)
 	_afferent_rows[area] = row
+	_show_connection_count()
 
 func _add_efferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
 	if _efferent_rows.has(area):
@@ -2676,6 +2831,7 @@ func _add_efferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) 
 			popup_window.call_deferred("focus_button_with_text", "Yes")
 	)
 	_efferent_rows[area] = row
+	_show_connection_count()
 
 func _remove_recursive_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
 	_remove_flat_row(_recursive_rows, area)
@@ -2722,6 +2878,7 @@ func _remove_flat_row(rows_lookup: Dictionary, key: Variant) -> void:
 	if row != null and is_instance_valid(row):
 		row.queue_free()
 	rows_lookup.erase(key)
+	_show_connection_count()
 
 func _clear_flat_rows(container: VBoxContainer, rows_lookup: Dictionary) -> void:
 	for child in container.get_children():
@@ -2747,13 +2904,17 @@ func _user_pressed_reset_button() -> void:
 	if not FeagiCore or not FeagiCore.requests:
 		print("UI: Cannot reset cortical areas - FeagiCore or requests not available")
 		return
+	BV.WM.confirm_memory_reset(_cortical_area_refs, _reset_shown_areas)
+
+func _reset_shown_areas() -> void:
 	BV.NOTIF.add_notification("Resetting cortical areas...")
 	var result = await FeagiCore.requests.mass_reset_cortical_areas(_cortical_area_refs)
 	if result.has_errored:
 		BV.NOTIF.add_notification("Cortical reset failed")
 	else:
 		BV.NOTIF.add_notification("Cortical areas reset")
-	close_window()
+	if is_instance_valid(self) and not has_unsaved_changes():
+		close_window()
 
 ## Danger-zone row "Reset learned weights" under the neuron Reset row (built in code to keep the scene untouched).
 func _ensure_reset_weights_row() -> void:
@@ -2871,7 +3032,7 @@ func _ensure_rate_modulated_leak_section() -> void:
 	_rml_leak_warning_label = Label.new()
 	_rml_leak_warning_label.name = &"RmlLeakRangeWarning"
 	_rml_leak_warning_label.text = "Leak min must not exceed Leak max"
-	_rml_leak_warning_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35))
+	_rml_leak_warning_label.add_theme_color_override("font_color", UIColors.ERROR)
 	_rml_leak_warning_label.visible = false
 	section.add_child(_rml_leak_warning_label)
 	_button_rml_apply = Button.new()
@@ -2929,19 +3090,19 @@ func _rml_apply_homeostatic_param_block_state() -> void:
 		return
 	if _is_core_type_context():
 		_rml_toggle_enabled.disabled = true
-		_rml_params_vbox.modulate = Color(0.55, 0.55, 0.55, 1.0)
+		_rml_params_vbox.modulate = UIColors.MODULATE_OFF
 		for s in _rml_spin_list():
 			if s != null and s is SpinBox:
 				(s as SpinBox).editable = false
 		return
 	_rml_toggle_enabled.disabled = false
 	if _rml_toggle_enabled.button_pressed:
-		_rml_params_vbox.modulate = Color(1, 1, 1, 1)
+		_rml_params_vbox.modulate = UIColors.MODULATE_NONE
 		for s in _rml_spin_list():
 			if s != null and s is SpinBox:
 				(s as SpinBox).editable = true
 	else:
-		_rml_params_vbox.modulate = Color(0.6, 0.6, 0.6, 1.0)
+		_rml_params_vbox.modulate = UIColors.MODULATE_OFF
 		for s in _rml_spin_list():
 			if s != null and s is SpinBox:
 				(s as SpinBox).editable = false
@@ -3038,8 +3199,11 @@ func _on_rml_control_changed() -> void:
 		return
 	if _rml_leak_range_invalid():
 		_growing_cortical_update.erase(_button_rml_apply.name)
+		_button_rml_apply.disabled = true
+		_has_refused_leak_edit = true
 		_rml_set_leak_warning_visible(true)
 		return
+	_has_refused_leak_edit = false
 	_rml_set_leak_warning_visible(false)
 	_growing_cortical_update[_button_rml_apply.name] = _rml_build_update_dict()
 	_button_rml_apply.disabled = false

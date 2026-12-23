@@ -34,7 +34,6 @@ const _PREFAB_VIEW_PREVIEWS: PackedScene = preload("res://BrainVisualizer/UI/Win
 const _PREFAB_CAMERA_ANIMATIONS: PackedScene = preload("res://BrainVisualizer/UI/Windows/Developer_Options/WindowCameraAnimations.tscn")
 const _PREFAB_GUIDE: PackedScene = preload("res://BrainVisualizer/UI/Windows/GuideWindow/WindowGuide.tscn")
 const _PREFAB_GENOME_CHANGE_HISTORY: PackedScene = preload("res://BrainVisualizer/UI/Windows/GenomeChangeHistory/WindowGenomeChangeHistory.tscn")
-const _PREFAB_GLOBAL_SEARCH: PackedScene = preload("res://BrainVisualizer/UI/Windows/GlobalSearch/WindowGlobalSearch.tscn")
 const _PREFAB_KEYBINDS: PackedScene = preload("res://BrainVisualizer/UI/Windows/Keybinds/WindowKeybinds.tscn")
 const _GENOME_CHANGE_HISTORY_SCRIPT: Script = preload("res://BrainVisualizer/UI/Windows/GenomeChangeHistory/WindowGenomeChangeHistory.gd")
 const _PREFAB_IPU_OPU_CONFIG: PackedScene = preload("res://BrainVisualizer/UI/Windows/WindowIPUOPUConfig.tscn")
@@ -94,19 +93,6 @@ func spawn_keybinds() -> void:
 	bring_window_to_top(keybinds_window)
 
 
-## Opens the genome search window. Choosing a row uses the same action as the top-bar lists.
-func spawn_global_search() -> void:
-	if WindowGlobalSearch.WINDOW_NAME in loaded_windows:
-		var existing: WindowGlobalSearch = loaded_windows[WindowGlobalSearch.WINDOW_NAME] as WindowGlobalSearch
-		bring_window_to_top(existing)
-		if existing != null:
-			existing.focus_search()
-		return
-	var search_window: WindowGlobalSearch = _default_spawn_window(_PREFAB_GLOBAL_SEARCH, WindowGlobalSearch.WINDOW_NAME) as WindowGlobalSearch
-	search_window.setup()
-	bring_window_to_top(search_window)
-
-
 func spawn_options() -> void:
 	var options_window: WindowOptionsMenu = _default_spawn_window(_PREFAB_OPTIONS, WindowOptionsMenu.WINDOW_NAME) as WindowOptionsMenu
 	options_window.setup()
@@ -160,11 +146,22 @@ func spawn_guide_page(guide_filename: String, heading: String = "") -> void:
 	guide_window.open_guide_file(guide_filename, heading)
 
 func spawn_adv_cortical_properties(cortical_areas: Array[AbstractCorticalArea]) -> void:
+	var open_properties := loaded_windows.get(AdvancedCorticalProperties.WINDOW_NAME, null) as AdvancedCorticalProperties
+	if open_properties != null and open_properties.has_unsaved_changes() and open_properties.shows_areas(cortical_areas):
+		bring_window_to_top(open_properties)
+		return
+	var selected_when_asked := BV.UI.selection_system.get_highlighted_cortical_areas()
+	if _hold_for_unsaved_changes(AdvancedCorticalProperties.WINDOW_NAME, func() -> void:
+			var now := BV.UI.selection_system.get_highlighted_cortical_areas() # the user may have gone on to another area before answering
+			spawn_adv_cortical_properties(now if not now.is_empty() and now != selected_when_asked else cortical_areas)):
+		return
 	var cortical_window: AdvancedCorticalProperties = _default_spawn_window(_PREFAB_ADV_CORTICAL_PROPERTIES, AdvancedCorticalProperties.WINDOW_NAME) as AdvancedCorticalProperties
 	cortical_window.setup(cortical_areas)
 
 ## Open the IPU/OPU configuration window with optional focus.
 func spawn_ipu_opu_config(focus_device_key: StringName = "", focus_section: StringName = WindowIPUOPUConfig.SECTION_OUTPUT) -> void:
+	if _hold_for_unsaved_changes(WindowIPUOPUConfig.WINDOW_NAME, spawn_ipu_opu_config.bind(focus_device_key, focus_section)):
+		return
 	var config_window: WindowIPUOPUConfig = _default_spawn_window(_PREFAB_IPU_OPU_CONFIG, WindowIPUOPUConfig.WINDOW_NAME) as WindowIPUOPUConfig
 	config_window.setup_with_focus(focus_device_key, focus_section)
 
@@ -235,10 +232,14 @@ func spawn_edit_modulator(instance_id: String, definition: Dictionary, placement
 
 
 func spawn_create_morphology() -> void:
+	if _hold_for_unsaved_changes(WindowCreateMorphology.WINDOW_NAME, spawn_create_morphology):
+		return
 	var create_morphology: WindowCreateMorphology = _default_spawn_window(_PREFAB_CREATE_MORPHOLOGY, WindowCreateMorphology.WINDOW_NAME) as WindowCreateMorphology
 	create_morphology.setup()
 
 func spawn_manager_morphology(morphology_to_preload: BaseMorphology = null) -> void:
+	if _hold_for_unsaved_changes(WindowMorphologyManager.WINDOW_NAME, spawn_manager_morphology.bind(morphology_to_preload)):
+		return
 	var morphology_manager: WindowMorphologyManager = _default_spawn_window(_PREFAB_MORPHOLOGY_MANAGER, WindowMorphologyManager.WINDOW_NAME) as WindowMorphologyManager
 	morphology_manager.setup(morphology_to_preload)
 
@@ -246,7 +247,10 @@ func spawn_developer_options() -> void:
 	var developer_window: WindowDeveloperOptions = _default_spawn_window(_PREFAB_DEVELOPER_OPTIONS, WindowDeveloperOptions.WINDOW_NAME)
 	developer_window.setup()
 
+## Returns null when an open editor holds edits: the user is asked first and the editor opens on their answer.
 func spawn_mapping_editor(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> WindowMappingEditor:
+	if _hold_for_unsaved_changes(WindowMappingEditor.WINDOW_NAME, spawn_mapping_editor.bind(source, destination, partial_mapping)):
+		return null
 	var mapping_editor: WindowMappingEditor = _default_spawn_window(_PREFAB_MAPPING_EDITOR, WindowMappingEditor.WINDOW_NAME) as WindowMappingEditor
 	mapping_editor.setup(source, destination, partial_mapping)
 	return mapping_editor
@@ -362,7 +366,15 @@ func spawn_select_genome_object(view_config: SelectGenomeObjectSettings) -> Wind
 	select_genome_object.setup(view_config)
 	return select_genome_object
 
+## A question waits for its answer.
+func has_open_popup() -> bool:
+	return loaded_windows.values().any(func(window: Variant) -> bool: return is_instance_valid(window) and (window is WindowConfigurablePopup or (window is WindowConfirmDeletion and not (window as WindowConfirmDeletion).is_deleting())))
+
 func spawn_popup(popup_definition: ConfigurablePopupDefinition) -> WindowConfigurablePopup:
+	for open: Variant in loaded_windows.values(): # pressed twice, asked once
+		if open is WindowConfigurablePopup and (open as WindowConfigurablePopup).asks == popup_definition.title + "\n" + popup_definition.message:
+			(open as WindowConfigurablePopup).close_window()
+			break
 	var configurable_popup: WindowConfigurablePopup = _default_spawn_window(_PREFAB_CONFIGURABLE_POPUP, popup_definition.window_name) as WindowConfigurablePopup
 	configurable_popup.setup(popup_definition)
 	return configurable_popup
@@ -421,10 +433,14 @@ func spawn_select_region_template(
 	selector.setup(parent_region, force_main_scene_context)
 
 func spawn_edit_region(editing_region: BrainRegion) -> void:
+	if _hold_for_unsaved_changes(WindowEditRegion.WINDOW_NAME, spawn_edit_region.bind(editing_region)):
+		return
 	var edit_region: WindowEditRegion = _default_spawn_window(_PREFAB_EDIT_REGION, WindowEditRegion.WINDOW_NAME) as WindowEditRegion
 	edit_region.setup(editing_region)
 
 func spawn_edit_classifier(editing_classifier: GenomeClassifier) -> void:
+	if _hold_for_unsaved_changes(WindowEditClassifier.WINDOW_NAME, spawn_edit_classifier.bind(editing_classifier)):
+		return
 	var edit_classifier: WindowEditClassifier = _default_spawn_window(_PREFAB_EDIT_CLASSIFIER, WindowEditClassifier.WINDOW_NAME) as WindowEditClassifier
 	edit_classifier.setup(editing_classifier)
 
@@ -450,41 +466,7 @@ func spawn_3d_brain_monitor_tab(region: BrainRegion, force: bool = false) -> voi
 	if _suppress_auto_open_3d_tabs and not force:
 		return
 	
-	var root_UI_view: UIView = BV.UI.root_UI_view
-	if root_UI_view == null:
-		push_error("WindowManager: Unable to spawn 3D brain monitor tab - no root UI view found!")
-		return
-	
-	# Automatically activate split view if not already active
-	if root_UI_view.mode != UIView.MODE.SPLIT:
-		root_UI_view.setup_as_split()
-	
-	# CRITICAL: Also activate the VISUAL TempSplit system if it's closed
-	var temp_split = BV.UI.get_node("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-	
-	# Get both tab containers
-	var primary_tab_container: UITabContainer = root_UI_view._get_primary_child() as UITabContainer
-	var secondary_tab_container: UITabContainer = root_UI_view.get_secondary_tab_container()
-	
-	if primary_tab_container == null or secondary_tab_container == null:
-		push_error("WindowManager: Tab containers not found after split setup!")
-		return
-	
-	# Create both CB and BM tabs for the same region
-	primary_tab_container.spawn_CB_of_region(region)
-	secondary_tab_container.spawn_BM_of_region(region)
-	
-	# Focus on both new tabs (use get_tab_count — UITabContainer adds non-tab children e.g. tooltip nodes).
-	var primary_tabs: int = primary_tab_container.get_tab_count()
-	if primary_tabs > 0:
-		primary_tab_container.current_tab = primary_tabs - 1
-	var secondary_tabs: int = secondary_tab_container.get_tab_count()
-	if secondary_tabs > 0:
-		secondary_tab_container.current_tab = secondary_tabs - 1
-	
-	BV.NOTIF.add_notification("Opened Circuit Builder and 3D Brain Monitor tabs for region '%s'" % region.friendly_name)
+	BV.UI.open_circuit_in_3d(region)
 
 func spawn_move_to_region(objects: Array[GenomeObject], starting_region: BrainRegion) -> void:
 	var move_to_region: WindowAddToRegion = _default_spawn_window(_PREFAB_MOVE_TO_REGION, WindowAddToRegion.WINDOW_NAME) as WindowAddToRegion
@@ -504,11 +486,11 @@ func spawn_quick_cortical_menu(selected_objects: Array[GenomeObject], context: S
 	quick_cortical_menu.setup(selected_objects, context)
 
 ## Quick menu for a root-scene agent IO plate (Forget agent). See [method QuickCorticalMenu.setup_io_plate].
-func spawn_io_plate_menu(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable()) -> void:
+func spawn_io_plate_menu(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable(), on_open: Callable = Callable()) -> void:
 	if QuickCorticalMenu.WINDOW_NAME in loaded_windows:
 		force_close_window(QuickCorticalMenu.WINDOW_NAME)
 	var menu: QuickCorticalMenu = _default_spawn_window(_PREFAB_QUICK_MENU, QuickCorticalMenu.WINDOW_NAME, false) as QuickCorticalMenu
-	menu.setup_io_plate(spec, on_unlock, on_move)
+	menu.setup_io_plate(spec, on_unlock, on_move, on_open)
 
 func spawn_view_previews() -> void:
 	var view_previews: WindowViewPreviews = _default_spawn_window(_PREFAB_VIEW_PREVIEWS, WindowViewPreviews.WINDOW_NAME) as WindowViewPreviews
@@ -553,15 +535,74 @@ func _is_root_region_ready_for_amalgamation() -> bool:
 		return false
 	return FeagiCore.feagi_local_cache.brain_regions.is_root_available()
 
+## True when [param window_name] is open with edits. The user is asked, and [param retry] runs if they discard them.
+func _hold_for_unsaved_changes(window_name: StringName, retry: Callable) -> bool:
+	var window := loaded_windows.get(window_name, null) as BaseDraggableWindow
+	if window == null or not window.has_unsaved_changes():
+		return false
+	window.ask_to_discard_changes(func() -> void:
+		force_close_discarded(window_name)
+		retry.call()
+	)
+	return true
+
+## Resetting an area that holds memories deletes them, so that is asked first. Other areas only lose their
+## momentary state and reset right away.
+func confirm_memory_reset(areas: Array[AbstractCorticalArea], action: Callable) -> void:
+	var memory_names: PackedStringArray = []
+	for area in areas:
+		if area is MemoryCorticalArea:
+			memory_names.append(String(area.friendly_name))
+	if memory_names.is_empty():
+		action.call()
+		return
+	spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		"Reset Memory?",
+		"This deletes everything learned in %s. It can't be undone." % ", ".join(memory_names),
+		action,
+		"Reset Memory",
+		"Cancel"
+	)).focus_button_with_text("Cancel")
+
+func reopen_classifier_editor(classifier: GenomeClassifier) -> void:
+	force_close_discarded(WindowEditClassifier.WINDOW_NAME)
+	spawn_edit_classifier(classifier)
+
+## Closes through the window itself, so it also releases previews and selection modes.
+func force_close_discarded(window_name: StringName) -> void:
+	var window := loaded_windows.get(window_name, null) as BaseDraggableWindow
+	if window != null:
+		window.close_window()
+
 func force_close_window(window_name: StringName) -> void:
 	if window_name in loaded_windows.keys():
-		_window_memory_states[window_name] = loaded_windows[window_name].export_window_details()
-		loaded_windows[window_name].queue_free()
+		_remember_window(window_name, loaded_windows[window_name].export_window_details())
+		var window: BaseDraggableWindow = loaded_windows[window_name]
+		window.close_window_requesed_no_arg.emit() # previews in the 3D view wait for this
+		window.queue_free()
 		loaded_windows.erase(window_name)
+
+## Where windows keep the areas and circuits they are about.
+const _SUBJECTS: Array[StringName] = [&"_cortical_area_refs", &"_loaded_source", &"_loaded_destination", &"_cloning_cortical_area", &"_selection",
+	&"_source", &"_destination", &"_destinations", &"_destination_areas", &"_editing_region", &"_area"]
+
+
+func close_windows_about(gone: Array) -> void:
+	for window: Control in loaded_windows.values():
+		if not is_instance_valid(window) or not window is BaseDraggableWindow:
+			continue
+		for subject in _SUBJECTS:
+			var value: Variant = window.get(subject)
+			var is_gone: bool = value.any(func(object: Variant) -> bool: return object in gone) if value is Array else value is GenomeObject and value in gone
+			if is_gone:
+				window.close_window()
+				break
+
 
 func bring_window_to_top(window: Control) -> void:
 		print("UI: WINDOW: Changing window order...")
-		move_child(window, -1)
+		# Docked properties stay behind every floating window.
+		move_child(window, 0 if window is AdvancedCorticalProperties and window.docked else -1)
 
 ## Gap between anchor and window when placing dialogs to the right of toolbar buttons.
 const ANCHOR_PLACEMENT_MARGIN_PX: int = 8
@@ -679,16 +720,83 @@ func _default_spawn_window(prefab: PackedScene, window_name: StringName, force_c
 	new_window.close_window_requested.connect(force_close_window)
 	# if we have no memopry of the window, load the defaults from the window itself
 	if window_name not in _window_memory_states:
-		_window_memory_states[window_name] = new_window.export_default_window_details()
+		_window_memory_states[window_name] = _recall_window(window_name, new_window.export_default_window_details())
 	if not use_placement:
 		new_window.import_window_details(_window_memory_states[window_name])
-		new_window.position = _window_memory_states[window_name]["position"]
+		if not new_window is AdvancedCorticalProperties: # it has placed itself
+			new_window.position = _window_memory_states[window_name]["position"]
+		_keep_on_screen(new_window)
+		new_window.resized.connect(_pull_on_screen.bind(new_window), CONNECT_DEFERRED)
 	else:
 		# Anchored placement: start hidden at origin; window sets final position before showing.
 		new_window.position = Vector2i.ZERO
 	bring_window_to_top(new_window)
 	new_window.bring_window_to_top_request.connect(_bring_window_to_top_str)
 	return new_window
+
+## Keeps where a window was for this run and the next. Saved without the interface scale, which can differ next time.
+func _remember_window(window_name: StringName, details: Dictionary) -> void:
+	_window_memory_states[window_name] = details
+	var saved := details.duplicate()
+	saved["position"] = Vector2(details["position"]) / BV.UI.loaded_theme_scale
+	UserLayout.write("windows", window_name, saved)
+
+
+func _recall_window(window_name: StringName, defaults: Dictionary) -> Dictionary:
+	var details: Dictionary = (UserLayout.read("windows", window_name, defaults) as Dictionary).duplicate()
+	details["position"] = Vector2i(Vector2(details["position"]) * BV.UI.loaded_theme_scale)
+	return details
+
+
+## A remembered place can be off screen after a smaller monitor or a larger interface scale.
+func _keep_on_screen(window: BaseDraggableWindow) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame # its size is known only after the layout
+	if is_instance_valid(window):
+		window.fit_into(window_room())
+		_step_aside(window)
+
+
+const STEP_ASIDE: Vector2 = Vector2(36.0, 44.0)
+
+## Opened where another window already is, it would cover that one's title and X.
+func _step_aside(window: BaseDraggableWindow) -> void:
+	if window is AdvancedCorticalProperties or window is QuickCorticalMenu or window is WindowConfigurablePopup:
+		return
+	for i in 8:
+		var in_the_way: bool = loaded_windows.values().any(func(other: Variant) -> bool:
+			return is_instance_valid(other) and other != window and other is BaseDraggableWindow and not other is AdvancedCorticalProperties \
+				and not other is QuickCorticalMenu and (other as BaseDraggableWindow).visible \
+				and absf((other as BaseDraggableWindow).position.y - window.position.y) < STEP_ASIDE.y * 0.9 \
+				and (other as BaseDraggableWindow).get_rect().intersects(window.get_rect()))
+		if not in_the_way:
+			return
+		var room := window_room()
+		window.position = (window.position + STEP_ASIDE * BV.UI.loaded_theme_scale).clamp(room.position, (room.end - window.size).max(room.position))
+
+
+## The main window changed its size: what is open must still fit, with its X in reach.
+func fit_windows() -> void:
+	for window: Variant in loaded_windows.values():
+		if is_instance_valid(window) and window is BaseDraggableWindow and (window as BaseDraggableWindow).visible and not (window as BaseDraggableWindow).is_queued_for_deletion():
+			(window as BaseDraggableWindow).fit_into(window_room())
+
+
+## Quick Connect and others grow while they are in use.
+func _pull_on_screen(window: BaseDraggableWindow) -> void:
+	if not is_instance_valid(window) or (window is AdvancedCorticalProperties and window.docked):
+		return
+	var room := window_room()
+	if window.size.y > room.size.y + 1.0:
+		window.fit_into(room)
+	window.position = window.position.clamp(room.position, (room.end - window.size).max(room.position))
+
+
+## Where floating windows may stand: below the menus.
+func window_room() -> Rect2:
+	var top: float = _get_top_bar_bottom_y_in_root_viewport()
+	return Rect2(0.0, top, BV.UI.screen_size.x, BV.UI.screen_size.y - top - BV.UI.workspace.bottom_height())
+
 
 func _bring_window_to_top_str(window_name: StringName) -> void:
 	if !(window_name in loaded_windows):

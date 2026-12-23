@@ -14,7 +14,7 @@ var _add_button: Button
 var _validation_message_row: MarginContainer
 var _validation_message_label: Label
 ## Inline validation text (name missing / duplicate); avoids separate error popups for these cases.
-const _VALIDATION_ERROR_COLOR: Color = Color(0.95, 0.42, 0.38)
+const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 var _type_selected: AbstractCorticalArea.CORTICAL_AREA_TYPE
 var _BM_preview: UI_BrainMonitor_InteractivePreview
 var _context_region: BrainRegion = null
@@ -41,6 +41,9 @@ func _ready() -> void:
 	
 	_selection_options.cortical_type_selected.connect(_step_2_set_details)
 	_IOPU_definition.unit_id_validation_changed.connect(_on_unit_id_validation_changed)
+	for part in [_IOPU_definition, _custom_definition, _memory_definition]:
+		part.on_preview_accepted = _user_requesing_creation
+		part.on_preview_cancelled = _user_requesting_exit
 	_run_center_when_laid_out()
 
 
@@ -314,7 +317,18 @@ func _user_requesting_exit() -> void:
 	_cleanup_creation_previews()
 	close_window()
 
+var _is_creating: bool = false
+
+## The Add button, Enter in the name, and the tick beside the preview. A second press while FEAGI works does nothing.
 func _user_requesing_creation() -> void:
+	if _is_creating:
+		return
+	_is_creating = true
+	await _create_area()
+	_is_creating = false
+
+
+func _create_area() -> void:
 	# 2D placement is owned by Circuit Builder's organizer. Do not store a scattered point here.
 	match(_type_selected):
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
@@ -433,7 +447,7 @@ func _user_requesing_creation() -> void:
 					_IOPU_definition._clear_all_previews()
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
 			# Checks...
-			if _custom_definition.cortical_name.text == "":
+			if _custom_definition.cortical_name.text.strip_edges() == "":
 				_show_inline_validation_error("Please define a name for your cortical area")
 				return
 			
@@ -462,7 +476,7 @@ func _user_requesing_creation() -> void:
 				
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 			# Checks...
-			if _memory_definition.cortical_name.text == "":
+			if _memory_definition.cortical_name.text.strip_edges() == "":
 				_show_inline_validation_error("Please define a name for your cortical area")
 				return
 			
@@ -476,6 +490,7 @@ func _user_requesing_creation() -> void:
 				return
 			
 			var parent_region_mem: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+			FeagiCore.requests.changes.begin("", self)
 			var create_result: FeagiRequestOutput = await FeagiCore.requests.add_custom_memory_cortical_area(
 				_memory_definition.cortical_name.text,
 				_memory_definition.location.current_vector,
@@ -485,6 +500,7 @@ func _user_requesing_creation() -> void:
 				Vector2i.ZERO
 			)
 			if create_result.has_errored:
+				FeagiCore.requests.changes.end(self)
 				var err_details = create_result.decode_response_as_generic_error_code()
 				var popup_create_fail: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup(
 					"ERROR",
@@ -495,9 +511,12 @@ func _user_requesing_creation() -> void:
 				return
 			var response_dict: Dictionary = create_result.decode_response_as_dict()
 			var new_cortical_id: StringName = StringName(str(response_dict.get("cortical_id", "")))
+			if new_cortical_id == &"":
+				FeagiCore.requests.changes.end(self)
 			if new_cortical_id != &"":
 				var mem_props: Dictionary = _memory_definition.get_memory_parameters_for_api()
 				var update_result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(new_cortical_id, mem_props)
+				FeagiCore.requests.changes.end(self)
 				if update_result.has_errored:
 					var upd_err = update_result.decode_response_as_generic_error_code()
 					var popup_upd_fail: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup(

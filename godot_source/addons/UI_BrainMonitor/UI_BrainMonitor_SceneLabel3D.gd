@@ -3,7 +3,7 @@ class_name UI_BrainMonitor_SceneLabel3D
 ## Shared Label3D setup for BV 3D scene names.
 ## One MSDF font and modest font_size; role-specific pixel_size sets the size.
 ## Area names and region titles use fixed_size so a far title stays the same on-screen size. Plate tags do not.
-## Area names and region titles are capped at the top-bar Circuits / Inputs / Outputs font size.
+## Area names are capped at the top-bar Circuits / Inputs / Outputs font size. Circuit titles are [constant REGION_TITLE_SCALE] times that.
 
 
 enum ROLE {
@@ -14,6 +14,8 @@ enum ROLE {
 }
 
 const FONT_SIZE: int = 48
+const LONGEST_WORD: int = 24
+const LONGEST_NAME: int = 72 ## About four lines
 const MSDF_PIXEL_RANGE: int = 8
 const OUTLINE_SIZE: int = 4
 const OUTLINE_MODULATE: Color = Color.BLACK
@@ -26,12 +28,15 @@ const REFERENCE_VIEWPORT_HEIGHT_PX: float = 1080.0
 
 ## Screen-constant title height. Godot fixed_size draws this world height as if the camera were 1 unit away,
 ## so the title stays readable when the area is far.
-## Area names and region titles match the top-bar header on the reference frustum.
+## Area names match the top-bar header on the reference frustum.
 const AREA_NAME_VISUAL_SCALE: float = 0.028419518
-const REGION_TITLE_VISUAL_SCALE: float = AREA_NAME_VISUAL_SCALE
+## A circuit title is larger than an area name, so the two can be told apart at a glance.
+const REGION_TITLE_SCALE: float = 1.4
+const REGION_TITLE_VISUAL_SCALE: float = AREA_NAME_VISUAL_SCALE * REGION_TITLE_SCALE
 const PLATE_TAG_VISUAL_SCALE: float = 18.0 * 0.002
 const REGION_DESCRIPTION_VISUAL_SCALE: float = 24.0 * 0.001
-const REGION_DESCRIPTION_WRAP_WIDTH_PX: float = 960.0
+const REGION_DESCRIPTION_WRAP_WIDTH_PX: float = 1500.0 ## About 60 letters
+const REGION_DESCRIPTION_LONGEST: int = 180 ## About three lines. The whole text is in the circuit's own window
 
 const AREA_NAME_PIXEL_SIZE: float = AREA_NAME_VISUAL_SCALE / float(FONT_SIZE)
 const REGION_TITLE_PIXEL_SIZE: float = REGION_TITLE_VISUAL_SCALE / float(FONT_SIZE)
@@ -162,3 +167,12 @@ static func pixel_size_for_role(role: ROLE) -> float:
 
 static func uses_fixed_size(role: ROLE) -> bool:
 	return role == ROLE.AREA_NAME or role == ROLE.REGION_TITLE or role == ROLE.REGION_DESCRIPTION
+
+
+## A name of any length as a label that does not cover the view. The full name is in the properties and in the tree.
+static func short_name(name: String) -> String:
+	var words := PackedStringArray()
+	for word in name.strip_edges().split(" ", false):
+		words.append(word if word.length() <= LONGEST_WORD else word.left(LONGEST_WORD - 1) + "…")
+	var text := " ".join(words)
+	return text if text.length() <= LONGEST_NAME else text.left(LONGEST_NAME - 1) + "…"

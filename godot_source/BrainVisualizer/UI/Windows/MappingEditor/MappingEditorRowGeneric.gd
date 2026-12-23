@@ -263,8 +263,8 @@ func get_main_row() -> HBoxContainer:
 ## Subtle tinted panel with a left accent border so the sub-row reads as part of the row above.
 func _style_sub_row() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.04)
-	style.border_color = Color(0.45, 0.65, 1.0, 0.7)
+	style.bg_color = UIColors.HOVER_WASH
+	style.border_color = UIColors.BORDER_STRONG
 	style.border_width_left = 2
 	style.content_margin_left = 8
 	style.content_margin_right = 8

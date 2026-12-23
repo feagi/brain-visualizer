@@ -73,8 +73,6 @@ var _viz_resync_wait_generation: int = 0
 ## Transport resync arrived before GENOME_READY; run once when genome becomes ready.
 var _pending_visualization_resync_after_transport: bool = false
 
-## Brain Monitor cortical volume rebuild: skip Type11 -> MultiMesh GPU apply while > 0 (paired with fast-path rescan).
-var _bv_type11_visual_rebuild_pause_depth: int = 0
 
 
 # FEAGICore initialization starts here before any external action
@@ -694,7 +692,7 @@ func _ensure_visualization_link_after_reload(attempts: int) -> void:
 	)
 
 
-## After visualization transport rebind or recovery, refresh Type 11 fast-path maps and Brain Monitor cortical bindings.
+## After visualization transport rebind or recovery, refresh the Brain Monitor cortical bindings.
 ## Use when connectome hashes are unchanged (e.g. embodiment attach) so hash-driven cache reload does not run.
 func schedule_visualization_resync_after_transport() -> void:
 	_viz_transport_resync_generation += 1
@@ -730,11 +728,8 @@ func _perform_visualization_resync_after_transport() -> void:
 		_pending_visualization_resync_after_transport = true
 		return
 	_pending_visualization_resync_after_transport = false
-	var rc := str(OS.get_environment("BV_TYPE11_ROOTCAUSE")).strip_edges().to_lower()
-	if rc == "1" or rc == "true" or rc == "yes":
-		print("[TYPE11-ROOTCAUSE] transport resync: request_bv_fastpath_cache_rebuild + resync_all_brain_monitors_after_transport_recovery")
-	if network and network.visualization_sink:
-		network.visualization_sink.request_bv_fastpath_cache_rebuild()
+	if FEAGIVisualizationSink.is_type11_rootcause_enabled():
+		print("[TYPE11-ROOTCAUSE] transport resync: resync_all_brain_monitors_after_transport_recovery")
 	var ui: Variant = null
 	var bvn: Node = get_node_or_null("/root/BV")
 	if bvn != null:
@@ -745,20 +740,3 @@ func _perform_visualization_resync_after_transport() -> void:
 		return
 	ui.resync_all_brain_monitors_after_transport_recovery()
 
-
-## Begin pause around cortical 3D teardown/rebuild; [method bv_end_visual_rebuild_pause_one] runs after fast-path rescan or on cancel.
-func bv_begin_visual_rebuild_pause() -> void:
-	if OS.has_feature("web"):
-		return
-	_bv_type11_visual_rebuild_pause_depth += 1
-
-
-func bv_end_visual_rebuild_pause_one() -> void:
-	if OS.has_feature("web"):
-		return
-	if _bv_type11_visual_rebuild_pause_depth > 0:
-		_bv_type11_visual_rebuild_pause_depth -= 1
-
-
-func bv_is_type11_visual_rebuild_pause_active() -> bool:
-	return _bv_type11_visual_rebuild_pause_depth > 0

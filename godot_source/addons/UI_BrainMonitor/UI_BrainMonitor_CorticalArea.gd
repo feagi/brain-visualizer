@@ -66,8 +66,8 @@ var _friendly_name_refresh_pending: bool = false
 var _io_indicator_scale_retries: int = 0
 
 # Tunables for arrow look/feel
-const IO_ARROW_COLOR: Color = Color(0.827, 0.706, 0.196, 0.85)  # Mustard yellow, semi-transparent
-const IO_ARROW_EMISSION_COLOR: Color = Color(0.827, 0.706, 0.196, 1.0)
+const IO_ARROW_COLOR: Color = Color(0.86, 0.86, 0.86, 0.85)
+const IO_ARROW_EMISSION_COLOR: Color = Color(0.86, 0.86, 0.86, 1.0)
 const IO_ARROW_PULSE_PERIOD_MS: float = 3000.0
 const IO_ARROW_ALPHA_MIN: float = 0.15
 const IO_ARROW_ALPHA_MAX: float = 0.75
@@ -176,29 +176,6 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		if not defined_cortical_area.recieved_new_neuron_activation_data.is_connected(_dda_renderer.update_visualization_data):
 			defined_cortical_area.recieved_new_neuron_activation_data.connect(_dda_renderer.update_visualization_data)
 	
-	# Connect direct points data to DirectPoints renderer (for individual firing neurons)
-	if _directpoints_renderer.has_method("_on_received_direct_neural_points"):
-		if not defined_cortical_area.recieved_new_direct_neural_points.is_connected(_directpoints_renderer._on_received_direct_neural_points):
-			defined_cortical_area.recieved_new_direct_neural_points.connect(_directpoints_renderer._on_received_direct_neural_points)
-			# print("🔗 CONNECTED: Type 11 (Direct Neural Points) signal for DirectPoints renderer")  # Suppressed - causes output overflow
-	
-	# Connect bulk direct points data for optimized processing
-	if _directpoints_renderer.has_method("_on_received_direct_neural_points_bulk"):
-		if not defined_cortical_area.recieved_new_direct_neural_points_bulk.is_connected(_directpoints_renderer._on_received_direct_neural_points_bulk):
-			defined_cortical_area.recieved_new_direct_neural_points_bulk.connect(_directpoints_renderer._on_received_direct_neural_points_bulk)
-			# print("🚀 CONNECTED: Type 11 (Bulk Neural Points) signal for optimized DirectPoints rendering")  # Suppressed - causes output overflow
-
-	# Register DirectPoints renderer resources for the desktop WS fast-path (Rust -> MultiMesh).
-	# This does NOT change web export behavior (web uses WASM path).
-	if _directpoints_renderer != null and _directpoints_renderer.has_method("bv_get_multimesh"):
-		var mm := _directpoints_renderer.call("bv_get_multimesh") as MultiMesh
-		var dims := _directpoints_renderer.call("bv_get_dimensions") as Vector3
-		defined_cortical_area.BV_register_directpoints_renderer(_directpoints_renderer, mm, dims)
-		
-		# If renderer resources aren't ready yet (rare timing), retry registration on a deferred tick.
-		# This is important for memory areas: desktop WS Type11 fast-path only updates areas with a registered MultiMesh.
-		if mm == null or dims == Vector3.ZERO:
-			_schedule_directpoints_fastpath_registration_retry(defined_cortical_area)
 	
 	# print("✅ DUAL RENDERER SETUP: DDA (translucent structure) + DirectPoints (individual neurons)")  # Suppressed - causes output overflow
 
@@ -251,17 +228,10 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			cache.brain_regions_reloaded.connect(_on_cache_reloaded)
 
 func _exit_tree() -> void:
-	# Unregister desktop WS fast-path references only on actual teardown.
-	#
-	# IMPORTANT:
-	# - This node is frequently re-parented (e.g. when brain-region plates "move" I/O areas onto plates).
-	# - Re-parenting triggers `_exit_tree()` even though the node is not being destroyed.
-	# - If we unregister on re-parent, FEAGI's desktop Type 11 fast-path no longer has a MultiMesh target,
-	#   so neuron activity appears "missing" until a new BrainMonitor tab is opened and re-registers.
-	#
+	# Moving an area between plates re-parents this node, which also calls _exit_tree().
 	# `is_queued_for_deletion()` is true for real teardown (queue_free / scene shutdown), but false for re-parent.
 	if _representing_cortial_area != null and is_queued_for_deletion():
-		_representing_cortial_area.BV_unregister_directpoints_renderer(_directpoints_renderer)
+		_representing_cortial_area.BV_unregister_renderer(_directpoints_renderer)
 
 func _process(_delta: float) -> void:
 	# Pulse the I/O indicator (if present) without relying on Tweens (robust to re-parenting).
@@ -288,27 +258,6 @@ func _process(_delta: float) -> void:
 	)
 	_io_direction_indicator.scale = stable_base * lerpf(0.95, 1.05, s)
 
-func _schedule_directpoints_fastpath_registration_retry(defined_cortical_area: AbstractCorticalArea) -> void:
-	# Keep retries bounded and quiet.
-	if defined_cortical_area == null or _directpoints_renderer == null:
-		return
-	if not has_meta("_bv_fastpath_reg_retry"):
-		set_meta("_bv_fastpath_reg_retry", 0)
-	var attempt: int = int(get_meta("_bv_fastpath_reg_retry"))
-	if attempt >= 10:
-		return
-	set_meta("_bv_fastpath_reg_retry", attempt + 1)
-	call_deferred("_retry_directpoints_fastpath_registration", defined_cortical_area)
-
-func _retry_directpoints_fastpath_registration(defined_cortical_area: AbstractCorticalArea) -> void:
-	if defined_cortical_area == null or _directpoints_renderer == null:
-		return
-	if not _directpoints_renderer.has_method("bv_get_multimesh"):
-		return
-	var mm := _directpoints_renderer.call("bv_get_multimesh") as MultiMesh
-	var dims := _directpoints_renderer.call("bv_get_dimensions") as Vector3
-	defined_cortical_area.BV_register_directpoints_renderer(_directpoints_renderer, mm, dims)
-
 ## Creates/updates a magenta pulsing arrow above boundary I/O areas.
 ## - Input: arrow points down toward the area
 ## - Output: arrow points up away from the area
@@ -316,7 +265,6 @@ func _retry_directpoints_fastpath_registration(defined_cortical_area: AbstractCo
 ## Skips indicators for areas currently positioned on brain-region plates.
 func _refresh_io_direction_indicator(_unused = null) -> void:
 	_io_indicator_refresh_pending = false
-	_io_indicator_scale_retries = 0
 	if not _io_direction_indicators_allowed_by_scene():
 		_clear_io_direction_indicator()
 		return
@@ -477,6 +425,7 @@ func _update_io_direction_indicator_transform(mode: StringName) -> void:
 			_io_indicator_refresh_pending = true
 			call_deferred("_refresh_io_direction_indicator")
 		return
+	_io_indicator_scale_retries = 0
 	_io_direction_indicator_base_scale = Vector3(
 		clampf(1.0 / absf(parent_scale.x), 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
 		clampf(1.0 / absf(parent_scale.y), 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
@@ -544,7 +493,7 @@ func _owner_scene() -> Node:
 func notify_layout_inputs_changed() -> void:
 	var scene: Node = _owner_scene()
 	if scene != null:
-		scene.on_area_layout_inputs_changed(self)
+		scene.area_names.on_area_layout_inputs_changed(self)
 
 
 ## Writes the label position in its parent's space, unless the scene layout owns it (then the layout's next pass decides).
@@ -1017,6 +966,15 @@ func set_neuron_selection_state(neuron_coordinate: Vector3i, is_selected: bool) 
 	if _directpoints_renderer != null:
 		_directpoints_renderer.set_neuron_selections(_selected_neuron_coordinates)
 
+## Replaces the whole selection in one go.
+func set_neuron_selection_states(neuron_coordinates: Array[Vector3i]) -> void:
+	_selected_neuron_coordinates = neuron_coordinates.duplicate()
+	if _dda_renderer != null:
+		_dda_renderer.set_neuron_selections(_selected_neuron_coordinates)
+	if _directpoints_renderer != null:
+		_directpoints_renderer.set_neuron_selections(_selected_neuron_coordinates)
+
+
 # flips the neuron coordinate selection state, and returns the new state (if its selected now)
 func toggle_neuron_selection_state(neuron_coordinate: Vector3i) -> bool:
 	var index: int = _selected_neuron_coordinates.find(neuron_coordinate)
@@ -1125,6 +1083,8 @@ func refresh_neural_connections_if_shown() -> bool:
 	if is_queued_for_deletion():
 		return false
 	if not neural_connections_should_show():
+		if _mapping_renderer() != null: # nothing to draw now, but the next look must not show the lines of before
+			_mapping_renderer().request_refresh()
 		return false
 	if _cortical_mapping_blocked_by_live_synapse_inspector():
 		return false
@@ -1168,6 +1128,12 @@ func get_volume_world_aabb() -> AABB:
 	if size.x + size.y + size.z < 0.01:
 		return AABB()
 	return AABB(xf.origin - size * 0.5, size)
+
+
+## Half the size of the area as it is drawn, for lines that stop at its surface.
+func drawn_half_size() -> Vector3:
+	var special: Vector3 = _directpoints_renderer.special_half_size() if _directpoints_renderer != null else Vector3.ZERO
+	return special if special != Vector3.ZERO else get_volume_world_aabb().size * 0.5
 
 
 func _volume_static_body() -> StaticBody3D:
@@ -1384,7 +1350,8 @@ func _create_connection_curve_variant(
 			curve_points.append(point1)
 		curve_points.append(point2)
 		connection_node.add_child(_create_curve_segment(point1, point2, i, segment_material))
-	_create_pulse_animation(connection_node, curve_points, connection_id, is_inhibitory)
+	var signal_color: Color = MappingCurveRenderer.INHIBITORY_SIGNAL_COLOR if is_inhibitory else MappingCurveRenderer.EXCITATORY_SIGNAL_COLOR
+	_create_pulse_animation(connection_node, curve_points, connection_id, is_inhibitory, signal_color, signal_color)
 	return connection_node
 
 ## Calculate point on quadratic Bezier curve
@@ -1433,17 +1400,17 @@ func _create_curve_material(is_inhibitory: bool = false, is_episodic: bool = fal
 	var material = StandardMaterial3D.new()
 	
 	if is_episodic:
-		# Episodic connections - Yellow
-		material.albedo_color = Color(1.0, 0.92, 0.15, 0.9)
-		material.emission = Color(0.95, 0.8, 0.05)
+		# Episodic connections - Sand
+		material.albedo_color = Color(0.84, 0.74, 0.50, 0.9)
+		material.emission = Color(0.84, 0.74, 0.50)
 	elif is_inhibitory:
 		# Inhibitory connections - Red color
-		material.albedo_color = Color(1.0, 0.2, 0.2, 0.9)  # Bright red
+		material.albedo_color = Color(0.86, 0.16, 0.14, 0.9)
 		material.emission = Color(0.8, 0.1, 0.1)
 	else:
-		# Excitatory (non-inhibitory) connections - Green color
-		material.albedo_color = Color(0.2, 1.0, 0.3, 0.9)  # Bright green
-		material.emission = Color(0.1, 0.8, 0.2)
+		# Excitatory connections - Light gray
+		material.albedo_color = Color(0.86, 0.86, 0.86, 0.9)
+		material.emission = Color(0.86, 0.86, 0.86)
 	
 	material.emission_enabled = true
 	material.emission_energy = 2.0

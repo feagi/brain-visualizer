@@ -1,0 +1,155 @@
+extends PanelContainer
+class_name StatusBar
+## The bottom row of the workspace: display switches on the left, what is under the pointer in the middle,
+## totals, burst rate and the FEAGI connection on the right.
+
+const FloatInputScript = preload("res://BrainVisualizer/UI/GenericElements/TextBoxes/FloatInput.gd")
+const BURST_RATE_TOOLTIP: String = "Bursts per second. Type a number and press Enter to change it."
+
+var context_label: Label ## What the pointer is on
+var fps_label: Label
+var _counts: Label
+var _burst_rate: FloatInput
+var _link: Label
+var _contents: Button
+var _gaps: Button
+var _connections: Button
+var _chain: Button
+
+
+func _init() -> void:
+	name = "StatusBar"
+	theme_type_variation = &"WorkspaceBar"
+	var row := HBoxContainer.new()
+	add_child(row)
+	_contents = _add_switch(row, "Circuit Contents", "Show the areas inside each circuit")
+	_contents.toggled.connect(func(on: bool) -> void: if _view() != null: BV.UI.temp_root_bm.circuit_boxes.enabled = on)
+	_gaps = _add_switch(row, "Compact", "Close large empty gaps between areas. Only the view changes. Edit > Apply Compact Layout saves it to the genome")
+	_gaps.toggled.connect(func(on: bool) -> void: if _view() != null: _view().compact_view.enabled = on)
+	_connections = _add_switch(row, "Connections", "Show every connection in this view (`)")
+	_connections.toggled.connect(func(on: bool) -> void: BV.UI.set_connection_inspector(on))
+	_chain = _add_switch(row, "Firing Chain", "Show only the connections that carry firing now. With areas selected, only the chains that lead to them and on from them")
+	_chain.toggled.connect(func(on: bool) -> void: UI_BrainMonitor_LiveConnections.show_chain = on)
+	context_label = Label.new()
+	context_label.name = "Context"
+	context_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	context_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	context_label.clip_text = true
+	context_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(context_label)
+	_counts = _add_label(row)
+	_counts.name = "Counts"
+	row.add_child(VSeparator.new())
+	_add_label(row).text = "Burst Rate"
+	_burst_rate = FloatInputScript.new()
+	_burst_rate.name = "BurstRate"
+	_burst_rate.number_decimal_places = 2
+	_burst_rate.tooltip_text = BURST_RATE_TOOLTIP
+	row.add_child(_burst_rate)
+	_add_label(row).text = "Hz"
+	row.add_child(VSeparator.new())
+	fps_label = _add_label(row)
+	fps_label.name = "FPS"
+	_link = _add_label(row)
+	_link.name = "Link"
+
+
+func _ready() -> void:
+	_burst_rate.float_confirmed.connect(_on_burst_rate_entered)
+	FeagiCore.delay_between_bursts_updated.connect(_show_burst_rate)
+	_show_burst_rate(FeagiCore.delay_between_bursts)
+	FeagiCore.network.connection_state_changed.connect(func(_from: int, _to: int) -> void: _show_link())
+	_show_link()
+	var poll := Timer.new() # tabs, shortcuts and other windows change these too
+	poll.wait_time = 0.25
+	poll.autostart = true
+	poll.timeout.connect(_show_switches)
+	poll.timeout.connect(_show_counts)
+	add_child(poll)
+
+
+func set_enabled(enabled: bool) -> void:
+	_burst_rate.editable = enabled
+
+
+## Leaves out what matters least in a narrow window.
+func fit(width: float) -> void:
+	var extras: Array[Control] = [_counts, fps_label, _chain, _gaps, _contents]
+	for extra in extras:
+		extra.visible = true
+	for extra in extras:
+		if get_combined_minimum_size().x <= width:
+			return
+		extra.visible = false
+
+
+func _view() -> UI_BrainMonitor_3DScene:
+	return BV.UI.get_active_brain_monitor()
+
+
+func _add_switch(row: HBoxContainer, label: String, tip: String) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.tooltip_text = tip
+	button.focus_mode = Control.FOCUS_NONE # Space fires neurons
+	button.theme_type_variation = &"FlatButton"
+	button.toggle_mode = true
+	button.add_theme_color_override("font_color", UIColors.TEXT_DIM) # white is for a switch that is on
+	button.add_theme_color_override("font_hover_color", UIColors.TEXT_DIM)
+	button.add_theme_color_override("font_focus_color", UIColors.TEXT_DIM)
+	row.add_child(button)
+	return button
+
+
+func _add_label(row: HBoxContainer) -> Label:
+	var label := Label.new()
+	row.add_child(label)
+	return label
+
+
+func _show_switches() -> void:
+	var view := _view()
+	for button: Button in [_contents, _gaps, _connections, _chain]:
+		button.disabled = view == null
+	if view == null:
+		return
+	_contents.disabled = view != BV.UI.temp_root_bm # a circuit's own view has nothing folded
+	_contents.set_pressed_no_signal(BV.UI.temp_root_bm.circuit_boxes.enabled)
+	_gaps.set_pressed_no_signal(view.compact_view.enabled)
+	_chain.set_pressed_no_signal(UI_BrainMonitor_LiveConnections.show_chain)
+	_connections.set_pressed_no_signal(view.is_connection_inspector_latched())
+
+
+func _show_counts() -> void:
+	var cache := FeagiCore.feagi_local_cache
+	_counts.text = "%s Areas   %s Neurons   %s Synapses" % [with_commas(cache.cortical_areas.available_cortical_areas.size()),
+		with_commas(cache.neuron_count_current), with_commas(cache.synapse_count_current)]
+
+
+func _show_burst_rate(delay: float) -> void:
+	_burst_rate.current_float = 1.0 / delay if delay > 0.0 else 0.0
+
+
+func _on_burst_rate_entered(hz: float) -> void:
+	if hz <= 0.0:
+		_show_burst_rate(FeagiCore.delay_between_bursts)
+	elif FeagiCore.requests != null:
+		FeagiCore.requests.update_burst_delay(1.0 / hz)
+
+
+func _show_link() -> void:
+	var state: FEAGINetworking.CONNECTION_STATE = FeagiCore.network.connection_state
+	var connected: bool = state == FEAGINetworking.CONNECTION_STATE.HEALTHY
+	_link.text = "● Connected" if connected else ("● Disconnected" if state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED else "● Connecting")
+	_link.add_theme_color_override("font_color", UIColors.GOOD if connected else UIColors.WARNING)
+
+
+static func with_commas(number: int) -> String:
+	var digits := str(number)
+	var out := ""
+	for i in digits.length():
+		if i > 0 and (digits.length() - i) % 3 == 0:
+			out += ","
+		out += digits[i]
+	return out

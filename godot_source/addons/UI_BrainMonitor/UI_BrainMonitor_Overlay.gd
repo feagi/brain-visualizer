@@ -10,8 +10,8 @@ var _fdp_deserializer: Object = null
 var _box_select_rect: Rect2 = Rect2()
 var _box_select_visible: bool = false
 
-const BOX_SELECT_FILL: Color = Color(0.12, 0.85, 0.95, 0.12)
-const BOX_SELECT_BORDER: Color = Color(0.12, 0.85, 0.95, 0.9)
+const BOX_SELECT_FILL: Color = Color(1.0, 1.0, 1.0, 0.08)
+const BOX_SELECT_BORDER: Color = Color(1.0, 1.0, 1.0, 0.9)
 
 ## Gap between the cursor and the bottom of the live voxel inspector box, in overlay pixels.
 const LIVE_INSPECTOR_CURSOR_GAP_PX: float = 14.0
@@ -499,6 +499,8 @@ func _get_decoded_value_suffix(cortical_area: AbstractCorticalArea, neuron_coord
 	if not fdp_result.get("success", false):
 		return ""
 	var value: float = fdp_result.get("value", 0.0)
+	if not is_finite(value): # one layer deep: there is no scale to read a percentage from
+		return ""
 	var data_type: String = fdp_result.get("data_type", "")
 	var suffix: String = " | value: %.1f%%" % value
 	if data_type != "":

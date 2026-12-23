@@ -2,8 +2,11 @@ extends Control
 class_name ScaleControl
 ## Independent UI scale control positioned at top-right corner
 
-# Index into BV.UI.possible_UI_scales (expected ascending: 0.5, 0.75, 1.0, 1.25, 1.5, 2.0).
-# Default: +1 level relative to 1.0x -> 1.25x.
+const BUTTON_SIZE: float = 32.0
+const WIDTH: float = 40.0
+const HEIGHT: float = 76.0
+
+# Index into BV.UI.possible_UI_scales (ascending). Set from the loaded theme.
 var _index_scale: int = 3
 var _increase_button: TextureButton
 var _decrease_button: TextureButton
@@ -14,6 +17,7 @@ func _ready():
 	_decrease_button = $Panel/VBoxContainer/DecreaseButton
 	
 	_sync_index_with_loaded_theme()
+	_scale_buttons()
 	BV.UI.theme_changed.connect(_on_theme_changed)
 	
 	# Initialize button states
@@ -52,4 +56,13 @@ func _sync_index_with_loaded_theme() -> void:
 
 func _on_theme_changed(_theme: Theme) -> void:
 	_sync_index_with_loaded_theme()
+	_scale_buttons()
 	_update_button_states()
+
+
+func _scale_buttons() -> void:
+	var scale_now: float = BV.UI.loaded_theme_scale.x
+	for button: TextureButton in [_increase_button, _decrease_button]:
+		button.custom_minimum_size = Vector2.ONE * roundf(BUTTON_SIZE * scale_now)
+	offset_left = offset_right - roundf(WIDTH * scale_now)
+	offset_bottom = offset_top + roundf(HEIGHT * scale_now)

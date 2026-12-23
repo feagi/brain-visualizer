@@ -2,6 +2,7 @@ extends PanelContainer
 class_name AreaTypeLegend
 ## Color key pinned to a GraphEdit. A child that is not a GraphElement stays on screen
 ## while the graph pans and zooms, which is how Circuit Builder's object menu stays put.
+## It is folded away behind a small "Key" button until asked for.
 ## Bottom-left keeps it clear of that menu, the schematic toolbar, and the minimap.
 ## On the schematic, hovering a row highlights that category on the graph and dims the other rows.
 ## Each row's [code]key[/code] is what [method item_matches] and [method line_matches] test.
@@ -11,8 +12,8 @@ signal entry_unhovered(key: String)
 
 const MARGIN: float = 16.0
 const SWATCH: float = 14.0
-const TEXT_COLOR: Color = Color8(220, 220, 220)
-const HEADER_COLOR: Color = Color8(160, 164, 172)
+const TEXT_COLOR: Color = UIColors.TEXT
+const HEADER_COLOR: Color = UIColors.TEXT_FAINT
 const CLASSIFIER_KEY: String = "classifier"
 ## Other legend rows while one is hovered. Same idea as a dimmed schematic box, still readable.
 const ROW_DIM_ALPHA: float = 0.35
@@ -33,6 +34,10 @@ const LINE_KEY_KIND: Dictionary = {
 	"mixed": SchematicModel.LINE_KIND.MIXED,
 }
 
+## Whether the user has the key open, in every view. Kept between runs.
+static var _open: bool = UserLayout.read("view", "colour_key", false)
+
+var _button: Button = null
 var _classifier_color: Color = CBNodeClassifier.CLASSIFIER_BOX_COLOR
 
 
@@ -50,8 +55,32 @@ static func add_to(graph: GraphEdit, classifier_color: Color, for_schematic: boo
 	legend.name = "AreaTypeLegend"
 	legend._classifier_color = classifier_color
 	legend._for_schematic = for_schematic
+	var button := Button.new()
+	button.name = "AreaTypeLegendButton"
+	button.text = "Key"
+	button.tooltip_text = "Show what the colors and lines mean"
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.z_index = 10
+	button.button_pressed = _open
+	button.toggled.connect(legend.set_open)
+	legend._button = button
+	legend.visible = _open
 	graph.add_child(legend)
+	graph.add_child(button)
 	return legend
+
+
+func set_open(shown: bool) -> void:
+	_open = shown
+	UserLayout.write("view", "colour_key", shown)
+	visible = shown
+	if not shown and not _hovered_key.is_empty():
+		var key := _hovered_key
+		_hovered_key = ""
+		_dim_other_rows()
+		entry_unhovered.emit(key)
+	_place()
 
 
 ## A schematic-key sized for [SchematicExporter] to paste under the canvas. Call before adding to the tree.
@@ -78,14 +107,14 @@ static func entries(classifier_color: Color) -> Array[Dictionary]:
 ## partial mapping. The schematic uses gray when one line merges different kinds.
 static func mapping_entries(for_schematic: bool) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = [
-		{"label": "Excitatory", "key": "excitatory", "color": CBLineInterTerminal.LINE_COLOR_PSPP, "dashed": false, "tip": "A mapping that excites its destination. Solid green."},
+		{"label": "Excitatory", "key": "excitatory", "color": CBLineInterTerminal.LINE_COLOR_PSPP, "dashed": false, "tip": "A mapping that excites its destination. Solid light gray."},
 		{"label": "Inhibitory", "key": "inhibitory", "color": CBLineInterTerminal.LINE_COLOR_PSPN, "dashed": false, "tip": "A mapping with a negative weight, unless every rule on it is episodic. Solid red."},
-		{"label": "Episodic", "key": "episodic", "color": CBLineInterTerminal.LINE_COLOR_EPISODIC, "dashed": false, "tip": "Every rule on the mapping is episodic or associative memory. Yellow, ahead of the red inhibitory color."},
+		{"label": "Episodic", "key": "episodic", "color": CBLineInterTerminal.LINE_COLOR_EPISODIC, "dashed": false, "tip": "Every rule on the mapping is episodic or associative memory. Sand, ahead of the red inhibitory color."},
 		{"label": "Plastic", "key": "plastic", "color": CBLineInterTerminal.LINE_COLOR_PSPP, "dashed": true, "tip": "At least one rule on the mapping can learn. The line is dashed. Its color is still excitatory, inhibitory, or episodic."},
-		{"label": "Associative", "key": "associative", "color": CBLineInterTerminal.LINE_COLOR_EPISODIC, "dashed": true, "wavy": true, "tip": "At least one rule on the mapping is associative memory. The line is wavy and dashed. Yellow, like episodic, when every rule is memory."},
+		{"label": "Associative", "key": "associative", "color": CBLineInterTerminal.LINE_COLOR_EPISODIC, "dashed": true, "wavy": true, "tip": "At least one rule on the mapping is associative memory. The line is wavy and dashed. Sand, like episodic, when every rule is memory."},
 	]
 	if for_schematic:
-		rows.append({"label": "Mixed", "key": "mixed", "color": SchematicEdgeLayer.MIXED_COLOR, "dashed": false, "tip": "One schematic line stands for mappings of more than one kind. Solid gray."})
+		rows.append({"label": "Mixed", "key": "mixed", "color": SchematicEdgeLayer.MIXED_COLOR, "dashed": false, "tip": "One schematic line stands for mappings of more than one kind. Solid darker gray."})
 		return rows
 	var faded := CBLineInterTerminal.LINE_COLOR_PSPP
 	faded.a = CBLineInterTerminal.LINE_COLOR_PARTIAL_MAPPING_TRANSPARENCY
@@ -97,8 +126,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 10
 	var plate := StyleBoxFlat.new()
-	plate.bg_color = Color(0.1, 0.11, 0.13, 0.92)
-	plate.border_color = Color(0.38, 0.42, 0.48, 1.0)
+	plate.bg_color = UIColors.PANEL
+	plate.border_color = UIColors.BORDER
 	plate.set_border_width_all(1)
 	plate.set_corner_radius_all(6)
 	plate.set_content_margin_all(8)
@@ -141,15 +170,27 @@ func _place() -> void:
 	var host := get_parent() as Control
 	if host == null:
 		return
+	var left := MARGIN
+	if _button != null:
+		var button_size := _button.get_combined_minimum_size()
+		_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		_button.offset_left = MARGIN
+		_button.offset_right = MARGIN + button_size.x
+		_button.offset_bottom = -MARGIN
+		_button.offset_top = -(button_size.y + MARGIN)
+		left += button_size.x + 6.0
 	reset_size()
 	var legend_size := get_combined_minimum_size()
 	set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	grow_horizontal = Control.GROW_DIRECTION_END
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
-	offset_left = MARGIN
-	offset_right = MARGIN + legend_size.x
+	offset_left = left
+	offset_right = left + legend_size.x
 	offset_bottom = -MARGIN
 	offset_top = -(legend_size.y + MARGIN)
+	# A small pane shows the whole key smaller rather than cutting off its top.
+	pivot_offset = Vector2(0.0, legend_size.y)
+	scale = Vector2.ONE * clampf((host.size.y - 2.0 * MARGIN) / maxf(legend_size.y, 1.0), 0.5, 1.0)
 
 
 func _place_after_scroll(_offset: Vector2) -> void:

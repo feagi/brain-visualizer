@@ -89,6 +89,11 @@ func select_morphology(morphology: BaseMorphology) -> void:
 	if refresh_morphology_from_FEAGI_on_select and not GenomeClassifier.is_input_rule(morphology.name):
 		FeagiCore.requests.get_morphology(morphology.name)
 
+## Shows [param morphology] as selected without loading it again.
+func highlight_morphology(morphology: BaseMorphology) -> void:
+	_selected_morphology = morphology
+	_select_payload(morphology)
+
 func _respond_to_deleted_morphology(morphology: BaseMorphology) -> void:
 	_remove_payload(morphology)
 	if morphology.name == _selected_morphology.name:

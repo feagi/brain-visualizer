@@ -4,10 +4,7 @@ class_name UIManager
 
 const PREFAB_CB: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CircuitBuilder.tscn")
 const EscapeSelectionDismissLib = preload("res://addons/UI_BrainMonitor/EscapeSelectionDismiss.gd")
-const MOUSE_CONTEXT_FONT_SIZE: int = 32
-const MOUSE_CONTEXT_OUTLINE_SIZE: int = 2
 const MOUSE_CONTEXT_MARGIN_PX: int = 10
-const MOUSE_CONTEXT_MAX_WIDTH_PX: int = 1200
 const MOUSE_CONTEXT_HEIGHT_PX: int = 44
 
 # TODO dev menu - build_settings_object
@@ -28,6 +25,9 @@ var root_UI_view: UIView:
 var selection_system: SelectionSystem:
 	get: return _selection_system
 var genome_history: GenomeHistory = GenomeHistory.new()
+var genome_saver: GenomeSaver = GenomeSaver.new()
+var outliner: Outliner = Outliner.new()
+var workspace: Workspace = Workspace.new()
 var _position_history_busy: bool = false
 # Main brain monitor instance - public access
 var temp_root_bm: UI_BrainMonitor_3DScene = null
@@ -57,6 +57,7 @@ var _root_UI_view: UIView
 var _notification_system: NotificationSystem
 var _version_label: Label
 var _mouse_context_label: Label
+var voxel_capture_wanted: bool = false ## Inspect > Voxel Selection Capture: show the box for every selection
 var _active_hover_bm: UI_BrainMonitor_3DScene = null
 
 # CRITICAL: Track whether 3D scene has been successfully instantiated
@@ -72,12 +73,11 @@ var _manual_stim_pending_workers: Dictionary = {}
 var _manual_stim_timeouts: Dictionary = {}
 var _genome_confirm_retry_in_flight: bool = false
 var _startup_scale_locked_by_endpoint: bool = false
-## True once the user picked a scale by hand (scale control, options, top bar). Stops web auto re-pick.
-var _ui_scale_locked_by_user: bool = false
-## Web only: last resolution tier chosen (-1 unset) and whether the sub-compact (< 480 px) rule is active.
-var _web_res_tier: int = -1
-var _web_sub_compact: bool = false
-var _web_rescale_timer: Timer = null
+## What the user picked, relative to the system's own scale, so it carries over to another monitor. 0 = automatic.
+var _user_scale_factor: float = 0.0
+## Below 1 while the window has too little room for the full-size interface.
+var _room_factor: float = 0.0
+var _rescale_timer: Timer = null
 
 var _connection_inspector_stop_layer: CanvasLayer
 var _connection_inspector_stop_button: Button
@@ -112,28 +112,7 @@ var _area_firing_recorder_close_button: Button
 var _area_firing_recorder_dismissed_by_user: bool = false
 var _area_firing_recorder_ctrl_selection_active: bool = false
 
-# Startup UI scaling thresholds based only on monitor DPI and resolution.
-# Goal: fit more content on low-resolution displays while preserving readability on high-DPI panels.
-const UI_STARTUP_DPI_XLARGE: int = 180
-const UI_STARTUP_DPI_LARGE: int = 150
-const UI_STARTUP_DPI_MEDIUM: int = 125
-const UI_STARTUP_DPI_STANDARD: int = 96
-const UI_STARTUP_LONG_SIDE_COMPACT: int = 1600
-const UI_STARTUP_SHORT_SIDE_COMPACT: int = 900
-const UI_STARTUP_LONG_SIDE_STANDARD: int = 1920
-const UI_STARTUP_LONG_SIDE_LARGE: int = 2560
-const WEB_RESCALE_DEBOUNCE_SEC: float = 0.25
-const WEB_SUB_COMPACT_WIDTH: int = 480
-const WEB_SUB_COMPACT_MARGIN: int = 16
-const WEB_TIER_MARGIN: int = 32
-const UI_STARTUP_FULLSCREEN_HIDPI_FALLBACK_SCALE: float = 2.0
-const UI_SCALE_SMALL: float = 0.75
-const UI_SCALE_STANDARD: float = 1.0
-const UI_SCALE_MEDIUM: float = 1.25
-const UI_SCALE_LARGE: float = 1.5
-const UI_SCALE_XLARGE: float = 2.0
-enum STARTUP_DPI_TIER { DPI_STANDARD, DPI_MEDIUM, DPI_LARGE, DPI_XLARGE }
-enum STARTUP_RES_TIER { RES_COMPACT, RES_STANDARD, RES_LARGE, RES_XLARGE }
+const RESCALE_DEBOUNCE_SEC: float = 0.25
 
 ## Top bar "brain activity" tool: global connection curves vs voxel-level API inspector.
 enum BRAIN_MONITOR_ACTIVITY_MODE { GLOBAL_NEURAL_CONNECTIONS = 0, VOXEL_INSPECTOR = 1, MEMORY_INSPECTOR = 2, CORTICAL_INSPECTOR = 3 }
@@ -166,31 +145,17 @@ func _enter_tree():
 	_screen_size = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_update_screen_size)
 	_find_possible_scales()
-	if OS.has_feature("web"):
-		_web_rescale_timer = Timer.new()
-		_web_rescale_timer.one_shot = true
-		_web_rescale_timer.wait_time = WEB_RESCALE_DEBOUNCE_SEC
-		_web_rescale_timer.timeout.connect(_on_web_rescale_timeout)
-		add_child(_web_rescale_timer)
-		get_viewport().size_changed.connect(_on_web_viewport_size_changed)
-	else:
-		get_viewport().size_changed.connect(_apply_splash_scale)
-	# Select startup scale from monitor DPI + monitor resolution only.
-	_apply_startup_scale_from_display_metrics()
-	# Multi-monitor note: window state restoration can move BV to a different screen
-	# one or more frames after startup. Re-evaluate once after the window settles.
-	call_deferred("_reapply_startup_scale_after_window_settle")
-
-func _apply_startup_scale_from_display_metrics() -> void:
-	var startup_scale: float = _select_startup_scale_from_display_metrics()
-	request_switch_to_theme(startup_scale, UIManager.THEME_COLORS.DARK)
-
-func _reapply_startup_scale_after_window_settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
-		return
-	_apply_startup_scale_from_display_metrics()
+	_user_scale_factor = UserLayout.read("interface", "scale_factor", 0.0)
+	_rescale_timer = Timer.new()
+	_rescale_timer.one_shot = true
+	_rescale_timer.wait_time = RESCALE_DEBOUNCE_SEC
+	_rescale_timer.timeout.connect(_apply_interface_scale)
+	add_child(_rescale_timer)
+	get_viewport().size_changed.connect(_on_display_changed)
+	get_window().dpi_changed.connect(_on_display_changed)
+	_apply_interface_scale()
+	# Restoring the window can move BV to another monitor a few frames after the start.
+	_on_display_changed()
 
 func _process(_delta: float):
 	if _fps_label:
@@ -210,33 +175,23 @@ func _ready():
 	
 	_version_label.text = Time.get_datetime_string_from_unix_time(BVVersion.brain_visualizer_timestamp)
 	_top_bar.resized.connect(_top_bar_resized)
-	_top_bar_resized()
+	_setup_workspace()
+	get_viewport().gui_focus_changed.connect(func(control: Control) -> void:
+		if control is LineEdit and Input.is_key_pressed(KEY_TAB): # tabbed into: typing replaces what is there
+			(control as LineEdit).select_all.call_deferred())
 	
-	# Create FPS label in bottom right corner
-	_fps_label = Label.new()
-	_fps_label.name = "FPS_Label"
-	_fps_label.anchors_preset = Control.PRESET_BOTTOM_RIGHT
-	_fps_label.anchor_left = 1.0
-	_fps_label.anchor_top = 1.0
-	_fps_label.anchor_right = 1.0
-	_fps_label.anchor_bottom = 1.0
-	_fps_label.offset_left = -120.0
-	_fps_label.offset_top = -30.0
-	_fps_label.offset_right = -10.0
-	_fps_label.offset_bottom = -10.0
-	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fps_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_fps_label.add_theme_font_size_override("font_size", 16)
-	add_child(_fps_label)
 	_setup_connection_inspector_stop_overlay()
 	_setup_camera_presentation_overlay()
 	_setup_voxel_capture_overlay()
 	_setup_area_firing_recorder_overlay()
-	_setup_mouse_context_label()
+	for layer: CanvasLayer in [_connection_inspector_stop_layer, _camera_presentation_layer, _voxel_capture_layer, _area_firing_recorder_layer]:
+		workspace.add_view(layer.get_child(0) as Control)
 	
 	# Connect cortical area cache signals
 	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_added.connect(_proxy_notification_cortical_area_added)
 	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(_proxy_notification_cortical_area_removed)
+	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(_on_genome_object_removed)
+	FeagiCore.feagi_local_cache.brain_regions.region_about_to_be_removed.connect(_on_genome_object_removed)
 	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_mass_updated.connect(_proxy_notification_cortical_area_updated)
 	#FeagiCore.feagi_local_cache.cortical_areas.cortical_area_mappings_changed.connect(_proxy_notification_mappings_updated)
 	FeagiCore.feagi_local_cache.morphologies.morphology_added.connect(_proxy_notification_morphology_added)
@@ -249,6 +204,7 @@ func _ready():
 	FeagiCore.network.connection_state_changed.connect(_on_connection_state_changed)
 	FeagiCore.network.visualization_link_health_changed.connect(_on_websocket_health_changed)
 	FeagiCore.genome_load_state_changed.connect(_on_genome_load_state_changed)
+	add_child(genome_saver)
 	_sync_position_history_acceptance(FeagiCore.genome_load_state)
 	BV.UI.selection_system.objects_selection_event_called.connect(_selection_processing)
 
@@ -279,30 +235,6 @@ func _on_node_added_apply_visible_caret(node: Node) -> void:
 			VisibleCaretStyle.apply_to_line_edit(le)
 
 ## Initializes the global mouse hover label shown in the screen corner.
-func _setup_mouse_context_label() -> void:
-	_mouse_context_label = Label.new()
-	_mouse_context_label.name = "MouseContextHUD"
-	_mouse_context_label.anchors_preset = Control.PRESET_BOTTOM_LEFT
-	_mouse_context_label.anchor_left = 0.0
-	_mouse_context_label.anchor_top = 1.0
-	_mouse_context_label.anchor_right = 0.0
-	_mouse_context_label.anchor_bottom = 1.0
-	_mouse_context_label.offset_left = float(MOUSE_CONTEXT_MARGIN_PX)
-	_mouse_context_label.offset_top = -float(MOUSE_CONTEXT_HEIGHT_PX)
-	_mouse_context_label.offset_right = float(MOUSE_CONTEXT_MAX_WIDTH_PX)
-	_mouse_context_label.offset_bottom = -float(MOUSE_CONTEXT_MARGIN_PX)
-	_mouse_context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_mouse_context_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_mouse_context_label.add_theme_color_override("font_color", Color.WHITE)
-	_mouse_context_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_mouse_context_label.add_theme_constant_override("outline_size", MOUSE_CONTEXT_OUTLINE_SIZE)
-	_mouse_context_label.add_theme_font_size_override("font_size", MOUSE_CONTEXT_FONT_SIZE)
-	_mouse_context_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mouse_context_label.text = ""
-	_mouse_context_label.z_index = 80
-	add_child(_mouse_context_label)
-
-
 ## Floating bottom-right control so users can exit connection inspector without reaching the top bar.
 func _setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_layer = CanvasLayer.new()
@@ -327,8 +259,8 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_button.offset_right = -18.0
 	_connection_inspector_stop_button.offset_bottom = -22.0
 	var style_normal := StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.1, 0.2, 0.3, 0.94)
-	style_normal.border_color = Color(0.38, 0.78, 0.95, 1.0)
+	style_normal.bg_color = UIColors.FLOATING
+	style_normal.border_color = UIColors.BORDER_STRONG
 	style_normal.set_border_width_all(2)
 	style_normal.set_corner_radius_all(12)
 	style_normal.content_margin_left = 26.0
@@ -336,17 +268,17 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	style_normal.content_margin_top = 16.0
 	style_normal.content_margin_bottom = 16.0
 	var style_hover: StyleBoxFlat = style_normal.duplicate() as StyleBoxFlat
-	style_hover.bg_color = Color(0.14, 0.28, 0.4, 0.98)
-	style_hover.border_color = Color(0.5, 0.88, 1.0, 1.0)
+	style_hover.bg_color = UIColors.BUTTON_HOVER
+	style_hover.border_color = UIColors.TEXT_DIM
 	var style_pressed: StyleBoxFlat = style_normal.duplicate() as StyleBoxFlat
-	style_pressed.bg_color = Color(0.08, 0.14, 0.22, 1.0)
+	style_pressed.bg_color = UIColors.BUTTON_PRESSED
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"normal", style_normal)
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"hover", style_hover)
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"pressed", style_pressed)
 	_connection_inspector_stop_button.add_theme_font_size_override(&"font_size", 22)
-	_connection_inspector_stop_button.add_theme_color_override(&"font_color", Color(0.93, 0.97, 1.0))
-	_connection_inspector_stop_button.add_theme_color_override(&"font_hover_color", Color(1.0, 1.0, 1.0))
-	_connection_inspector_stop_button.add_theme_color_override(&"font_pressed_color", Color(0.85, 0.9, 0.95))
+	_connection_inspector_stop_button.add_theme_color_override(&"font_color", UIColors.TEXT)
+	_connection_inspector_stop_button.add_theme_color_override(&"font_hover_color", UIColors.TEXT_STRONG)
+	_connection_inspector_stop_button.add_theme_color_override(&"font_pressed_color", UIColors.TEXT_ON_LIGHT)
 	_connection_inspector_stop_button.pressed.connect(_on_connection_inspector_stop_pressed)
 	host.add_child(_connection_inspector_stop_button)
 	_connection_inspector_stop_layer.add_child(host)
@@ -400,9 +332,18 @@ func set_live_inspector_stop_overlay(enabled: bool) -> void:
 ## Other scenes stay as they are. No scene under the pointer means the key does nothing.
 func toggle_connection_inspector() -> void:
 	var target := _brain_monitor_for_connection_inspector_shortcut()
-	if target == null:
-		return
-	var enable := not target.is_connection_inspector_latched()
+	if target != null:
+		_show_connection_inspector(target, not target.is_connection_inspector_latched())
+
+
+## Draws every connection of the view in front, or stops doing so.
+func set_connection_inspector(enable: bool) -> void:
+	if get_active_brain_monitor() != null:
+		_show_connection_inspector(get_active_brain_monitor(), enable)
+
+
+func _show_connection_inspector(target: UI_BrainMonitor_3DScene, enable: bool) -> void:
+	print("🔗 Global neural connections ", "ENABLED" if enable else "DISABLED")
 	if enable:
 		clear_live_voxel_inspector()
 	_set_connection_inspector_enabled_for_brain_monitor(target, enable)
@@ -577,12 +518,6 @@ func _root_scene_covered_at_pointer(brain_monitor: UI_BrainMonitor_3DScene) -> b
 	return _pointer_inside_control(get_node_or_null("CB_Holder") as Control)
 
 
-func _top_bar_activity_dropdown() -> ActivityVisualizationDropDown:
-	if _top_bar == null:
-		return null
-	return _top_bar.get_activity_visualization_dropdown()
-
-
 ## Hard-stops Connection inspector regardless of which toolbar instance enabled it.
 ## This is used by the floating stop button to reliably clear inspector arcs in the active monitor tab.
 func stop_connection_inspector() -> void:
@@ -611,23 +546,15 @@ func _set_connection_inspector_enabled_for_brain_monitor(brain_monitor: UI_Brain
 	brain_monitor.set_connection_inspector_latched(enabled)
 
 
-## Matches the inspector button for this scene only. The top bar belongs to the main scene.
+## Matches the inspector button of this scene only.
 func _sync_connection_inspector_toggle_for_brain_monitor(brain_monitor: UI_BrainMonitor_3DScene, enabled: bool) -> void:
 	if brain_monitor == null or not is_instance_valid(brain_monitor):
 		return
 	brain_monitor.sync_connection_inspector_combo(enabled)
-	if brain_monitor != temp_root_bm:
-		return
-	var top_bar_dropdown := _top_bar_activity_dropdown()
-	if top_bar_dropdown != null:
-		top_bar_dropdown.set_connection_inspector_enabled(enabled)
 
 
-## Keeps all inspector toggle controls (top bar and per-tab strips) in sync after a forced stop.
+## Keeps the inspector toggles of all tab strips in sync after a forced stop.
 func _sync_connection_inspector_toggle_visuals(enabled: bool) -> void:
-	var top_bar_dropdown := _top_bar_activity_dropdown()
-	if top_bar_dropdown != null:
-		top_bar_dropdown.set_connection_inspector_enabled(enabled)
 	var combos: Array[BrainObjectsCombo] = _find_all_brain_objects_combo_nodes()
 	for combo in combos:
 		if combo == null or not is_instance_valid(combo):
@@ -709,8 +636,8 @@ func _setup_camera_presentation_overlay() -> void:
 	row.add_child(_camera_presentation_close_button)
 	panel.add_child(row)
 	var style_panel := StyleBoxFlat.new()
-	style_panel.bg_color = Color(0.1, 0.2, 0.3, 0.94)
-	style_panel.border_color = Color(0.38, 0.78, 0.95, 1.0)
+	style_panel.bg_color = UIColors.FLOATING
+	style_panel.border_color = UIColors.BORDER_STRONG
 	style_panel.set_border_width_all(2)
 	style_panel.set_corner_radius_all(12)
 	panel.add_theme_stylebox_override(&"panel", style_panel)
@@ -757,7 +684,7 @@ func _setup_voxel_capture_overlay() -> void:
 	title.name = "VoxelCaptureTitle"
 	title.text = "Voxel Selection Capture"
 	title.add_theme_font_size_override(&"font_size", 18)
-	title.add_theme_color_override(&"font_color", Color(0.93, 0.97, 1.0))
+	title.add_theme_color_override(&"font_color", UIColors.TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_voxel_capture_close_button = Button.new()
 	_voxel_capture_close_button.name = "VoxelCaptureClose"
@@ -771,7 +698,7 @@ func _setup_voxel_capture_overlay() -> void:
 	_voxel_capture_summary_label = Label.new()
 	_voxel_capture_summary_label.name = "VoxelCaptureSummary"
 	_voxel_capture_summary_label.text = "0 voxels from 0 areas"
-	_voxel_capture_summary_label.add_theme_color_override(&"font_color", Color(0.78, 0.88, 0.97))
+	_voxel_capture_summary_label.add_theme_color_override(&"font_color", UIColors.TEXT_DIM)
 	_voxel_capture_preview_text = TextEdit.new()
 	_voxel_capture_preview_text.name = "VoxelCapturePreview"
 	_voxel_capture_preview_text.editable = false
@@ -780,8 +707,8 @@ func _setup_voxel_capture_overlay() -> void:
 	_voxel_capture_preview_text.custom_minimum_size = Vector2(0.0, 150.0)
 	_voxel_capture_preview_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var preview_style := StyleBoxFlat.new()
-	preview_style.bg_color = Color(0.07, 0.14, 0.21, 0.92)
-	preview_style.border_color = Color(0.34, 0.62, 0.82, 1.0)
+	preview_style.bg_color = UIColors.FIELD
+	preview_style.border_color = UIColors.BORDER
 	preview_style.set_border_width_all(1)
 	preview_style.set_corner_radius_all(8)
 	preview_style.content_margin_left = 12.0
@@ -790,7 +717,7 @@ func _setup_voxel_capture_overlay() -> void:
 	preview_style.content_margin_bottom = 10.0
 	_voxel_capture_preview_text.add_theme_stylebox_override(&"normal", preview_style)
 	var preview_focus_style: StyleBoxFlat = preview_style.duplicate() as StyleBoxFlat
-	preview_focus_style.border_color = Color(0.5, 0.82, 1.0, 1.0)
+	preview_focus_style.border_color = UIColors.BORDER_STRONG
 	_voxel_capture_preview_text.add_theme_stylebox_override(&"focus", preview_focus_style)
 	_voxel_capture_preview_text.text = "No voxels selected yet.\n\nHold Shift and click voxels to build a live selection."
 	_voxel_capture_copy_button = _create_camera_presentation_button(
@@ -805,8 +732,8 @@ func _setup_voxel_capture_overlay() -> void:
 	content.add_child(_voxel_capture_copy_button)
 	panel.add_child(content)
 	var style_panel := StyleBoxFlat.new()
-	style_panel.bg_color = Color(0.1, 0.2, 0.3, 0.94)
-	style_panel.border_color = Color(0.38, 0.78, 0.95, 1.0)
+	style_panel.bg_color = UIColors.FLOATING
+	style_panel.border_color = UIColors.BORDER_STRONG
 	style_panel.set_border_width_all(2)
 	style_panel.set_corner_radius_all(12)
 	panel.add_theme_stylebox_override(&"panel", style_panel)
@@ -825,8 +752,8 @@ func _create_camera_presentation_button(name: String, text: String, tooltip: Str
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override(&"font_size", 18)
 	var style_normal := StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.13, 0.28, 0.4, 0.96)
-	style_normal.border_color = Color(0.5, 0.88, 1.0, 1.0)
+	style_normal.bg_color = UIColors.BUTTON
+	style_normal.border_color = UIColors.TEXT_DIM
 	style_normal.set_border_width_all(1)
 	style_normal.set_corner_radius_all(9)
 	style_normal.content_margin_left = 10.0
@@ -834,16 +761,16 @@ func _create_camera_presentation_button(name: String, text: String, tooltip: Str
 	style_normal.content_margin_top = 10.0
 	style_normal.content_margin_bottom = 10.0
 	var style_hover: StyleBoxFlat = style_normal.duplicate() as StyleBoxFlat
-	style_hover.bg_color = Color(0.18, 0.34, 0.48, 1.0)
-	style_hover.border_color = Color(0.62, 0.92, 1.0, 1.0)
+	style_hover.bg_color = UIColors.BUTTON_HOVER
+	style_hover.border_color = UIColors.TEXT_DIM
 	var style_pressed: StyleBoxFlat = style_normal.duplicate() as StyleBoxFlat
-	style_pressed.bg_color = Color(0.09, 0.16, 0.25, 1.0)
+	style_pressed.bg_color = UIColors.BUTTON_PRESSED
 	button.add_theme_stylebox_override(&"normal", style_normal)
 	button.add_theme_stylebox_override(&"hover", style_hover)
 	button.add_theme_stylebox_override(&"pressed", style_pressed)
-	button.add_theme_color_override(&"font_color", Color(0.93, 0.97, 1.0))
-	button.add_theme_color_override(&"font_hover_color", Color(1.0, 1.0, 1.0))
-	button.add_theme_color_override(&"font_pressed_color", Color(0.85, 0.9, 0.95))
+	button.add_theme_color_override(&"font_color", UIColors.TEXT)
+	button.add_theme_color_override(&"font_hover_color", UIColors.TEXT_STRONG)
+	button.add_theme_color_override(&"font_pressed_color", UIColors.TEXT_ON_LIGHT)
 	return button
 
 
@@ -1015,7 +942,17 @@ func _refresh_voxel_capture_overlay() -> void:
 		_voxel_capture_preview_text.text = _build_voxel_capture_display_text(payload)
 	if _voxel_capture_copy_button != null:
 		_voxel_capture_copy_button.disabled = false
-	_voxel_capture_layer.visible = not _voxel_capture_dismissed_by_user
+	# For neurons of one area, the layer picker in the properties shows the selection.
+	var in_properties: bool = workspace.is_shown(Workspace.SIDE.RIGHT) and total_areas == 1 and not voxel_capture_wanted \
+		and _voxel_capture_selected_by_area.keys().all(func(id: Variant) -> bool:
+			return not FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(str(id))) is MemoryCorticalArea)
+	_voxel_capture_layer.visible = not _voxel_capture_dismissed_by_user and not in_properties
+
+
+func show_voxel_capture(shown: bool) -> void:
+	voxel_capture_wanted = shown
+	_voxel_capture_dismissed_by_user = false
+	_refresh_voxel_capture_overlay()
 
 
 func _get_voxel_capture_total_selected_count() -> int:
@@ -1096,7 +1033,7 @@ func _setup_area_firing_recorder_overlay() -> void:
 	title.name = "AreaFiringRecorderTitle"
 	title.text = "Area Firing Recorder"
 	title.add_theme_font_size_override(&"font_size", 18)
-	title.add_theme_color_override(&"font_color", Color(0.93, 0.97, 1.0))
+	title.add_theme_color_override(&"font_color", UIColors.TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_area_firing_recorder_close_button = Button.new()
 	_area_firing_recorder_close_button.name = "AreaFiringRecorderClose"
@@ -1110,11 +1047,11 @@ func _setup_area_firing_recorder_overlay() -> void:
 	_area_firing_recorder_areas_label = Label.new()
 	_area_firing_recorder_areas_label.name = "AreaFiringRecorderAreas"
 	_area_firing_recorder_areas_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_area_firing_recorder_areas_label.add_theme_color_override(&"font_color", Color(0.72, 0.82, 0.9))
+	_area_firing_recorder_areas_label.add_theme_color_override(&"font_color", UIColors.TEXT_DIM)
 	_area_firing_recorder_status_label = Label.new()
 	_area_firing_recorder_status_label.name = "AreaFiringRecorderStatus"
 	_area_firing_recorder_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_area_firing_recorder_status_label.add_theme_color_override(&"font_color", Color(0.78, 0.88, 0.97))
+	_area_firing_recorder_status_label.add_theme_color_override(&"font_color", UIColors.TEXT_DIM)
 	var button_row := HBoxContainer.new()
 	button_row.name = "AreaFiringRecorderButtons"
 	button_row.add_theme_constant_override(&"separation", 8)
@@ -1138,8 +1075,8 @@ func _setup_area_firing_recorder_overlay() -> void:
 	content.add_child(button_row)
 	panel.add_child(content)
 	var style_panel := StyleBoxFlat.new()
-	style_panel.bg_color = Color(0.1, 0.2, 0.3, 0.94)
-	style_panel.border_color = Color(0.38, 0.78, 0.95, 1.0)
+	style_panel.bg_color = UIColors.FLOATING
+	style_panel.border_color = UIColors.BORDER_STRONG
 	style_panel.set_border_width_all(2)
 	style_panel.set_corner_radius_all(12)
 	panel.add_theme_stylebox_override(&"panel", style_panel)
@@ -1272,6 +1209,7 @@ func update_mouse_context(text: String, source_bm: UI_BrainMonitor_3DScene) -> v
 	if _active_hover_bm != null and source_bm != _active_hover_bm:
 		return
 	_mouse_context_label.text = text
+	_mouse_context_label.tooltip_text = text # it is cut when long
 
 ## Clears the global hover label if the active monitor requests it.
 func clear_mouse_context(source_bm: UI_BrainMonitor_3DScene) -> void:
@@ -1693,7 +1631,7 @@ func _voxel_inspector_apply_synapse_visualization(d: Dictionary) -> void:
 	if bm == null:
 		return
 	clear_voxel_synapse_visualization_all_brain_monitors()
-	bm.rebuild_voxel_synapse_visualization_from_api_payload(d)
+	bm.voxel_synapses.rebuild_voxel_synapse_visualization_from_api_payload(d)
 
 
 ## Prefer the hovered view when it actually displays the area, so arcs to off-plate areas stay in that view.
@@ -1720,7 +1658,7 @@ func _brain_monitor_for_voxel_synapse_draw(cortical_id: String) -> UI_BrainMonit
 func clear_voxel_synapse_visualization_all_brain_monitors() -> void:
 	for bm in _find_all_brain_monitors_in_scene_tree():
 		if bm != null and is_instance_valid(bm):
-			bm.clear_voxel_synapse_visualization()
+			bm.voxel_synapses.clear_voxel_synapse_visualization()
 
 
 func _format_voxel_inspector_response(d: Dictionary) -> String:
@@ -1889,7 +1827,14 @@ func _on_genome_cache_replaced() -> void:
 	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
 		return
 	if _root_UI_view != null:
+		var root: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+		var tabs := _root_UI_view._get_primary_child() as UITabContainer
+		# Another brain has a root with another ID. Its 2D view opens before the old one closes, so the pane stays.
+		if root != null and tabs != null and _root_UI_view.return_UITabContainer_holding_CB_of_given_region(root) == null:
+			tabs.spawn_CB_of_region(root)
 		_root_UI_view.close_views_absent_from_genome()
+		for container in _root_UI_view.get_recursive_UITabContainer_children():
+			container.renew_outdated_CBs(FeagiCore.feagi_local_cache.brain_regions.available_brain_regions)
 		_collapse_split_if_region_tabs_empty()
 
 
@@ -1918,7 +1863,25 @@ func _sync_position_history_acceptance(state: FeagiCore.GENOME_LOAD_STATE) -> vo
 	var ready := state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY
 	if not ready and state != FeagiCore.GENOME_LOAD_STATE.GENOME_PROCESSING:
 		genome_history.clear()
-	genome_history.set_accepting(ready)
+		genome_saver.forget()
+	_set_history_accepting(ready)
+	if ready:
+		genome_saver.brain_is_ready()
+
+
+func _set_history_accepting(accepting: bool) -> void:
+	genome_history.set_accepting(accepting)
+	if FeagiCore.requests == null:
+		return
+	var changes: GenomeChangeLog = FeagiCore.requests.changes
+	changes.active = accepting
+	if not changes.edited.is_connected(_on_genome_edited):
+		changes.edited.connect(_on_genome_edited)
+		changes.area_ids_changed.connect(func(ids: Dictionary) -> void: genome_history.remap_areas(ids))
+
+
+func _on_genome_edited(label: String, parts: Array[Dictionary]) -> void:
+	record_genome_edit(GenomeChangeEdit.new(label, parts))
 
 ## Handle websocket health changes to show/hide loading screen
 func _on_websocket_health_changed(_prev_health, _current_health) -> void:
@@ -2035,8 +1998,9 @@ func FEAGI_confirmed_genome() -> void:
 		print("UIMANAGER: [3D_SCENE_DEBUG] ❌ CRITICAL: Failed to get brain monitor UI component!")
 		return
 	
+	workspace.add_view(brain_monitor)
 	brain_monitor.setup(root_region, false)  # false = don't show combo buttons in main scene
-	brain_monitor.requesting_to_fire_selected_neurons.connect(_send_activations_to_FEAGI)
+	brain_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(_send_activations_to_FEAGI)
 	brain_monitor.requesting_to_clear_all_selected_neurons.connect(_handle_voxel_selection_cleared)
 	# NOTE: Main brain monitor does NOT connect to central handlers to avoid infinite recursion
 	# Only brain region tab monitors connect to central handlers, which then forward to main monitor
@@ -2081,7 +2045,7 @@ func FEAGI_confirmed_genome() -> void:
 	var option_string: String = FeagiCore._in_use_endpoint_details.theme_string
 	if option_string == "":
 		return
-	if _is_compact_effective_window():
+	if _room_factor < 1.0 or _user_scale_factor > 0.0:
 		return
 	_startup_scale_locked_by_endpoint = true
 	var split_strings: PackedStringArray = option_string.split(" ")
@@ -2249,9 +2213,9 @@ func dismiss_scene_selection_on_escape() -> bool:
 	var box_select_active := false
 	var has_voxel_selection := false
 	for brain_monitor in monitors:
-		if brain_monitor.is_transform_manipulation_active():
+		if brain_monitor.transforms.is_transform_manipulation_active():
 			manipulation_active = true
-		if brain_monitor.is_box_select_active():
+		if brain_monitor.box_session.is_box_select_active():
 			box_select_active = true
 		if brain_monitor.has_selected_neurons():
 			has_voxel_selection = true
@@ -2269,42 +2233,76 @@ func dismiss_scene_selection_on_escape() -> bool:
 	return _apply_escape_selection_action(action, monitors)
 
 
+## Escape during a move, a resize or a box select is about that and nothing else.
+func cancel_drag_on_escape() -> bool:
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if brain_monitor.transforms.is_transform_manipulation_active() or brain_monitor.box_session.is_box_select_active():
+			return dismiss_scene_selection_on_escape()
+	return false
+
+
+## Enter applies the move or resize in progress, unless it belongs to a text field or to an open question.
+func _confirm_manipulation_on_enter() -> bool:
+	if _keybinds_shortcut_blocked_by_text() or _window_manager.has_open_popup():
+		return false
+	var confirmed := false
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if brain_monitor.transforms.is_transform_manipulation_active():
+			brain_monitor.transforms.confirm_transform_manipulation()
+			confirmed = true
+	return confirmed
+
+
 func _apply_escape_selection_action(action: int, monitors: Array[UI_BrainMonitor_3DScene]) -> bool:
 	if action == EscapeSelectionDismissLib.ACTION.CANCEL_MANIPULATION:
 		for brain_monitor in monitors:
-			if brain_monitor.is_transform_manipulation_active():
-				brain_monitor.cancel_transform_manipulation()
+			if brain_monitor.transforms.is_transform_manipulation_active():
+				brain_monitor.transforms.cancel_transform_manipulation()
 		return true
 	if action == EscapeSelectionDismissLib.ACTION.CANCEL_BOX_SELECT:
 		for brain_monitor in monitors:
-			if brain_monitor.is_box_select_active():
-				brain_monitor.cancel_box_select()
+			if brain_monitor.box_session.is_box_select_active():
+				brain_monitor.box_session.cancel_box_select()
 		return true
 	if action != EscapeSelectionDismissLib.ACTION.CLEAR_SELECTION:
 		return false
 	if _selection_system != null:
 		_selection_system.clear_all_highlighted()
 	for brain_monitor in monitors:
-		brain_monitor.stop_continuous_selected_neuron_firing()
+		brain_monitor.repeated_firing.stop_continuous_selected_neuron_firing()
 		brain_monitor.clear_all_selected_cortical_area_neurons()
 	if _window_manager != null:
 		_window_manager.force_close_window(QuickCorticalMenu.WINDOW_NAME)
 	return true
 
 
+var last_user_action_msec: int = -1 ## Last click, scroll or key
+
+
 func _input(event):
+	if (event is InputEventMouseButton or event is InputEventKey) and event.is_pressed():
+		last_user_action_msec = Time.get_ticks_msec()
+		if event is InputEventMouseButton:
+			SelectionActions.use_view(get_viewport().gui_get_hovered_control())
 	ModifierKeys.update_from_event(event) # source of truth for modifier state; never consumes the event
 	if FeagiCore.feagi_settings == null:
 		return
 	
 	if event is InputEventKey:
 		var keyboard_event: InputEventKey = event as InputEventKey
+		if keyboard_event.pressed and SelectionActions.line_up_key(keyboard_event):
+			get_viewport().set_input_as_handled()
+			return
 		if keyboard_event.pressed and not keyboard_event.echo:
 			if keyboard_event.keycode == KEY_ESCAPE or keyboard_event.physical_keycode == KEY_ESCAPE:
 				if stop_visible_inspector_on_escape(keyboard_event):
 					get_viewport().set_input_as_handled()
 					return
 				if dismiss_scene_selection_on_escape():
+					get_viewport().set_input_as_handled()
+					return
+			if keyboard_event.keycode == KEY_ENTER or keyboard_event.keycode == KEY_KP_ENTER:
+				if _confirm_manipulation_on_enter():
 					get_viewport().set_input_as_handled()
 					return
 			if keyboard_event.keycode == KEY_C and (keyboard_event.ctrl_pressed or keyboard_event.meta_pressed):
@@ -2315,6 +2313,15 @@ func _input(event):
 				if _try_paste_clipboard_voxels_to_hovered_area():
 					get_viewport().set_input_as_handled()
 					return
+			var save_shortcut := GenomeSaver.file_shortcut(keyboard_event.keycode, keyboard_event.ctrl_pressed or keyboard_event.meta_pressed, keyboard_event.shift_pressed, keyboard_event.alt_pressed)
+			if save_shortcut != &"":
+				get_viewport().set_input_as_handled()
+				genome_saver.run(save_shortcut)
+				return
+			var selection_action := SelectionActions.shortcut(keyboard_event.keycode, keyboard_event.ctrl_pressed or keyboard_event.meta_pressed, keyboard_event.shift_pressed, keyboard_event.alt_pressed)
+			if selection_action != &"" and SelectionActions.run(selection_action):
+				get_viewport().set_input_as_handled()
+				return
 			if GlobalSearchCatalog.is_search_shortcut(
 				keyboard_event.keycode,
 				keyboard_event.ctrl_pressed or keyboard_event.meta_pressed,
@@ -2324,7 +2331,7 @@ func _input(event):
 				false
 			):
 				get_viewport().set_input_as_handled()
-				_toggle_global_search()
+				open_search()
 				return
 			if KeybindCatalog.is_keybinds_shortcut(
 				keyboard_event.keycode,
@@ -2339,6 +2346,11 @@ func _input(event):
 					return
 				get_viewport().set_input_as_handled()
 				_toggle_keybinds()
+				return
+			var panel := Workspace.panel_for_key(keyboard_event)
+			if panel != Workspace.SIDE_NONE and not _keybinds_shortcut_blocked_by_text():
+				get_viewport().set_input_as_handled()
+				workspace.toggle(panel as Workspace.SIDE)
 				return
 			if KeybindCatalog.is_connection_inspector_shortcut(
 				keyboard_event.keycode,
@@ -2381,9 +2393,7 @@ func _input(event):
 				if _position_history_shortcut_blocked_by_text():
 					return
 				get_viewport().set_input_as_handled()
-				if _position_history_busy or _any_transform_manipulation_active():
-					return
-				_run_position_history(history_shortcut == &"redo")
+				undo_or_redo(history_shortcut == &"redo")
 		if keyboard_event.keycode == FeagiCore.feagi_settings.developer_menu_hotkey:
 			if !keyboard_event.pressed:
 				return
@@ -2395,6 +2405,7 @@ var _is_in_advanced_mode: bool = false
 
 
 func record_genome_edit(edit: GenomeEdit) -> void:
+	genome_saver.unsaved = true
 	genome_history.record(edit)
 
 
@@ -2406,13 +2417,14 @@ func record_position_edit(edit: PositionEdit) -> void:
 func focus_searched_cortical_area(area: AbstractCorticalArea) -> void:
 	if area == null:
 		return
+	_select_alone(area)
 	var parent := area.current_parent_region
 	var parent_is_root := parent != null and parent.is_root_region()
 	if not GlobalSearchCatalog.area_opens_circuit_tab(parent != null, parent_is_root):
 		if top_bar != null:
 			top_bar.focus_menu_cortical_area(area)
 		return
-	var monitor := _open_circuit_brain_monitor(parent)
+	var monitor := open_circuit_in_3d(parent)
 	if monitor == null:
 		return
 	if not monitor.is_scene_setup_complete():
@@ -2424,6 +2436,14 @@ func focus_searched_cortical_area(area: AbstractCorticalArea) -> void:
 	monitor.flash_indicator_for_cortical_area(area)
 
 
+## What was looked for is also what the properties and the next command are about.
+func _select_alone(object: GenomeObject) -> void:
+	if selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) or selection_system.is_highlighted(object):
+		return
+	selection_system.clear_all_highlighted()
+	selection_system.add_to_highlighted(object)
+
+
 ## Shows [param object] (a cortical area, a brain region or a classifier) in the Brain Monitor the way
 ## global search does when it is selected. A classifier is drawn as its stamp area (sample memory), so it
 ## takes the cortical area path. Shared by global search and the circuit schematic's shift-click.
@@ -2431,6 +2451,7 @@ func focus_searched_object(object: Object) -> void:
 	if object is AbstractCorticalArea:
 		focus_searched_cortical_area(object as AbstractCorticalArea)
 	elif object is BrainRegion:
+		_select_alone(object as BrainRegion)
 		if top_bar != null:
 			top_bar.focus_menu_region(object as BrainRegion)
 	elif object is GenomeClassifier:
@@ -2442,22 +2463,65 @@ func focus_searched_object(object: Object) -> void:
 		focus_searched_cortical_area(stamp)
 
 
-## Opens the circuit builder and brain monitor tabs for [param region], the same way Open Circuit does.
-func _open_circuit_brain_monitor(region: BrainRegion) -> UI_BrainMonitor_3DScene:
+## Opens [param region] in its own 3D tab, or brings that tab to the front. Every way of opening a circuit comes through here.
+## The 2D Circuit Builder is not opened along with it. It stays if the user already has it on screen.
+func open_circuit_in_3d(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	if _root_UI_view == null or region == null:
 		return null
+	var using_2d: bool = is_split_view_open() and _root_UI_view.is_2d_pane_shown()
 	if _root_UI_view.mode != UIView.MODE.SPLIT:
 		_root_UI_view.setup_as_split()
+	_root_UI_view.show_2d_pane(using_2d)
+	var monitor := _root_UI_view.show_or_create_BM_of_region(region, _root_UI_view.get_secondary_tab_container())
+	_open_split_view()
+	return monitor
+
+
+## Opens [param region] in the 2D Circuit Builder, beside the 3D tabs if there are any.
+func open_circuit_in_2d(region: BrainRegion) -> void:
+	if _root_UI_view == null or region == null:
+		return
+	_root_UI_view.show_or_create_CB_of_region(region, _root_UI_view._get_primary_child() as UITabContainer)
+	_open_split_view()
+
+
+func _open_split_view() -> void:
 	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-	var primary_tab_container: UITabContainer = _root_UI_view._get_primary_child() as UITabContainer
-	var secondary_tab_container: UITabContainer = _root_UI_view.get_secondary_tab_container()
-	if primary_tab_container == null or secondary_tab_container == null:
-		push_error("Search: circuit tabs are missing after opening split view")
-		return null
-	_root_UI_view.show_or_create_CB_of_region(region, primary_tab_container)
-	return _root_UI_view.show_or_create_BM_of_region(region, secondary_tab_container)
+	if temp_split == null or temp_split.current_state != TempSplit.STATES.CB_CLOSED:
+		return
+	temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
+	if _top_bar != null:
+		_top_bar.show_split_view_state(TempSplit.STATES.CB_HORIZONTAL)
+
+
+func close_split_view() -> void:
+	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
+	if temp_split == null:
+		return
+	temp_split.close_split_view()
+	if _top_bar != null:
+		_top_bar.show_split_view_state(TempSplit.STATES.CB_CLOSED)
+
+
+const UNUSED_IO_ID: StringName = &"bv_unused_io"
+var _unused_io: BrainRegion = null ## Set of the areas in the "Unused" view
+
+
+## Opens the inputs and outputs that no agent owns in a 3D tab. FEAGI has no circuit for them, so there is no Circuit Builder tab.
+func open_unused_io() -> void:
+	var root := FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+	if root == null or _root_UI_view == null:
+		return
+	if _unused_io == null or _unused_io.current_parent_region != root:
+		_unused_io = BrainRegion.make_display_only(UNUSED_IO_ID, "Unused", root)
+	update_unused_io()
+	open_circuit_in_3d(_unused_io)
+
+
+## Agents came or went.
+func update_unused_io() -> void:
+	if _unused_io != null and temp_root_bm != null:
+		_unused_io.set_display_only_areas(temp_root_bm.unused_io_areas())
 
 
 ## 1 hides the split, 2 opens a vertical split, 3 opens a horizontal split.
@@ -2491,14 +2555,10 @@ func _keybinds_shortcut_blocked_by_text() -> bool:
 	return KeybindCatalog.focus_blocks_keybinds(viewport.gui_get_focus_owner())
 
 
-## Ctrl/Cmd+S opens genome search. The same chord closes it when it is already open.
-func _toggle_global_search() -> void:
-	if _window_manager == null:
-		return
-	if WindowGlobalSearch.WINDOW_NAME in _window_manager.loaded_windows:
-		_window_manager.force_close_window(WindowGlobalSearch.WINDOW_NAME)
-		return
-	_window_manager.spawn_global_search()
+## Ctrl/Cmd+F: the search field above the outliner, with its text selected.
+func open_search() -> void:
+	workspace.set_shown(Workspace.SIDE.LEFT, true)
+	outliner.focus_search()
 
 
 func _position_history_shortcut_blocked_by_text() -> bool:
@@ -2510,24 +2570,74 @@ func _position_history_shortcut_blocked_by_text() -> bool:
 
 func _any_transform_manipulation_active() -> bool:
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
-		if brain_monitor.is_transform_manipulation_active():
+		if brain_monitor.transforms.is_transform_manipulation_active():
 			return true
 	return false
 
 
+## Pressed again while FEAGI still works on the last one, it waits its turn.
+func undo_or_redo(redo: bool) -> void:
+	if _any_transform_manipulation_active():
+		return
+	if _window_manager.has_open_popup():
+		_notification_system.add_notification("Answer the open question first.")
+		return
+	_waiting_history.append(redo)
+	if _position_history_busy:
+		return
+	_position_history_busy = true
+	var shield := EditShield.new()
+	add_child(shield)
+	await _changes_to_arrive()
+	while not _waiting_history.is_empty():
+		shield.say("Redoing ..." if _waiting_history[0] else "Undoing ...")
+		await _run_position_history(_waiting_history.pop_front())
+	_position_history_busy = false
+	shield.queue_free()
+
+
+var _waiting_history: Array[bool] = []
+## Changes that several requests make together, and that are recorded as a step only at their end.
+var changes_under_way: int = 0
+const CHANGE_ARRIVAL_SEC: float = 15.0
+
+
+## What the user did a moment ago is a step only once FEAGI has answered. Undo is about that step, not about the one before it.
+func _changes_to_arrive() -> void:
+	var until := Time.get_ticks_msec() + int(CHANGE_ARRIVAL_SEC * 1000.0)
+	while (changes_under_way > 0 or FeagiCore.network.http_API.is_changing_the_brain()) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+
+var _undo_that_failed: GenomeEdit = null
+
+
 func _run_position_history(forward: bool) -> void:
+	if FeagiCore.requests != null:
+		FeagiCore.requests.changes.close_abandoned()
 	var edit: GenomeEdit = genome_history.peek_redo() if forward else genome_history.peek_undo()
 	if edit == null:
+		_waiting_history.clear() # one answer is enough
 		var empty_message: StringName = "Nothing to redo" if forward else "Nothing to undo"
 		_notification_system.add_notification(empty_message)
 		return
-	_position_history_busy = true
+	if not edit.can_undo():
+		genome_history.drop_undo()
+		_notification_system.add_notification("The %s can't be undone. Undo again for the step before it." % edit.label)
+		return
 	var was_accepting := genome_history.is_accepting()
-	genome_history.set_accepting(false)
+	_set_history_accepting(false)
+	FeagiCore.requests.begin_many()
 	var outcome: Dictionary = await GenomeEditApplier.apply(edit, forward)
-	genome_history.set_accepting(was_accepting)
-	_position_history_busy = false
+	await FeagiCore.requests.end_many()
+	_set_history_accepting(was_accepting)
 	if not bool(outcome.get("ok", false)):
+		if not forward and _undo_that_failed == edit: # it would block every step before it
+			_undo_that_failed = null
+			genome_history.drop_undo()
+			_notification_system.add_notification("The %s can't be undone. Undo again for the step before it." % edit.label)
+			return
+		_undo_that_failed = null if forward else edit
 		var failed_message: StringName = "Redo failed" if forward else "Undo failed"
 		_notification_system.add_notification(failed_message, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
@@ -2535,8 +2645,9 @@ func _run_position_history(forward: bool) -> void:
 		genome_history.confirm_redo()
 	else:
 		genome_history.confirm_undo()
+	genome_saver.unsaved = true
 	var verb := "Redid" if forward else "Undid"
-	_notification_system.add_notification("%s %s." % [verb, edit.label.to_lower()])
+	_notification_system.add_notification("%s %s." % [verb, edit.label.left(1).to_lower() + edit.label.substr(1)])
 	if bool(outcome.get("save_failed", false)):
 		_notification_system.add_notification(
 			"The change was applied but the genome save failed.",
@@ -2714,10 +2825,10 @@ func _ensure_split_handle_textures() -> void:
 ## Generates an "||" (or "==") split handle icon of a known pixel size.
 static func _make_split_handle_texture(size_px: Vector2i, is_vertical: bool) -> Texture2D:
 	var img: Image = Image.create(size_px.x, size_px.y, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
+	img.fill(UIColors.CLEAR)
 	# Brighter neutral gray so it reads on dark backgrounds.
 	# Slightly dimmed (per UX feedback) while remaining discoverable.
-	var bar_color: Color = Color(0.88, 0.9, 0.93, 0.92)
+	var bar_color: Color = UIColors.GRIP
 	if is_vertical:
 		# Two vertical bars centered in a fixed-width texture.
 		var bar_w: int = maxi(2, int(size_px.x * 0.16))
@@ -2771,53 +2882,51 @@ func request_switch_to_theme(requested_scale: float, color: THEME_COLORS) -> voi
 	_load_new_theme(theme_file)
 
 
-## Scale picked by the user by hand. Locks out automatic scale selection for the session.
+## Scale picked by the user by hand. Kept for the next start.
 func request_user_theme_scale(requested_scale: float, color: THEME_COLORS) -> void:
-	_ui_scale_locked_by_user = true
+	print("UI: requesting scale change to ", requested_scale)
+	_user_scale_factor = requested_scale / _system_scale()
+	UserLayout.write("interface", "scale_factor", _user_scale_factor)
 	request_switch_to_theme(requested_scale, color)
 
 
-## Web only: restarts the debounce timer on each viewport size change.
-func _on_web_viewport_size_changed() -> void:
-	if _web_rescale_timer != null:
-		_web_rescale_timer.start()
+## Goes back to following the monitor.
+func use_automatic_scale() -> void:
+	_user_scale_factor = 0.0
+	_startup_scale_locked_by_endpoint = false
+	UserLayout.write("interface", "scale_factor", 0.0)
+	_apply_interface_scale()
+
+
+func is_scale_automatic() -> bool:
+	return _user_scale_factor <= 0.0
+
+
+## The scale BV uses on this monitor and window size when the user has not picked one.
+func get_automatic_scale() -> float:
+	return InterfaceScale.automatic(_system_scale(), _room_factor, OS.has_feature("web"), _possible_UI_scales)
+
+
+func _system_scale() -> float:
+	var screen: int = _resolve_screen_for_window(get_window())
+	return InterfaceScale.system_scale(OS.get_name(), DisplayServer.screen_get_dpi(screen), _engine_display_scale())
+
+
+## The window was resized or moved to another monitor. Waits until that is over.
+func _on_display_changed() -> void:
 	_apply_splash_scale()
+	_rescale_timer.start()
 
 
-## Web only: re-picks the UI scale for the new dock size, with hysteresis.
-func _on_web_rescale_timeout() -> void:
-	if _startup_scale_locked_by_endpoint or _ui_scale_locked_by_user:
+func _apply_interface_scale() -> void:
+	_room_factor = InterfaceScale.room_factor(get_viewport().get_visible_rect().size, _system_scale(), OS.has_feature("web"), _room_factor)
+	if _startup_scale_locked_by_endpoint:
 		return
-	var window: Window = get_window()
-	var current_screen: int = _resolve_screen_for_window(window)
-	var screen_size: Vector2i = DisplayServer.screen_get_size(current_screen)
-	var dpi: int = DisplayServer.screen_get_dpi(current_screen)
-	var effective_sizes: Dictionary = _compute_effective_sizes(current_screen, screen_size, window.size, dpi)
-	var normalization_scale: float = effective_sizes.get("normalization_scale", 1.0)
-	var viewport_rect_size: Vector2 = get_viewport().get_visible_rect().size
-	var logical: Vector2i = Vector2i(
-		maxi(1, roundi(viewport_rect_size.x / normalization_scale)),
-		maxi(1, roundi(viewport_rect_size.y / normalization_scale))
-	)
-	# Sub-compact rule: down below 464, back up only above 496.
-	if _web_sub_compact:
-		if logical.x > WEB_SUB_COMPACT_WIDTH + WEB_SUB_COMPACT_MARGIN:
-			_web_sub_compact = false
-	elif logical.x < WEB_SUB_COMPACT_WIDTH - WEB_SUB_COMPACT_MARGIN:
-		_web_sub_compact = true
-	# Matrix tier with a 32 px margin past each boundary.
-	var tier: int = _classify_startup_resolution_tier(logical)
-	if _web_res_tier >= 0 and tier != _web_res_tier:
-		var shift: Vector2i = Vector2i(WEB_TIER_MARGIN, WEB_TIER_MARGIN)
-		if tier > _web_res_tier:
-			tier = maxi(_web_res_tier, _classify_startup_resolution_tier(logical - shift))
-		else:
-			tier = mini(_web_res_tier, _classify_startup_resolution_tier(logical + shift))
-	_web_res_tier = tier
-	var target: float = UI_SCALE_STANDARD if _web_sub_compact else _select_scale_from_startup_matrix(_classify_startup_dpi_tier(dpi), tier)
-	if absf(target - _loaded_theme_scale.x) < 0.0001:
-		return
-	request_switch_to_theme(target, UIManager.THEME_COLORS.DARK)
+	var target: float = get_automatic_scale()
+	if not is_scale_automatic():
+		target = InterfaceScale.nearest(_system_scale() * _user_scale_factor, _possible_UI_scales)
+	if _loaded_theme == null or not is_equal_approx(target, _loaded_theme_scale.x):
+		request_switch_to_theme(target, THEME_COLORS.DARK)
 
 
 ## Splash layout: one centered card (max SPLASH_CARD_MAX_W wide, SPLASH_GUTTER from the panel edges).
@@ -2831,7 +2940,7 @@ func _apply_splash_scale() -> void:
 	if splash == null:
 		return
 	# k = display scale (device px per logical/CSS px); the viewport is in device px.
-	var k: float = _splash_display_scale()
+	var k: float = _system_scale()
 	var vp: Vector2 = get_viewport().get_visible_rect().size / k
 	var s: float = clampf(minf(vp.x, vp.y) / 700.0, 0.5, 1.2)
 	var gutter: float = SPLASH_GUTTER
@@ -2874,7 +2983,7 @@ func _apply_splash_scale() -> void:
 
 
 ## Display scale: device px per logical (CSS) px. Web reads window.devicePixelRatio; native uses the engine screen scale.
-func _splash_display_scale() -> float:
+func _engine_display_scale() -> float:
 	var d: float = 1.0
 	if OS.has_feature("web"):
 		var v: Variant = JavaScriptBridge.eval("window.devicePixelRatio")
@@ -2895,7 +3004,7 @@ func _update_splash_copyright_visibility() -> void:
 	var copyright: Label = splash.get_node_or_null("BottomCenterOverlay/CopyrightLabel") as Label
 	if card == null or copyright == null:
 		return
-	var k: float = _splash_display_scale()
+	var k: float = _system_scale()
 	var strip: float = copyright.get_combined_minimum_size().y + SPLASH_GUTTER * k
 	copyright.visible = card.get_combined_minimum_size().y + 2.0 * strip <= splash.size.y
 
@@ -2926,12 +3035,27 @@ func load_theme_resource(requested_scale: float, color: THEME_COLORS) -> Theme:
 func _update_screen_size():
 	_screen_size = get_viewport().get_visible_rect().size
 	screen_size_changed.emit(screen_size)
+	if _window_manager != null:
+		_window_manager.fit_windows.call_deferred()
 
 ## Used to reposition notifications so they dont intersect with top bar
 func _top_bar_resized() -> void:
-	_notification_system.place_below_top_bar(_top_bar.position.y + _top_bar.size.y)
-	if has_node("/root/BrainVisualizer/UIManager/CB_Holder"):
-		$CB_Holder.offset_top = _top_bar.position.y + _top_bar.size.y + 8
+	workspace.refresh()
+
+
+## The panels around the 3D view, and what floats over the view.
+func _setup_workspace() -> void:
+	workspace.name = "Workspace"
+	add_child(workspace)
+	var status_bar := StatusBar.new()
+	workspace.setup(outliner, PropertiesPanel.new(), status_bar)
+	_fps_label = status_bar.fps_label
+	_mouse_context_label = status_bar.context_label
+	workspace.area_changed.connect(func(area: Rect2) -> void:
+		($CB_Holder as TempSplit).fit(area)
+		_notification_system.place_in(area, _screen_size))
+	($CB_Holder.get_child(0) as Control).item_rect_changed.connect(workspace.refresh_main_view)
+	$CB_Holder.visibility_changed.connect(workspace.refresh_main_view)
 
 func _load_new_theme(theme: Theme) -> void:
 	var scalar: Vector2 = Vector2(1,1)
@@ -2947,16 +3071,6 @@ func _load_new_theme(theme: Theme) -> void:
 	_loaded_theme.set_icon("grabber", "VSplitContainer", _split_handle_h)
 	_loaded_theme.set_icon("touch_dragger", "HSplitContainer", _split_handle_v)
 	_loaded_theme.set_icon("touch_dragger", "VSplitContainer", _split_handle_h)
-	# Use a thicker standard split bar (full-height/width band) so the affordance is obvious.
-	# This is more reliable than touch_dragger sizing, which can still read like a small nub.
-	_loaded_theme.set_constant("separation", "SplitContainer", 20)
-	_loaded_theme.set_constant("separation", "HSplitContainer", 20)
-	_loaded_theme.set_constant("separation", "VSplitContainer", 20)
-	_loaded_theme.set_constant("autohide", "SplitContainer", 0)
-	# Make the drag handle background brighter (still neutral gray) so it is discoverable.
-	_loaded_theme.set_color("touch_dragger_color", "SplitContainer", Color(0.92, 0.94, 0.97, 0.72))
-	_loaded_theme.set_color("touch_dragger_hover_color", "SplitContainer", Color(0.96, 0.97, 0.99, 0.84))
-	_loaded_theme.set_color("touch_dragger_pressed_color", "SplitContainer", Color(1.0, 1.0, 1.0, 0.94))
 	if _loaded_theme.has_constant("size_x", "generic_scale"):
 		scalar.x = float(_loaded_theme.get_constant("size_x", "generic_scale")) / 4.0
 	else:
@@ -2984,8 +3098,6 @@ func _load_new_theme(theme: Theme) -> void:
 		$NotificationSystem.theme = _loaded_theme
 	if has_node("/root/BrainVisualizer/UIManager/LoadingScreenOverlayLayer/TempLoadingScreen"):
 		$LoadingScreenOverlayLayer/TempLoadingScreen.theme = _loaded_theme
-	if has_node("/root/BrainVisualizer/UIManager/ScaleControl"):
-		$ScaleControl.theme = _loaded_theme
 
 	$VersionLabel.theme = theme
 	_apply_splash_scale()
@@ -3000,88 +3112,6 @@ func _find_possible_scales() -> void:
 		if first_part.is_valid_float():
 			_possible_UI_scales.append(first_part.to_float())
 	_possible_UI_scales.sort()
-
-## Chooses startup UI scale using monitor DPI and resolution only.
-func _select_startup_scale_from_display_metrics() -> float:
-	var window: Window = get_window()
-	var current_screen: int = _resolve_screen_for_window(window)
-	var screen_size: Vector2i = DisplayServer.screen_get_size(current_screen)
-	var dpi: int = DisplayServer.screen_get_dpi(current_screen)
-	var window_size: Vector2i = window.size
-	var effective_sizes: Dictionary = _compute_effective_sizes(current_screen, screen_size, window_size, dpi)
-	var normalization_scale: float = effective_sizes.get("normalization_scale", 1.0)
-	var dpi_tier: int = _classify_startup_dpi_tier(dpi)
-	var viewport_rect_size: Vector2 = get_viewport().get_visible_rect().size
-	var raw_viewport_size: Vector2i = Vector2i(
-		maxi(1, roundi(viewport_rect_size.x)),
-		maxi(1, roundi(viewport_rect_size.y))
-	)
-	var resolution_input_size: Vector2i = Vector2i(
-		maxi(1, roundi(float(raw_viewport_size.x) / normalization_scale)),
-		maxi(1, roundi(float(raw_viewport_size.y) / normalization_scale))
-	)
-	var resolution_tier: int = _classify_startup_resolution_tier(resolution_input_size)
-	var selected_scale: float = _select_scale_from_startup_matrix(dpi_tier, resolution_tier)
-	if OS.has_feature("web"):
-		_web_res_tier = resolution_tier
-		_web_sub_compact = resolution_input_size.x < WEB_SUB_COMPACT_WIDTH
-		if _web_sub_compact:
-			return UI_SCALE_STANDARD
-	return selected_scale
-
-## Classifies display DPI into startup scale tiers.
-func _classify_startup_dpi_tier(dpi: int) -> int:
-	if dpi >= UI_STARTUP_DPI_XLARGE:
-		return STARTUP_DPI_TIER.DPI_XLARGE
-	if dpi >= UI_STARTUP_DPI_LARGE:
-		return STARTUP_DPI_TIER.DPI_LARGE
-	if dpi >= UI_STARTUP_DPI_MEDIUM:
-		return STARTUP_DPI_TIER.DPI_MEDIUM
-	return STARTUP_DPI_TIER.DPI_STANDARD
-
-## Classifies effective window resolution into startup scale tiers.
-func _classify_startup_resolution_tier(effective_window_size: Vector2i) -> int:
-	var long_side: int = maxi(effective_window_size.x, effective_window_size.y)
-	var short_side: int = mini(effective_window_size.x, effective_window_size.y)
-	if long_side <= UI_STARTUP_LONG_SIDE_COMPACT and short_side <= UI_STARTUP_SHORT_SIDE_COMPACT:
-		return STARTUP_RES_TIER.RES_COMPACT
-	if long_side <= UI_STARTUP_LONG_SIDE_STANDARD:
-		return STARTUP_RES_TIER.RES_STANDARD
-	if long_side <= UI_STARTUP_LONG_SIDE_LARGE:
-		return STARTUP_RES_TIER.RES_LARGE
-	return STARTUP_RES_TIER.RES_XLARGE
-
-## Explicit startup zoom matrix by (DPI tier x effective resolution tier).
-## Rows are DPI tiers; columns are resolution tiers:
-## - DPI_STANDARD: COMPACT=0.75, STANDARD=1.0, LARGE=1.25, XLARGE=1.5
-## - DPI_MEDIUM:   COMPACT=0.75, STANDARD=1.0, LARGE=1.25, XLARGE=1.5
-## - DPI_LARGE:    COMPACT=1.0,  STANDARD=1.25, LARGE=1.5,  XLARGE=2.0
-## - DPI_XLARGE:   COMPACT=1.25, STANDARD=1.5, LARGE=2.0,   XLARGE=2.0
-func _select_scale_from_startup_matrix(dpi_tier: int, resolution_tier: int) -> float:
-	match dpi_tier:
-		STARTUP_DPI_TIER.DPI_STANDARD:
-			match resolution_tier:
-				STARTUP_RES_TIER.RES_COMPACT: return UI_SCALE_SMALL
-				STARTUP_RES_TIER.RES_STANDARD: return UI_SCALE_STANDARD
-				STARTUP_RES_TIER.RES_LARGE: return UI_SCALE_MEDIUM
-				_: return UI_SCALE_LARGE
-		STARTUP_DPI_TIER.DPI_MEDIUM:
-			match resolution_tier:
-				STARTUP_RES_TIER.RES_COMPACT: return UI_SCALE_SMALL
-				STARTUP_RES_TIER.RES_STANDARD: return UI_SCALE_STANDARD
-				STARTUP_RES_TIER.RES_LARGE: return UI_SCALE_MEDIUM
-				_: return UI_SCALE_LARGE
-		STARTUP_DPI_TIER.DPI_LARGE:
-			match resolution_tier:
-				STARTUP_RES_TIER.RES_COMPACT: return UI_SCALE_STANDARD
-				STARTUP_RES_TIER.RES_STANDARD: return UI_SCALE_MEDIUM
-				STARTUP_RES_TIER.RES_LARGE: return UI_SCALE_LARGE
-				_: return UI_SCALE_XLARGE
-		_:
-			match resolution_tier:
-				STARTUP_RES_TIER.RES_COMPACT: return UI_SCALE_MEDIUM
-				STARTUP_RES_TIER.RES_STANDARD: return UI_SCALE_LARGE
-				_: return UI_SCALE_XLARGE
 
 ## Resolves the display index for metrics that must match the monitor showing BV (DPI, scale),
 ## not the OS primary display. On macOS, [member Window.current_screen] and usable-rect probes alone
@@ -3117,80 +3147,84 @@ func _resolve_screen_for_window(window: Window) -> int:
 		return fallback_screen
 	return 0
 
-## Computes effective (logical) sizes from raw display metrics.
-## Uses usable rect when available and infers pixel ratio to normalize window size.
-func _compute_effective_sizes(current_screen: int, raw_screen_size: Vector2i, raw_window_size: Vector2i, dpi: int) -> Dictionary:
-	var usable_rect: Rect2i = DisplayServer.screen_get_usable_rect(current_screen)
-	var window: Window = get_window()
-	var engine_scale: float = DisplayServer.screen_get_scale(current_screen)
-	if engine_scale <= 0.0:
-		engine_scale = 1.0
-	var content_scale_factor: float = window.content_scale_factor
-	if content_scale_factor <= 0.0:
-		content_scale_factor = 1.0
-	var inferred_scale_x: float = float(raw_screen_size.x) / maxf(1.0, float(usable_rect.size.x))
-	var inferred_scale_y: float = float(raw_screen_size.y) / maxf(1.0, float(usable_rect.size.y))
-	var inferred_scale: float = maxf(1.0, maxf(inferred_scale_x, inferred_scale_y))
-	var normalization_scale: float = maxf(content_scale_factor, maxf(engine_scale, inferred_scale))
-	var fullscreen_hidpi_fallback_used: bool = false
-	var fullscreen_like: bool = window.mode != Window.MODE_WINDOWED
-	var long_side_raw: int = maxi(raw_screen_size.x, raw_screen_size.y)
-	var looks_like_backing_pixels: bool = (
-		fullscreen_like
-		and engine_scale <= 1.0001
-		and content_scale_factor <= 1.0001
-		and inferred_scale < 1.2
-		and dpi <= UI_STARTUP_DPI_STANDARD
-		and long_side_raw >= 3000
-	)
-	if looks_like_backing_pixels:
-		normalization_scale = maxf(normalization_scale, UI_STARTUP_FULLSCREEN_HIDPI_FALLBACK_SCALE)
-		fullscreen_hidpi_fallback_used = true
-	var effective_screen_size: Vector2i = raw_screen_size
-	if usable_rect.size.x > 0 and usable_rect.size.y > 0:
-		effective_screen_size = Vector2i(
-			roundi(float(usable_rect.size.x) / normalization_scale),
-			roundi(float(usable_rect.size.y) / normalization_scale)
-		)
-	else:
-		effective_screen_size = Vector2i(
-			roundi(float(raw_screen_size.x) / normalization_scale),
-			roundi(float(raw_screen_size.y) / normalization_scale)
-		)
-	var effective_window_size: Vector2i = Vector2i(
-		roundi(float(raw_window_size.x) / normalization_scale),
-		roundi(float(raw_window_size.y) / normalization_scale)
-	)
-	return {
-		"effective_screen_size": effective_screen_size,
-		"effective_window_size": effective_window_size,
-		"engine_scale": engine_scale,
-		"content_scale_factor": content_scale_factor,
-		"inferred_scale": inferred_scale,
-		"normalization_scale": normalization_scale,
-		"fullscreen_hidpi_fallback_used": fullscreen_hidpi_fallback_used
-	}
-
-## Returns true when the current effective (HiDPI-normalized) window size is compact.
-func _is_compact_effective_window() -> bool:
-	var window: Window = get_window()
-	var current_screen: int = _resolve_screen_for_window(window)
-	var screen_size: Vector2i = DisplayServer.screen_get_size(current_screen)
-	var dpi: int = DisplayServer.screen_get_dpi(current_screen)
-	var effective_sizes: Dictionary = _compute_effective_sizes(current_screen, screen_size, window.size, dpi)
-	var normalization_scale: float = effective_sizes.get("normalization_scale", 1.0)
-	var viewport_rect_size: Vector2 = get_viewport().get_visible_rect().size
-	var raw_viewport_size: Vector2i = Vector2i(
-		maxi(1, roundi(viewport_rect_size.x)),
-		maxi(1, roundi(viewport_rect_size.y))
-	)
-	var resolution_input_size: Vector2i = Vector2i(
-		maxi(1, roundi(float(raw_viewport_size.x) / normalization_scale)),
-		maxi(1, roundi(float(raw_viewport_size.y) / normalization_scale))
-	)
-	return _classify_startup_resolution_tier(resolution_input_size) == STARTUP_RES_TIER.RES_COMPACT
-
 #endregion
+
+
+const AREA_NEWS_DELAY_SEC: float = 0.4
+const NEW_AREA_MS: int = 3000
+
+var _area_news: Dictionary = {} ## What happened -> {area id: name}, until it is shown
+var _area_added_at: Dictionary = {} ## Area id -> msec
+var _removed_objects: Array = []
+
+
+## One message for everything that happens together. FEAGI follows each new area with an update, which is not news.
+func _queue_area_news(what: StringName, area: AbstractCorticalArea) -> void:
+	if what == &"addition":
+		_area_added_at[area.cortical_ID] = Time.get_ticks_msec()
+		if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and area.current_parent_region != null and area.current_parent_region.is_root_region() and not _position_history_busy:
+			_notification_system.add_notification("%s is in the list on the left. The main view does not draw memory areas." % area.friendly_name)
+	if _position_history_busy: # "Undid ..." says it
+		return
+	if what == &"update" and Time.get_ticks_msec() - int(_area_added_at.get(area.cortical_ID, -NEW_AREA_MS)) < NEW_AREA_MS:
+		return
+	if _area_news.is_empty():
+		get_tree().create_timer(AREA_NEWS_DELAY_SEC).timeout.connect(_show_area_news)
+	if what == &"removal": # what happened to it before is no longer news
+		for earlier: Dictionary in _area_news.values():
+			earlier.erase(area.cortical_ID)
+	(_area_news.get_or_add(what, {}) as Dictionary)[area.cortical_ID] = area.friendly_name
+
+
+func _show_area_news() -> void:
+	var news := _area_news
+	_area_news = {}
+	for what in news:
+		var names: Array = (news[what] as Dictionary).values()
+		if names.is_empty():
+			continue
+		if names.size() == 1:
+			_notification_system.add_notification("Confirmed %s of cortical area %s!" % [what, names[0]])
+		else:
+			_notification_system.add_notification("Confirmed %s of %d cortical areas!" % [what, names.size()])
+
+
+## Windows, tabs and moves that are about something deleted would otherwise stay open and act on nothing.
+func _on_genome_object_removed(object: GenomeObject) -> void:
+	if _removed_objects.is_empty():
+		_let_go_of_removed_objects.call_deferred()
+	_removed_objects.append(object)
+
+
+func _let_go_of_removed_objects() -> void:
+	var gone := _removed_objects
+	_removed_objects = []
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		brain_monitor.transforms.cancel_if_moving_any_of(gone)
+	_window_manager.close_windows_about(gone)
+	if _root_UI_view != null and gone.any(func(object: GenomeObject) -> bool: return object is BrainRegion):
+		_root_UI_view.close_views_absent_from_genome()
+		_collapse_split_if_region_tabs_empty()
+
+
+## Brings areas the user just made into view, unless they are there already.
+func show_new_areas(ids: Array) -> void:
+	if _position_history_busy:
+		return
+	await get_tree().create_timer(0.2).timeout
+	var view := get_active_brain_monitor()
+	if view == null:
+		return
+	for id in ids:
+		var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(id), null)
+		var viz := view.get_cortical_area_visualization(String(id))
+		if area == null or viz == null or view.shows_area(viz):
+			continue
+		if view.is_inside_tree() and FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.size() > 1 and view == temp_root_bm:
+			view.focus_on_cortical_area(area)
+		else:
+			view.frame_all()
+		return
 
 
 ## To prevent spam, some signals are first validated to ensure they aren't being spammed
@@ -3200,7 +3234,7 @@ func _is_compact_effective_window() -> bool:
 func _proxy_notification_cortical_area_added(cortical_area: AbstractCorticalArea) -> void:
 	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
 		return
-	_notification_system.add_notification("Confirmed addition of cortical area %s!" % cortical_area.friendly_name)
+	_queue_area_news(&"addition", cortical_area)
 	
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
@@ -3227,19 +3261,18 @@ func _proxy_notification_cortical_area_updated(cortical_area: AbstractCorticalAr
 	cortical_area.dimensions_3D_updated.emit(current_dims)
 	
 	# Also refresh granularity-specific visuals
-	# print("  🔧 Calling BV_refresh_directpoints_renderer_visuals()")
-	cortical_area.BV_refresh_directpoints_renderer_visuals()
+	cortical_area.BV_refresh_renderer_visuals()
 	# print("  ✅ Visualization refresh complete for %s" % cortical_area.cortical_ID)
 	
 	# Show notification
-	_notification_system.add_notification("Confirmed update of cortical area %s!" % cortical_area.friendly_name)
+	_queue_area_news(&"update", cortical_area)
 	
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_cortical_area_removed(cortical_area: AbstractCorticalArea) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY or FeagiCore.feagi_local_cache.is_clearing:
 		return
-	_notification_system.add_notification("Confirmed removal of cortical area %s!" % cortical_area.friendly_name)
+	_queue_area_news(&"removal", cortical_area)
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_mappings_updated(source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
@@ -3325,7 +3358,7 @@ func find_visible_brain_monitor_with_cortical_area(cortical_id: String) -> UI_Br
 func get_active_brain_monitor() -> UI_BrainMonitor_3DScene:
 	# First try to find the currently active tab brain monitor
 	var active_tab_bm = _find_active_tab_brain_monitor()
-	if active_tab_bm != null:
+	if active_tab_bm != null and active_tab_bm.is_visible_in_tree(): # Main View Only hides the tabs but keeps them
 		return active_tab_bm
 	
 	# Fall back to main brain monitor if no tab is active
@@ -3491,15 +3524,9 @@ func _find_visible_brain_monitor_under_cb_holder() -> UI_BrainMonitor_3DScene:
 
 ## Any brain monitor under [CB_Holder] (visible preferred, then first match).
 func _find_any_brain_monitor_under_cb_holder() -> UI_BrainMonitor_3DScene:
-	if not has_node("CB_Holder"):
-		return null
-	var holder: Node = $CB_Holder
-	var all_bms: Array[UI_BrainMonitor_3DScene] = []
-	var seen: Dictionary = {}
-	_recursive_find_brain_monitors(holder, all_bms, seen)
 	var first_any: UI_BrainMonitor_3DScene = null
-	for bm in all_bms:
-		if bm == null:
+	for bm in _find_all_brain_monitors_in_scene_tree():
+		if not _is_brain_monitor_under_cb_holder(bm):
 			continue
 		if first_any == null:
 			first_any = bm
@@ -3678,32 +3705,13 @@ func is_area_io_of_region(area: AbstractCorticalArea, region: BrainRegion) -> bo
 			return true
 	return false
 
-## Find ALL brain monitors in the entire scene tree (comprehensive search)
+## Every 3D scene in the tree (root scene and open tabs), in tree order. Called each frame, so it reads a group instead of
+## searching the tree.
 func _find_all_brain_monitors_in_scene_tree() -> Array[UI_BrainMonitor_3DScene]:
 	var all_brain_monitors: Array[UI_BrainMonitor_3DScene] = []
-	var seen: Dictionary = {}
-	var scene_tree = get_tree()
-	if scene_tree == null:
-		return all_brain_monitors
-	# Main scene subtree (typical export / editor run)
-	if scene_tree.current_scene != null:
-		_recursive_find_brain_monitors(scene_tree.current_scene, all_brain_monitors, seen)
-	# Explicit BrainVisualizer node (autoload siblings / non-current_scene layouts)
-	var bv_root: Node = scene_tree.root.get_node_or_null("BrainVisualizer")
-	if bv_root != null:
-		_recursive_find_brain_monitors(bv_root, all_brain_monitors, seen)
+	if is_inside_tree():
+		all_brain_monitors.assign(get_tree().get_nodes_in_group(UI_BrainMonitor_3DScene.GROUP))
 	return all_brain_monitors
-
-func _recursive_find_brain_monitors(node: Node, brain_monitors: Array[UI_BrainMonitor_3DScene], seen: Dictionary) -> void:
-	if node is UI_BrainMonitor_3DScene:
-		var bm: UI_BrainMonitor_3DScene = node as UI_BrainMonitor_3DScene
-		var iid: int = bm.get_instance_id()
-		if seen.has(iid):
-			return
-		seen[iid] = true
-		brain_monitors.append(bm)
-	for child in node.get_children():
-		_recursive_find_brain_monitors(child, brain_monitors, seen)
 
 ## Check if a brain monitor would accept this cortical area using the same logic as _add_cortical_area()
 func _would_brain_monitor_accept_cortical_area(brain_monitor: UI_BrainMonitor_3DScene, cortical_area: AbstractCorticalArea) -> bool:
@@ -3773,11 +3781,8 @@ func get_circuit_builder_for_active_tab() -> CircuitBuilder:
 func show_circuit_schematic() -> void:
 	if _root_UI_view == null:
 		return
-	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-		if _top_bar != null:
-			_top_bar.show_split_view_state(TempSplit.STATES.CB_HORIZONTAL)
+	_root_UI_view.show_2d_pane(true)
+	_open_split_view()
 	var tabs: Array[UITabContainer] = _root_UI_view.get_recursive_UITabContainer_children()
 	for tab_container in tabs:
 		if tab_container != null and tab_container.show_circuit_schematic_if_open():

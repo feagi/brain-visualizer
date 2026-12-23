@@ -14,7 +14,7 @@ Use Camera Animations to:
 
 ## Open Camera Animations
 
-1. Click the **Camera Animations** icon on the top toolbar.
+1. Open **View**, then **Camera Animations...**
 2. In the Camera Animations window, configure transition/interpolation settings and add checkpoints.
 
 ![Camera Icon](../UI/GenericResources/ButtonIcons/camera_C.jpg)

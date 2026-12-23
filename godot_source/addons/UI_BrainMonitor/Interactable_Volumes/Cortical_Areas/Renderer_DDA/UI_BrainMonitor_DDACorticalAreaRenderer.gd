@@ -3,22 +3,26 @@ class_name UI_BrainMonitor_DDACorticalAreaRenderer
 ## Renders a cortical area using the DDA Shader on a Box Mesh. Makes use of textures instead of buffers which is slower, but is supported by WebGL
 
 const SceneLabel3D = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
+const SceneStyle = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
 const PREFAB: PackedScene = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/CorticalArea_DDA_Body.tscn")
 const WEBGL_DDA_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/WebGL_RayMarch.tres"
+## Areas one neuron deep are drawn solid. Deeper ones keep a see-through front, so firing behind the first layer shows.
+const SOLID_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/WebGLRayMarchSolid.gdshader")
+const SEE_THROUGH_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DDA/WebGLRayMarch.gdshader")
 # Wireframe edge look per state (color, alpha, width in screen pixels). Line-specific; not the fill alphas.
-const EDGE_IDLE_COLOR: Color = Color(0.45, 0.5, 0.6)
-const EDGE_IDLE_ALPHA: float = 0.85
+const EDGE_IDLE_COLOR: Color = SceneStyle.AREA_EDGE_COLOR
+const EDGE_IDLE_ALPHA: float = 0.6
 const EDGE_IDLE_WIDTH_PX: float = 1.25
 const EDGE_IDLE_TINY_ALPHA: float = 0.9
 const EDGE_IDLE_TINY_WIDTH_PX: float = 1.5
 const EDGE_FAR_SMALL_WIDTH_PX: float = 2.5
-const EDGE_HOVER_COLOR: Color = Color.AQUA
+const EDGE_HOVER_COLOR: Color = SceneStyle.HOVER_EDGE_COLOR
 const EDGE_HOVER_ALPHA: float = 0.95
 const EDGE_HOVER_WIDTH_PX: float = 1.75
-const EDGE_SELECTED_COLOR: Color = Color.ALICE_BLUE
+const EDGE_SELECTED_COLOR: Color = SceneStyle.SELECTED_EDGE_COLOR
 const EDGE_SELECTED_ALPHA: float = 0.95
 const EDGE_SELECTED_WIDTH_PX: float = 2.0
-const EDGE_BOTH_COLOR: Color = Color.WHITE_SMOKE
+const EDGE_BOTH_COLOR: Color = SceneStyle.SELECTED_EDGE_COLOR
 const EDGE_BOTH_ALPHA: float = 1.0
 const EDGE_BOTH_WIDTH_PX: float = 2.5
 const FRIENDLY_NAME_LABEL_MAX_CHARS_PER_LINE: int = 18
@@ -99,7 +103,7 @@ func update_friendly_name(new_name: String) -> void:
 	_notify_layout_inputs_changed()
 
 func _wrap_friendly_name_text(label_text: String) -> String:
-	var normalized_text := label_text.strip_edges()
+	var normalized_text := SceneLabel3D.short_name(label_text)
 	if normalized_text.is_empty():
 		return ""
 	var wrapped_lines := PackedStringArray()
@@ -139,6 +143,11 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 
 	bv_update_friendly_name_label_position()
 
+	var deep: bool = new_dimensions.z > 1
+	_DDA_mat.shader = SEE_THROUGH_SHADER if deep else SOLID_SHADER
+	(_static_body.get_node("MeshInstance3D") as MeshInstance3D).mesh = SceneStyle.area_box(deep)
+	_DDA_mat.set_shader_parameter("has_highlight", false) # the trees are rebuilt empty below
+	_DDA_mat.set_shader_parameter("has_selection", false)
 	_DDA_mat.set_shader_parameter("voxel_count_x", new_dimensions.x)
 	_DDA_mat.set_shader_parameter("voxel_count_y", new_dimensions.y)
 	_DDA_mat.set_shader_parameter("voxel_count_z", new_dimensions.z)
@@ -197,6 +206,7 @@ func update_visualization_data(visualization_data: PackedByteArray) -> void:
 	_activation_image = Image.create_from_data(retrieved_image_dimensions.x, retrieved_image_dimensions.y, false, Image.Format.FORMAT_RF, visualization_data.slice(4))
 	_activation_image_texture.set_image(_activation_image)
 	_activation_image_dimensions = retrieved_image_dimensions
+	_DDA_mat.set_shader_parameter("has_activation", true)
 	_DDA_mat.set_shader_parameter("activation_SVO", _activation_image_texture)
 
 func _clear_activation_texture() -> void:
@@ -205,6 +215,7 @@ func _clear_activation_texture() -> void:
 	var empty_img := Image.create_from_data(1, 1, false, Image.Format.FORMAT_RF, PackedByteArray([0, 0, 0, 0]))
 	_activation_image_texture.set_image(empty_img)
 	_activation_image_dimensions = Vector2i(1, 1)
+	_DDA_mat.set_shader_parameter("has_activation", false)
 	_DDA_mat.set_shader_parameter("activation_SVO", _activation_image_texture)
 
 func world_godot_position_to_neuron_coordinate(world_godot_position: Vector3) -> Vector3i:
@@ -377,6 +388,7 @@ func set_highlighted_neurons(neuron_coordinates: Array[Vector3i]) -> void:
 		_highlight_SVO.add_node(neuron_coordinate)
 	_highlight_image_texture.set_image(_highlight_SVO.export_as_shader_image())
 	_DDA_mat.set_shader_parameter("highlight_SVO", _highlight_image_texture)
+	_DDA_mat.set_shader_parameter("has_highlight", not neuron_coordinates.is_empty())
 
 func set_neuron_selections(neuron_coordinates: Array[Vector3i]) -> void:
 	_selection_SVO.reset_tree()
@@ -386,6 +398,7 @@ func set_neuron_selections(neuron_coordinates: Array[Vector3i]) -> void:
 		_selection_SVO.add_node(neuron_coordinate)
 	_selection_image_texture.set_image(_selection_SVO.export_as_shader_image())
 	_DDA_mat.set_shader_parameter("selection_SVO", _selection_image_texture)
+	_DDA_mat.set_shader_parameter("has_selection", not neuron_coordinates.is_empty())
 
 
 ## Dimension-only part of the far-small boost: the threshold test is x or y at or below the small size, and a distance.
@@ -441,6 +454,11 @@ func _apply_outline_visual_state() -> void:
 		width_px = EDGE_IDLE_TINY_WIDTH_PX
 	_DDA_mat.set_shader_parameter("edge_color", Vector4(color.r, color.g, color.b, alpha))
 	_DDA_mat.set_shader_parameter("edge_width_px", width_px)
+	var body: Color = SceneStyle.AREA_COLOR
+	if _is_selected or _is_hovered_over: # the outline says which; a white body would hide the neurons selected in it
+		body = body.lightened(0.08)
+	_DDA_mat.set_shader_parameter("voxel_color", body)
+	_DDA_mat.set_shader_parameter("min_size_px", 7.0 if _is_selected or _is_hovered_over else 2.5)
 
 ## Creates an individual plate under this cortical area if needed
 func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:

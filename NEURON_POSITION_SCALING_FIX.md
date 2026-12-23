@@ -1,5 +1,7 @@
 # Neuron Position Offset Fix for All Cortical Areas
 
+> Historical. Firing is now placed by `UI_BrainMonitor_FiringAnchor.gd` and `rust_extensions/feagi_data_deserializer/src/firing_activity.rs`; the functions below no longer exist.
+
 ## Issue Description
 
 **Problem**: Neuron firing activations were appearing with a 0.5-unit offset from their correct positions within cortical areas. This affected all cortical area sizes.

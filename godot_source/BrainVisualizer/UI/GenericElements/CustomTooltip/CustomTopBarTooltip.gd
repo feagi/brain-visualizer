@@ -15,8 +15,8 @@ const TRIANGLE_HEIGHT_BASE_PX: float = 11.0
 const TRIANGLE_BASE_WIDTH_BASE_PX: float = 20.0
 
 ## Body: near-black, slightly transparent; caret uses same fill.
-const BODY_BG_COLOR: Color = Color(0, 0, 0, 0.78)
-const BODY_EDGE_COLOR: Color = Color(1, 1, 1, 0.14)
+const BODY_BG_COLOR: Color = UIColors.TOOLTIP
+const BODY_EDGE_COLOR: Color = UIColors.BORDER_FAINT
 
 ## Smaller than top-bar button labels ([Label_Header]). Size comes from theme type TooltipLabel.
 const TOOLTIP_THEME_TYPE: StringName = &"TooltipLabel"
@@ -34,7 +34,7 @@ signal tooltip_hidden()
 
 func _ready() -> void:
 	hide()
-	modulate = Color(1, 1, 1, 0)
+	modulate = UIColors.MODULATE_HIDDEN
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_theme_constant_override("separation", 0)
 	
@@ -89,7 +89,7 @@ func _setup_body_panel_style() -> void:
 	stylebox.corner_radius_top_right = 0
 	stylebox.corner_radius_bottom_left = 8
 	stylebox.corner_radius_bottom_right = 8
-	stylebox.shadow_color = Color(0, 0, 0, 0.45)
+	stylebox.shadow_color = UIColors.SHADOW
 	stylebox.shadow_size = 10
 	stylebox.shadow_offset = Vector2(0, 4)
 	stylebox.anti_aliasing = true
@@ -136,7 +136,7 @@ func _apply_tooltip_typography() -> void:
 	if _label == null or not is_instance_valid(_label):
 		return
 	_apply_tooltip_theme()
-	_label.add_theme_color_override("font_color", Color.WHITE)
+	_label.add_theme_color_override("font_color", UIColors.TEXT_STRONG)
 
 
 func _apply_caret_metrics() -> void:
@@ -228,7 +228,7 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1) ->
 		_tween.kill()
 	_tween = create_tween()
 	_tween.set_parallel(false)
-	_tween.tween_property(self, "modulate", Color(1, 1, 1, 1), FADE_DURATION)
+	_tween.tween_property(self, "modulate", UIColors.MODULATE_NONE, FADE_DURATION)
 
 
 func hide_tooltip() -> void:
@@ -236,7 +236,7 @@ func hide_tooltip() -> void:
 		_tween.kill()
 	_tween = create_tween()
 	_tween.set_parallel(false)
-	_tween.tween_property(self, "modulate", Color(1, 1, 1, 0), FADE_DURATION)
+	_tween.tween_property(self, "modulate", UIColors.MODULATE_HIDDEN, FADE_DURATION)
 	_tween.tween_callback(hide)
 	_tween.tween_callback(func(): tooltip_hidden.emit())
 	_current_anchor = null

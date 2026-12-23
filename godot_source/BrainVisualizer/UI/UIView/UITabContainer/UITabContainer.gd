@@ -128,10 +128,10 @@ func spawn_BM_of_region(region: BrainRegion) -> void:
 	
 	var new_bm: UI_BrainMonitor_3DScene = UI_BrainMonitor_3DScene.create_uninitialized_brain_monitor()
 	_add_control_view_as_tab_with_region_info(new_bm, region)
-	new_bm.call_deferred("setup", region)
+	new_bm.call_deferred("setup", region, not region.is_display_only) # nothing can be added to a display-only set
 	
 	# CRITICAL: Connect neuron firing signal to FEAGI handler (same as main brain monitor)
-	new_bm.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
+	new_bm.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
 	new_bm.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
 	
 	# CRITICAL: Connect voxel selection signals for QuickConnect functionality (same as main brain monitor)
@@ -185,6 +185,26 @@ func close_views_absent_from_region_ids(available_regions: Dictionary) -> int:
 	for view in to_close:
 		_remove_control_view_as_tab(view)
 	return to_close.size()
+
+
+## A brain loaded again has the same region IDs but new objects. Opens every 2D view anew that still shows an old one.
+func renew_outdated_CBs(available_regions: Dictionary) -> void:
+	var shown: Control = get_tab_control(current_tab) if current_tab >= 0 else null
+	for child in get_children():
+		if not child is CircuitBuilder or (child as CircuitBuilder).representing_region == null:
+			continue
+		var region: BrainRegion = available_regions.get((child as CircuitBuilder).representing_region.region_ID)
+		if region == null or region == (child as CircuitBuilder).representing_region:
+			continue
+		var new_cb: CircuitBuilder = PREFAB_CIRCUITBUILDER.instantiate()
+		_add_control_view_as_tab(new_cb)
+		new_cb.setup(region)
+		new_cb.request_initial_fit()
+		if shown == child:
+			shown = new_cb
+		_remove_control_view_as_tab(child) # last, so that the pane is never empty and stays open
+	if shown != null:
+		current_tab = get_tab_idx_from_control(shown)
 
 
 func _tab_child_region(child: Node) -> BrainRegion:
@@ -356,6 +376,9 @@ func _on_user_close_tab(tab_idx: int) -> void:
 		var cb := target as CircuitBuilder
 		if cb.representing_region != null and cb.representing_region.is_root_region():
 			if get_tab_count() <= 1:
+				if BV.UI.root_UI_view.has_3d_tabs(): # only the 2D pane goes, the 3D tabs stay
+					BV.UI.root_UI_view.show_2d_pane(false)
+					return
 				var temp_split_cb := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split_cb != null:
 					temp_split_cb.close_split_view()
@@ -370,6 +393,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 
 func _on_top_tab_change(_tab_index: int) -> void:
 	var top_control = get_tab_IDX_as_control(_tab_index)
+	SelectionActions.use_view(top_control)
 	if top_control is UI_BrainMonitor_3DScene:
 		var bm := top_control as UI_BrainMonitor_3DScene
 		if bm.representing_region != null and bm.representing_region.is_root_region():

@@ -12,11 +12,11 @@ const VERTICAL_BIAS: float = 0.18
 
 const _SHORTCUT_WIDTH: float = 230.0
 const _CONTEXT_WIDTH: float = 240.0
-const _HEADER_COLOR := Color(0.62, 0.66, 0.72)
-const _SHORTCUT_COLOR := Color(0.93, 0.94, 0.96)
-const _ACTION_COLOR := Color(0.9, 0.91, 0.93)
-const _CONTEXT_COLOR := Color(0.75, 0.78, 0.82)
-const _SECTION_COLOR := Color(0.55, 0.72, 0.9)
+const _HEADER_COLOR := UIColors.TEXT_FAINT
+const _SHORTCUT_COLOR := UIColors.TEXT
+const _ACTION_COLOR := UIColors.TEXT
+const _CONTEXT_COLOR := UIColors.TEXT_DIM
+const _SECTION_COLOR := UIColors.TEXT_STRONG
 const _RESIZE_EDGE: float = 14.0
 
 var _chosen_size: Vector2 = Vector2.ZERO
@@ -87,7 +87,7 @@ func _build_table() -> void:
 	header.add_child(_cell("Where", _CONTEXT_WIDTH, false, true, _HEADER_COLOR))
 	_window_internals.add_child(header)
 	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.16)
+	rule.color = UIColors.BORDER_FAINT
 	rule.custom_minimum_size = Vector2(0, 1)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_window_internals.add_child(rule)
@@ -198,7 +198,6 @@ func _setup_resize_handle() -> void:
 	var overlay := Control.new()
 	overlay.name = "ResizeOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_window_panel.add_child(overlay)
 	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
@@ -251,7 +250,7 @@ func _apply_resize_drag() -> void:
 
 
 func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
+	var grip_color := UIColors.GRIP
 	var inset := 3.0
 	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
 	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)

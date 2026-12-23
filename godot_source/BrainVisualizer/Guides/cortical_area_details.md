@@ -1,20 +1,23 @@
-# Cortical Area Details Window
+# Cortical Area Details
 
 The **Cortical Area Details** window is the most comprehensive interface for viewing and editing cortical area properties. It provides access to all parameters that control how a cortical area behaves, processes information, and connects to other areas.
 
 ## Opening the Details Window
 
-There are several ways to access this window:
+Select an area in 3D or in the outliner. Its properties appear in the panel on the right. **N** shows or hides the panel. **Details** in the quick menu does the same.
 
-**From Circuit Builder:**
-- Right-click a cortical area → **Details**
-- Double-click a cortical area node
+## Picking Neurons in a Layer
 
-**From Brain Monitor:**
-- Right-click a cortical volume → **Details**
+The **Neurons** section at the top shows one layer of the area as a grid. It is there when one area is selected, except for memory areas.
 
-**From Quick Menu:**
-- Select area(s) → Quick Menu → **Details**
+1. Choose the axis to slice along: **X**, **Y** or **Z**
+2. Choose the layer with the slider or by typing its number. The 3D view shows that layer as a cross-section
+3. Click a neuron, or drag a rectangle over several. **Shift** adds to the selection
+4. **Select Layer** takes the whole layer
+
+**Space** fires the selected neurons, **Ctrl+C** copies them as JSON, and **Delete** clears the selection.
+
+Every neuron of the layer has its own cell. When a layer is too big to show all of them at a size you can click, the grid gets scroll bars. **Ctrl + mouse wheel** zooms the grid, out to the whole layer, and dragging with the middle mouse button moves it. Neurons selected here are selected in 3D too.
 
 ## Window Features
 

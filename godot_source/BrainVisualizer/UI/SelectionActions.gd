@@ -1,0 +1,347 @@
+extends RefCounted
+class_name SelectionActions
+## What the keyboard does with the selected areas, circuits and classifiers.
+
+static var _line_up: String = "" ## What is typed of S, axis, 0
+
+
+## Returns &"delete", &"duplicate", &"rename", &"select_all", or &"".
+static func shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_pressed: bool, is_mac: bool = OS.get_name() == "macOS") -> StringName:
+	if shift_pressed or alt_pressed:
+		return &""
+	if with_command:
+		return {KEY_D: &"duplicate", KEY_A: &"select_all"}.get(keycode, &"")
+	if keycode == KEY_DELETE or (is_mac and keycode == KEY_BACKSPACE):
+		return &"delete"
+	return &"rename" if keycode == KEY_F2 else &""
+
+
+## Returns false when the key is not for the selection, so that others get it.
+static func run(action: StringName) -> bool:
+	if not FeagiCore.can_interact_with_feagi() or _is_working_elsewhere():
+		return false
+	if action == &"select_all":
+		return _select_all()
+	var selected := BV.UI.selection_system.get_highlighted()
+	if selected.is_empty():
+		return false
+	match action:
+		&"delete":
+			for monitor in BV.UI._find_all_brain_monitors_in_scene_tree():
+				if monitor.has_selected_neurons(): # then Delete clears those
+					return false
+			BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
+			BV.WM.spawn_confirm_deletion(selected)
+		&"duplicate":
+			_duplicate(selected)
+		&"rename":
+			_ask_name(selected)
+	return true
+
+
+## Text fields and open editors keep their keys. Picking areas for a connection is not a selection to act on.
+static func _is_working_elsewhere() -> bool:
+	for usecase in [SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT, SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON]:
+		if BV.UI.selection_system.has_override_usecase(usecase):
+			return true
+	var node: Node = BV.UI.get_viewport().gui_get_focus_owner()
+	if node is LineEdit or node is TextEdit:
+		return true
+	while node != null:
+		if node is BaseDraggableWindow:
+			return not (node is QuickCorticalMenu)
+		node = node.get_parent()
+	return BV.UI._any_transform_manipulation_active()
+
+
+static func _select_all() -> bool:
+	var region := region_in_view()
+	if region == null:
+		return false
+	var all: Array[GenomeObject] = []
+	all.append_array(region.contained_cortical_areas)
+	all.append_array(region.contained_regions)
+	all.append_array(region.contained_classifiers)
+	var selection := BV.UI.selection_system
+	selection.clear_all_highlighted()
+	selection.add_many_to_highlighted(all)
+	selection.select_objects()
+	return true
+
+
+static var _view_in_use: Node = null ## The view last opened or clicked
+
+
+## The view that [param node] is part of is now the one that the keyboard works on. Outside every view nothing changes.
+static func use_view(node: Node) -> void:
+	while node != null:
+		if node is CircuitBuilder or node is UI_BrainMonitor_3DScene:
+			_view_in_use = node
+			return
+		node = node.get_parent()
+
+
+## The circuit in the view last opened or clicked, else the one in the 3D view.
+static func region_in_view() -> BrainRegion:
+	if is_instance_valid(_view_in_use) and _view_in_use.is_visible_in_tree() and _view_in_use.representing_region != null:
+		return _view_in_use.representing_region
+	var monitor := BV.UI.get_active_brain_monitor()
+	return monitor.representing_region if monitor != null else null
+
+
+static func _duplicate(selected: Array[GenomeObject]) -> void:
+	var one := selected[0]
+	if selected.size() == 1 and one is AbstractCorticalArea and one.user_can_clone_this_cortical_area:
+		BV.WM.spawn_clone_cortical(one)
+	elif selected.size() == 1 and one is BrainRegion and not one.is_root_region():
+		BV.WM.spawn_clone_region(one)
+	else:
+		BV.NOTIF.add_notification("Select one area or circuit to duplicate." if selected.size() > 1 else "%s can't be duplicated." % one.friendly_name)
+		return
+	BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
+
+
+static func _ask_name(selected: Array[GenomeObject]) -> void:
+	var one := selected[0]
+	if selected.size() > 1:
+		BV.NOTIF.add_notification("Select one thing to rename.")
+		return
+	if (one is AbstractCorticalArea and not one.user_can_edit_name) or (one is BrainRegion and one.is_root_region()):
+		BV.NOTIF.add_notification("%s can't be renamed." % one.friendly_name)
+		return
+	BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
+	var line := LineEdit.new()
+	line.text = one.friendly_name
+	var popup: WindowConfigurablePopup = BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup("Rename", "New name for %s" % one.friendly_name, func() -> void: rename(one, line.text), "Rename"))
+	popup._window_internals.add_child(line)
+	popup._window_internals.move_child(line, popup._message_box.get_index() + 1)
+	popup.set_enter_confirms_button("Rename")
+	line.grab_focus()
+	line.select_all()
+
+
+static func rename(object: GenomeObject, new_name: String) -> void:
+	new_name = new_name.strip_edges()
+	if new_name == "" or new_name == object.friendly_name or not is_instance_valid(object):
+		return
+	var requests: FEAGIRequests = FeagiCore.requests
+	var result: FeagiRequestOutput
+	if object is AbstractCorticalArea:
+		result = await requests.update_cortical_area(object.cortical_ID, {"cortical_name": new_name})
+	elif object is BrainRegion:
+		result = await requests.edit_region_object(object, object.current_parent_region, new_name, object.description, object.coordinates_2D, object.coordinates_3D)
+	else:
+		result = await requests.edit_classifier(object, new_name, object.coordinates_3D, object.current_parent_region.region_ID)
+	if not result.success:
+		BV.NOTIF.add_notification("Could not rename %s." % object.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+
+
+static func arrange_block_reason(areas: Array[AbstractCorticalArea]) -> String:
+	if areas.size() < SelectionArrange.ALIGN_MINIMUM_COUNT:
+		return "Select at least 2 areas to arrange them."
+	var parent_region: BrainRegion = areas[0].current_parent_region
+	if parent_region == null:
+		return "Arrange requires every selected area to belong to a circuit."
+	for area in areas:
+		if area == null:
+			return "Arrange requires every selected area to belong to a circuit."
+		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
+			return "Reserved core areas cannot be arranged."
+		if area.current_parent_region != parent_region:
+			return "Arrange requires all selected areas to be in the same circuit."
+	return ""
+
+
+## S, then X, Y or Z, then 0 levels the selection on that axis, as scaling by zero does in Blender, and spaces it evenly. See [method organize].
+## Returns true when the key belongs to that sequence. S only starts it with at least two areas selected, else S moves the camera.
+static func line_up_key(event: InputEventKey) -> bool:
+	if event.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
+		return false
+	var modified := event.ctrl_pressed or event.meta_pressed or event.shift_pressed or event.alt_pressed
+	var selected := BV.UI.selection_system.get_highlighted()
+	if modified or selected.size() < SelectionArrange.ALIGN_MINIMUM_COUNT or not FeagiCore.can_interact_with_feagi() or _is_working_elsewhere():
+		_line_up = ""
+		return false
+	if event.echo:
+		return _line_up != ""
+	var started := _line_up != ""
+	var step := next_line_up(_line_up, event.keycode)
+	_line_up = step if step.length() < 3 else ""
+	match step.length():
+		1:
+			BV.NOTIF.add_notification("Organize: press X, Y or Z, then 0. Esc cancels.")
+		2:
+			BV.NOTIF.add_notification("Organize level on %s: press 0. Esc cancels." % step[1])
+		3:
+			organize(selected, "XYZ".find(step[1]))
+	return step != "" or (started and event.keycode == KEY_ESCAPE)
+
+
+## [param typed] is "", "S" or "S" and an axis. Returns what is typed now: "SZ0" is complete, "" is no longer the sequence.
+static func next_line_up(typed: String, keycode: Key) -> String:
+	if keycode == KEY_S:
+		return "S"
+	if typed != "" and keycode in [KEY_X, KEY_Y, KEY_Z]:
+		return "S" + OS.get_keycode_string(keycode)
+	if typed.length() == 2 and keycode in [KEY_0, KEY_KP_0]:
+		return typed + "0"
+	return ""
+
+
+## Lays the selected areas, and circuits inside a circuit, out as one even sheet that is level on [param axis]. One undo step.
+## On the main view BV gives circuits a place of its own, and core areas have fixed places, so those stay.
+static func organize(selected: Array[GenomeObject], axis: int) -> void:
+	if _organizing:
+		return
+	var home: BrainRegion = null
+	var movable: Array[GenomeObject] = []
+	for object in selected:
+		if (object is AbstractCorticalArea and not AbstractCorticalArea.is_reserved_system_core_area(object.cortical_ID)) \
+				or (object is BrainRegion and object.current_parent_region != null and not object.current_parent_region.is_root_region()):
+			if home != null and object.current_parent_region != home:
+				BV.NOTIF.add_notification("Select areas of one circuit to organize them.")
+				return
+			home = object.current_parent_region
+			movable.append(object)
+	var monitor := BV.UI.get_brain_monitor_for_region(home)
+	var objects: Array[GenomeObject] = []
+	var corners: Array[Vector3i] = []
+	var sizes: Array[Vector3i] = []
+	for object in movable:
+		if object is AbstractCorticalArea:
+			corners.append(object.coordinates_3D)
+			sizes.append(object.dimensions_3D)
+		else:
+			var box: AABB = monitor.genome_box_of_circuit(object) if monitor != null else AABB()
+			if box.size == Vector3.ZERO: # not drawn, so its size is not known
+				continue
+			corners.append(Vector3i(box.position.round()))
+			sizes.append(Vector3i(box.size.ceil()))
+		objects.append(object)
+	if objects.size() < SelectionArrange.ALIGN_MINIMUM_COUNT:
+		BV.NOTIF.add_notification("Select at least 2 areas to organize them.")
+		return
+	var planned := SelectionArrange.organize(corners, sizes, axis)
+	if monitor != null:
+		var aside := _clear_of(monitor.genome_box_of_plates(), planned, sizes, axis)
+		for index in planned.size():
+			planned[index] += aside
+	var moves: Dictionary = {}
+	for index in objects.size():
+		if planned[index] != corners[index]:
+			moves[objects[index]] = objects[index].coordinates_3D + planned[index] - corners[index]
+	if moves.is_empty():
+		BV.NOTIF.add_notification("Already organized on %s." % SelectionArrange.axis_label(axis))
+		return
+	_organizing = true
+	var all_moved := await _move("Organize", moves)
+	_organizing = false
+	if all_moved:
+		BV.NOTIF.add_notification("Organized %d on %s. Ctrl+Z puts them back." % [objects.size(), SelectionArrange.axis_label(axis)])
+	if is_instance_valid(monitor):
+		monitor.show_whole_circuit(axis)
+
+
+static var _organizing: bool = false
+
+
+## What [method apply_compact_layout] would move in the 3D view in use.
+static func compact_moves() -> Dictionary[GenomeObject, Vector3i]:
+	var monitor := BV.UI.get_brain_monitor_for_region(region_in_view())
+	return monitor.compact_view.shown_positions() if monitor != null else {} as Dictionary[GenomeObject, Vector3i]
+
+
+## Writes the positions that Compact shows to the genome, as one undo step.
+static func apply_compact_layout() -> void:
+	var moves := compact_moves()
+	if _organizing or moves.is_empty() or not FeagiCore.can_interact_with_feagi():
+		return
+	_organizing = true
+	var all_moved := await _move("Apply Compact Layout", moves)
+	_organizing = false
+	if all_moved:
+		BV.NOTIF.add_notification("Moved %d closer together. Ctrl+Z puts them back." % moves.size())
+
+
+## How far a sheet must go to stay clear of [param plates]: up, or to the back when it lies flat.
+static func _clear_of(plates: AABB, corners: Array[Vector3i], sizes: Array[Vector3i], axis: int) -> Vector3i:
+	var sheet := AABB(corners[0], sizes[0])
+	for index in corners.size():
+		sheet = sheet.merge(AABB(corners[index], sizes[index]))
+	if plates.size == Vector3.ZERO or not sheet.intersects(plates):
+		return Vector3i.ZERO
+	var way: int = SelectionArrange.Axis.Z if axis == SelectionArrange.Axis.Y else SelectionArrange.Axis.Y
+	var by := Vector3i.ZERO
+	by[way] = ceili(plates.end[way] - sheet.position[way]) + SelectionArrange.ORGANIZE_GAP
+	return by
+
+
+## Moves areas and circuits (object to position) as one undo step, and saves the genome once. Returns false if FEAGI refused any.
+static func _move(label: String, moves: Dictionary) -> bool:
+	var requests: FEAGIRequests = FeagiCore.requests
+	var before: Dictionary = {}
+	var area_moves: Dictionary = {}
+	for object: GenomeObject in moves:
+		before[object] = object.coordinates_3D
+		if object is AbstractCorticalArea:
+			area_moves[object] = moves[object]
+	var refused: PackedStringArray = []
+	var refused_areas: Array[StringName] = []
+	if not area_moves.is_empty():
+		refused_areas = await requests.move_cortical_areas_3D(area_moves)
+	var edit := PositionEdit.new()
+	edit.label = label
+	for object: GenomeObject in moves:
+		if object is AbstractCorticalArea:
+			if object.cortical_ID in refused_areas:
+				refused.append(object.friendly_name)
+			else:
+				edit.add_cortical_3d(object.cortical_ID, before[object], moves[object])
+			continue
+		var circuit := object as BrainRegion
+		circuit.FEAGI_change_coordinates_3D(moves[object]) # first, so that the request does not make an undo step of its own
+		var result: FeagiRequestOutput = await requests.edit_region_object(
+			circuit, circuit.current_parent_region, circuit.friendly_name, circuit.description, circuit.coordinates_2D, moves[object])
+		if result.success:
+			edit.add_region_3d(circuit.region_ID, before[object], moves[object])
+		else:
+			circuit.FEAGI_change_coordinates_3D(before[object])
+			refused.append(circuit.friendly_name)
+	if not edit.is_empty():
+		BV.UI.record_position_edit(edit)
+		requests.save_genome_soon()
+	if not refused.is_empty():
+		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
+			"%s failed" % label,
+			"FEAGI refused to move %d of %d. They are back where they were.\n\n%s" % [refused.size(), moves.size(), ", ".join(refused)]))
+	return refused.is_empty()
+
+
+## Moves areas of one circuit into line, as one undo step, and saves the genome once.
+static func arrange(areas: Array[AbstractCorticalArea], action: StringName, axis: int) -> void:
+	var block_reason := SelectionActions.arrange_block_reason(areas)
+	if not block_reason.is_empty():
+		BV.NOTIF.add_notification(block_reason)
+		return
+	if action == SelectionArrange.ACTION_DISTRIBUTE and areas.size() < SelectionArrange.DISTRIBUTE_MINIMUM_COUNT:
+		BV.NOTIF.add_notification("Select at least 3 areas to distribute them.")
+		return
+	if not SelectionArrange.is_axis(axis):
+		return
+	var current: Array[Vector3i] = []
+	for area in areas:
+		current.append(area.coordinates_3D)
+	var planned: Array[Vector3i] = SelectionArrange.plan_positions(action, current, axis)
+	var axis_label := SelectionArrange.axis_label(axis)
+	var moves: Dictionary = {}
+	for index in areas.size():
+		if current[index] != planned[index]:
+			moves[areas[index]] = planned[index]
+	if moves.is_empty():
+		var already := "distributed" if action == SelectionArrange.ACTION_DISTRIBUTE else "aligned"
+		BV.NOTIF.add_notification("Selected areas are already %s on %s." % [already, axis_label])
+		return
+	if not await _move("Arrange", moves):
+		return
+	var done := "Distributed" if action == SelectionArrange.ACTION_DISTRIBUTE else "Aligned"
+	BV.NOTIF.add_notification("%s %d areas on %s." % [done, areas.size(), axis_label])

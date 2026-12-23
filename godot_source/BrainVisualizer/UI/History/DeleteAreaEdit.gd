@@ -69,6 +69,23 @@ func clear_restored_ids() -> void:
 		snapshot["restored_id"] = ""
 
 
+func remap_areas(ids: Dictionary) -> void:
+	for snapshot in _areas:
+		for field in ["original_id", "restored_id", "properties", "incoming", "twin_edges"]:
+			if snapshot.has(field):
+				snapshot[field] = remapped(snapshot[field], ids)
+
+
+## Connections drawn from replay twins that go with these areas. See [method FEAGIRequests.twin_connections].
+func twin_edges() -> Array:
+	var edges: Array = []
+	for snapshot in _areas:
+		for edge in snapshot.get("twin_edges", []):
+			if edge not in edges:
+				edges.append(edge)
+	return remap_value(edges, id_map())
+
+
 ## Original id to the id FEAGI issued on undo. Unrestored areas map to themselves.
 func id_map() -> Dictionary:
 	var mapped: Dictionary = {}
@@ -114,6 +131,9 @@ func mapping_writes() -> Array[Dictionary]:
 	var originals: Dictionary = {}
 	for snapshot in _areas:
 		originals[String(snapshot["original_id"])] = true
+	var deleted_twins: Dictionary = {}
+	for edge in twin_edges():
+		deleted_twins[String(edge["twin"])] = true
 	var mapped := id_map()
 	var incoming_writes: Array[Dictionary] = []
 	var outgoing_writes: Array[Dictionary] = []
@@ -124,7 +144,7 @@ func mapping_writes() -> Array[Dictionary]:
 			if not (edge is Dictionary):
 				continue
 			var source_id := String((edge as Dictionary).get("source_id", ""))
-			if originals.has(source_id):
+			if originals.has(source_id) or deleted_twins.has(source_id):
 				continue
 			_append_mapping_write(incoming_writes, _mapped_id(source_id, mapped), restored_self, remap_value((edge as Dictionary).get("rules", []), mapped))
 		var outgoing := outgoing_map(snapshot["properties"])

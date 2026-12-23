@@ -56,7 +56,7 @@ func _test_theme_metrics() -> int:
 			continue
 		failed += _expect_constant(theme, path, "NotificationSystem", "size_x", _scaled(COLUMN_WIDTH, scale))
 		failed += _expect_constant(theme, path, "NotificationSystem", "size_y", _scaled(COLUMN_INSET, scale))
-		failed += _expect_constant(theme, path, "NotificationSystem", "separation", STACK_GAP)
+		failed += _expect_constant(theme, path, "NotificationSystem", "separation", _scaled(STACK_GAP, scale))
 		failed += _expect_constant(theme, path, "TextureButton_NotificationDismiss", "size_x", _scaled(DISMISS_SIZE, scale))
 		failed += _expect_constant(theme, path, "TextureButton_NotificationDismiss", "size_y", _scaled(DISMISS_SIZE, scale))
 		failed += _expect_constant(theme, path, "TextureRect_NotificationIcon", "size_x", _scaled(DISMISS_SIZE, scale))
@@ -64,7 +64,7 @@ func _test_theme_metrics() -> int:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", theme.get_constant("separation", "NotificationSystem"))
 		root.add_child(box)
-		if box.get_theme_constant("separation") != STACK_GAP:
+		if box.get_theme_constant("separation") != _scaled(STACK_GAP, scale):
 			push_error("%s column separation is %d" % [path, box.get_theme_constant("separation")])
 			failed += 1
 		box.queue_free()
@@ -135,7 +135,7 @@ func _test_scenes_and_policy_hold() -> int:
 	if column_script.find("now_ms - last_ms < dedupe_window_ms") < 0:
 		push_error("Dedupe must stay in place until the toast policy phase")
 		failed += 1
-	if manager.find("place_below_top_bar") < 0:
+	if manager.find("place_in(area") < 0:
 		push_error("UIManager must place the column from the top bar bottom")
 		failed += 1
 	if root_scene.find("offset_bottom = 161.0") >= 0:

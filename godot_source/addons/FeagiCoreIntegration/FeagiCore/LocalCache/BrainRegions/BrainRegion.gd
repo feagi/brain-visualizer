@@ -47,6 +47,8 @@ var designated_inputs: Array[StringName] = []
 var designated_outputs: Array[StringName] = []
 ## True when this region is a classifier circuit. Its interior is not opened.
 var is_classifier_circuit: bool = false
+## A set of areas shown together in a view of its own. FEAGI does not know it and the areas keep their real parent.
+var is_display_only: bool = false
 
 var _contained_cortical_areas: Array[AbstractCorticalArea]
 var _contained_regions: Array[BrainRegion]
@@ -69,6 +71,24 @@ static func from_FEAGI_JSON_ignore_children(dict: Dictionary, ID: StringName) ->
 	region.FEAGI_set_classifier_circuit(bool(dict.get("classifier_circuit", false)))
 	return region
 	
+
+static func make_display_only(ID: StringName, title: StringName, parent: BrainRegion) -> BrainRegion:
+	var region := BrainRegion.new(ID, title, Vector2i.ZERO, Vector3i.ZERO)
+	region.is_display_only = true
+	region._parent_region = parent # not registered with the parent
+	return region
+
+
+func set_display_only_areas(areas: Array[AbstractCorticalArea]) -> void:
+	var before := _contained_cortical_areas
+	_contained_cortical_areas = areas
+	for area in before:
+		if area not in areas:
+			cortical_area_removed_from_region.emit(area)
+	for area in areas:
+		if area not in before:
+			cortical_area_added_to_region.emit(area)
+
 
 ## Gets the parent region of the object (if it is capable of having one)
 static func get_parent_region_of_object(A: GenomeObject) -> BrainRegion:
@@ -425,7 +445,7 @@ func contains_any_object_with_friendly_name_containing_substring_recursive(subst
 
 ## Returns all regions, recursively, under this region
 func get_all_subregions_recursive() -> Array[BrainRegion]:
-	var output: Array[BrainRegion] = _contained_regions
+	var output: Array[BrainRegion] = _contained_regions.duplicate()
 	for subregion in _contained_regions:
 		output.append_array(subregion.get_all_subregions_recursive())
 	return output

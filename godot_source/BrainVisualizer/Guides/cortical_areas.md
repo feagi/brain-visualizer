@@ -288,14 +288,14 @@ The type list in **Add modulator** uses these ids:
 
 ### Add a modulator
 
-1. Hover **Modulators** on the root scene top bar
-2. Click **Add new**. The square info button to its left opens this section
+1. Open the **Add** menu
+2. Choose **Modulator...**
 3. Choose a type and enter an instance id
 4. Set **Magnitude percent**, **Effect duration (bursts)**, and **Rest (bursts)**
 5. Turn on **Graded** when the effect should scale with the driver neuron's membrane potential, then set **Full scale potential** above 0
 6. Click **Create**
 
-Choosing a modulator from the list moves the current view to its driver area.
+Choosing one in **Edit**, **Modulators** moves the current view to its driver area.
 
 ## Creating Cortical Areas
 
@@ -303,8 +303,8 @@ Choosing a modulator from the list moves the current view to its driver area.
 
 For input and output areas:
 
-1. Hover **Inputs** or **Outputs** on the root scene top bar
-2. Click the **+** button
+1. Open the **Add** menu
+2. Choose **Input Area...** or **Output Area...**
 3. Select a template, such as Simple Vision or Rotary Motor
 4. Configure:
    - **Device Count**: How many instances (e.g., 2 cameras). Each extra device repeats the per-device width along X
@@ -618,7 +618,7 @@ If area isn't showing expected activity:
 ### Neuron Count Limits
 
 Your genome has a maximum neuron count:
-- Check current vs max in top toolbar
+- Check the counts in the status bar
 - Creating large areas consumes budget
 - Balance size vs. quantity
 
@@ -646,7 +646,7 @@ Before creating areas:
 
 **"Area not visible"**
 - Use Fit All in Circuit Builder
-- Hover **Inputs**, **Outputs**, or **Circuits** and select the area
+- Double-click the area in the outliner
 - Check area is in expected region
 
 **"No activity showing"**

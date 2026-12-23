@@ -702,6 +702,11 @@ func _recover_ws_transport_after_disconnect() -> void:
 		_ws_recovery_in_progress = false
 		return
 	
+	if await _listen_to_other_viewer():
+		_ws_recovery_in_progress = false
+		_notify_feagicore_schedule_visualization_resync()
+		return
+	
 	# WebSocket-only retry can get stuck after FEAGI-side agent deregistration.
 	# Force a transport re-registration and then reconnect WebSocket using the fresh endpoint.
 	print("FEAGI NETWORK: WS dropped while HTTP is healthy - forcing transport re-registration before reconnect")
@@ -734,6 +739,59 @@ func _recover_ws_transport_after_disconnect() -> void:
 	websocket_API.connect_websocket()
 	_ws_recovery_in_progress = false
 	_notify_feagicore_schedule_visualization_resync()
+
+
+## FEAGI registers one viewer at a time, and a new one takes the place of the one before. Two that both register again
+## when that happens throw each other out for ever. But FEAGI sends the stream to everyone who connects, so the one that lost
+## its place just listens, and registers only once the other is gone.
+var _is_listening: bool = false
+const LISTEN_TRIAL_SEC: float = 3.0
+
+## True when another viewer holds the place and its stream arrives here.
+func _listen_to_other_viewer() -> bool:
+	var own_id := str(get_meta("_registered_agent_id_b64", ""))
+	var agents: Array = await _registered_agents()
+	if agents.is_empty() or own_id in agents:
+		return false
+	var registration_ws_url: Variant = get_meta("_registration_ws_url", "")
+	stop_heartbeat()
+	set_meta("_registration_ws_url", registration_ws_url) # still needed when it is this viewer's turn
+	websocket_API.stream_owner = ""
+	_prepare_websocket_transport()
+	websocket_API.disconnect_websocket()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	websocket_API.connect_websocket()
+	var until := Time.get_ticks_msec() + int(LISTEN_TRIAL_SEC * 1000.0)
+	while websocket_API.stream_owner in ["", own_id] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	if websocket_API.stream_owner in ["", own_id]:
+		return false
+	print("FEAGI NETWORK: another viewer is registered with FEAGI - listening to the same stream")
+	_is_listening = true
+	_start_heartbeat_watcher()
+	return true
+
+
+## The stream also stops while the brain is paused. Only when its viewer is no longer registered is the place free.
+func _check_other_viewer() -> void:
+	if _ws_recovery_in_progress or Time.get_ticks_msec() - websocket_API.last_packet_ms < _heartbeat_watcher.wait_time * 1500.0:
+		return
+	_ws_recovery_in_progress = true
+	if not _http_is_connectable() or websocket_API.stream_owner in await _registered_agents():
+		_ws_recovery_in_progress = false
+		return
+	await _recover_ws_transport_after_disconnect()
+
+
+func _registered_agents() -> Array:
+	if not _http_is_connectable() or not supports_feature(FEAGI_FEATURE.AGENT_REGISTRY):
+		return []
+	var worker: APIRequestWorker = http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(http_API.address_list.GET_agent_list))
+	await worker.worker_done
+	var answer: FeagiRequestOutput = worker.retrieve_output_and_close()
+	var agents: Variant = null if answer.has_errored or not answer.success else JSON.parse_string(answer.decode_response_as_string())
+	return agents if agents is Array else []
 
 
 func _notify_feagicore_schedule_visualization_resync() -> void:
@@ -826,6 +884,7 @@ func stop_heartbeat() -> void:
 
 ## Stop the liveness watcher, stop the client's heartbeat worker (drops its socket) and free the client.
 func _release_agent_client() -> void:
+	_is_listening = false
 	_stop_heartbeat_watcher()
 	if _agent_client != null:
 		_agent_client.stop_heartbeat()
@@ -863,6 +922,9 @@ func _stop_heartbeat_watcher() -> void:
 ## When the Rust heartbeat worker reports the session dead (FEAGI dropped us or stopped answering),
 ## run the existing forced transport re-registration path.
 func _on_heartbeat_watcher_timeout() -> void:
+	if _is_listening:
+		await _check_other_viewer()
+		return
 	if _agent_client == null:
 		_stop_heartbeat_watcher()
 		return

@@ -75,7 +75,8 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			composite_view.visible = false
 			vectors_view.visible = false
 			patterns_view.visible = false
-			push_error("Null or unknown Morphology type loaded into UIMorphologyDefinition!")
+			if not morphology is NullMorphology:
+				push_error("Unknown Morphology type loaded into UIMorphologyDefinition!")
 	print("UIMorphologyDefinition finished loading in Morphology of name " + morphology.name)
 
 ## Loads in a blank morphology of given type

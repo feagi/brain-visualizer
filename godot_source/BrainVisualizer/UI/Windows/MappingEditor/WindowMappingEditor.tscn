@@ -59,7 +59,7 @@ layout_mode = 2
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Invalid"]
 layout_mode = 2
 size_flags_vertical = 3
-text = "Please ensure both ends of the connection are valid!"
+text = "Choose an area for both ends of the connection."
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -69,12 +69,12 @@ layout_mode = 2
 
 [node name="GenericMappingDetailSettings" parent="WindowPanel/WindowMargin/WindowInternals" instance=ExtResource("4_n57ep")]
 visible = false
-custom_minimum_size = Vector2(1244, 0)
+custom_minimum_size = Vector2(1164, 0)
 layout_mode = 2
 
 [node name="GenericMappingDetailSettingsPartial" parent="WindowPanel/WindowMargin/WindowInternals" instance=ExtResource("6_yr7ns")]
 visible = false
-custom_minimum_size = Vector2(1244, 0)
+custom_minimum_size = Vector2(1164, 0)
 layout_mode = 2
 
 [node name="ButtonSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals"]

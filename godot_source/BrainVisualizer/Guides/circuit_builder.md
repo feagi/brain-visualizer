@@ -51,13 +51,13 @@ Sub-regions appear as larger boxes that can contain cortical areas and other sub
 Lines between nodes represent neural mappings:
 - A button in the middle of each line shows how many mappings connect the two areas. Click it to open the mapping editor
 - Multiple lines between the same areas indicate different mapping types
-- **Green**: excitatory
+- **Light gray**: excitatory
 - **Red**: inhibitory
-- **Yellow**: episodic (`episodic_memory` and `episodic_scan`)
+- **Sand**: episodic (`episodic_memory` and `episodic_scan`)
 - Dashed lines are plastic
 
 One line stands for every mapping between the two areas, and its look is rolled up from all of them:
-- **Yellow** if every mapping is episodic. Otherwise **red** if any mapping has a negative PSP multiplier. Otherwise **green**
+- **Sand** if every mapping is episodic. Otherwise **red** if any mapping has a negative PSP multiplier. Otherwise **light gray**
 - **Dashed** if any mapping is plastic
 - The button shows how many mappings the line covers
 
@@ -66,21 +66,21 @@ One line stands for every mapping between the two areas, and its look is rolled 
 ### Creating Cortical Areas
 
 **Quick Method:**
-1. On the root scene top bar, hover **Inputs**, **Outputs**, or **Circuits**, then click **+**
+1. Open the **Add** menu and choose the kind of area or circuit
 2. On a Circuit Builder tab bar, hover **Circuits**, **Interconnect Areas**, or **Memory Areas**, then click **Add new**. The square info button to its left opens the user guide for that list. A tab on the main circuit also shows Inputs and Outputs.
 3. **Add new** on Circuits opens Add Circuit. Classifier is an integrated circuit: a gold IC chip hangs off the top-right corner of its image. See [Integrated Circuits](integrated_circuits.md). Logic AND and Logic OR are genomes or connectomes on that same window.
 4. Configure the area and confirm
 
 **From Circuit Builder:**
 1. Right-click empty space
-2. Select **Create Cortical Area**
+2. Select **Create Cortical Area**. The new area goes into the circuit this tab shows
 3. Choose the type and configure
 
 ### Connecting Cortical Areas
 
 **Method 1: Drag Connection**
-1. Click and drag from the output port (right side) of one area
-2. Drag to the input port (left side) of another area
+1. Click and drag from an output port on the right side of one area. An area without connections has one beside **Add Output**
+2. Drag to an input port on the left side of another area, like the one beside **Add Input**
 3. Release to open the Mapping Editor
 
 **Method 2: Quick Connect**
@@ -119,15 +119,14 @@ See [Mapping Connections](mapping_connections.md) for more details.
 ### Pan (Move the View)
 - **Left mouse drag**: Click and drag on empty space
 - **Middle mouse drag**: Click and hold middle mouse button while moving
-- **Keyboard**: Arrow keys to move in that direction
 
 ### Zoom
 - **Mouse wheel or two-finger trackpad drag**: Scroll up to zoom in, down to zoom out
-- **Keyboard**: Page Up/Down keys
 - **Zoom to fit**: Right-click empty space, select "Fit All"
+- When zoomed far out, the text rows inside boxes and the numbers on lines are left out until you zoom back in
 
 ### Focus on Object
-1. Hover **Circuits**, **Inputs**, or **Outputs** on the root scene top bar, or **Circuits**, **Interconnect Areas**, or **Memory Areas** on the tab bar
+1. Find it in the outliner, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on the tab bar
 2. Select an entry from the list
 3. The current view focuses on it
 
@@ -139,19 +138,17 @@ See [Mapping Connections](mapping_connections.md) for more details.
 - Double-click a brain circuit node to open it
 
 **Method 2: Circuits list**
-- Hover **Circuits** on the top bar
-- Select a circuit from the list
-- The current view focuses on that circuit. This does not open a new tab.
+- Find the circuit in the outliner
+- Double-click it
+- The circuit opens in its own 3D view.
 
 ### Creating Regions
 
-1. Select cortical areas you want to group (optional)
-2. Right-click in Circuit Builder
-3. Select **Create Region**
+1. Right-click empty space
+2. Select **Create Circuit**
+3. Pick an empty circuit or a ready-made one
 4. Enter a name and properties
 5. Click **Create**
-
-Selected areas will automatically be added to the new region.
 
 ### Moving Areas Between Regions
 
@@ -169,7 +166,7 @@ You can open multiple Circuit Builder tabs to view different regions simultaneou
 1. Right-click a circuit node
 2. Select **Open 3D Tab**
 
-Hover **Circuits** and select an entry when you only need the current view to focus on it. That selection does not open a new tab.
+Double-clicking a circuit in the outliner also opens it.
 
 Switch between tabs using the tab bar at the top of the Circuit Builder area.
 
@@ -214,9 +211,8 @@ Right-clicking in Circuit Builder provides different options based on what you c
 
 **On Empty Space:**
 - Create Cortical Area
-- Create Region
+- Create Circuit
 - Fit All - Zoom to show everything
-- Layout Options (if available)
 
 See [Quick Menu](quick_menu.md) for complete details.
 
@@ -246,13 +242,12 @@ Select multiple areas to perform bulk operations:
 
 ## Keyboard Shortcuts
 
-- **Arrow Keys**: Pan view
+- **Left Drag** on empty space: Pan view
 - **Mouse wheel**: Zoom in and out
 - **Right-click empty space → Fit All**: Show everything
 - **Delete**: Delete selected objects (with confirmation)
-- **Ctrl + C**: Copy selected objects
-- **Ctrl + V**: Paste objects
-- **Ctrl + Z** (Cmd + Z on macOS): Undo the last saved move or area delete
+- **Ctrl + D** (Cmd + D): Duplicate the selected area or circuit
+- **Ctrl + Z** (Cmd + Z on macOS): Undo the last change
 - **Shift + Ctrl + Z** (Shift + Cmd + Z): Redo that step
 - **Ctrl + A**: Select all in current view
 
@@ -322,7 +317,7 @@ Use [Split View](split_view.md) to work with both views at once.
 - Wait a few seconds for the update to complete
 
 **"Lost my place after double-clicking"**
-- Hover **Circuits** and select the parent circuit to focus it in the current view
+- Double-click the parent circuit in the outliner to focus it in the current view
 - Use browser-style back button (if available)
 - Click parent circuit to go up one level
 

@@ -10,9 +10,9 @@ class_name GenomeHistoryButton
 const _CHIP_WIDTH: float = 48.0
 const _CHIP_HEIGHT: float = 36.0
 const _CHIP_FONT: int = 22
-const _OWN_COLOR: Color = Color(0.25, 0.55, 0.95)
-const _SHARED_COLOR: Color = Color(0.93, 0.76, 0.18)
-const _SHARED_TEXT: Color = Color(0.15, 0.12, 0.05)
+const _OWN_COLOR: Color = UIColors.MINE
+const _SHARED_COLOR: Color = UIColors.SHARED
+const _SHARED_TEXT: Color = UIColors.TEXT_ON_LIGHT
 const _IDLE_TOOLTIP: String = "Genome change history"
 
 var _chip: PanelContainer
@@ -64,7 +64,7 @@ func _build_chip() -> void:
 	_chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_chip_label.add_theme_font_size_override("font_size", _CHIP_FONT)
-	_chip_label.add_theme_color_override("font_color", Color.WHITE)
+	_chip_label.add_theme_color_override("font_color", UIColors.TEXT_STRONG)
 	_chip.add_child(_chip_label)
 	add_child(_chip)
 	_chip.visible = false
@@ -80,7 +80,7 @@ func _refresh_chip() -> void:
 	_chip.visible = text != ""
 	var shared := TeamBranchText.change_chip_is_yellow(int(events.unseen_other_count))
 	_chip_style.bg_color = _SHARED_COLOR if shared else _OWN_COLOR
-	_chip_label.add_theme_color_override("font_color", _SHARED_TEXT if shared else Color.WHITE)
+	_chip_label.add_theme_color_override("font_color", _SHARED_TEXT if shared else UIColors.TEXT_STRONG)
 	if total <= 0:
 		_set_breakdown_tooltip(_IDLE_TOOLTIP)
 		return

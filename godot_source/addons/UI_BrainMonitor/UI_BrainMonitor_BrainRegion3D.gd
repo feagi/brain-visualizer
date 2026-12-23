@@ -5,6 +5,8 @@ class_name UI_BrainMonitor_BrainRegion3D
 
 signal region_double_clicked(brain_region: BrainRegion)
 signal region_hover_changed(brain_region: BrainRegion, is_hovered: bool)
+## The space the circuit takes up in the scene has a new size.
+signal circuit_box_changed()
 
 const SceneLabel3D = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
@@ -12,6 +14,11 @@ const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const GenomeClassifierLib = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/GenomeClassifier.gd")
 const FRAME_THICKNESS: float = 0.2
 const FRAME_PADDING: Vector3 = Vector3(1.0, 1.0, 0.5)
+const SceneStyle = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
+## The base each circuit stands on: how far it reaches past the plates, and how thick it is.
+const CIRCUIT_BASE_MARGIN: float = 8.0
+const CIRCUIT_BASE_HEIGHT: float = 14.0
+const CIRCUIT_SHADOW_REACH: float = 45.0
 const INPUT_OUTPUT_SPACING: float = 2.0
 const CORTICAL_AREA_SPACING: float = 1.5
 
@@ -23,9 +30,9 @@ const PLATE_HEIGHT: float = 1.0              # Constant height of all plates
 const PLATE_GAP: float = 1.0                 # Gap between input and output plates
 const AREA_ABOVE_PLATE_GAP: float = 3.0      # Gap between plate top and area bottom
 const PLACEHOLDER_PLATE_SIZE: Vector3 = Vector3(5.0, 1.0, 5.0)  # Size for empty plate placeholders
-const PLATE_COLOR_INPUT: Color = Color(0.1, 0.6, 0.4, 0.35)
-const PLATE_COLOR_OUTPUT: Color = Color(0.1, 0.35, 0.65, 0.35)
-const PLATE_COLOR_BASE: Color = Color(0.2, 0.2, 0.24, 0.6)
+const PLATE_COLOR_INPUT: Color = SceneStyle.INPUT_COLOR
+const PLATE_COLOR_OUTPUT: Color = SceneStyle.OUTPUT_COLOR
+const PLATE_COLOR_BASE: Color = SceneStyle.BASE_COLOR
 const PLATE_LABEL_Y_OFFSET: float = 0.6
 const PLATE_LABEL_Z_OFFSET: float = 0.6
 const PLATE_BORDER_THICKNESS: float = 0.12
@@ -37,6 +44,9 @@ const REGION_NAME_LABEL_EXTRA_LOWER_Y: float = 5.0
 const REGION_TITLE_SCREEN_HIT_PAD_PX: float = 8.0
 ## View-depth of the title pick volume. X/Y stay on the glyph box, not the billboard cube.
 const REGION_TITLE_CLICK_DEPTH: float = 0.2
+## The line with the input and output counts, against the size of the name.
+const TITLE_COUNT_SCALE: float = 0.62
+const TITLE_GAP_FONT_PX: float = 6.0
 const DESCRIPTION_HOVER_DELAY_SEC: float = 0.45
 const EXTERNAL_IO_LABEL_TEXT: String = "External Connections"
 
@@ -57,6 +67,9 @@ var _cortical_area_visualizations: Dictionary[StringName, UI_BrainMonitor_Cortic
 ## Outputs-plate copy of each both-way area. The 3D scene owns these nodes (it creates and frees them).
 ## Untyped so a freed node cannot throw on read.
 var _cortical_area_twin_visualizations: Dictionary = {}
+var _title_nudge_px: float = 0.0
+var _title_nudge_font_px: float = 0.0
+var _title_counts: Array[Label3D] = []
 var _generated_io_coordinates: Dictionary = {}  # Stores the generated I/O coordinates
 var _refresh_in_progress: bool = false
 var _refresh_pending: bool = false
@@ -67,6 +80,13 @@ var _region_label_click_area: StaticBody3D
 var _stored_collision_state: Dictionary = {}  # int (instance_id) -> {layer: int, mask: int}
 ## Fixed input and output plates for areas outside this view. No base plate and no region title.
 var _external_io_anchor: bool = false
+## What is inside the circuit, drawn behind its plates. Null on plates that are not a circuit's.
+var _inside: UI_BrainMonitor_CircuitInside = null
+var _show_inside: bool = false
+var _inside_refresh_pending: bool = false
+## Added to the circuit's genome position for display only, so circuits shown with their insides do not run into each other.
+var _display_offset: Vector3i = Vector3i.ZERO
+var _circuit_box: AABB = AABB()
 ## Non-empty on a root-scene agent or Unassigned IO pair. See IOPlates.parse_response for the keys.
 var _io_pair_spec: Dictionary = {}
 
@@ -386,7 +406,7 @@ func setup(brain_region: BrainRegion) -> void:
 	# Connect to region signals for dynamic updates
 	_representing_region.cortical_area_added_to_region.connect(_on_cortical_area_added)
 	_representing_region.cortical_area_removed_from_region.connect(_on_cortical_area_removed)
-	_representing_region.coordinates_3D_updated.connect(_update_position)
+	_representing_region.coordinates_3D_updated.connect(_on_genome_position_changed)
 	_representing_region.friendly_name_updated.connect(_update_frame_label)
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
 		FeagiCore.feagi_local_cache.memory_area_stats_updated.connect(_on_memory_stats_for_plate)
@@ -459,6 +479,19 @@ func has_io_pair_spec() -> bool:
 	return not _io_pair_spec.is_empty()
 
 
+func is_unused_io() -> bool:
+	return _io_pair_spec.get("kind") == IOPlatesLib.KIND_UNASSIGNED
+
+
+func all_io_pair_areas() -> Array[AbstractCorticalArea]:
+	return _io_pair_areas(_io_pair_spec["input_ids"] + _io_pair_spec["output_ids"])
+
+
+## The unused inputs and outputs are named smaller than circuits.
+func _title_scale() -> float:
+	return IOPlatesLib.UNASSIGNED_TITLE_SCALE if is_unused_io() else 1.0
+
+
 func io_pair_spec() -> Dictionary:
 	return _io_pair_spec
 
@@ -528,7 +561,69 @@ func _plate_anchor_feagi() -> Vector3i:
 		return ExternalRegionIOLib.ANCHOR_FEAGI
 	if _representing_region == null:
 		return Vector3i.ZERO
-	return _representing_region.coordinates_3D
+	return _representing_region.coordinates_3D + _display_offset
+
+
+## Shows the circuit this far from its genome position. The genome is not changed.
+func set_display_offset(offset: Vector3i) -> void:
+	if offset == _display_offset or _external_io_anchor:
+		return
+	_display_offset = offset
+	_on_genome_position_changed()
+
+
+func display_offset() -> Vector3i:
+	return _display_offset
+
+
+func _on_genome_position_changed(_new_coordinates: Vector3i = Vector3i.ZERO) -> void:
+	_update_position(_plate_anchor_feagi())
+
+
+## Areas inside that were swapped for real ones belong to the scene, not to this circuit.
+func _release_inside_areas() -> void:
+	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+	if _inside != null and brain_monitor != null:
+		brain_monitor.circuit_boxes.swap_out_all(_inside)
+
+
+## Shows or hides the areas that are not on the plates.
+func set_inside_shown(shown: bool) -> void:
+	if shown == _show_inside or _external_io_anchor:
+		return
+	_show_inside = shown
+	_fit_circuit_base(_plates_size("INPUT"), _plates_size("OUTPUT"))
+
+
+func inside() -> UI_BrainMonitor_CircuitInside:
+	return _inside if _show_inside else null
+
+
+## Space the circuit takes up, relative to the front left corner of its plates.
+func circuit_box() -> AABB:
+	if _show_inside:
+		_box_with_inside = _circuit_box
+	return _circuit_box if _box_with_inside.size == Vector3.ZERO else _box_with_inside
+
+
+var _box_with_inside: AABB = AABB() # so that hiding the contents does not move the circuits
+
+func _plates_size(side: String) -> Vector3:
+	return _calculate_plate_size_for_areas(_get_input_cortical_areas() if side == "INPUT" else _get_output_cortical_areas(), side)
+
+
+## An area inside the circuit was added, removed, moved or resized. Several changes in one frame cause one update.
+func _request_inside_refresh() -> void:
+	if not _show_inside or _inside_refresh_pending:
+		return
+	_inside_refresh_pending = true
+	_refresh_inside_now.call_deferred()
+
+
+func _refresh_inside_now() -> void:
+	_inside_refresh_pending = false
+	if is_inside_tree() and not is_queued_for_deletion() and _frame_container != null:
+		_fit_circuit_base(_plates_size("INPUT"), _plates_size("OUTPUT"))
 
 
 func holds_external_area(area: AbstractCorticalArea) -> bool:
@@ -903,6 +998,7 @@ func _recalculate_plates_and_positioning_after_dimension_change() -> void:
 	
 	# Update clickable collision areas to match new plate sizes/positions
 	_add_collision_bodies_for_clicking(input_plate_size, output_plate_size, PLATE_GAP)
+	_fit_circuit_base(input_plate_size, output_plate_size)
 
 	if not _external_io_anchor:
 		call_deferred("_update_label_position_after_refresh")
@@ -967,24 +1063,7 @@ func _recalculate_plates_and_positioning_after_dimension_change() -> void:
 		_region_name_label = _make_region_name_label()
 		_frame_container.add_child(_region_name_label)
 	
-	if _region_name_label:
-		var mother: MeshInstance3D = _frame_container.get_node_or_null("MotherPlate") as MeshInstance3D
-		if mother != null:
-			if _region_name_label.get_parent() != mother:
-				var prev_parent = _region_name_label.get_parent()
-				if prev_parent != null:
-					prev_parent.remove_child(_region_name_label)
-			mother.add_child(_region_name_label)
-			# Place just below bezel and slightly in front of its front face
-			if mother.mesh is BoxMesh:
-				var bezel_front = (mother.mesh as BoxMesh).size.z / 2.0
-				_region_name_label.position = Vector3(0.0, -(PLATE_HEIGHT / 2.0) - 0.25 - REGION_NAME_LABEL_EXTRA_LOWER_Y, -(bezel_front + 0.05))
-			else:
-				_region_name_label.position = Vector3(0.0, -(PLATE_HEIGHT / 2.0) - 0.25 - REGION_NAME_LABEL_EXTRA_LOWER_Y, -0.05)
-		else:
-			var front_edge_world_z = -_representing_region.coordinates_3D.z
-			_region_name_label.global_position = Vector3(global_position.x, global_position.y - 0.5 - REGION_NAME_LABEL_EXTRA_LOWER_Y, front_edge_world_z - 1.0)
-		_sync_region_label_click_area()
+	_place_title()
 	
 
 ## Repositions a single cortical area on its plate using new relative coordinates
@@ -1105,6 +1184,7 @@ func _create_3d_plate() -> void:
 	
 	# Add collision bodies for click detection (as direct children for proper detection)
 	_add_collision_bodies_for_clicking(input_plate_size, output_plate_size, PLATE_GAP)
+	_fit_circuit_base(input_plate_size, output_plate_size)
 	
 	debug_label_positions()
 
@@ -1135,26 +1215,204 @@ func _create_region_base_and_title(input_plate_size: Vector3, output_plate_size:
 	# Create region name label and place it below the bezel
 	_region_name_label = _make_region_name_label()
 	
-	# Attach to frame container and position using world coordinates
-	_frame_container.add_child(_region_name_label)
-	# Center X across all plates
-	var total_width = input_plate_size.x + PLATE_GAP + output_plate_size.x
-	var center_x = total_width / 2.0
-	# Position with same X,Z as mother plate and Y = mother plate Y - 2.0
-	var bezel: MeshInstance3D = _frame_container.get_node_or_null("MotherPlate") as MeshInstance3D
-	if bezel != null:
-		var label_x_world = bezel.global_position.x  # Same X as bezel center
-		var label_y_world = bezel.global_position.y - REGION_NAME_LABEL_OFFSET_BELOW_BEZEL_CENTER - REGION_NAME_LABEL_EXTRA_LOWER_Y
-		var label_z_world = bezel.global_position.z  # Same Z as bezel center
-		_region_name_label.global_position = Vector3(label_x_world, label_y_world, label_z_world)
-	else:
-		# Fallback if no bezel - use centered position
-		var label_y_world = global_position.y - REGION_NAME_LABEL_OFFSET_BELOW_BEZEL_CENTER - REGION_NAME_LABEL_EXTRA_LOWER_Y
-		var label_z_world = -_representing_region.coordinates_3D.z - 0.5
-		_region_name_label.global_position = Vector3(global_position.x + center_x, label_y_world, label_z_world)
+	_place_title()
 	# Report any oversized BoxMesh nodes in this region
 	_log_large_box_meshes("create_3d_plate")
 	_region_name_label.visible = true
+
+
+## The box a circuit stands in: a base under its plates and its insides, a wall behind them and a soft shadow on the floor.
+func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) -> void:
+	if _frame_container == null:
+		return
+	var width: float = input_plate_size.x + PLATE_GAP + output_plate_size.x
+	var depth: float = maxf(input_plate_size.z, output_plate_size.z)
+	_refresh_inside(width, depth)
+	var margin := CIRCUIT_BASE_MARGIN
+	var box := AABB(Vector3(-margin, -CIRCUIT_BASE_HEIGHT, -depth - margin), Vector3(width + margin * 2.0, CIRCUIT_BASE_HEIGHT, depth + margin * 2.0))
+	var case: AABB = _inside.bounds if inside() != null else AABB()
+	var has_wall: bool = case.size != Vector3.ZERO
+	if has_wall:
+		box = box.merge(AABB(Vector3(case.position.x - margin, box.position.y, case.position.z - margin), Vector3(case.size.x + margin * 2.0, CIRCUIT_BASE_HEIGHT, 1.0)))
+
+	var base := _base_part("CircuitBase", func() -> Mesh: return BoxMesh.new())
+	(base.mesh as BoxMesh).size = box.size
+	base.position = box.get_center()
+	if base.material_override == null:
+		base.material_override = SceneStyle.make_solid_material(PLATE_COLOR_BASE)
+
+	var wall := _base_part("CircuitWall", func() -> Mesh: return QuadMesh.new())
+	wall.visible = has_wall
+	if has_wall:
+		(wall.mesh as QuadMesh).size = Vector2(box.size.x, case.end.y)
+		wall.position = Vector3(box.get_center().x, case.end.y * 0.5, box.position.z)
+		if wall.material_override == null:
+			wall.material_override = SceneStyle.make_circuit_wall_material()
+
+	var shadow := _base_part("CircuitShadow", func() -> Mesh: return PlaneMesh.new())
+	(shadow.mesh as PlaneMesh).size = Vector2(box.size.x, box.size.z) + Vector2.ONE * CIRCUIT_SHADOW_REACH * 2.0
+	shadow.material_override = SceneStyle.make_circuit_shadow_material(Vector2(box.size.x, box.size.z), CIRCUIT_SHADOW_REACH)
+	shadow.position = Vector3(box.get_center().x, box.position.y + 0.1, box.get_center().z)
+	shadow.set_meta("bv_exclude_from_scene_aabb", true)
+
+	_fit_base_click_shapes(box, wall if has_wall else null)
+	_place_title()
+	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+	if brain_monitor != null:
+		brain_monitor.refresh_connection_lines() # areas on the plates have moved
+	var new_box: AABB = box.merge(case) if has_wall else box
+	if new_box != _circuit_box:
+		_circuit_box = new_box
+		circuit_box_changed.emit()
+
+
+## The name stands at the front left corner of the base, with the number of inputs and outputs under it.
+func _place_title() -> void:
+	if _region_name_label == null or not is_instance_valid(_region_name_label) or _frame_container == null:
+		return
+	var holder: Node = _region_name_label.get_parent()
+	if holder != _frame_container:
+		if holder != null:
+			holder.remove_child(_region_name_label)
+		_frame_container.add_child(_region_name_label)
+	var base := _frame_container.get_node_or_null("CircuitBase") as MeshInstance3D
+	if base != null:
+		var half: Vector3 = (base.mesh as BoxMesh).size * 0.5
+		_region_name_label.position = base.position + Vector3(-half.x, -half.y, half.z)
+	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+	if brain_monitor != null and brain_monitor.area_names.region_title_pixel_size() > 0.0:
+		_region_name_label.pixel_size = brain_monitor.area_names.region_title_pixel_size() * _title_scale()
+	_title_counts.clear()
+	for side in [["InputCount", _get_input_cortical_areas().size(), "input", SceneStyle.INPUT_TEXT_COLOR], ["OutputCount", _get_output_cortical_areas().size(), "output", SceneStyle.OUTPUT_TEXT_COLOR]]:
+		var count := _region_name_label.get_node_or_null(side[0]) as Label3D
+		if count == null:
+			count = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, StringName(side[0]))
+			count.modulate = side[3]
+			_region_name_label.add_child(count)
+		count.visible = side[1] > 0 and not is_unused_io()
+		count.text = "%d %s%s" % [side[1], side[2], "" if side[1] == 1 else "s"]
+		if count.visible:
+			_title_counts.append(count)
+	_lay_out_title()
+	_sync_region_label_click_area()
+
+
+## Labels are centred on their point. These offsets, in font pixels, put them to the right of it and below.
+func _lay_out_title() -> void:
+	if _region_name_label == null or not is_instance_valid(_region_name_label) or _region_name_label.pixel_size <= 0.0:
+		return
+	var name_size: Vector2 = _title_text_size(_region_name_label)
+	var top: float = _title_nudge_font_px + TITLE_GAP_FONT_PX
+	_set_label_offset(_region_name_label, Vector2(name_size.x * 0.5, -top - name_size.y * 0.5))
+	var x: float = 0.0
+	for count in _title_counts:
+		count.pixel_size = _region_name_label.pixel_size * TITLE_COUNT_SCALE
+		var size: Vector2 = _title_text_size(count)
+		_set_label_offset(count, Vector2(x + size.x * 0.5, -(top + name_size.y * 0.92) / TITLE_COUNT_SCALE - size.y * 0.5))
+		x += size.x + size.y * 0.6
+
+
+static func _set_label_offset(label: Label3D, offset: Vector2) -> void:
+	if not label.offset.is_equal_approx(offset):
+		label.offset = offset
+
+
+static func _title_text_size(label: Label3D) -> Vector2:
+	return label.font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size)
+
+
+## Size of the name and the line under it, in the name's font pixels.
+func _title_block_size() -> Vector2:
+	var block: Vector2 = _title_text_size(_region_name_label)
+	var x: float = 0.0
+	for count in _title_counts:
+		var size: Vector2 = _title_text_size(count) * TITLE_COUNT_SCALE
+		x += size.x + size.y * 0.6
+	if x > 0.0:
+		block = Vector2(maxf(block.x, x), block.y * 0.92 + _title_text_size(_title_counts[0]).y * TITLE_COUNT_SCALE)
+	return block
+
+
+func _base_part(part_name: String, make_mesh: Callable) -> MeshInstance3D:
+	var part := _frame_container.get_node_or_null(part_name) as MeshInstance3D
+	if part == null:
+		part = MeshInstance3D.new()
+		part.name = part_name
+		part.mesh = make_mesh.call()
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_frame_container.add_child(part)
+	return part
+
+
+## The wall behind this circuit's insides, in the world. Empty when there is none.
+func back_wall() -> AABB:
+	var wall: MeshInstance3D = _frame_container.get_node_or_null("CircuitWall") if _frame_container != null else null
+	return wall.global_transform * wall.get_aabb() if wall != null and wall.is_visible_in_tree() else AABB()
+
+
+## Clicking the base or the wall is clicking the circuit, like its bottom plate.
+func _fit_base_click_shapes(box: AABB, wall: MeshInstance3D) -> void:
+	if _external_io_anchor or _mother_plate_click_area == null or not is_instance_valid(_mother_plate_click_area):
+		return
+	var home: Vector3 = _mother_plate_click_area.position
+	_set_click_shape(_mother_plate_click_area, "BaseShape", AABB(box.position - home, box.size))
+	if wall != null:
+		var size: Vector2 = (wall.mesh as QuadMesh).size
+		_set_click_shape(_mother_plate_click_area, "WallShape", AABB(wall.position - home - Vector3(size.x, size.y, 1.0) * 0.5, Vector3(size.x, size.y, 1.0)))
+	else:
+		_set_click_shape(_mother_plate_click_area, "WallShape", AABB())
+
+
+## An empty [param box] turns the shape off.
+func _set_click_shape(body: StaticBody3D, shape_name: String, box: AABB) -> void:
+	var shape := body.get_node_or_null(shape_name) as CollisionShape3D
+	if shape == null:
+		if box.size == Vector3.ZERO:
+			return
+		shape = CollisionShape3D.new()
+		shape.name = shape_name
+		shape.shape = BoxShape3D.new()
+		body.add_child(shape)
+	shape.disabled = box.size == Vector3.ZERO
+	if not shape.disabled:
+		(shape.shape as BoxShape3D).size = box.size
+		shape.position = box.get_center()
+
+
+func _refresh_inside(plates_width: float, plates_depth: float) -> void:
+	if _external_io_anchor:
+		return
+	if not _show_inside:
+		if _inside != null:
+			_inside.visible = false
+			_inside.set_pickable(false)
+		return
+	if _inside == null:
+		_inside = UI_BrainMonitor_CircuitInside.new()
+		_inside.genome_changed.connect(_request_inside_refresh)
+		add_child(_inside)
+	_inside.visible = true
+	_inside.set_pickable(true)
+	var on_plates: Dictionary = {}
+	for area in _get_input_cortical_areas() + _get_output_cortical_areas():
+		on_plates[area.cortical_ID] = true
+	_inside.tidy = _brain_monitor_tidies()
+	_inside.refresh(_representing_region, on_plates, plates_width, plates_depth)
+
+
+func _brain_monitor_tidies() -> bool:
+	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+	return brain_monitor != null and brain_monitor.circuit_boxes.tidy
+
+
+## The scene switched between the genome's layout and the tidy one.
+func refresh_inside() -> void:
+	_request_inside_refresh()
+
+
+func get_circuit_base_world_aabb() -> AABB:
+	var base := get_node_or_null("RegionAssembly/CircuitBase") as MeshInstance3D
+	return base.global_transform * base.get_aabb() if base != null else AABB()
 
 
 ## Creates a single plate mesh for inputs or outputs
@@ -1168,27 +1426,9 @@ func _create_single_plate(plate_size: Vector3, plate_name: String, plate_color: 
 	box_mesh.size = Vector3(plate_size.x, 1.0, plate_size.z)  # 1 unit thickness in Y
 	plate_mesh_instance.mesh = box_mesh
 	
-	# Create semi-transparent material with subtle emission for readability
-	var plate_material = StandardMaterial3D.new()
-	plate_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	plate_material.albedo_color = plate_color  # Use the actual alpha value from plate_color parameter
-	plate_material.metallic = 0.05
-	plate_material.roughness = 0.35
-	plate_material.specular = 0.6
-	plate_material.clearcoat_enabled = true
-	plate_material.clearcoat = 0.35
-	plate_material.clearcoat_roughness = 0.2
-	plate_material.emission_enabled = true
-	plate_material.emission = Color(plate_color.r * 0.35, plate_color.g * 0.35, plate_color.b * 0.35, plate_color.a)
-	plate_material.emission_energy = 0.35
-	plate_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA  # Enable alpha transparency
-	plate_material.flags_unshaded = true
-	plate_material.flags_transparent = true
-	plate_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	plate_material.no_depth_test = false
-	plate_material.flags_do_not_receive_shadows = true
-	plate_material.flags_disable_ambient_light = true
-	plate_mesh_instance.material_override = plate_material
+	# The floor is gray. Its front edge and arrows say whether inputs or outputs stand on it.
+	plate_mesh_instance.material_override = SceneStyle.make_plate_material(plate_color)
+	plate_mesh_instance.add_child(SceneStyle.make_plate_edge(box_mesh.size, plate_color, plate_name == "InputPlate"))
 	
 	# Note: StaticBody3D will be added separately as direct child of BrainRegion3D for proper click detection
 	
@@ -1201,18 +1441,7 @@ func _add_plate_border(plate_node: MeshInstance3D, plate_size: Vector3, plate_co
 	var border_root = Node3D.new()
 	border_root.name = "PlateBorder"
 	plate_node.add_child(border_root)
-	var border_material = StandardMaterial3D.new()
-	border_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	border_material.albedo_color = Color(0.9, 0.9, 0.95, 0.95)
-	border_material.metallic = 0.1
-	border_material.roughness = 0.25
-	border_material.emission_enabled = true
-	border_material.emission = Color(0.6, 0.6, 0.7, 0.9)
-	border_material.emission_energy = 0.55
-	border_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	border_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	border_material.flags_do_not_receive_shadows = true
-	border_material.flags_disable_ambient_light = true
+	var border_material: StandardMaterial3D = SceneStyle.make_solid_material(SceneStyle.PLATE_COLOR.lightened(0.18))
 
 	var half_x = plate_size.x / 2.0
 	var half_z = plate_size.z / 2.0
@@ -1259,13 +1488,15 @@ func _add_plate_border(plate_node: MeshInstance3D, plate_size: Vector3, plate_co
 	border_root.add_child(right)
 
 ## Matches the region title's on-screen em to the top-bar header. Does not change visibility.
-func apply_region_title_pixel_size(pixel_size: float) -> void:
+func apply_region_title_pixel_size(pixel_size: float, tolerance: float = 0.02) -> void:
+	pixel_size *= _title_scale()
 	if pixel_size <= 0.0 or _region_name_label == null or not is_instance_valid(_region_name_label):
 		return
 	var current_pixel_size: float = _region_name_label.pixel_size
-	if current_pixel_size > 0.0 and absf(current_pixel_size - pixel_size) / current_pixel_size <= 0.02:
+	if current_pixel_size > 0.0 and absf(current_pixel_size - pixel_size) / current_pixel_size <= tolerance:
 		return
 	_region_name_label.pixel_size = pixel_size
+	_lay_out_title()
 	if _description_hover_label != null and is_instance_valid(_description_hover_label) and _description_hover_label.visible:
 		_place_description_hover_label()
 
@@ -1622,9 +1853,18 @@ func _present_description_hover_label() -> void:
 	_ensure_description_hover_label()
 	if _description_hover_label == null:
 		return
-	_description_hover_label.text = _description_hover_pending
+	_description_hover_label.text = shortened(_description_hover_pending, SceneLabel3D.REGION_DESCRIPTION_LONGEST)
 	_place_description_hover_label()
 	_description_hover_label.visible = true
+
+
+## The start of a long text, cut between two words.
+static func shortened(text: String, longest: int) -> String:
+	text = " ".join(text.split("\n", false))
+	if text.length() <= longest:
+		return text
+	var cut: int = text.rfind(" ", longest)
+	return text.left(cut if cut > longest / 2 else longest).rstrip(" ,.;:") + "…"
 
 
 func _place_description_hover_label() -> void:
@@ -1641,6 +1881,7 @@ func _place_description_hover_label() -> void:
 		-1,
 		font_size
 	)
+	_description_hover_label.pixel_size = _region_name_label.pixel_size * TITLE_COUNT_SCALE # as small as the counts under the name
 	_description_hover_label.width = SceneLabel3D.REGION_DESCRIPTION_WRAP_WIDTH_PX
 	_description_hover_label.position = Vector3.ZERO
 	_description_hover_label.offset = FEAGIUtils.region_title_description_pixel_offset(
@@ -1648,37 +1889,55 @@ func _place_description_hover_label() -> void:
 		font.get_height(font_size),
 		_region_name_label.pixel_size,
 		_description_hover_label.pixel_size
-	)
+	) + _region_name_label.offset * (_region_name_label.pixel_size / _description_hover_label.pixel_size)
 
 
 ## On-screen hit rect of the region title. Titles are fixed-size billboards drawn without depth.
 ## The rect is the glyph line. Label3D.get_aabb() is a billboard cube as tall as the name is wide,
 ## and that cube was stealing clicks from cortical areas on the plates above the title.
 func get_region_title_screen_rect(camera: Camera3D) -> Rect2:
+	var rect: Rect2 = get_region_title_home_screen_rect(camera)
+	if rect.size != Vector2.ZERO:
+		rect.position.y += _title_nudge_px
+	return rect
+
+
+func title_corner() -> Vector3:
+	return _region_name_label.global_position if _region_name_label != null and is_instance_valid(_region_name_label) else global_position
+
+
+## A name seen through a wall would look like it belongs to the circuit in front.
+func set_title_behind_wall(behind: bool) -> void:
+	if _region_name_label != null and is_instance_valid(_region_name_label) and _region_name_label.visible == behind:
+		_region_name_label.visible = not behind
+		_sync_region_label_click_area()
+
+
+## Moves the title down the screen by this many pixels, to clear another circuit's title.
+func set_region_title_nudge_px(nudge_px: float, camera: Camera3D) -> void:
+	_title_nudge_px = nudge_px
+	if _region_name_label == null or not is_instance_valid(_region_name_label) or _region_name_label.pixel_size <= 0.0:
+		return
+	# A fixed-size label is drawn at pixel_size per unit of depth.
+	var ahead: Vector3 = camera.global_position - camera.global_transform.basis.z
+	var unit_px: float = camera.unproject_position(ahead).distance_to(camera.unproject_position(ahead + camera.global_transform.basis.y))
+	_title_nudge_font_px = nudge_px / maxf(unit_px * _region_name_label.pixel_size, 1e-9)
+	_lay_out_title()
+
+
+## The title's screen rect before [method set_region_title_nudge_px].
+func get_region_title_home_screen_rect(camera: Camera3D) -> Rect2:
 	if camera == null or _region_name_label == null or not is_instance_valid(_region_name_label):
 		return Rect2()
 	if not _region_name_label.visible:
 		return Rect2()
 	if camera.is_position_behind(_region_name_label.global_position):
 		return Rect2()
-	var mesh_xy: Vector2 = _region_title_glyph_mesh_xy()
-	if mesh_xy.x <= 0.0 or mesh_xy.y <= 0.0:
-		return Rect2()
-	var depth: float = absf(camera.to_local(_region_name_label.global_position).z)
-	var corners: PackedVector3Array = FEAGIUtils.fixed_size_billboard_world_corners(
-		_region_name_label.global_position,
-		mesh_xy,
-		depth,
-		camera.global_transform.basis.x.normalized(),
-		camera.global_transform.basis.y.normalized()
-	)
-	var points := PackedVector2Array()
-	for i in range(corners.size()):
-		var corner: Vector3 = corners[i]
-		if camera.is_position_behind(corner):
-			continue
-		points.append(camera.unproject_position(corner))
-	return FEAGIUtils.screen_rect_from_projected_corners(points, REGION_TITLE_SCREEN_HIT_PAD_PX)
+	var ahead: Vector3 = camera.global_position - camera.global_transform.basis.z
+	var unit_px: float = camera.unproject_position(ahead).distance_to(camera.unproject_position(ahead + camera.global_transform.basis.y))
+	var font_px: float = unit_px * _region_name_label.pixel_size
+	var corner: Vector2 = camera.unproject_position(_region_name_label.global_position) + Vector2(0.0, TITLE_GAP_FONT_PX * font_px)
+	return Rect2(corner, _title_block_size() * font_px).grow(REGION_TITLE_SCREEN_HIT_PAD_PX)
 
 
 func _project_description_hover_screen_rect(camera: Camera3D) -> Rect2:
@@ -1912,7 +2171,7 @@ func _io_block_layout(areas: Array) -> Dictionary:
 			"rel": _template_rel_for_area(ca),
 			"tdim": _template_dim_for_area(ca),
 		})
-	return IOPlatesLib.block_layout(entries, AREA_BUFFER_DISTANCE, PLATE_SIDE_MARGIN, PLATE_FRONT_BACK_MARGIN, AREA_ABOVE_PLATE_GAP)
+	return IOPlatesLib.block_layout(entries, IOPlatesLib.UNASSIGNED_AREA_GAP if is_unused_io() else AREA_BUFFER_DISTANCE, PLATE_SIDE_MARGIN, PLATE_FRONT_BACK_MARGIN, AREA_ABOVE_PLATE_GAP)
 
 
 ## Calculates plate size for specific areas using new precise specifications
@@ -2722,7 +2981,7 @@ func _on_cortical_area_added(area: AbstractCorticalArea) -> void:
 	# print("🧠 BrainRegion3D: Cortical area added to region, refreshing frame")
 	# Connect monitoring signals for the new area
 	_connect_area_signals(area)
-	_refresh_frame_contents()
+	_queue_frame_refresh()
 
 func _on_cortical_area_removed(area: AbstractCorticalArea) -> void:
 	# print("🧠 BrainRegion3D: Cortical area removed from region, refreshing frame")
@@ -2731,7 +2990,25 @@ func _on_cortical_area_removed(area: AbstractCorticalArea) -> void:
 		_cortical_area_visualizations.erase(area.cortical_ID)
 	if area != null:
 		_cortical_area_twin_visualizations.erase(area.cortical_ID)
-	_refresh_frame_contents()
+		var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+		if brain_monitor != null:
+			brain_monitor.on_area_left_circuit(area)
+	_queue_frame_refresh()
+
+
+var _frame_refresh_queued: bool = false
+
+## Hundreds of areas can come or go in one step. The plates are rebuilt once, after all of them.
+func _queue_frame_refresh() -> void:
+	if not _frame_refresh_queued:
+		_frame_refresh_queued = true
+		_refresh_queued_frame.call_deferred()
+
+
+func _refresh_queued_frame() -> void:
+	_frame_refresh_queued = false
+	if is_inside_tree() and not is_queued_for_deletion():
+		_refresh_frame_contents()
 
 ## Forces a complete refresh of the brain region (public method for external calls)
 func force_refresh() -> void:
@@ -2936,8 +3213,34 @@ func _validate_plate_alignment() -> void:
 	if y_diff_input_output > 0.1:
 		return
 
+static var _holds: int = 0
+static var _held: Dictionary = {} ## circuits that asked for a refresh meanwhile
+
+## Many changes in a row, such as an undo that creates forty areas and their connections, redraw each circuit once at the end.
+static func hold_refreshes() -> void:
+	_holds += 1
+
+
+static func are_refreshes_held() -> bool:
+	return _holds > 0
+
+
+static func release_refreshes() -> void:
+	_holds = maxi(_holds - 1, 0)
+	if _holds > 0:
+		return
+	var waiting: Array = _held.keys()
+	_held.clear()
+	for frame: Variant in waiting:
+		if is_instance_valid(frame):
+			(frame as UI_BrainMonitor_BrainRegion3D)._queue_frame_refresh()
+
+
 ## Refreshes the entire frame contents
 func _refresh_frame_contents() -> void:
+	if _holds > 0:
+		_held[self] = true
+		return
 	# CRITICAL: Skip refresh during active clone operations to prevent freeing the new visualization
 	if FEAGIRequests._clone_operation_in_progress:
 		# Suppressed spam log during clone
@@ -3060,6 +3363,10 @@ func _finish_refresh_cycle() -> void:
 	elif _io_recheck_after_refresh:
 		_io_recheck_after_refresh = false
 		_check_io_status_and_refresh()
+	else:
+		var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+		if brain_monitor != null:
+			brain_monitor.drop_moved_out()
 
 ## Fixed title under the external input/output plates. Not a region popup.
 func _place_external_io_label() -> void:
@@ -3070,16 +3377,7 @@ func _place_external_io_label() -> void:
 		_region_name_label = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"ExternalIOLabel")
 		_frame_container.add_child(_region_name_label)
 	_region_name_label.text = String(_io_pair_spec["title"]) if not _io_pair_spec.is_empty() else EXTERNAL_IO_LABEL_TEXT
-	var input_areas: Array[AbstractCorticalArea] = _get_input_cortical_areas()
-	var output_areas: Array[AbstractCorticalArea] = _get_output_cortical_areas()
-	var input_plate_size: Vector3 = _calculate_plate_size_for_areas(input_areas, "INPUT")
-	var output_plate_size: Vector3 = _calculate_plate_size_for_areas(output_areas, "OUTPUT")
-	var total_width: float = (input_plate_size.x if input_areas.size() > 0 else PLACEHOLDER_PLATE_SIZE.x) + PLATE_GAP + (output_plate_size.x if output_areas.size() > 0 else PLACEHOLDER_PLATE_SIZE.x)
-	_region_name_label.position = Vector3(
-		total_width / 2.0,
-		-(REGION_NAME_LABEL_OFFSET_BELOW_BEZEL_CENTER + REGION_NAME_LABEL_EXTRA_LOWER_Y),
-		0.0
-	)
+	_place_title()
 	_region_name_label.visible = true
 
 
@@ -3110,34 +3408,7 @@ func _update_label_position_after_refresh() -> void:
 	if not _region_name_label:
 		return
 	
-	# Recalculate plate sizes for current I/O areas
-	var input_areas = _get_input_cortical_areas()
-	var output_areas = _get_output_cortical_areas()
-	var input_plate_size = _calculate_plate_size_for_areas(input_areas, "INPUT")
-	var output_plate_size = _calculate_plate_size_for_areas(output_areas, "OUTPUT")
-	
-	# Recalculate total width and center position
-	var total_width = input_plate_size.x + PLATE_GAP + output_plate_size.x
-	var center_x = total_width / 2.0
-	
-	# Update label position: attach to MotherPlate if present
-	var mother: MeshInstance3D = _frame_container.get_node_or_null("MotherPlate") as MeshInstance3D
-	if mother != null:
-		if _region_name_label.get_parent() != mother:
-			var prev_parent = _region_name_label.get_parent()
-			if prev_parent != null:
-				prev_parent.remove_child(_region_name_label)
-			mother.add_child(_region_name_label)
-		# Place just below bezel and slightly in front of its front face
-		if mother.mesh is BoxMesh:
-			var bezel_front2 = (mother.mesh as BoxMesh).size.z / 2.0
-			_region_name_label.position = Vector3(0.0, -(PLATE_HEIGHT / 2.0) - 0.25 - REGION_NAME_LABEL_EXTRA_LOWER_Y, -(bezel_front2 + 0.05))
-		else:
-			_region_name_label.position = Vector3(0.0, -(PLATE_HEIGHT / 2.0) - 0.25 - REGION_NAME_LABEL_EXTRA_LOWER_Y, -0.05)
-	else:
-		var front_edge_world_z = -_representing_region.coordinates_3D.z
-		_region_name_label.global_position = Vector3(global_position.x, global_position.y - 0.5 - REGION_NAME_LABEL_EXTRA_LOWER_Y, front_edge_world_z - 1.0)
-	_sync_region_label_click_area()
+	_place_title()
 
 ## Handles hover/selection interaction
 func set_hover_state(is_hovered: bool) -> void:
@@ -3160,6 +3431,7 @@ func detach_shared_cortical_visualizations() -> void:
 	var scene_root: Node = get_parent()
 	if scene_root == null or not is_instance_valid(scene_root):
 		return
+	_release_inside_areas()
 	_detach_cortical_visualizations_under(self, scene_root)
 
 
@@ -3248,6 +3520,7 @@ func _return_cortical_visualization_to_scene_root(viz: UI_BrainMonitor_CorticalA
 
 ## CRITICAL: Cleans up ALL children to prevent node duplication during refresh
 func _cleanup_all_children() -> void:
+	_release_inside_areas()
 	# print("🧹 CLEANUP: Removing all children from region '%s' to prevent duplication" % _representing_region.friendly_name)
 	detach_shared_cortical_visualizations()
 	var children_count = get_child_count()
@@ -3258,7 +3531,8 @@ func _cleanup_all_children() -> void:
 		"InputPlateClickArea",
 		"OutputPlateClickArea",
 		"MotherPlateClickArea",
-		"RegionLabelClickArea"
+		"RegionLabelClickArea",
+		"CircuitInside"
 	]
 	
 	# Remove all children
@@ -3276,6 +3550,7 @@ func _cleanup_all_children() -> void:
 	_input_areas_container = null
 	_output_areas_container = null
 	_region_name_label = null
+	_title_counts.clear()
 	_description_hover_label = null
 	_cortical_area_visualizations.clear()
 	_cortical_area_twin_visualizations.clear()

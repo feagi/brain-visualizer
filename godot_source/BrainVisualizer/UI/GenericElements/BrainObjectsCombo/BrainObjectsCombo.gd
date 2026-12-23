@@ -49,9 +49,9 @@ var _camera_animations_button: ButtonTextureRectScaling
 
 const HOVER_SCALE := Vector2(1.15, 1.15)
 const NORMAL_SCALE := Vector2(1.0, 1.0)
-const BACKPLATE_COLOR := Color("252525")
+const BACKPLATE_COLOR := UIColors.FIELD
 ## Fill of inspectors_S.jpg / camera_S.jpg so Elements matches those icon buttons.
-const ICON_BUTTON_PLATE_COLOR := Color8(67, 67, 67)
+const ICON_BUTTON_PLATE_COLOR := UIColors.PANEL
 ## Horizontal inset so "Elements" is not flush against the plate.
 const CONNECTOME_PLATE_PAD_X: int = 12
 ## In-place text pop. Scale avoids a layout resize that cancels hover.
@@ -982,7 +982,7 @@ func _update_monitor_tools_visibility() -> void:
 
 func _on_monitor_activity_mode_changed(action: StringName, enabled: bool) -> void:
 	if action == ActivityVisualizationDropDown.ACTION_GENOME_SEARCH:
-		BV.WM.spawn_global_search()
+		BV.UI.open_search()
 		return
 	if _bm_scene == null:
 		return

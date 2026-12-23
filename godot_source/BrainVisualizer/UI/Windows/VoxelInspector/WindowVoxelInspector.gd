@@ -146,6 +146,9 @@ func _refresh_cortical_list_and_selection() -> void:
 	if FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.cortical_areas != null:
 		_cortical_dropdown.list_all_cached_areas()
 	if _cortical_dropdown.get_item_count() > 0:
+		var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
+		if not selected.is_empty():
+			_cortical_dropdown.set_selected_cortical_area(selected[0])
 		if _cortical_dropdown.selected < 0:
 			_cortical_dropdown.select(0)
 
@@ -173,7 +176,6 @@ func _setup_resize_handle() -> void:
 	_resize_handle.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_resize_handle.offset_left = -_RESIZE_MARGIN
 	_resize_handle.offset_top = -_RESIZE_MARGIN
-	_resize_handle.z_index = 1000
 
 
 func _on_resize_handle_gui_input(event: InputEvent) -> void:
@@ -196,7 +198,7 @@ func _on_resize_handle_gui_input(event: InputEvent) -> void:
 
 
 func _draw_resize_grip(control: Control) -> void:
-	var grip_color := Color(0.6, 0.6, 0.6, 0.9)
+	var grip_color := UIColors.GRIP
 	var square_size := 8
 	var x_pos := _RESIZE_MARGIN - square_size
 	var y_pos := (_RESIZE_MARGIN - square_size) / 2.0

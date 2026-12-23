@@ -6,35 +6,9 @@ Brain Visualizer provides flexible interface controls to customize the appearanc
 
 The interface scale affects all UI elements including text, buttons, windows, and panels.
 
-### Quick Scale Controls
+### Choosing a Size
 
-Located in the top-right corner of the toolbar:
-
-**Increase Size:**
-- Click the **+** (bigger) button
-- UI elements scale up
-- Useful for high-DPI displays or presentations
-
-**Decrease Size:**
-- Click the **-** (smaller) button
-- UI elements scale down
-- Useful for seeing more content
-
-**Incremental Changes:**
-- Each click adjusts by one scale step
-- Changes apply immediately
-- Smooth scaling transitions
-
-### Available Scale Levels
-
-Brain Visualizer typically offers multiple scale presets:
-- **Very Small**: Maximum content visibility
-- **Small**: Compact interface
-- **Medium**: Default comfortable size
-- **Large**: Easier reading
-- **Very Large**: Accessibility and presentations
-
-The exact number of levels may vary by version.
+Open **View**, then **Interface Size**. **Automatic** follows the display scale set in your system. The other entries are fixed sizes. A change applies at once.
 
 ### Scale Persistence
 
@@ -61,100 +35,40 @@ The theme affects:
 - **Button Styles**: All interactive elements
 - **Panel Styles**: Window frames and separators
 
-## Top Toolbar
+## The Window
 
-The main toolbar provides quick access to essential features:
+**Menu bar (top):** **File**, **Edit**, **Add**, **View**, **Inspect** and **Help**, then undo, redo and save. The name of the open file is next to them; a `*` after it means there are changes that are not saved.
 
-### Left Section (Information Display)
+- **File**: open, save, change history and settings
+- **Edit**: undo and redo, find, select all, duplicate, rename, delete, organize the selection, **Apply Compact Layout**, connectivity rules and modulators
+- **Add**: input, output, interconnect and memory areas, circuits, classifiers, connectivity rules and modulators
+- **View**: camera sides, split view, the panels, the circuit schematic, camera animations and interface size
+- **Inspect**: the voxel, memory and cortical inspectors
+- **Help**: this guide and the keyboard shortcuts
 
-**Burst Rate:**
-- Shows neural processing frequency (Hz)
-- Editable field to change rate
-- 0 Hz = paused, higher = faster processing
+**Outliner (left):** a search field and a tree of everything in the genome. Circuits come first, with their areas inside them. Inputs, outputs and core areas have their own groups. Connectivity rules are under **Edit > Connectivity Rules**.
 
-**Neuron Count:**
-- Current neurons / Maximum neurons
-- Formatted with thousands separators
-- Updates as areas are added/removed
+- **Click** selects an area or circuit. What you select in 3D is selected here too
+- **Double-click** moves the view to an area, or opens a circuit in its own 3D view
+- **Right-click** opens its quick menu
+- **O** shows or hides the outliner
+- The list beside the search field picks which areas to show: **All**, **Firing**, **Inhibited**, **No Input**, **No Output** or **Learning**. See [Search](navigation.md#search)
 
-**Synapse Count:**
-- Current synapses / Maximum synapses
-- Formatted with thousands separators
-- Updates as connections are created
+**Properties (right):** the properties of the selected area. **N** shows or hides them. While they are hidden, the properties button of the quick menu opens them as a window that you can move and close, and that stays on its area when you select something else. See [Cortical Area Details](cortical_area_details.md).
 
-**State Indicator:**
-- Shows FEAGI connection status
-- Color-coded (green = connected, red = disconnected)
-- Hover for details
+**Status bar (bottom):** switches for **Circuit Contents**, **Compact**, **Connections** and **Firing Chain**, the number of areas, neurons and synapses, the **Burst Rate**, frames per second, and whether FEAGI is connected. A narrow window leaves out some of these.
 
-### Middle Section (Quick Access)
+**Compact** only changes how the view draws areas: it closes big empty gaps, and the genome keeps its positions. With it off, connection lines pass over the back walls of circuits. To make the genome match what you see, open the circuit and choose **Edit > Apply Compact Layout**. Ctrl+Z puts everything back. The item is grey when nothing would move.
 
-**Root scene top bar:**
-- Circuits, Inputs, Outputs, Connectivity Rules, then Modulators
-- Hover Circuits, Inputs, Outputs, Connectivity Rules, or Modulators to open that list. There is no list icon.
-- **Add new** creates one. The square info button to its left opens the user guide for that list.
-- Choosing a circuit, input, or output moves the view to it
-- Choosing a connectivity rule opens the Connectivity Rules Manager with that rule shown
+**Floating windows** stay below the menus. One that is too tall for the screen scrolls inside.
 
-![Connectivity Rules Icon](../UI/GenericResources/ButtonIcons/neuron.png) ![Modulators Icon](../UI/GenericResources/ButtonIcons/modulators.png)
+Drag the edge of a panel to change its width.
 
-**Circuit Builder and Brain Monitor tab bars:**
-- Shown only while the pointer is on that tab. Hidden when the pointer is elsewhere. A menu opened from the bar stays up until it closes.
-- Circuits, Interconnect Areas, and Memory Areas, in that order
-- The whole tab bar is two UI sizes smaller than the root scene top bar
-- Hover a title to open its list. There is no Elements menu and no list icon.
-- **Add new** creates one. The square info button to its left opens the user guide for that list. Choosing an entry moves the view to it.
-- A tab opened on the main circuit also shows Inputs and Outputs. Other region tabs do not.
-- **Classifier** is added from **Add new** on Circuits. It is an integrated circuit: a gold **IC** chip hangs off the top-right corner of its image. See [Integrated Circuits](integrated_circuits.md). Logic AND and Logic OR stay genomes or connectomes on that same window.
+### Tab Bars in Split View
 
-### Right Section (Tools and Settings)
-
-**Options Button:**
-
-![Options Icon](../UI/GenericResources/ButtonIcons/setting.png)
-
-- Opens Options/Settings window
-- Configure application preferences
-- Access advanced settings
-
-**Camera Animations Button:**
-![Camera Icon](../UI/GenericResources/ButtonIcons/camera_C.jpg)
-- Opens Camera Animations window
-- Record and play camera paths
-- Save important viewpoints
-
-**Guide Button:**
-![Guide Icon](../UI/GenericResources/ButtonIcons/guide_C.jpg)
-- Opens this help system
-- Search and browse topics
-- Quick reference
-
-**Split View Button:**
-- On the root scene top bar
-- Opens on hover
-- Circuit Builder, Brain Monitor, vertical split, and horizontal split
-- **1** shows only the main 3D scene and keeps the split tabs. **2** is a vertical split. **3** is a horizontal split
-
-**Inspectors Button:**
-- On the root scene top bar and the Brain Monitor tab bar
-- Opens on hover
-- Connection inspector, voxel inspector, and memory inspector. The backtick key (`` ` ``), outside a text field, shows or hides the connection inspector and draws every mapping. Press it again, press Escape, or use Stop Inspector to hide them
-- Voxel inspector: Live neuron inspector shows the summary above the cursor while hovering voxels in the 3D view. Live synapse inspector draws that voxel's synapses, the same arcs as Inspect, and hides cortical mapping curves while it is on. Stop Inspector, at the bottom right, turns connection inspector and the live inspectors off. Escape does the same while that button is showing.
-
-**Activity Rendering Toggle:**
-- Show/hide global neural connections
-- Toggle all connection lines
-- Performance optimization
-
-**UI Scale Controls:**
-
-![Plus Icon](../UI/GenericResources/ButtonIcons/Plus_C.png) ![Zoom In](../UI/GenericResources/ButtonIcons/zoom_in_C.png)
-
-- **+** button: Increase UI size
-- **-** button: Decrease UI size
-- Immediate visual feedback
-
-![Zoom Out](../UI/GenericResources/ButtonIcons/zoom_out_C.png)
+- Shown only while the pointer is on that tab. A menu opened from the bar stays up until it closes
+- Circuits, Interconnect Areas, and Memory Areas, in that order. A tab opened on the main circuit also shows Inputs and Outputs
+- Hover a title to open its list. Choosing an entry moves the view to it. **Add new** creates one, and the square info button to its left opens the guide
 
 ## Windows and Panels
 
@@ -319,7 +233,7 @@ See [Split View](split_view.md) for details.
 - Small UI scale to maximize content
 - Single view or heavily asymmetric split
 - Minimize open windows
-- Use the top bar hover lists for navigation
+- Use the outliner for navigation
 
 ### For Presentations
 
@@ -341,20 +255,9 @@ See [Split View](split_view.md) for details.
 
 ### UI Shortcuts
 
-- **F11**: Full screen toggle (if available)
-- **Ctrl + +**: Increase UI scale
-- **Ctrl + -**: Decrease UI scale
-- **Ctrl + S** (**Cmd + S** on macOS): Open or close Search. See [Navigation Basics](navigation.md)
-- **Escape**: Deselect voxels and cortical areas. With nothing selected, close the current window or dialog. While Search is open, Escape closes Search and leaves the 3D selection in place
-
-### View Shortcuts
-
-- **Tab**: Switch between panels
-- **Ctrl + Tab**: Next tab
-- **Ctrl + Shift + Tab**: Previous tab
-- **Ctrl + W**: Close current tab
-
-(Shortcuts may vary by version)
+- **Ctrl + F** (**Cmd + F** on macOS): Go to the search field. See [Navigation Basics](navigation.md)
+- **Escape**: Deselect voxels and cortical areas. With nothing selected, close the current window or dialog. In the search field, Escape clears the search and leaves the 3D selection in place
+- **K**: All keyboard shortcuts
 
 ## Performance Optimization
 
@@ -412,7 +315,7 @@ See [Split View](split_view.md) for details.
 - Position may not persist between sessions
 
 **"Can't find a feature"**
-- Check all toolbar buttons
+- Check all menus
 - Look in Options menu
 - Use this Guide system to search
 - Feature may be version-specific
@@ -425,7 +328,7 @@ See [Split View](split_view.md) for details.
 
 ## Tips for Efficient UI Usage
 
-1. **Learn Toolbar Layout**: Memorize common button positions
+1. **Learn the Menus**: Each entry shows its shortcut
 2. **Use Keyboard Shortcuts**: Faster than mouse for many operations
 3. **Optimize Scale**: Find your comfortable size and stick with it
 4. **Close When Done**: Don't leave many windows open

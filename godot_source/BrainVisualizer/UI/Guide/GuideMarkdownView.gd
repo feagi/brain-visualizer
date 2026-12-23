@@ -21,7 +21,7 @@ func _ready() -> void:
 	meta_clicked.connect(_on_meta_clicked)
 	# Cache the base font size once at initialization to prevent compounding
 	_base_font_size = _resolve_initial_font_size()
-	add_theme_color_override("default_color", Color(0.92, 0.94, 0.98))
+	add_theme_color_override("default_color", UIColors.TEXT)
 	# Add better line spacing for readability
 	add_theme_constant_override("line_separation", int(_base_font_size * 0.3))
 

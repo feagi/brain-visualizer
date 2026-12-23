@@ -196,6 +196,18 @@ func _build_agent_dropdown() -> void:
 
 ## Handle agent selection from dropdown.
 func _on_agent_selected(index: int) -> void:
+	if has_unsaved_changes():
+		var shown: int = 0
+		for i in _agent_dropdown.item_count:
+			if StringName(str(_agent_dropdown.get_item_metadata(i))) == StringName(str(_selected_agent_id)):
+				shown = i
+		_agent_dropdown.select(shown)
+		ask_to_discard_changes(func() -> void:
+			track_unsaved_input(_config_content)
+			_agent_dropdown.select(index)
+			_on_agent_selected(index)
+		)
+		return
 	var metadata = _agent_dropdown.get_item_metadata(index)
 	if metadata is StringName:
 		_selected_agent_id = metadata
@@ -376,6 +388,12 @@ func _to_pascal_case(text: String) -> String:
 
 ## Handle device selection from the grid.
 func _on_device_selected(device_key: StringName, is_output: bool) -> void:
+	if has_unsaved_changes():
+		ask_to_discard_changes(func() -> void:
+			track_unsaved_input(_config_content)
+			_on_device_selected(device_key, is_output)
+		)
+		return
 	_selected_device_key = device_key
 	_selected_section = SECTION_OUTPUT if is_output else SECTION_INPUT
 	_render_device_config()
@@ -412,6 +430,10 @@ func _focus_device_if_available() -> void:
 
 ## Render configuration editors for the selected device across agents.
 func _render_device_config() -> void:
+	_build_device_config()
+	track_unsaved_input(_config_content)
+
+func _build_device_config() -> void:
 	_clear_config_content()
 	_editor_by_agent.clear()
 	_field_editors_by_agent.clear()
@@ -552,6 +574,7 @@ func _on_save_pressed() -> void:
 		if response.has_errored or not response.success:
 			_show_error_popup("Save Failed", "Failed to save device registrations for agent %s." % agent_id)
 			return
+	track_unsaved_input(_config_content)
 	BV.NOTIF.add_notification("Device registrations saved to FEAGI.")
 
 ## Apply edits to the local cache and return updated map.

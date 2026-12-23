@@ -31,7 +31,7 @@ Sample memory is that input. It is the stamp you connect to with **Classifier Sa
 ## Add a Classifier
 
 1. Open the brain circuit that should contain it.
-2. Hover **Circuits** and click **+**.
+2. Open **Add** and choose **Circuit...**.
 3. Choose **Classifier**.
 
 The create window opens for that circuit. Connect sample and class inputs after the classifier exists.

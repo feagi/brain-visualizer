@@ -12,11 +12,11 @@ signal unhovered(item_index: int)
 
 enum LOOK { LEAF, BLOCK, FRAME }
 
-const FRAME_TINTS: Array[Color] = [Color(0.16, 0.17, 0.21, 0.92), Color(0.21, 0.22, 0.27, 0.92)]
-const BLOCK_COLOR: Color = Color(0.24, 0.27, 0.34)
-const BORDER_COLOR: Color = Color(0.48, 0.53, 0.63)
-const TEXT_COLOR: Color = Color(0.94, 0.95, 0.97)
-const SUBTEXT_COLOR: Color = Color(0.72, 0.75, 0.82)
+const FRAME_TINTS: Array[Color] = [UIColors.RAISED, UIColors.CIRCUIT]
+const BLOCK_COLOR: Color = UIColors.BUTTON
+const BORDER_COLOR: Color = UIColors.BORDER
+const TEXT_COLOR: Color = UIColors.TEXT
+const SUBTEXT_COLOR: Color = UIColors.TEXT_DIM
 const TITLE_FONT_SIZE: int = 18
 const SUBTITLE_FONT_SIZE: int = 14
 const LEAF_FONT_SIZE: int = 16
@@ -105,6 +105,15 @@ func _apply_alpha() -> void:
 	modulate.a = 1.0 if _is_lit and not _blink_dim else DIM_ALPHA
 
 
+## Zoomed out, a circuit's name grows with its box, up to the size it would have on the screen.
+func _readable_title_size(font: Font) -> int:
+	var graph := get_parent() as GraphEdit
+	if graph == null or graph.zoom >= 1.0:
+		return TITLE_FONT_SIZE
+	var width: float = maxf(font.get_string_size(_title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_FONT_SIZE).x, 1.0)
+	return int(minf(TITLE_FONT_SIZE / graph.zoom, minf(TITLE_FONT_SIZE * (size.x - 28.0) / width, size.y * 0.6)))
+
+
 func _draw() -> void:
 	draw_style_box(_style, Rect2(Vector2.ZERO, size))
 	var font: Font = get_theme_default_font()
@@ -113,6 +122,13 @@ func _draw() -> void:
 			var baseline: float = size.y * 0.5 + LEAF_FONT_SIZE * 0.35
 			draw_string(font, Vector2(10, baseline), _title, HORIZONTAL_ALIGNMENT_CENTER, size.x - 20, LEAF_FONT_SIZE, TEXT_COLOR, TextServer.JUSTIFICATION_NONE)
 		LOOK.BLOCK:
+			var title_size: int = _readable_title_size(font)
+			if title_size > TITLE_FONT_SIZE:
+				var grown: float = float(title_size) / TITLE_FONT_SIZE # scaled, so that no huge letters are made
+				draw_set_transform(Vector2(14, size.y * 0.5 + title_size * 0.35), 0.0, Vector2.ONE * grown)
+				draw_string(font, Vector2.ZERO, _title, HORIZONTAL_ALIGNMENT_CENTER, (size.x - 28.0) / grown, TITLE_FONT_SIZE, TEXT_COLOR)
+				draw_set_transform(Vector2.ZERO)
+				return
 			draw_string(font, Vector2(14, size.y * 0.5 - 4), _title, HORIZONTAL_ALIGNMENT_CENTER, size.x - 28, TITLE_FONT_SIZE, TEXT_COLOR)
 			draw_string(font, Vector2(14, size.y * 0.5 + 20), _subtitle, HORIZONTAL_ALIGNMENT_CENTER, size.x - 28, SUBTITLE_FONT_SIZE, SUBTEXT_COLOR)
 			if not _badge.is_empty():

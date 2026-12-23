@@ -1,8 +1,8 @@
 extends MarginContainer
 class_name BooleanIndicator
 
-@export var color_true: Color = Color.GREEN
-@export var color_false: Color = Color.RED
+@export var color_true: Color = UIColors.GOOD
+@export var color_false: Color = UIColors.ERROR
 @export var initial_state: bool = false
 
 

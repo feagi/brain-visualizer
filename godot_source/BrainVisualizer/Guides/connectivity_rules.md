@@ -292,10 +292,10 @@ cells to preview the destination connections for that specific source position.
 
 ### Connectivity Rule Manager
 
-Access via top toolbar:
+Open the **Edit** menu:
 
-1. Hover **Connectivity Rules** on the root scene top bar
-2. The list is the same set of rules as the left side of the Connectivity Rules Manager
+1. Choose **Connectivity Rules...**
+2. The list on the left has every rule
 3. Select a rule to open the manager with that rule shown
 4. See details:
    - Name
@@ -313,9 +313,9 @@ Click a connectivity rule to view:
 
 ## Creating Connectivity Rules
 
-### Method 1: From the root scene top bar
+### Method 1: From the Add Menu
 
-1. Click **+** beside **Connectivity Rules**
+1. Open **Add** and choose **Connectivity Rule...**
 2. Choose the connectivity rule type
 
 ### Method 2: Via Connectivity Rule Manager

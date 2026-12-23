@@ -9,10 +9,12 @@ var _is_deleting_internals: bool
 var _mode: GenomeObject.ARRAY_MAKEUP
 var _scroll: ScrollSectionGeneric
 var _delete_in_progress: bool = false
+var _deletes_as_one_step: bool = false
 ## Replay twins in the selection. FEAGI recreates them from the inbound mapping, so they are never deleted here.
 var _left_out_twins: Array[AbstractCorticalArea] = []
 var _blocked_by_twins: bool = false
 
+const CANT_UNDO_LINE: String = "\nThis can't be undone."
 const TWIN_BLOCKED_TOOLTIP: String = "Replay twins can't be deleted on their own."
 
 ## Splits a selection into {"others": Array[GenomeObject], "twins": Array[AbstractCorticalArea], "memory": {twin id: memory area}}.
@@ -35,7 +37,12 @@ static func twin_block_text(twin: AbstractCorticalArea, memory_area: AbstractCor
 	return "%s is a replay twin. FEAGI creates it for memory area %s. To remove it, delete the connection into %s." % [twin.friendly_name, memory_area.friendly_name, memory_area.friendly_name]
 
 ## Configure confirmation dialog text and targets.
+func _escape_clears_selection() -> bool:
+	return false
+
+
 func setup(selection: Array[GenomeObject], region_deleting_internals: bool = false) -> void:
+	get_viewport().gui_release_focus() # Enter and Escape are for this question, not for the outliner
 	_label = _window_internals.get_node("DeleteText")
 	_scroll = _window_internals.get_node("ScrollSectionGeneric")
 	var cancel_button: Button = _window_internals.get_node("HBoxContainer/No")
@@ -91,13 +98,38 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS:
 			_label.text = "Are you sure you wish to delete %d neural circuits and their internals?" % len(selection)
 			_scroll_show_objects(selection)
+		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			_label.text = "Are you sure you wish to delete %d classifiers and their owned internals?" % len(selection)
+			_scroll_show_objects(selection)
 		GenomeObject.ARRAY_MAKEUP.VARIOUS_GENOME_OBJECTS:
 			_label.text = "Are you sure you wish to delete %d objects and their internals?" % len(selection)
 			_scroll_show_objects(selection)
 		_:
 			push_error("UI: Unknown deletion target for deletion confirmation window! Closing!")
 			close_window()
+	if _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION: # its label is rewritten with the line included
+		_label.text += _undo_line()
 	set_process_unhandled_key_input(true)
+
+func _undo_line() -> String:
+	if not _is_undoable():
+		return CANT_UNDO_LINE
+	var shortcut := "Cmd+Z" if OS.get_name() == "macOS" else "Ctrl+Z"
+	if _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION and not _is_deleting_internals:
+		return "\n%s brings the circuit back." % shortcut
+	return "\n%s brings everything back with its connections, but not what was learned." % shortcut
+
+
+## Classifiers and some types of cortical areas cannot be created again.
+func _is_undoable() -> bool:
+	if not GenomeObject.filter_classifiers(_deletion_targets).is_empty():
+		return false
+	var raises_members: bool = _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION and not _is_deleting_internals
+	if not raises_members and not GenomeChangeApplier.can_restore_circuits(GenomeObject.filter_brain_regions(_deletion_targets)):
+		return false
+	return GenomeObject.filter_cortical_areas(_deletion_targets).all(func(area: AbstractCorticalArea) -> bool:
+		return DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type)))
+	)
 
 ## Rewrites the single-circuit label for the current delete-internals choice.
 func _update_region_label() -> void:
@@ -108,6 +140,7 @@ func _update_region_label() -> void:
 	else:
 		# raising internals instead
 		_label.text = "Are you sure you wish to delete neural circuit %s and raise its %d internals to the parent circuit %s?" % [region.friendly_name, count, region.current_parent_region.friendly_name]
+	_label.text += _undo_line()
 
 func _on_delete_internals_toggled(pressed: bool) -> void:
 	_is_deleting_internals = pressed
@@ -129,12 +162,21 @@ func _yes_pressed() -> void:
 	if _delete_in_progress or _blocked_by_twins:
 		return
 	_delete_in_progress = true
+	BV.UI.changes_under_way += 1
+	for button: Button in [_window_internals.get_node("HBoxContainer/No"), _window_internals.get_node("HBoxContainer/Yes")]:
+		button.disabled = true
+	_label.text = "Deleting ..."
+	FeagiCore.requests.begin_many()
 	var deleted := true
+	# Several circuits, or circuits and areas, come back in one step.
+	_deletes_as_one_step = _is_undoable() and _mode in [GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS, GenomeObject.ARRAY_MAKEUP.VARIOUS_GENOME_OBJECTS]
+	if _deletes_as_one_step:
+		FeagiCore.requests.changes.begin("deletion of %d objects" % _deletion_targets.size(), self)
 	match _mode:
 		GenomeObject.ARRAY_MAKEUP.SINGLE_CORTICAL_AREA, GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 			deleted = await _delete_areas_with_history(GenomeObject.filter_cortical_areas(_deletion_targets))
-		GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
-			FeagiCore.requests.delete_classifier(_deletion_targets[0] as GenomeClassifier)
+		GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER, GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
 		GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION:
 			var single_region: BrainRegion = _deletion_targets[0] as BrainRegion
 			deleted = await _delete_regions([single_region], _is_deleting_internals)
@@ -146,10 +188,23 @@ func _yes_pressed() -> void:
 			if not cortical_areas.is_empty():
 				deleted = await _delete_areas_with_history(cortical_areas)
 			if deleted:
+				deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
+			if deleted:
 				deleted = await _delete_regions(GenomeObject.filter_brain_regions(_deletion_targets), true)
 		_:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
 	_delete_in_progress = false
+	if _deletes_as_one_step:
+		FeagiCore.requests.changes.end(self)
+	await FeagiCore.requests.end_many()
+	BV.UI.changes_under_way -= 1
+	if not deleted and not _is_dismissed:
+		for button: Button in [_window_internals.get_node("HBoxContainer/No"), _window_internals.get_node("HBoxContainer/Yes")]:
+			button.disabled = false
+		_label.text = "Not everything could be deleted. Try again?"
+	if _is_dismissed:
+		queue_free()
+		return
 	if deleted:
 		if not _left_out_twins.is_empty():
 			var names: PackedStringArray = []
@@ -157,6 +212,19 @@ func _yes_pressed() -> void:
 				names.append(String(twin.friendly_name))
 			BV.NOTIF.add_notification("Replay twins were left out: %s. Delete the connection into their memory area to remove them." % ", ".join(names))
 		close_window()
+
+
+## Deletes classifiers one by one. Classifiers already removed earlier in this batch are skipped.
+## Returns false on the first failure.
+func _delete_classifiers(classifiers: Array[GenomeClassifier]) -> bool:
+	for classifier in classifiers:
+		if not is_instance_valid(classifier) or not (classifier.classifier_id in FeagiCore.feagi_local_cache.classifiers):
+			continue
+		var result: FeagiRequestOutput = await FeagiCore.requests.delete_classifier(classifier)
+		if result == null or result.has_errored or not result.success or result.failed_requirement:
+			BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+			return false
+	return true
 
 
 ## Deletes regions one by one. [param with_internals] true deletes members too; false raises them to the parent.
@@ -167,7 +235,22 @@ func _delete_regions(regions: Array[BrainRegion], with_internals: bool) -> bool:
 			continue
 		var result: FeagiRequestOutput
 		if with_internals:
+			var label := "deletion of circuit %s" % region.friendly_name
+			var edit: GenomeChangeEdit = null
+			var only_this: Array[BrainRegion] = [region]
+			if GenomeChangeApplier.can_restore_circuits(only_this):
+				edit = await GenomeChangeApplier.capture_circuit_delete(region)
+				if edit == null:
+					BV.NOTIF.add_notification("Could not read the circuit before deleting it.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+					return false
 			result = await FeagiCore.requests.delete_region_and_internals(region)
+			if result != null and result.success and edit != null:
+				for part in edit.parts if _deletes_as_one_step else []:
+					FeagiCore.requests.changes.report(label, part)
+				if not _deletes_as_one_step:
+					BV.UI.record_genome_edit(edit)
+			elif result != null and result.success:
+				FeagiCore.requests.changes.report_permanent(label)
 		else:
 			result = await FeagiCore.requests.delete_regions_and_raise_internals(region)
 		if result == null or result.has_errored or not result.success or result.failed_requirement:
@@ -192,8 +275,30 @@ func _delete_areas_with_history(areas: Array[AbstractCorticalArea]) -> bool:
 	if result == null or result.has_errored or not result.success or result.failed_requirement:
 		BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return false
-	BV.UI.record_genome_edit(edit)
+	if _deletes_as_one_step:
+		var ids: Array = edit.id_map().keys()
+		FeagiCore.requests.changes.report("", {"kind": GenomeChangeLog.AREA_CREATED, "id": StringName(ids[0]), "before": ids, "after": null, "snapshot": edit})
+	else:
+		BV.UI.record_genome_edit(edit)
 	return true
+
+## The answer was yes and FEAGI is at work.
+func is_deleting() -> bool:
+	return _delete_in_progress
+
 
 func _no_pressed() -> void:
 	close_window()
+
+
+var _is_dismissed: bool = false
+
+## Once FEAGI deletes, closing the window does not stop it. It goes out of sight, finishes, and records the step for undo.
+func close_window() -> void:
+	if not _delete_in_progress:
+		super()
+		return
+	visible = false
+	_is_dismissed = true
+	if BV.WM.loaded_windows.get(WINDOW_NAME) == self:
+		BV.WM.loaded_windows.erase(WINDOW_NAME)

@@ -65,6 +65,10 @@ func close_window() -> void:
 		BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
 
 
+func has_unsaved_changes() -> bool:
+	return not _dirty_sections.is_empty() or _identity_changed()
+
+
 ## Selection changed while this editor is open.
 ## The same classifier keeps the form and reloads memory counts. Another classifier replaces the form.
 func apply_selection(classifier: GenomeClassifier) -> void:
@@ -74,6 +78,9 @@ func apply_selection(classifier: GenomeClassifier) -> void:
 	if classifier.classifier_id == open_id:
 		_editing_classifier = classifier
 		_refresh_memory_counts()
+		return
+	if has_unsaved_changes():
+		ask_to_discard_changes(BV.WM.reopen_classifier_editor.bind(classifier))
 		return
 	setup(classifier)
 
@@ -973,6 +980,18 @@ func _on_press_cancel() -> void:
 	close_window()
 
 
+## True when the name, position or parent circuit in the form differs from the classifier.
+func _identity_changed() -> bool:
+	if _editing_classifier == null or _name_input == null or _vector == null:
+		return false
+	return (
+		_name_input.text.strip_edges() != String(_editing_classifier.friendly_name)
+		or _vector.current_vector != _editing_classifier.coordinates_3D
+		or _editing_classifier.current_parent_region == null
+		or _selected_region_id() != _editing_classifier.current_parent_region.region_ID
+	)
+
+
 func _on_press_update() -> void:
 	if _editing_classifier == null or FeagiCore == null or FeagiCore.requests == null:
 		close_window()
@@ -981,15 +1000,14 @@ func _on_press_update() -> void:
 	var next_name: String = _name_input.text if _name_input != null else String(_editing_classifier.friendly_name)
 	var coords: Vector3i = _vector.current_vector if _vector != null else _editing_classifier.coordinates_3D
 	var next_parent: StringName = _selected_region_id()
-	var identity_changed: bool = (
-		next_name.strip_edges() != String(_editing_classifier.friendly_name)
-		or coords != _editing_classifier.coordinates_3D
-		or _editing_classifier.current_parent_region == null
-		or next_parent != _editing_classifier.current_parent_region.region_ID
-	)
+	var identity_changed: bool = _identity_changed()
 	var sections_dirty: bool = not _dirty_sections.is_empty()
 	_update_button.disabled = true
-	if not await _apply_dirty_sections():
+	FeagiCore.requests.changes.begin("change of classifier %s" % _editing_classifier.friendly_name, self)
+	var sections_applied: bool = await _apply_dirty_sections()
+	if not sections_applied or not is_instance_valid(self) or not identity_changed:
+		FeagiCore.requests.changes.end(self)
+	if not sections_applied:
 		if is_instance_valid(self):
 			_update_button.disabled = false
 		return
@@ -1003,6 +1021,7 @@ func _on_press_update() -> void:
 			next_parent,
 			false # refreshed once below
 		)
+		FeagiCore.requests.changes.end(self)
 		if not is_instance_valid(self):
 			return
 		if result == null or result.has_errored or result.failed_requirement:

@@ -195,8 +195,10 @@ func FEAGI_add_region(region_ID: StringName, parent_region: BrainRegion, region_
 	var region: BrainRegion = BrainRegion.new(region_ID, region_name, coord_2D, coord_3D)
 	region.FEAGI_init_parent_relation(parent_region)
 	_available_brain_regions[region_ID] = region
+	ConnectionChain.hold()
 	for object in contained_objects:
 		object.FEAGI_change_parent_brain_region(region)
+	ConnectionChain.release()
 	# NOTE: region_added signal will be emitted after all cache data is loaded (called from FEAGIRequests)
 
 ## Emits the region_added signal for a specific region (called after all cache data is loaded)
@@ -216,7 +218,7 @@ func FEAGI_mass_update_2D_positions(IDs_to_locations: Dictionary) -> void:
 			push_error("Unable to update position of %s null bnrain region!")
 			continue
 		if !(region.region_ID in _available_brain_regions.keys()):
-			push_error("Unable to update position of %s due to this brain region missing in cache" % region.cortical_ID)
+			push_error("Unable to update position of %s due to this brain region missing in cache" % region.region_ID)
 			continue
 		region.FEAGI_change_coordinates_2D(IDs_to_locations[region])
 
@@ -242,8 +244,10 @@ func FEAGI_remove_region_and_raise_internals(region: BrainRegion) -> void:
 	if new_parent == null or not is_instance_valid(new_parent):
 		push_warning("CORE CACHE: Cannot remove region %s because parent region reference is missing. Skipping." % region.region_ID)
 		return
+	ConnectionChain.hold()
 	for object: GenomeObject in region.get_all_included_genome_objects():
 		object.FEAGI_change_parent_brain_region(new_parent)
+	ConnectionChain.release()
 	region_about_to_be_removed.emit(region)
 	region.FEAGI_delete_this_region()
 	_available_brain_regions.erase(region.region_ID)

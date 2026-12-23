@@ -39,23 +39,23 @@ func _initialize() -> void:
 
 
 func _test_shortcut() -> int:
-	if not _catalog.is_search_shortcut(KEY_S, true, false, false, true, false):
-		push_error("Ctrl/Cmd+S should open search")
+	if not _catalog.is_search_shortcut(KEY_F, true, false, false, true, false):
+		push_error("Ctrl/Cmd+F should open search")
 		return 1
-	if _catalog.is_search_shortcut(KEY_S, true, true, false, true, false):
-		push_error("Shift+Ctrl+S should not open search")
+	if _catalog.is_search_shortcut(KEY_F, true, true, false, true, false):
+		push_error("Shift+Ctrl+F should not open search")
 		return 1
-	if _catalog.is_search_shortcut(KEY_S, false, false, false, true, false):
-		push_error("S alone should not open search")
+	if _catalog.is_search_shortcut(KEY_F, false, false, false, true, false):
+		push_error("F alone should not open search")
 		return 1
-	if _catalog.is_search_shortcut(KEY_S, true, false, true, true, false):
-		push_error("Alt+Ctrl+S should not open search")
+	if _catalog.is_search_shortcut(KEY_F, true, false, true, true, false):
+		push_error("Alt+Ctrl+F should not open search")
 		return 1
-	if _catalog.is_search_shortcut(KEY_S, true, false, false, true, true):
+	if _catalog.is_search_shortcut(KEY_F, true, false, false, true, true):
 		push_error("a key repeat should not toggle search")
 		return 1
-	if _catalog.is_search_shortcut(KEY_F, true, false, false, true, false):
-		push_error("Ctrl+F should not open search")
+	if _catalog.is_search_shortcut(KEY_S, true, false, false, true, false):
+		push_error("Ctrl+S should not open search")
 		return 1
 	return 0
 
@@ -193,27 +193,17 @@ func _test_kind_chips() -> int:
 	var seen: Array[Color] = []
 	for kind in kinds:
 		var color: Color = _catalog.kind_chip_color(kind)
-		if not _is_pastel(color):
-			push_error("kind chip must be pastel, got %s for %s" % [color, kind])
+		if UIColors.contrast(_catalog.kind_chip_ink(), color) < 4.5:
+			push_error("the name of %s cannot be read on %s" % [kind, color])
 			return 1
 		if seen.has(color):
 			push_error("kind chips must use a distinct color, clash on %s" % kind)
 			return 1
 		seen.append(color)
-	var ink: Color = _catalog.kind_chip_ink()
-	if ink.r > 0.4 or ink.g > 0.4 or ink.b > 0.4:
-		push_error("chip text must stay dark on pastel plates")
-		return 1
 	if _catalog.kind_chip_color(&"unknown") != _catalog.CHIP_AREA:
 		push_error("an unknown kind must use the area chip")
 		return 1
 	return 0
-
-
-func _is_pastel(color: Color) -> bool:
-	var darkest := minf(color.r, minf(color.g, color.b))
-	var lightest := maxf(color.r, maxf(color.g, color.b))
-	return darkest >= 0.62 and lightest <= 0.99 and (lightest - darkest) >= 0.08
 
 
 func _test_inspector_menu_opens_search() -> int:

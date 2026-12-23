@@ -24,13 +24,13 @@ const _PLACEHOLDER_TEXT: String = "Add modulator…"
 const _CHIP_HEIGHT: float = 24.0
 const _CHIP_GAP: int = 6
 const _DOT_COLORS: Dictionary = {
-	"reward_plus": Color(0.30, 0.78, 0.40),
-	"reward_minus": Color(0.90, 0.32, 0.32),
-	"gate": Color(0.35, 0.60, 1.0),
-	"transmission_gain": Color(0.65, 0.65, 0.65),
-	"learning_rate": Color(0.98, 0.72, 0.20),
+	"reward_plus": UIColors.REWARD,
+	"reward_minus": UIColors.PUNISHMENT,
+	"gate": UIColors.GATE,
+	"transmission_gain": UIColors.GAIN,
+	"learning_rate": UIColors.LEARNING_RATE,
 }
-const _DOT_COLOR_UNKNOWN: Color = Color(0.65, 0.65, 0.65)
+const _DOT_COLOR_UNKNOWN: Color = UIColors.GAIN
 
 ## Synaptic types offered in the menu and the create window. Empty offers every synaptic type.
 var allowed_types: Array[String] = []
@@ -274,14 +274,14 @@ func _rebuild_chips() -> void:
 	if _ids.is_empty():
 		var placeholder := Label.new()
 		placeholder.text = _PLACEHOLDER_TEXT
-		placeholder.modulate = Color(1, 1, 1, 0.45)
+		placeholder.modulate = UIColors.MODULATE_OFF
 		placeholder.size_flags_vertical = Control.SIZE_FILL
 		placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		placeholder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chips.add_child(placeholder)
 		return
 	var chip_style := StyleBoxFlat.new()
-	chip_style.bg_color = Color(1, 1, 1, 0.14)
+	chip_style.bg_color = UIColors.BORDER_FAINT
 	chip_style.set_corner_radius_all(12)
 	chip_style.content_margin_left = 10
 	chip_style.content_margin_right = 10

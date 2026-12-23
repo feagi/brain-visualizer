@@ -1,6 +1,7 @@
 extends BaseDraggableWindow
 class_name WindowConfigurablePopup
 
+var asks: String = "" ## the whole question
 var _message_box: RichTextLabel
 var _button_container: HBoxContainer
 var _enter_confirms_button_text: String = ""
@@ -10,9 +11,14 @@ func _ready() -> void:
 	_message_box = _window_internals.get_node("Message")
 	_button_container = _window_internals.get_node("HBoxContainer")
 
+func _escape_clears_selection() -> bool:
+	return false
+
+
 func setup(popup_definition: ConfigurablePopupDefinition) -> void:
 	_setup_base_window(popup_definition.window_name)
 	_titlebar.title = popup_definition.title
+	asks = popup_definition.title + "\n" + popup_definition.message
 	_message_box.text = popup_definition.message
 	_message_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_apply_message_column_width(String(popup_definition.message))
