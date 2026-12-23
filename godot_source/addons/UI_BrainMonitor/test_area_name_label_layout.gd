@@ -209,8 +209,8 @@ func _test_speed_500_labels() -> int:
 		Layout.layout(entries, [], VIEWPORT)
 		best = minf(best, float(Time.get_ticks_usec() - t0) / 1000.0)
 	print("500 labels: %.2f ms (best of 5)" % best)
-	if best >= 2.0:
-		push_error("500 labels took %.2f ms, budget 2 ms" % best)
+	if best >= 2.0 * _slack():
+		push_error("500 labels took %.2f ms, budget %.0f ms" % [best, 2.0 * _slack()])
 		return 1
 	return 0
 
@@ -568,8 +568,8 @@ func _test_groups_speed_500() -> int:
 		best = minf(best, float(Time.get_ticks_usec() - t0) / 1000.0)
 	var overlaps := _all_overlaps(res, [])
 	print("500 labels with groups (both passes): %.2f ms best of 7; groups=%d visible=%d overlaps=%d named=%d" % [best, res["groups"].size(), _visible_groups(res), overlaps, _visible_count(res["names"])])
-	if best >= 3.0 or overlaps != 0:
-		push_error("500 labels with groups: %.2f ms (budget 3), overlaps %d" % [best, overlaps])
+	if best >= 3.0 * _slack() or overlaps != 0:
+		push_error("500 labels with groups: %.2f ms (budget %.0f), overlaps %d" % [best, 3.0 * _slack(), overlaps])
 		return 1
 	return 0
 
@@ -868,3 +868,8 @@ func _test_group_never_takes_non_overlapping_column() -> int:
 		push_error("non-overlap test: groups=%d" % found)
 		failures += 1
 	return failures
+
+
+## The time limits are for a normal PC. The shared machines of the CI are several times slower.
+func _slack() -> float:
+	return 4.0 if OS.has_environment("CI") else 1.0
