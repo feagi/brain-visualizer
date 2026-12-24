@@ -54,7 +54,7 @@ static func apply(edit: DeleteAreaEdit, forward: bool) -> Dictionary:
 		edit.clear_restored_ids()
 	else:
 		if not await _recreate(edit):
-			return {"ok": false, "save_failed": false}
+			return {"ok": false, "save_failed": false, "never_restorable": edit.never_restorable}
 	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
 	return {"ok": true, "save_failed": save_result == null or save_result.has_errored}
 
@@ -66,6 +66,7 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 	for key in pending.keys():
 		var unit: Dictionary = await _plan_unit(edit, pending[key])
 		if not bool(unit.get("ok", false)):
+			edit.never_restorable = bool(unit.get("never", false))
 			push_error("Delete undo: unit %s cannot be created again: %s" % [key, unit.get("reason", "")])
 			return false
 		units.append(unit)
@@ -139,7 +140,7 @@ static func _plan_unit(edit: DeleteAreaEdit, indices: Array) -> Dictionary:
 		return {"ok": false, "reason": "no I/O template"}
 	var parsed_position: Dictionary = PositionEdit.parse_vector3i(properties.get("coordinates_3d", null))
 	if not bool(parsed_position.get("ok", false)):
-		return {"ok": false, "reason": "no coordinates"}
+		return {"ok": false, "reason": "no coordinates", "never": true}
 	var survivors: Array = []
 	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
 	for area: AbstractCorticalArea in areas.values():

@@ -65,6 +65,22 @@ func confirm_undo() -> void:
 	_redo.append(_undo.pop_back())
 
 
+## Removes the newest step, a delete that can never be undone. Older steps forget its areas, so none of them
+## fails on an area that is not there; a step left with nothing is removed too.
+func drop_unrestorable_delete() -> void:
+	var dropped := peek_undo() as DeleteAreaEdit
+	if dropped == null:
+		return
+	_undo.pop_back()
+	var gone := dropped.original_ids()
+	for index in range(_undo.size() - 1, -1, -1):
+		var edit := _undo[index]
+		if edit is PositionEdit or edit is DeleteAreaEdit:
+			edit.forget_areas(gone)
+		if edit.is_empty():
+			_undo.remove_at(index)
+
+
 func confirm_redo() -> void:
 	if _redo.is_empty():
 		return

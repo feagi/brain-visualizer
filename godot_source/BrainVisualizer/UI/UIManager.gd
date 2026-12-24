@@ -2564,6 +2564,9 @@ func _run_position_history(forward: bool) -> void:
 	if not bool(outcome.get("ok", false)):
 		var failed_message: StringName = "Redo failed" if forward else "Undo failed"
 		_notification_system.add_notification(failed_message, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		# Kept, a delete that can never be undone would block every earlier step
+		if bool(outcome.get("never_restorable", false)):
+			genome_history.drop_unrestorable_delete()
 		return
 	if forward:
 		genome_history.confirm_redo()

@@ -55,6 +55,10 @@ const _OLDER_SETTINGS: Array[String] = [
 ]
 
 var _areas: Array[Dictionary] = []
+## Ids of areas a later delete removed for good. Mappings to or from them are not written back.
+var _gone: Dictionary = {}
+## Set when the records can never give a create request, so trying the undo again cannot help.
+var never_restorable: bool = false
 
 
 func _init() -> void:
@@ -102,6 +106,17 @@ func id_map() -> Dictionary:
 		var restored := String(snapshot.get("restored_id", ""))
 		mapped[original] = restored if restored != "" else original
 	return mapped
+
+
+func original_ids() -> Dictionary:
+	var ids: Dictionary = {}
+	for snapshot in _areas:
+		ids[String(snapshot["original_id"])] = true
+	return ids
+
+
+func forget_areas(ids: Dictionary) -> void:
+	_gone.merge(ids)
 
 
 static func can_recreate(cortical_group: String) -> bool:
@@ -182,7 +197,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 		return _refused("no areas to restore")
 	var unit_id := int(snapshots[0]["unit_id"])
 	if unit_id < 0:
-		return _refused("the unit index is missing")
+		return _never_possible("the unit index is missing")
 	var subunits: Variant = template.get("subunits", {})
 	if not (subunits is Dictionary) or (subunits as Dictionary).is_empty():
 		return _refused("the unit's template is not known")
@@ -217,7 +232,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 			count = _whole(record, "device_count")
 		neurons_per_voxel = _whole(record, "neurons_per_voxel")
 		if subunit < 0 or size.is_empty() or count < 1 or neurons_per_voxel < 1:
-			return _refused("a deleted area has no sub-unit, size per device, channel count or neurons per voxel")
+			return _never_possible("a deleted area has no sub-unit, size per device, channel count or neurons per voxel")
 		if taken.has(str(subunit)):
 			return _refused("sub-unit %d exists again" % subunit)
 		wanted[subunit] = true
@@ -227,7 +242,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 		_merge_coding_numbers(record, subunits as Dictionary, numbers)
 
 	if not _complete_coding_numbers(subunits as Dictionary, numbers):
-		return _refused("the coding number of the unit is not in the area records")
+		return _never_possible("the coding number of the unit is not in the area records")
 	return {
 		"ok": true,
 		"unit_id": unit_id,
@@ -260,6 +275,10 @@ static func match_created(created: Array, wanted_by_subunit: Dictionary) -> Dict
 
 static func _refused(reason: String) -> Dictionary:
 	return {"ok": false, "reason": reason}
+
+
+static func _never_possible(reason: String) -> Dictionary:
+	return {"ok": false, "reason": reason, "never": true}
 
 
 static func _whole(record: Dictionary, key: String) -> int:
@@ -382,7 +401,11 @@ func mapping_writes() -> Array[Dictionary]:
 			_append_mapping_write(outgoing_writes, restored_self, _mapped_id(String(destination_id), mapped), remap_value(outgoing[destination_id], mapped))
 	# Inbound mappings are written first. A mapping into memory makes FEAGI create the replay twin.
 	incoming_writes.append_array(outgoing_writes)
-	return incoming_writes
+	var writes: Array[Dictionary] = []
+	for write in incoming_writes:
+		if not _gone.has(write["source_id"]) and not _gone.has(write["destination_id"]):
+			writes.append(write)
+	return writes
 
 
 static func remap_value(value: Variant, id_map: Dictionary) -> Variant:

@@ -20,6 +20,7 @@ func _initialize() -> void:
 	failures += _test_learned_results_are_not_sent_back()
 	failures += _test_unit_create_keeps_neighbour_sizes()
 	failures += _test_unit_create_needs_the_coding_number()
+	failures += _test_unrestorable_delete_leaves_earlier_steps()
 	failures += _test_restored_areas_are_picked_by_subunit()
 	failures += _test_unit_area_gets_name_and_place_back()
 	failures += _test_position_scripts_compile()
@@ -335,6 +336,35 @@ func _test_unit_create_needs_the_coding_number() -> int:
 	old_record["coding_type"] = "N/A"
 	if bool(DeleteAreaEdit.plan_unit([_unit_snapshot(old_record)], [], _several_codings_template()).get("ok", false)):
 		push_error("A coding the template does not list gives no number")
+		return 1
+	return 0
+
+
+func _test_unrestorable_delete_leaves_earlier_steps() -> int:
+	var history := GenomeHistory.new()
+	history.set_accepting(true)
+	var only_gone := PositionEdit.new()
+	only_gone.add_cortical_3d(&"gone_1", Vector3i.ZERO, Vector3i.ONE)
+	var both := PositionEdit.new()
+	both.add_cortical_3d(&"gone_1", Vector3i.ZERO, Vector3i.ONE)
+	both.add_cortical_3d(&"stays", Vector3i.ZERO, Vector3i.ONE)
+	var earlier := DeleteAreaEdit.new()
+	earlier.add_area({"original_id": "first", "restored_id": "", "unit_id": -1, "properties": {},
+		"incoming": [{"source_id": "gone_1", "rules": [{"morphology_id": "projector"}]}, {"source_id": "stays", "rules": [{"morphology_id": "projector"}]}]})
+	var unrestorable := DeleteAreaEdit.new()
+	unrestorable.add_area(_unit_snapshot(_unit_area_record(1, 11)))
+	for edit in [only_gone, both, earlier, unrestorable]:
+		history.record(edit)
+	history.drop_unrestorable_delete()
+	if history.undo_count() != 2 or history.redo_count() != 0:
+		push_error("The delete and the move of only its area must go, got %d steps" % history.undo_count())
+		return 1
+	if both.entry_count() != 1 or both.entry_at(0)["id"] != &"stays":
+		push_error("A move must keep the areas that are still there")
+		return 1
+	var writes := earlier.mapping_writes()
+	if writes.size() != 1 or writes[0]["source_id"] != "stays":
+		push_error("An earlier delete must not write mappings of the gone area, got %s" % [writes])
 		return 1
 	return 0
 
