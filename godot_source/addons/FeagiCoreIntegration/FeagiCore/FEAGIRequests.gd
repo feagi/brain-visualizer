@@ -305,13 +305,18 @@ func _load_io_area_records(geometry: Dictionary) -> Dictionary:
 			ids.append(StringName(cortical_id))
 	if ids.is_empty():
 		return {}
+	return await get_cortical_area_records(ids)
+
+## Records of many areas in one request: {cortical_id: record}, each as cortical_area_properties gives it.
+## The cache is left as it is. Empty when the request fails.
+func get_cortical_area_records(ids: Array[StringName]) -> Dictionary:
 	var request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(
 		FeagiCore.network.http_API.address_list.POST_corticalArea_multi_corticalAreaProperties, {"cortical_id_list": ids})
 	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(request)
 	await worker.worker_done
 	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
 	if _return_if_HTTP_failed_and_automatically_handle(output):
-		push_error("FEAGI Requests: Unable to grab the unit of each input and output area!")
+		push_error("FEAGI Requests: Unable to grab the records of %d cortical areas!" % ids.size())
 		return {}
 	return output.decode_response_as_dict()
 

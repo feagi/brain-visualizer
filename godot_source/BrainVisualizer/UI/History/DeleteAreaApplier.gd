@@ -7,13 +7,21 @@ class_name DeleteAreaApplier
 ## Areas whose group cannot be created again are omitted.
 static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 	var edit := DeleteAreaEdit.new()
+	var restorable: Array[AbstractCorticalArea] = []
+	var ids: Array[StringName] = []
 	for area in areas:
-		if not DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
-			continue
-		var properties_result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID)
-		if not _accepted(properties_result):
+		if DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
+			restorable.append(area)
+			ids.append(area.cortical_ID)
+	if ids.is_empty():
+		return edit
+	# One request for all: one per area makes a large delete wait long after Confirm
+	var records: Dictionary = await FeagiCore.requests.get_cortical_area_records(ids)
+	for area in restorable:
+		var record: Variant = records.get(String(area.cortical_ID))
+		if not record is Dictionary:
 			return null
-		var properties: Dictionary = properties_result.decode_response_as_dict().duplicate(true)
+		var properties: Dictionary = (record as Dictionary).duplicate(true)
 		var group := String(properties.get("cortical_group", ""))
 		if not DeleteAreaEdit.can_recreate(group):
 			continue
