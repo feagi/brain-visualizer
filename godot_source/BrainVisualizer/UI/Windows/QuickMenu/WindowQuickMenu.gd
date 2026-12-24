@@ -20,6 +20,8 @@ var _arrange_in_progress: bool = false
 var _on_move_io_plate: Callable = Callable()
 var _close_requested_during_arrange: bool = false
 var _close_requested_clear_selection: bool = true
+## What [method _apply_delete_guard] needs to decide the Delete button again
+var _delete_guard: Dictionary = {}
 
 
 func _ready() -> void:
@@ -170,14 +172,10 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				quick_connect_N_CA_button.tooltip_text = "Voxel-level quick connect is only available in 3D view."
 				quick_connect_N_N_button.tooltip_text = "Voxel-level quick connect is only available in 3D view."
 
-			if !area.user_can_delete_this_area:
-				delete_button.disabled = true
-				var del_reason: String = area.user_delete_blocked_reason()
-				delete_button.tooltip_text = del_reason if not del_reason.is_empty() else "This cortical area cannot be deleted."
-			var io_plate_owner: String = IOPlatesLib.owner_label_for_area(String(area.cortical_ID))
-			if not io_plate_owner.is_empty():
-				delete_button.disabled = true
-				delete_button.tooltip_text = IOPlatesLib.delete_blocked_tooltip(io_plate_owner)
+			_guard_delete_button(delete_button, [area] as Array[AbstractCorticalArea], "This cortical area cannot be deleted.",
+				func() -> String:
+					var owner: String = IOPlatesLib.owner_label_for_area(String(area.cortical_ID))
+					return "" if owner.is_empty() else IOPlatesLib.delete_blocked_tooltip(owner))
 			if !area.user_can_clone_this_cortical_area:
 				clone_button.disabled = true
 				clone_button.tooltip_text = "This Cortical Area Cannot Be Cloned"
@@ -315,19 +313,8 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if !AbstractCorticalArea.can_all_areas_exist_in_subregion(areas):
 				move_to_region_button.disabled = true
 				move_to_region_button.tooltip_text = "One of the selected areas is of Input, Output, or Core type which is not allowed inside a neural circuit."
-			if !AbstractCorticalArea.can_all_areas_be_deleted(areas):
-				delete_button.disabled = true
-				var multi_reason: String = ""
-				for a in areas:
-					if not a.user_can_delete_this_area:
-						multi_reason = a.user_delete_blocked_reason()
-						if not multi_reason.is_empty():
-							break
-				delete_button.tooltip_text = multi_reason if not multi_reason.is_empty() else "One or more of the selected areas cannot be deleted."
-			var multi_lock: String = multi_delete_lock_tooltip(areas)
-			if not multi_lock.is_empty():
-				delete_button.disabled = true
-				delete_button.tooltip_text = multi_lock
+			_guard_delete_button(delete_button, areas, "One or more of the selected areas cannot be deleted.",
+				multi_delete_lock_tooltip.bind(areas))
 			_sync_arrange_button(areas)
 			_refresh_multi_cortical_controls()
 				
@@ -381,19 +368,8 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if !AbstractCorticalArea.can_all_areas_exist_in_subregion(filtered_areas):
 				move_to_region_button.disabled = true
 				move_to_region_button.tooltip_text = "One or more of the selected objects cannot be moved to a circuit"
-			if !AbstractCorticalArea.can_all_areas_be_deleted(filtered_areas):
-				delete_button.disabled = true
-				var mix_reason: String = ""
-				for a in filtered_areas:
-					if not a.user_can_delete_this_area:
-						mix_reason = a.user_delete_blocked_reason()
-						if not mix_reason.is_empty():
-							break
-				delete_button.tooltip_text = mix_reason if not mix_reason.is_empty() else "One or more of the selected objects cannot be deleted."
-			var mix_lock: String = multi_delete_lock_tooltip(filtered_areas)
-			if not mix_lock.is_empty():
-				delete_button.disabled = true
-				delete_button.tooltip_text = mix_lock
+			_guard_delete_button(delete_button, filtered_areas, "One or more of the selected objects cannot be deleted.",
+				multi_delete_lock_tooltip.bind(filtered_areas))
 			
 	_sync_reset_weights_button(reset_button)
 	# Position after mode-specific visibility/layout changes so vertical distance is consistent.
@@ -1044,6 +1020,8 @@ func close_window(clear_selection: bool = true) -> void:
 		BV.UI.selection_system.clear_all_highlighted()
 	if _selection.size() == 0:
 		pass
+	if FeagiCore != null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.agent_capabilities_updated.is_connected(_apply_delete_guard):
+		FeagiCore.feagi_local_cache.agent_capabilities_updated.disconnect(_apply_delete_guard)
 	super.close_window()
 
 ## Update the existing quick menu for multi-area selection without respawning.
@@ -1111,21 +1089,59 @@ func _refresh_multi_cortical_controls() -> void:
 	if !AbstractCorticalArea.can_all_areas_exist_in_subregion(areas):
 		move_to_region_button.disabled = true
 		move_to_region_button.tooltip_text = "One of the selected areas is of Input, Output, or Core type which is not allowed inside a neural circuit."
-	if !AbstractCorticalArea.can_all_areas_be_deleted(areas):
-		delete_button.disabled = true
-		var rfr_reason: String = ""
-		for a in areas:
-			if not a.user_can_delete_this_area:
-				rfr_reason = a.user_delete_blocked_reason()
-				if not rfr_reason.is_empty():
-					break
-		delete_button.tooltip_text = rfr_reason if not rfr_reason.is_empty() else "One or more of the selected areas cannot be deleted."
-	var rfr_lock: String = multi_delete_lock_tooltip(areas)
-	if not rfr_lock.is_empty():
-		delete_button.disabled = true
-		delete_button.tooltip_text = rfr_lock
+	_guard_delete_button(delete_button, areas, "One or more of the selected areas cannot be deleted.",
+		multi_delete_lock_tooltip.bind(areas))
 	_apply_icon_tooltips()
 	_fit_toolbar()
+
+
+## Disables Delete while one of [param areas] can't be deleted, or [param lock] returns a reason.
+## Decides again whenever BV reads what connected agents registered, and asks for that now.
+func _guard_delete_button(button: TextureButton, areas: Array[AbstractCorticalArea], fallback_reason: String, lock: Callable) -> void:
+	_delete_guard = {
+		"button": button,
+		"areas": areas,
+		"fallback": fallback_reason,
+		"lock": lock,
+		"tooltip": _delete_guard.get("tooltip", button.tooltip_text),
+	}
+	_apply_delete_guard()
+	if FeagiCore == null or FeagiCore.feagi_local_cache == null:
+		return
+	if not FeagiCore.feagi_local_cache.agent_capabilities_updated.is_connected(_apply_delete_guard):
+		FeagiCore.feagi_local_cache.agent_capabilities_updated.connect(_apply_delete_guard)
+	if FeagiCore.requests != null and not areas.is_empty():
+		var objects: Array[GenomeObject] = []
+		objects.assign(areas)
+		FeagiCore.requests.ensure_agent_capabilities_cached_for_delete_guard(objects)
+
+
+func _apply_delete_guard() -> void:
+	if _delete_guard.is_empty():
+		return
+	var button: TextureButton = _delete_guard["button"]
+	# Areas deleted since the menu opened are gone
+	var areas: Array[AbstractCorticalArea] = []
+	for area in _delete_guard["areas"]:
+		if is_instance_valid(area):
+			areas.append(area)
+	var reason: String = ""
+	var blocked: bool = not AbstractCorticalArea.can_all_areas_be_deleted(areas)
+	if blocked:
+		for area in areas:
+			if not area.user_can_delete_this_area:
+				reason = area.user_delete_blocked_reason()
+				if not reason.is_empty():
+					break
+		if reason.is_empty():
+			reason = _delete_guard["fallback"]
+	var locked: String = (_delete_guard["lock"] as Callable).call()
+	if not locked.is_empty():
+		blocked = true
+		reason = locked
+	button.disabled = blocked
+	button.tooltip_text = reason if blocked else String(_delete_guard["tooltip"])
+	_apply_icon_tooltips()
 
 
 ## Floating-window icons use the theme tooltip. Built-in tips draw under this layer.

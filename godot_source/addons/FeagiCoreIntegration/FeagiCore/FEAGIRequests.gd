@@ -548,6 +548,18 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 	return agent_caps_data
 
 
+## Gives every area of one unit a new unit number, which FEAGI takes as group_id; the area IDs stay.
+## Succeeds only when the records FEAGI returns afterwards carry the new number.
+func change_unit_number(members: Array[AbstractCorticalArea], unit_number: int) -> FeagiRequestOutput:
+	var output: FeagiRequestOutput = await update_cortical_areas(members, {"group_id": unit_number})
+	if output.has_errored or not output.success:
+		return output
+	for area in members:
+		if area.unit_id != unit_number:
+			return FeagiRequestOutput.requirement_fail("UNIT_NUMBER_NOT_APPLIED")
+	return output
+
+
 ## Refreshes agent capabilities from FEAGI when the delete flow involves IPU/OPU so device registrations are present for the IO delete guard.
 func ensure_agent_capabilities_cached_for_delete_guard(objects_to_delete: Array[GenomeObject] = []) -> FeagiRequestOutput:
 	if FeagiCore == null or not FeagiCore.can_interact_with_feagi():

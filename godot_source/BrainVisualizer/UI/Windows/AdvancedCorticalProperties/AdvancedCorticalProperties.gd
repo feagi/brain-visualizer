@@ -297,6 +297,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 		if not FeagiCore.feagi_local_cache.agent_capabilities_updated.is_connected(_on_agent_capabilities_updated_for_delete_guard):
 			FeagiCore.feagi_local_cache.agent_capabilities_updated.connect(_on_agent_capabilities_updated_for_delete_guard)
 	_apply_agent_device_registration_delete_guard()
+	_reload_registrations_for_delete_guard()
 	
 	# Establish connections from core to the UI elements
 	#TODO
@@ -693,6 +694,14 @@ func _apply_agent_device_registration_delete_guard() -> void:
 func _on_agent_capabilities_updated_for_delete_guard() -> void:
 	_apply_agent_device_registration_delete_guard()
 
+## Asks FEAGI again what connected agents registered, as one may have left since it was last read.
+func _reload_registrations_for_delete_guard() -> void:
+	if FeagiCore == null or FeagiCore.requests == null or _cortical_area_refs.is_empty():
+		return
+	var objects: Array[GenomeObject] = []
+	objects.assign(_cortical_area_refs)
+	FeagiCore.requests.ensure_agent_capabilities_cached_for_delete_guard(objects)
+
 #NOTE custom logic for sections
 func _toggle_visiblity_based_on_advanced_mode(is_advanced_options_visible: bool) -> void:
 	for control in controls_to_hide_in_simple_mode:
@@ -907,6 +916,13 @@ func _send_update(send_button: Button) -> void:
 				var position_edit := PositionEdit.new()
 				position_edit.label = "Move"
 				
+				# The unit number belongs to the whole unit, so it is not sent segment by segment
+				if update_data.has("unit_id"):
+					if not await _send_unit_group_update(send_button, {"unit_id": update_data["unit_id"]}):
+						send_button.disabled = false
+						return
+					_growing_cortical_update[send_button.name].erase("unit_id")
+				
 				# Send updates for all segments that have changes
 				for segment in _isvi_all_segments:
 					var segment_update_data: Dictionary = {}
@@ -1063,8 +1079,8 @@ func _send_unit_group_update(send_button: Button, update_data: Dictionary) -> bo
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
 		return false
 	print("UI: Attempting to update unit group (%d areas) with data: %s" % [members.size(), update_data])
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_areas(members, update_data)
-	if result.has_errored:
+	var result: FeagiRequestOutput = await FeagiCore.requests.change_unit_number(members, int(update_data["unit_id"]))
+	if result.has_errored or not result.success:
 		var error_details = result.decode_response_as_generic_error_code()
 		var error_message = "Error Code: %s, Description: %s" % [error_details[0], error_details[1]]
 		push_error("UI: Failed to update unit group. %s" % error_message)
@@ -1075,57 +1091,14 @@ func _send_unit_group_update(send_button: Button, update_data: Dictionary) -> bo
 		print("UI: - Failed requirement: %s" % result.failed_requirement)
 		print("UI: - Failed requirement key: %s" % result.failed_requirement_key)
 		var detailed_popup_message = "FEAGI was unable to update the unit group.\n\n%s\n\nCheck console for full details." % error_message
+		if not result.has_errored:
+			# FEAGI took the request but its records don't carry the number: there is no error to quote
+			detailed_popup_message = "FEAGI was unable to update the unit group.\n\nCheck console for full details."
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
 		return false
 	print("✅ UI: Successfully updated unit group")
-	if update_data.has("unit_id"):
-		await _refresh_unit_group_after_unit_id_update(area, update_data["unit_id"])
 	_refresh_all_relevant()
 	return true
-
-func _refresh_unit_group_after_unit_id_update(area: AbstractCorticalArea, new_unit_id_value: Variant) -> void:
-	if FeagiCore == null or FeagiCore.requests == null or FeagiCore.feagi_local_cache == null:
-		return
-	var new_unit_id = int(new_unit_id_value)
-	var members = _get_unit_group_members(area)
-	if members.is_empty():
-		return
-	var updated_areas: Array[AbstractCorticalArea] = []
-	var selected_subunit_id = area.subunit_id
-	for member in members:
-		var new_id = _compute_unit_index_cortical_id(member.cortical_ID, new_unit_id)
-		if new_id == "":
-			continue
-		FeagiCore.feagi_local_cache.FEAGI_remap_cortical_id(member.cortical_ID, new_id)
-		var updated = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(new_id, null)
-		if updated != null:
-			updated_areas.append(updated)
-	if not updated_areas.is_empty():
-		var previous_suppress_state = FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = true
-		await FeagiCore.requests.get_cortical_areas(updated_areas)
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = previous_suppress_state
-		var selected_area = null
-		for updated in updated_areas:
-			if updated.subunit_id == selected_subunit_id:
-				selected_area = updated
-				break
-		if selected_area != null:
-			_cortical_area_refs = [selected_area]
-
-func _compute_unit_index_cortical_id(cortical_id: StringName, new_unit_id: int) -> StringName:
-	if not ClassDB.class_exists("FeagiDataDeserializer"):
-		push_error("AdvancedCorticalProperties: FeagiDataDeserializer not available for unit ID computation")
-		return ""
-	var resolver: Object = ClassDB.instantiate("FeagiDataDeserializer")
-	if resolver == null or not resolver.has_method("compute_io_cortical_id_with_unit_index"):
-		push_error("AdvancedCorticalProperties: compute_io_cortical_id_with_unit_index not available")
-		return ""
-	var result: Dictionary = resolver.call("compute_io_cortical_id_with_unit_index", cortical_id, new_unit_id)
-	if not result.get("success", false):
-		push_error("AdvancedCorticalProperties: Failed to compute unit index cortical ID: %s" % result.get("error", "unknown"))
-		return ""
-	return StringName(result.get("cortical_id", ""))
 
 func _get_unit_group_member_names(area: AbstractCorticalArea) -> Array[String]:
 	var members = _get_unit_group_members(area)
