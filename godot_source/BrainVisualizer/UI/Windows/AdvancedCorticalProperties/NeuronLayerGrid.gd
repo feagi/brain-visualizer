@@ -1,10 +1,12 @@
 extends Control
 class_name NeuronLayerGrid
-## One layer of a cortical area as a flat grid of neurons. Click, Shift+click or drag to select, Ctrl+wheel to zoom.
+## One layer of a cortical area as a flat grid of neurons. Click, Shift+click or drag to select, scroll to zoom.
+## The strip below it makes it taller or shorter for every area; the width is that of the panel.
 ## Every neuron has a cell of its own. A layer too big for cells that can be read and clicked gets scroll bars.
 ## Knows cells only. [NeuronPicker] turns them into neuron coordinates.
 
 signal picked(cells: Rect2i, add: bool) ## [param add] with Shift or Ctrl held
+signal select_all_asked ## Ctrl/Cmd+A with the pointer over the grid, see [method SelectionActions.run]
 signal hovered(cell: Vector2i) ## (-1, -1) when the pointer leaves
 
 const NOWHERE := Vector2i(-1, -1)
@@ -15,8 +17,15 @@ const READABLE_CELL: float = 6.0 ## The whole layer is shown when its cells are 
 const SCROLL_CELL: float = 10.0 ## Else they are this big, and the layer scrolls
 const LINES_FROM_CELL: float = 3.0 ## Zoomed out further there is no room between lines, so there are none
 const MAX_ZOOM_CELL: float = 40.0
+const SCROLL_RESTS_MSEC: int = 400
+const LEAST_HEIGHT: float = 80.0
+const MOST_HEIGHT: float = 2000.0
+
+static var _wanted_height: float = 0.0 ## Unscaled. 0 is automatic
 
 var cells: Vector2i = Vector2i.ONE
+
+var _own_scroll_until: int = 0
 
 var _selected: ImageTexture
 var _zoom: float = 1.0
@@ -63,6 +72,21 @@ func show_layer(size_in_cells: Vector2i, selected: Array[Vector2i]) -> void:
 	queue_redraw()
 
 
+static func wanted_height() -> float:
+	return _wanted_height
+
+
+## Another area starts at the height that suits it.
+static func forget_height() -> void:
+	_wanted_height = 0.0
+
+
+## 0 goes back to a height that suits the layer.
+func set_wanted_height(unscaled: float) -> void:
+	_wanted_height = 0.0 if unscaled <= 0.0 else clampf(unscaled, LEAST_HEIGHT, MOST_HEIGHT)
+	_fit()
+
+
 func selected_texture() -> Texture2D:
 	return _selected
 
@@ -86,10 +110,12 @@ func _ui_scale() -> float:
 
 ## The cell with which the whole layer is in view.
 func _whole_cell(height: float = _height()) -> float:
-	return minf(MAX_CELL * _ui_scale(), minf(maxf(size.x, 1.0) / cells.x, height / cells.y))
+	return minf((MAX_ZOOM_CELL if wanted_height() > 0.0 else MAX_CELL) * _ui_scale(), minf(maxf(size.x, 1.0) / cells.x, height / cells.y))
 
 
 func _height() -> float:
+	if wanted_height() > 0.0:
+		return wanted_height() * _ui_scale()
 	var usual := MAX_HEIGHT * _ui_scale()
 	return usual if _whole_cell(usual) >= READABLE_CELL * _ui_scale() else BIG_HEIGHT * _ui_scale()
 
@@ -106,7 +132,7 @@ func _fit() -> void:
 	var height := _fitted_cell() * cells.y
 	if _fitted_cell() * cells.x > size.x + 0.5:
 		height += _bars[0].get_combined_minimum_size().y
-	custom_minimum_size.y = clampf(ceilf(height), 24.0 * _ui_scale(), _height())
+	custom_minimum_size.y = _height() if wanted_height() > 0.0 else clampf(ceilf(height), 24.0 * _ui_scale(), _height())
 	_place(_offset)
 	queue_redraw()
 
@@ -189,17 +215,33 @@ func _gui_input(event: InputEvent) -> void:
 				_panning = event.pressed
 				accept_event()
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				if event.ctrl_pressed:
-					if event.pressed:
-						_zoom_at(event.position, 1.25 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8)
+				if not event.pressed or _scrolled(_zoom_at(event.position, pow(1.25 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8, UI_BrainMonitor_PancakeCamera.notches(event)))):
 					accept_event()
+	elif event is InputEventPanGesture:
+		if _scrolled(_zoom_at(event.position, pow(1.04, -event.delta.y * UI_BrainMonitor_PancakeCamera.scroll_speed()))):
+			accept_event()
+	elif event is InputEventMagnifyGesture:
+		_zoom_at(event.position, event.factor)
+		accept_event()
 
 
-func _zoom_at(point: Vector2, factor: float) -> void:
+## True while a scroll belongs to the grid. One that zoomed the grid stays with it until the wheel rests, so that the
+## panel does not run off under the pointer. A new scroll with the whole layer in view scrolls the panel.
+func _scrolled(zoomed: bool) -> bool:
+	var now := Time.get_ticks_msec()
+	if zoomed or now < _own_scroll_until:
+		_own_scroll_until = now + SCROLL_RESTS_MSEC
+		return true
+	return false
+
+
+## Returns false when it is as far out or in as it goes.
+func _zoom_at(point: Vector2, factor: float) -> bool:
 	var before := cell_size()
 	_zoom = clampf(_zoom * factor, minf(1.0, _whole_cell() / _fitted_cell()), maxf(1.0, MAX_ZOOM_CELL * _ui_scale() / _fitted_cell()))
 	_place(point - (point - _offset) * (cell_size() / before))
 	queue_redraw()
+	return not is_equal_approx(before, cell_size())
 
 
 func _clamped_cell(point: Vector2) -> Vector2i:

@@ -433,7 +433,17 @@ func setup_external_io(host_region: BrainRegion) -> void:
 	_populate_cortical_areas()
 	_start_connection_monitoring()
 	_update_position(ExternalRegionIOLib.ANCHOR_FEAGI)
+	_show_if_connected()
 	call_deferred("_post_initial_build_sync")
+
+
+## External Connections shows once something outside connects. An empty box is only in the way in a new circuit.
+func _show_if_connected() -> void:
+	if not _external_io_anchor or not _io_pair_spec.is_empty():
+		return
+	var connected: bool = not _get_input_cortical_areas().is_empty() or not _get_output_cortical_areas().is_empty()
+	visible = connected
+	process_mode = Node.PROCESS_MODE_INHERIT if connected else Node.PROCESS_MODE_DISABLED # clicks go through it
 
 
 func is_external_io_anchor() -> bool:
@@ -1913,6 +1923,24 @@ func set_title_behind_wall(behind: bool) -> void:
 		_sync_region_label_click_area()
 
 
+## Zoomed far out, a circuit is a speck under a name that is many times wider. The name then fades away.
+const TITLE_GONE_SHARE: float = 0.20 ## of the name's width
+const TITLE_FULL_SHARE: float = 0.45
+
+## Returns false when nothing of the name is left.
+func fade_title_with_distance(camera: Camera3D) -> bool:
+	if _region_name_label == null or not is_instance_valid(_region_name_label) or _region_name_label.pixel_size <= 0.0 or _circuit_box.size == Vector3.ZERO:
+		return true
+	var depth: float = maxf(-camera.to_local(global_transform * _circuit_box.get_center()).z, 0.01)
+	var share: float = _circuit_box.size.length() / depth / maxf(_title_text_size(_region_name_label).x * _region_name_label.pixel_size, 1e-9)
+	var alpha: float = snappedf(smoothstep(TITLE_GONE_SHARE, TITLE_FULL_SHARE, share), 0.05)
+	for label: Label3D in [_region_name_label] + _title_counts:
+		if not is_equal_approx(label.modulate.a, alpha):
+			label.modulate.a = alpha
+			label.outline_modulate.a = alpha
+	return alpha > 0.0
+
+
 ## Moves the title down the screen by this many pixels, to clear another circuit's title.
 func set_region_title_nudge_px(nudge_px: float, camera: Camera3D) -> void:
 	_title_nudge_px = nudge_px
@@ -3273,6 +3301,7 @@ func _refresh_frame_contents() -> void:
 	# Get current I/O areas to determine what should be kept
 	var current_input_areas = _get_input_cortical_areas()
 	var current_output_areas = _get_output_cortical_areas()
+	_show_if_connected()
 
 	var current_io_ids: Array[String] = []
 	

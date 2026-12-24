@@ -50,7 +50,7 @@ Auto-frame all visible objects:
 Center view on a specific object:
 
 **Method 1:**
-1. Find it in the outliner, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on a tab bar
+1. Find it in the explorer, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on a tab bar
 2. Select an entry from the list
 3. The current view focuses on it
 
@@ -139,7 +139,7 @@ Auto-frame cortical areas or regions:
 2. The quick menu opens for that area
 
 **Method 2:**
-1. Find the area or circuit in the outliner
+1. Find the area or circuit in the explorer
 2. Double-click it
 3. The camera focuses on it
 
@@ -260,13 +260,13 @@ Use split views on multiple screens:
 
 1. **Start zoomed out**: Press **Home** for an overview
 2. **Identify regions**: Note spatial organization
-3. **Focus on a circuit**: Double-click it in the outliner
+3. **Focus on a circuit**: Double-click it in the explorer
 4. **Explore details**: Zoom in on specific areas
 5. **Return to overview**: Press **Home**
 
 ### Working on Specific Area
 
-1. **Use the outliner**: Double-click the area
+1. **Use the explorer**: Double-click the area
 2. **Press F**: Frame the brain from the front
 3. **Zoom in**: Get close for details
 4. **Isolate in tab**: Open region in dedicated 3D tab
@@ -298,7 +298,7 @@ In Brain Monitor:
 
 Tap to click cannot orbit, because the tap releases right away. If holding the click while sliding is awkward, turn on three-finger drag: **System Settings** → **Accessibility** → **Pointer Control** → **Trackpad Options**, then set **Use trackpad for dragging** to **Three Finger Drag**. Then hold Option and drag with three fingers.
 
-Pinch does not zoom. Use two-finger scroll instead.
+Two-finger scroll and pinch both zoom. If zooming is too fast or too slow, choose another **Scroll Speed** in the **View** menu.
 
 ## Touch Screens and Stylus
 
@@ -341,7 +341,7 @@ Press **K** anywhere outside a text field to open the full shortcuts table. Pres
 
 ### In Circuit Builder
 
-1. **Use the outliner for long distances**: Faster than panning
+1. **Use the explorer for long distances**: Faster than panning
 2. **Fit All frequently**: Regain orientation
 3. **Focus shortcuts**: Quick navigation to specific objects
 4. **Tabs**: Keep important views open
@@ -370,13 +370,13 @@ Press **K** anywhere outside a text field to open the full shortcuts table. Pres
 **"Lost my position"**
 - Press **Home** to frame the whole brain from the front
 - Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right
-- Double-click a known circuit in the outliner
+- Double-click a known circuit in the explorer
 
 **"Can't see what I'm looking for"**
 - Press **Home** in Brain Monitor, or use **Fit All** in Circuit Builder
 - Try different zoom levels
 - Check you're in the correct region/tab
-- Press **Ctrl+F** (**Cmd+F** on macOS) to search by name, or use the outliner. See [Navigation Basics](navigation.md)
+- Press **Ctrl+F** (**Cmd+F** on macOS) to search by name, or use the explorer. See [Navigation Basics](navigation.md)
 
 **"Camera feels sluggish"**
 - Disable inertia in Options

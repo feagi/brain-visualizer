@@ -39,7 +39,10 @@ func _ready() -> void:
 	_validation_message_row = _window_internals.get_node("ValidationMessageRow")
 	_validation_message_label = _window_internals.get_node("ValidationMessageRow/ValidationMessageLabel")
 	
-	_selection_options.cortical_type_selected.connect(_step_2_set_details)
+	_selection_options.cortical_type_selected.connect(func(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
+		var in_circuit: bool = type in [AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY]
+		if not in_circuit or SelectionActions.check_holds_areas(_context_region if _context_region != null else SelectionActions.region_in_view()):
+			_step_2_set_details(type))
 	_IOPU_definition.unit_id_validation_changed.connect(_on_unit_id_validation_changed)
 	for part in [_IOPU_definition, _custom_definition, _memory_definition]:
 		part.on_preview_accepted = _user_requesing_creation

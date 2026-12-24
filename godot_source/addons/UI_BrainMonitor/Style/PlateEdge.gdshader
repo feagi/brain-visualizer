@@ -1,5 +1,5 @@
 shader_type spatial;
-// The colored lip along the front of a floor for inputs or outputs, and the small arrows behind it.
+// The colored lip along the front of a floor for inputs or outputs, and the small chevrons behind it.
 // The lip never gets thinner than a few pixels, so inputs and outputs can be told apart from far away.
 // UV.x: 1 for points that move back when the lip widens. UV.y: 1 for points that rise.
 render_mode unshaded, cull_disabled;

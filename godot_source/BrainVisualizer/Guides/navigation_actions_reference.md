@@ -9,9 +9,9 @@ Use this quick lookup for navigation and camera actions currently implemented in
 - **Jump to a searched cortical area** -> Search -> choose the area. The camera moves to it, a red 3D arrow points at it, and the area title stays visible while that arrow is showing. An area inside a sub-circuit opens that circuit's tab first
 - **Jump to a searched circuit** -> Search -> choose the circuit. It opens in its own 3D view
 - **Open a searched classifier** -> Search -> choose the classifier. The classifier editor opens
-- **Jump to an input area** -> Outliner, Inputs -> double-click the area
-- **Jump to a circuit** -> Outliner -> double-click the circuit. It opens in its own 3D view.
-- **Jump to an output area** -> Outliner, Outputs -> double-click the area
+- **Jump to an input area** -> Explorer, Inputs -> double-click the area
+- **Jump to a circuit** -> Explorer -> double-click the circuit. It opens in its own 3D view.
+- **Jump to an output area** -> Explorer, Outputs -> double-click the area
 - **Jump to an interconnect or memory area** -> Hover that title on a Circuit Builder or Brain Monitor tab bar -> choose area
 - **Open one connectivity rule** -> Edit, Connectivity Rules -> choose the rule in the list
 - **Deselect voxels and cortical areas** -> Escape. Also stops continuous voxel fire and closes the quick menu. If a move, resize, or box select is in progress, Escape cancels that instead. With nothing selected, Escape closes the front window.

@@ -7,6 +7,8 @@ static var _line_up: String = "" ## What is typed of S, axis, 0
 
 ## Returns &"delete", &"duplicate", &"rename", &"select_all", or &"".
 static func shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_pressed: bool, is_mac: bool = OS.get_name() == "macOS") -> StringName:
+	if with_command and shift_pressed and not alt_pressed:
+		return {KEY_A: &"add", KEY_R: &"new_rule"}.get(keycode, &"")
 	if shift_pressed or alt_pressed:
 		return &""
 	if with_command:
@@ -20,8 +22,15 @@ static func shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_
 static func run(action: StringName) -> bool:
 	if not FeagiCore.can_interact_with_feagi() or _is_working_elsewhere():
 		return false
-	if action == &"select_all":
-		return _select_all()
+	match action:
+		&"select_all":
+			return _select_all()
+		&"add":
+			BV.UI.top_bar.show_add_menu()
+			return true
+		&"new_rule":
+			BV.WM.spawn_create_morphology()
+			return true
 	var selected := BV.UI.selection_system.get_highlighted()
 	if selected.is_empty():
 		return false
@@ -55,6 +64,10 @@ static func _is_working_elsewhere() -> bool:
 
 
 static func _select_all() -> bool:
+	var under := BV.UI.get_viewport().gui_get_hovered_control()
+	if under is NeuronLayerGrid:
+		under.select_all_asked.emit()
+		return true
 	var region := region_in_view()
 	if region == null:
 		return false
@@ -83,6 +96,23 @@ static func use_view(node: Node) -> void:
 
 ## The circuit in the view last opened or clicked, else the one in the 3D view.
 static func region_in_view() -> BrainRegion:
+	return _region_in_view()
+
+
+## Interconnect and memory areas belong in a circuit. The main view would not even show a memory area.
+static func holds_areas(region: BrainRegion) -> bool:
+	return region != null and not region.is_root_region() and not region.is_display_only
+
+
+## True when [param region] can get such an area. Tells the user when it can't.
+static func check_holds_areas(region: BrainRegion) -> bool:
+	if not holds_areas(region):
+		BV.NOTIF.add_notification("Open a circuit first. Interconnect and memory areas go inside one.")
+		return false
+	return true
+
+
+static func _region_in_view() -> BrainRegion:
 	if is_instance_valid(_view_in_use) and _view_in_use.is_visible_in_tree() and _view_in_use.representing_region != null:
 		return _view_in_use.representing_region
 	var monitor := BV.UI.get_active_brain_monitor()
@@ -152,7 +182,7 @@ static func arrange_block_reason(areas: Array[AbstractCorticalArea]) -> String:
 	return ""
 
 
-## S, then X, Y or Z, then 0 levels the selection on that axis, as scaling by zero does in Blender, and spaces it evenly. See [method organize].
+## S, then X, Y or Z, then 0 levels the selection on that axis and spaces it evenly. See [method organize].
 ## Returns true when the key belongs to that sequence. S only starts it with at least two areas selected, else S moves the camera.
 static func line_up_key(event: InputEventKey) -> bool:
 	if event.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:

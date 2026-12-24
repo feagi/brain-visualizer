@@ -41,7 +41,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
-	get_viewport().gui_release_focus() # Enter is for this window, not for the outliner
+	get_viewport().gui_release_focus() # Enter is for this window, not for the explorer
 	_cloning_cortical_area = cloning_cortical_area
 	var new_name: StringName = cloning_cortical_area.friendly_name + NAME_APPEND
 	if new_name.length() > NAME_MAX_LENGTH:

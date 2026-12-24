@@ -147,13 +147,8 @@ func spawn_guide_page(guide_filename: String, heading: String = "") -> void:
 
 func spawn_adv_cortical_properties(cortical_areas: Array[AbstractCorticalArea]) -> void:
 	var open_properties := loaded_windows.get(AdvancedCorticalProperties.WINDOW_NAME, null) as AdvancedCorticalProperties
-	if open_properties != null and open_properties.has_unsaved_changes() and open_properties.shows_areas(cortical_areas):
+	if open_properties != null and open_properties.has_edits_on_the_way() and open_properties.shows_areas(cortical_areas):
 		bring_window_to_top(open_properties)
-		return
-	var selected_when_asked := BV.UI.selection_system.get_highlighted_cortical_areas()
-	if _hold_for_unsaved_changes(AdvancedCorticalProperties.WINDOW_NAME, func() -> void:
-			var now := BV.UI.selection_system.get_highlighted_cortical_areas() # the user may have gone on to another area before answering
-			spawn_adv_cortical_properties(now if not now.is_empty() and now != selected_when_asked else cortical_areas)):
 		return
 	var cortical_window: AdvancedCorticalProperties = _default_spawn_window(_PREFAB_ADV_CORTICAL_PROPERTIES, AdvancedCorticalProperties.WINDOW_NAME) as AdvancedCorticalProperties
 	cortical_window.setup(cortical_areas)
@@ -331,7 +326,19 @@ func spawn_clone_region(source_region: BrainRegion) -> void:
 func spawn_quick_connect(initial_source_area: AbstractCorticalArea = null) -> WindowQuickConnect:
 	var quick_connect: WindowQuickConnect = _default_spawn_window(_PREFAB_QUICK_CONNECT, WindowQuickConnect.WINDOW_NAME) as WindowQuickConnect
 	quick_connect.setup(initial_source_area)
+	_keep_out_of_view_middle.call_deferred(quick_connect)
 	return quick_connect
+
+
+## The areas to click are in the middle of the view in use, so [param window] goes to its corner.
+func _keep_out_of_view_middle(window: BaseDraggableWindow) -> void:
+	var view: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
+	if view == null or not is_instance_valid(window):
+		return
+	var room: Rect2 = view.get_global_rect()
+	var middle := Rect2(room.position + room.size * 0.25, room.size * 0.5)
+	if middle.intersects(Rect2(window.global_position, window.size * window.scale)):
+		window.global_position = room.position + Vector2(12.0, 48.0) * BV.UI.loaded_theme_scale.x
 
 func spawn_quick_connect_neuron(mode: WindowQuickConnectNeuron.MODE, initial_source_area: AbstractCorticalArea = null) -> void:
 	var quick_connect_neuron: WindowQuickConnectNeuron = _default_spawn_window(_PREFAB_QUICK_CONNECT_NEURON, WindowQuickConnectNeuron.WINDOW_NAME) as WindowQuickConnectNeuron
@@ -535,6 +542,17 @@ func _is_root_region_ready_for_amalgamation() -> bool:
 		return false
 	return FeagiCore.feagi_local_cache.brain_regions.is_root_available()
 
+func has_open_edits_on_the_way() -> bool:
+	return find_children("*", "AdvancedCorticalProperties", true, false).any(func(window: Node) -> bool: return window.has_edits_on_the_way())
+
+
+## What was entered in the area properties is with FEAGI when this returns.
+func apply_open_edits() -> void:
+	for window in find_children("*", "AdvancedCorticalProperties", true, false): # also one that is closed and still sending
+		if is_instance_valid(window) and window.has_edits_on_the_way():
+			await window.apply_now()
+
+
 ## True when [param window_name] is open with edits. The user is asked, and [param retry] runs if they discard them.
 func _hold_for_unsaved_changes(window_name: StringName, retry: Callable) -> bool:
 	var window := loaded_windows.get(window_name, null) as BaseDraggableWindow
@@ -579,8 +597,8 @@ func force_close_window(window_name: StringName) -> void:
 		_remember_window(window_name, loaded_windows[window_name].export_window_details())
 		var window: BaseDraggableWindow = loaded_windows[window_name]
 		window.close_window_requesed_no_arg.emit() # previews in the 3D view wait for this
-		window.queue_free()
 		loaded_windows.erase(window_name)
+		window.leave()
 
 ## Where windows keep the areas and circuits they are about.
 const _SUBJECTS: Array[StringName] = [&"_cortical_area_refs", &"_loaded_source", &"_loaded_destination", &"_cloning_cortical_area", &"_selection",

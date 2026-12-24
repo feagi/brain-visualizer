@@ -26,7 +26,7 @@ var selection_system: SelectionSystem:
 	get: return _selection_system
 var genome_history: GenomeHistory = GenomeHistory.new()
 var genome_saver: GenomeSaver = GenomeSaver.new()
-var outliner: Outliner = Outliner.new()
+var explorer: Explorer = Explorer.new()
 var workspace: Workspace = Workspace.new()
 var _position_history_busy: bool = false
 # Main brain monitor instance - public access
@@ -255,9 +255,9 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_button.anchor_right = 1.0
 	_connection_inspector_stop_button.anchor_bottom = 1.0
 	_connection_inspector_stop_button.offset_left = -288.0
-	_connection_inspector_stop_button.offset_top = -92.0
+	_connection_inspector_stop_button.offset_top = -212.0 # above the axes
 	_connection_inspector_stop_button.offset_right = -18.0
-	_connection_inspector_stop_button.offset_bottom = -22.0
+	_connection_inspector_stop_button.offset_bottom = -142.0
 	var style_normal := StyleBoxFlat.new()
 	style_normal.bg_color = UIColors.FLOATING
 	style_normal.border_color = UIColors.BORDER_STRONG
@@ -336,10 +336,11 @@ func toggle_connection_inspector() -> void:
 		_show_connection_inspector(target, not target.is_connection_inspector_latched())
 
 
-## Draws every connection of the view in front, or stops doing so.
+## Draws every connection in all views on screen, or stops doing so.
 func set_connection_inspector(enable: bool) -> void:
-	if get_active_brain_monitor() != null:
-		_show_connection_inspector(get_active_brain_monitor(), enable)
+	for view in _find_all_brain_monitors_in_scene_tree():
+		if view.is_visible_in_tree() and view.is_connection_inspector_latched() != enable:
+			_show_connection_inspector(view, enable)
 
 
 func _show_connection_inspector(target: UI_BrainMonitor_3DScene, enable: bool) -> void:
@@ -2555,10 +2556,10 @@ func _keybinds_shortcut_blocked_by_text() -> bool:
 	return KeybindCatalog.focus_blocks_keybinds(viewport.gui_get_focus_owner())
 
 
-## Ctrl/Cmd+F: the search field above the outliner, with its text selected.
+## Ctrl/Cmd+F: the search field above the explorer, with its text selected.
 func open_search() -> void:
 	workspace.set_shown(Workspace.SIDE.LEFT, true)
-	outliner.focus_search()
+	explorer.focus_search()
 
 
 func _position_history_shortcut_blocked_by_text() -> bool:
@@ -3048,7 +3049,7 @@ func _setup_workspace() -> void:
 	workspace.name = "Workspace"
 	add_child(workspace)
 	var status_bar := StatusBar.new()
-	workspace.setup(outliner, PropertiesPanel.new(), status_bar)
+	workspace.setup(explorer, PropertiesPanel.new(), status_bar)
 	_fps_label = status_bar.fps_label
 	_mouse_context_label = status_bar.context_label
 	workspace.area_changed.connect(func(area: Rect2) -> void:
@@ -3165,6 +3166,8 @@ func _queue_area_news(what: StringName, area: AbstractCorticalArea) -> void:
 		if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and area.current_parent_region != null and area.current_parent_region.is_root_region() and not _position_history_busy:
 			_notification_system.add_notification("%s is in the list on the left. The main view does not draw memory areas." % area.friendly_name)
 	if _position_history_busy: # "Undid ..." says it
+		return
+	if what == &"update" and _window_manager.has_open_edits_on_the_way(): # the properties panel already shows it
 		return
 	if what == &"update" and Time.get_ticks_msec() - int(_area_added_at.get(area.cortical_ID, -NEW_AREA_MS)) < NEW_AREA_MS:
 		return

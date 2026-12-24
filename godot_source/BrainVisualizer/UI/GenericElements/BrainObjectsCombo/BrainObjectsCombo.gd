@@ -1272,7 +1272,7 @@ func _add_interconnect_area() -> void:
 	if _global_topbar_mode:
 		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, anchor)
 		return
-	if context_region == null:
+	if context_region == null or not SelectionActions.check_holds_areas(context_region):
 		return
 	print("BrainObjectsCombo: Opening create interconnect window for region:", context_region.region_ID)
 	BV.WM.spawn_create_cortical_with_type_for_region(context_region, AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, anchor)
@@ -1282,7 +1282,7 @@ func _add_memory_area() -> void:
 	if _global_topbar_mode:
 		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY, anchor)
 		return
-	if context_region == null:
+	if context_region == null or not SelectionActions.check_holds_areas(context_region):
 		return
 	print("BrainObjectsCombo: Opening create memory window for region:", context_region.region_ID)
 	BV.WM.spawn_create_cortical_with_type_for_region(context_region, AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY, anchor)

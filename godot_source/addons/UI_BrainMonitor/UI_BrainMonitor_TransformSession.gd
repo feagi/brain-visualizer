@@ -25,6 +25,7 @@ var _manipulation_start_dims: Vector3i = Vector3i.ZERO
 var _manipulation_start_param: float = 0.0
 var _manipulation_axis_origin: Vector3 = Vector3.ZERO  # Fixed axis origin during drag; avoids feedback when gizmo moves with preview
 var _manipulation_current_pos: Vector3i = Vector3i.ZERO
+var _manipulation_shift: Vector3i = Vector3i.ZERO # from the genome position to where it is drawn
 var _manipulation_current_dims: Vector3i = Vector3i.ZERO
 var _manipulation_group_anchor_pos: Vector3i = Vector3i.ZERO
 var _manipulation_group_start_positions: Dictionary = {}  # AbstractCorticalArea -> Vector3i
@@ -155,6 +156,8 @@ func _compute_manipulation_target_world_aabb() -> AABB:
 func _nudge_camera_distance_for_manipulation_if_needed() -> void:
 	if _scene._pancake_cam == null or not _manipulation_active:
 		return
+	if _manipulation_dragging:
+		return # the view must stand still under the pointer: a jump also ended the drag, which is measured from where it began
 	var aabb := _compute_manipulation_target_world_aabb()
 	if aabb.size == Vector3.ZERO or (aabb.size.x + aabb.size.y + aabb.size.z) < 0.01:
 		return
@@ -263,7 +266,8 @@ func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULA
 	_manipulation_active = true
 	_manipulation_mode = mode
 	_manipulation_area = area
-	_manipulation_start_pos = area.coordinates_3D
+	_manipulation_shift = _scene.compact_view.shift_of(area)
+	_manipulation_start_pos = area.coordinates_3D + _manipulation_shift
 	_manipulation_start_dims = area.dimensions_3D
 	_manipulation_current_pos = _manipulation_start_pos
 	_manipulation_current_dims = _manipulation_start_dims
@@ -276,13 +280,14 @@ func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULA
 	_manipulation_explicit_members.clear()
 
 	_manipulation_preview = _scene.create_preview(
-		area.coordinates_3D,
+		_manipulation_start_pos,
 		area.dimensions_3D,
 		false,
 		area.cortical_type,
 		area,
 		false,  # do not auto-frame on create during manipulation (gizmo already placed)
-		false  # no full auto-frame on drag (preserves camera angle); see _nudge_camera_distance_for_manipulation_if_needed
+		false,  # no full auto-frame on drag (preserves camera angle); see _nudge_camera_distance_for_manipulation_if_needed
+		true
 	)
 	_update_manipulation_position_label()
 
@@ -339,21 +344,22 @@ func start_cortical_area_multi_manipulation(areas: Array[AbstractCorticalArea], 
 		return
 	_manipulation_explicit_members = unique_areas.duplicate()
 	# Override group members with explicit user selection instead of unit/subunit auto-grouping.
-	_manipulation_group_anchor_pos = anchor_area.coordinates_3D
+	_manipulation_group_anchor_pos = _manipulation_start_pos
 	_manipulation_group_start_positions.clear()
 	_clear_manipulation_group_previews()
 	for member in unique_areas:
 		if member == anchor_area:
 			continue
-		_manipulation_group_start_positions[member] = member.coordinates_3D
+		_manipulation_group_start_positions[member] = member.coordinates_3D + _scene.compact_view.shift_of(member)
 		var preview: UI_BrainMonitor_InteractivePreview = _scene.create_preview(
-			member.coordinates_3D,
+			_manipulation_group_start_positions[member],
 			member.dimensions_3D,
 			false,
 			member.cortical_type,
 			member,
 			false,
-			false
+			false,
+			true
 		)
 		_manipulation_group_previews[member] = preview
 
@@ -384,7 +390,7 @@ func start_core_cluster_cortical_manipulation(trigger_area: AbstractCorticalArea
 		return
 	_manipulation_is_core_cluster = true
 	_manipulation_explicit_members = members.duplicate()
-	_manipulation_group_anchor_pos = anchor.coordinates_3D
+	_manipulation_group_anchor_pos = _manipulation_start_pos
 	_manipulation_group_start_positions.clear()
 	_clear_manipulation_group_previews()
 	for member in members:
@@ -396,6 +402,7 @@ func start_core_cluster_cortical_manipulation(trigger_area: AbstractCorticalArea
 		else:
 			start_pos = AbstractCorticalArea.core_cluster_computed_feagi_position(
 				member.cortical_ID, anchor.coordinates_3D)
+		start_pos += _manipulation_shift
 		_manipulation_group_start_positions[member] = start_pos
 		var preview: UI_BrainMonitor_InteractivePreview = _scene.create_preview(
 			start_pos,
@@ -404,7 +411,8 @@ func start_core_cluster_cortical_manipulation(trigger_area: AbstractCorticalArea
 			member.cortical_type,
 			member,
 			false,
-			false
+			false,
+			true
 		)
 		_manipulation_group_previews[member] = preview
 
@@ -423,18 +431,21 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 	_manipulation_region = region
 	_manipulation_area = null
 	_manipulation_preview = null
-	_manipulation_start_pos = region.coordinates_3D
+	var circuit: UI_BrainMonitor_BrainRegion3D = _scene._brain_region_visualizations_by_ID.get(region.region_ID, null)
+	_manipulation_shift = circuit.display_offset() if circuit != null and is_instance_valid(circuit) else Vector3i.ZERO
+	_manipulation_start_pos = region.coordinates_3D + _manipulation_shift
 	_manipulation_current_pos = _manipulation_start_pos
 	_manipulation_group_anchor_pos = _manipulation_start_pos
 	_manipulation_region_preview = _scene.create_brain_region_preview(
 		region,
-		region.coordinates_3D,
+		_manipulation_start_pos,
 		false,
-		false
+		false,
+		true
 	)
 	var region_frame: Node3D = _scene._brain_region_visualizations_by_ID.get(region.region_ID, null)
-	if region_frame != null and is_instance_valid(region_frame):
-		region_frame.visible = false
+	if region_frame != null and is_instance_valid(region_frame): # the circuit itself is what moves on screen
+		_manipulation_region_preview.visible = false
 		if region_frame.has_method("set_collision_enabled"):
 			region_frame.set_collision_enabled(false)
 	if _scene._pancake_cam != null:
@@ -448,6 +459,8 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 		_scene._pancake_cam.camera_user_moved.connect(_update_manipulation_gizmo_transform)
 	_manipulation_moved_cb = func(p: Vector3i):
 		_manipulation_current_pos = p
+		if is_instance_valid(circuit):
+			circuit.set_display_offset(p - region.coordinates_3D)
 		_update_manipulation_gizmo_transform()
 		call_deferred("_nudge_camera_distance_for_manipulation_if_needed")
 	_manipulation_region_preview.user_moved_preview.connect(_manipulation_moved_cb)
@@ -578,6 +591,8 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 	_manipulation_dragging = false
 	_manipulation_axis = -1
 	_manipulation_active = false
+	var shift: Vector3i = _manipulation_shift
+	_manipulation_shift = Vector3i.ZERO
 	_manipulation_mode = MANIPULATION_MODE.MOVE
 	var region_to_restore: BrainRegion = _manipulation_region
 	var plate_to_restore: UI_BrainMonitor_BrainRegion3D = _manipulation_plate_pair
@@ -614,7 +629,8 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 			if region_frame != null and is_instance_valid(region_frame):
 				if region_frame.has_method("set_collision_enabled"):
 					region_frame.set_collision_enabled(true)
-				region_frame.visible = true
+				if region_frame is UI_BrainMonitor_BrainRegion3D:
+					region_frame.set_display_offset(shift)
 	if _scene._UI_layer_for_BM and _scene._UI_layer_for_BM.has_method("clear_manipulation_position"):
 		_scene._UI_layer_for_BM.clear_manipulation_position()
 	_manipulation_preview = null
@@ -640,15 +656,16 @@ func _setup_manipulation_group_previews(area: AbstractCorticalArea) -> void:
 			member.ensure_unit_subunit_ids_from_cortical_id()
 			if member.subunit_id == 4:
 				continue
-		_manipulation_group_start_positions[member] = member.coordinates_3D
+		_manipulation_group_start_positions[member] = member.coordinates_3D + _scene.compact_view.shift_of(member)
 		var preview: UI_BrainMonitor_InteractivePreview = _scene.create_preview(
-			member.coordinates_3D,
+			_manipulation_group_start_positions[member],
 			member.dimensions_3D,
 			false,
 			member.cortical_type,
 			member,
 			false,
-			false
+			false,
+			true
 		)
 		_manipulation_group_previews[member] = preview
 
@@ -922,9 +939,9 @@ func _update_manipulation_position_label() -> void:
 		return
 	if _manipulation_mode == MANIPULATION_MODE.MOVE:
 		if _manipulation_region != null and _scene._UI_layer_for_BM.has_method("show_manipulation_position_region"):
-			_scene._UI_layer_for_BM.show_manipulation_position_region(_manipulation_region, _manipulation_current_pos)
+			_scene._UI_layer_for_BM.show_manipulation_position_region(_manipulation_region, _manipulation_current_pos - _manipulation_shift)
 		elif _manipulation_area != null and _scene._UI_layer_for_BM.has_method("show_manipulation_position"):
-			_scene._UI_layer_for_BM.show_manipulation_position(_manipulation_area, _manipulation_current_pos)
+			_scene._UI_layer_for_BM.show_manipulation_position(_manipulation_area, _manipulation_current_pos - _manipulation_shift)
 	elif _manipulation_mode == MANIPULATION_MODE.RESIZE and _manipulation_area != null and _scene._UI_layer_for_BM.has_method("show_manipulation_dimensions"):
 		_scene._UI_layer_for_BM.show_manipulation_dimensions(_manipulation_area, _manipulation_current_dims)
 
@@ -970,7 +987,7 @@ func _finish_manipulation_drag_and_confirm() -> void:
 	else:
 		if _manipulation_area == null or _manipulation_preview == null or FeagiCore == null or FeagiCore.requests == null:
 			return
-	var candidate_pos := _manipulation_current_pos
+	var candidate_pos := _manipulation_current_pos - _manipulation_shift
 	var candidate_dims := _manipulation_current_dims
 
 	if _manipulation_mode == MANIPULATION_MODE.MOVE:
@@ -1010,6 +1027,7 @@ func _apply_move(new_pos: Vector3i) -> void:
 		before[area] = area.coordinates_3D
 		moves[area] = area.coordinates_3D + by
 	_end_manipulation_session(true)
+	_scene.compact_view.hold_moves(moves)
 
 	var refused: Array[StringName] = await FeagiCore.requests.move_cortical_areas_3D(moves)
 	var moved_ids: Array[StringName] = []
@@ -1093,6 +1111,7 @@ func _apply_region_move(new_pos: Vector3i) -> void:
 	if region == null or region.current_parent_region == null:
 		return
 	var before: Vector3i = region.coordinates_3D
+	_scene.hold_circuit(region, new_pos)
 	region.FEAGI_change_coordinates_3D(new_pos)
 	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
 		region, region.current_parent_region, region.friendly_name, region.description, region.coordinates_2D, new_pos)

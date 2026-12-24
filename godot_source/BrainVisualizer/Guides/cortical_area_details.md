@@ -4,20 +4,21 @@ The **Cortical Area Details** window is the most comprehensive interface for vie
 
 ## Opening the Details Window
 
-Select an area in 3D or in the outliner. Its properties appear in the panel on the right. **N** shows or hides the panel. **Details** in the quick menu does the same.
+Select an area in 3D or in the explorer. Its properties appear in the panel on the right. **N** shows or hides the panel. **Details** in the quick menu does the same.
 
 ## Picking Neurons in a Layer
 
 The **Neurons** section at the top shows one layer of the area as a grid. It is there when one area is selected, except for memory areas.
 
 1. Choose the axis to slice along: **X**, **Y** or **Z**
-2. Choose the layer with the slider or by typing its number. The 3D view shows that layer as a cross-section
+2. Choose the layer with the slider or by typing its number. The 3D view shows that layer as a cross-section, and in this area only the neurons of that layer are shown firing
 3. Click a neuron, or drag a rectangle over several. **Shift** adds to the selection
-4. **Select Layer** takes the whole layer
+4. **Ctrl+A** (**Cmd+A**) with the pointer over the grid selects the whole layer
+5. **Show All Layers** goes back to seeing every layer fire. Until you pick a layer, all of them are shown
 
 **Space** fires the selected neurons, **Ctrl+C** copies them as JSON, and **Delete** clears the selection.
 
-Every neuron of the layer has its own cell. When a layer is too big to show all of them at a size you can click, the grid gets scroll bars. **Ctrl + mouse wheel** zooms the grid, out to the whole layer, and dragging with the middle mouse button moves it. Neurons selected here are selected in 3D too.
+Every neuron of the layer has its own cell. When a layer is too big to show all of them at a size you can click, the grid gets scroll bars. The **mouse wheel** zooms the grid, out to the whole layer, and dragging with the middle mouse button moves it. Drag the strip under the grid to make it taller, and the edge of the panel to make it wider. Double-click the strip to go back to the automatic height. Neurons selected here are selected in 3D too.
 
 ## Window Features
 
@@ -545,10 +546,8 @@ When multiple cortical areas are selected, the Details window adapts:
 - Field cannot be batch-edited
 - No common value exists
 
-**Apply Button:**
-- Stays disabled until changes are made
-- Clicking sends update to all selected areas
-- Shows progress/error for batch operations
+**Applying:**
+- A change goes to all selected areas by itself, as one step of undo
 
 ---
 
@@ -572,7 +571,7 @@ When editing segmented vision areas (9-segment vision systems):
 **Visual Feedback:**
 - All 9 segments show live preview during editing
 - Warning color indicates capacity overflow
-- Apply button disabled if changes are unsafe
+- Changes that are unsafe are not sent
 
 ### Core Area Restrictions
 
@@ -599,41 +598,24 @@ This prevents accidental damage to essential FEAGI components.
 
 ---
 
-## Apply vs. Live Updates
+## Changes Apply by Themselves
 
-Understanding when changes take effect:
+There is no button to press. A change is sent to FEAGI:
+- when you press **Enter** or leave the field
+- as soon as you pick an option or flip a switch
+- after a short pause for positions, sizes and numbers with arrows, so that typing X, Y and Z is one change
 
-### Immediate Updates (Live)
+**Undo:** **Ctrl+Z** takes a change back.
 
-These update instantly without clicking Apply:
-- Collapsing/expanding sections
-- Navigating between tabs
-- Opening connection editors
-- Changing focus between areas
+**Escape** while typing puts back the old value.
 
-### Staged Updates (Apply Required)
+**Closing the panel or picking another area** also applies what you just typed.
 
-These require clicking the section's **Apply** button:
-- Any parameter changes
-- Dimension modifications
-- Position changes
-- Name edits
-- IO preset (Input, Output, or Interconnect)
-- Monitoring toggles
+**If FEAGI refuses a change**, the value stays in its field and an **Apply Update** button shows up in that section, to try again.
 
-**Apply buttons are disabled until changes are made**
+**The Unit Index** still asks first, because it changes every subunit of the device.
 
-### Section-Specific Apply Buttons
-
-Each section has its own Apply button:
-- **Summary** - Position, dimensions, name, IO preset, etc.
-- **Neuron Coding** - Coding parameters
-- **Neuron Firing** - Firing parameters
-- **Memory** - Memory parameters
-- **PSP** - Synaptic parameters
-- **Monitoring** - Visualization settings
-
-This allows changing multiple sections and applying them independently.
+The panel and the layer grid go back to their usual size when you pick another area.
 
 ---
 

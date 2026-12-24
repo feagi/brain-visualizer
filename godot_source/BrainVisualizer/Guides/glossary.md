@@ -12,10 +12,9 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 - Also called "input connections"
 - See also: [Efferent Connection](#e), [Mapping](#m)
 
-**Apply Button**
-- Button in the [Cortical Area Details](#c) window that commits changes to FEAGI
-- Different sections have their own apply buttons
-- Stays disabled until changes are made
+**Apply Update**
+- Changes in [Cortical Area Details](#c) apply by themselves
+- This button only shows up when FEAGI refused a change, to send it again
 - See also: [Cortical Area Details](#c)
 
 **Arrange**

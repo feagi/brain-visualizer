@@ -11,7 +11,6 @@ const CIRCUIT_SHADOW_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Styl
 const CIRCUIT_INSIDE_SOLID_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/CircuitInsideSolid.gdshader")
 const CIRCUIT_INSIDE_DEEP_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/CircuitInsideDeep.gdshader")
 const PLATE_EDGE_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/PlateEdge.gdshader")
-const GLOW_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/NeuronGlow.gdshader")
 
 ## An area at rest.
 const AREA_COLOR := Color(0.56, 0.56, 0.56)
@@ -108,7 +107,7 @@ static func make_plate_material(color: Color) -> StandardMaterial3D:
 	return make_solid_material(PLATE_COLOR.lerp(color, 0.22))
 
 
-## The colored front edge of a floor for inputs or outputs, with small arrows behind it: into the circuit for inputs,
+## The colored front edge of a floor for inputs or outputs, with small chevrons behind it: into the circuit for inputs,
 ## toward the viewer for outputs. [param size] is the floor's, whose middle is the origin.
 static func make_plate_edge(size: Vector3, color: Color, is_input: bool) -> MeshInstance3D:
 	var tool := SurfaceTool.new()
@@ -128,12 +127,11 @@ static func make_plate_edge(size: Vector3, color: Color, is_input: bool) -> Mesh
 	for i in clampi(int(size.x / (room * 1.6)), 1, 3):
 		var at := Vector3(-half.x + room * (0.9 + 1.3 * i), half.y + lift, half.z - band - room * 0.75)
 		var point := Vector3(0.0, 0.0, (-0.5 if is_input else 0.5) * room * 0.8)
-		var wing := Vector3(room * 0.42, 0.0, 0.0)
-		var arrow: Array[Vector3] = [at + point, at - point + wing, at - point - wing]
-		if not is_input:
-			arrow.reverse()
-		for corner in arrow:
-			tool.add_vertex(corner)
+		var thick := Vector3(0.0, 0.0, point.z * -0.45)
+		for wing: Vector3 in [Vector3(room * 0.42, 0.0, 0.0), Vector3(room * -0.42, 0.0, 0.0)]:
+			var bend: Vector3 = point * -0.5
+			for corner: Vector3 in [point * 0.5, bend + wing, bend + wing + thick, point * 0.5, bend + wing + thick, point * 0.5 + thick]:
+				tool.add_vertex(at + corner)
 	var material := ShaderMaterial.new()
 	material.shader = PLATE_EDGE_SHADER
 	material.set_shader_parameter("color", color)
@@ -203,10 +201,7 @@ static func make_circuit_inside_material(deep: bool) -> ShaderMaterial:
 
 
 static func make_firing_material() -> ShaderMaterial:
-	var glow := ShaderMaterial.new()
-	glow.shader = GLOW_SHADER
 	var material := ShaderMaterial.new()
 	material.shader = FIRING_SHADER
-	material.next_pass = glow
 	return material
 

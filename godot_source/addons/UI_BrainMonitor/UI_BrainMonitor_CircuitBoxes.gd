@@ -66,6 +66,10 @@ func update() -> void:
 	request_arrange()
 
 
+## Circuits the user moved here stay where they were dropped.
+var held := UI_BrainMonitor_HeldPlaces.new("rows")
+
+
 func request_arrange() -> void:
 	if not _arrange_pending:
 		_arrange_pending = true
@@ -95,14 +99,16 @@ func _arrange() -> void:
 	var genome_x: Array[float] = []
 	for circuit in circuits:
 		boxes.append(circuit.circuit_box())
-		genome_x.append(float(circuit.representing_region.coordinates_3D.x))
+		var at: Vector3i = circuit.representing_region.coordinates_3D
+		genome_x.append(float(held.place_of(circuit.representing_region.region_ID, at).get("home", at).x)) # a moved circuit leaves its place open
 	var front: AABB = _scene.root_io_world_aabb(true)
 	var plate_y: float = roundf(front.position.y + UI_BrainMonitor_BrainRegion3D.CIRCUIT_BASE_HEIGHT) if front.size != Vector3.ZERO else 0.0
 	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, plate_y)
 	for index in circuits.size():
 		var home: Vector3i = circuits[index].representing_region.coordinates_3D
 		var place: Vector3 = places[index]
-		circuits[index].set_display_offset(Vector3i(roundi(place.x), roundi(place.y), roundi(-place.z)) - home)
+		var in_row: Vector3i = Vector3i(roundi(place.x), roundi(place.y), roundi(-place.z)) - home
+		circuits[index].set_display_offset(held.place_of(circuits[index].representing_region.region_ID, home).get("shift", in_row))
 	_place_swapped()
 	_scene.on_circuits_arranged()
 

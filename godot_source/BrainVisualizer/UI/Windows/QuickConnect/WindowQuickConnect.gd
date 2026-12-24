@@ -387,6 +387,8 @@ func _setting_morphology() -> void:
 	if restrictions != null and restrictions.has_restricted_morphologies():
 		# Use restricted morphologies
 		_step3_scroll.set_morphologies(restrictions.get_morphologies_restricted_to())
+		if restrictions.get_morphologies_restricted_to().is_empty():
+			_step3_label.text = " This brain has no rule for this: %s" % ", ".join(restrictions.restricted_to_morphology_of_names)
 	else:
 		# No restrictions - populate with all available morphologies from cache
 		_step3_scroll.repopulate_from_cache()
@@ -1062,6 +1064,12 @@ func _set_completion_state():
 	_finished_selecting = true
 	_step4_button.visible = true
 		
+## Also when BV closes the window itself, for instance because another brain was loaded.
+func _exit_tree() -> void:
+	if BV.UI != null and is_instance_valid(BV.UI) and BV.UI.is_inside_tree():
+		_stop_quick_connect_guide()
+
+
 func close_window():
 	_stop_quick_connect_guide()
 	super()

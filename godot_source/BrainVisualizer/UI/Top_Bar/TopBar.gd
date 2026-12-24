@@ -1,6 +1,6 @@
 extends PanelContainer
 class_name TopBar
-## The menu bar: File, Edit, Add, View, Inspect and Help, then undo, redo and save, and the name of the open file.
+## The menu bar: File, Edit, Add, View, Inspect and Help, then undo, redo and download, and the title of the brain.
 ## The menus show the shortcuts. [UIManager] and the 3D views handle the keys.
 
 const CameraStandardView = preload("res://addons/UI_BrainMonitor/CameraStandardView.gd")
@@ -16,7 +16,8 @@ signal request_UI_mode(mode: TempSplit.STATES)
 var _menus: Dictionary = {} ## title -> PopupMenu
 var _actions: Dictionary = {} ## PopupMenu -> Array of Callable, one for each row
 var _file_buttons: Dictionary = {} ## "undo", "redo" and "save" -> Button
-var _file_name: Label
+var _file_name: LineEdit
+var _unsaved_mark: Label
 var _changes: Button ## Changes in the genome's history that the user has not looked at
 var _split_state: TempSplit.STATES = TempSplit.STATES.CB_CLOSED
 var _has_brain: bool = false
@@ -40,11 +41,28 @@ func _init() -> void:
 		row.add_child(button)
 		_file_buttons[action] = button
 	row.add_child(VSeparator.new())
-	_file_name = Label.new()
+	_file_name = LineEdit.new()
 	_file_name.name = "FileName"
-	_file_name.mouse_filter = Control.MOUSE_FILTER_PASS
-	_file_name.add_theme_color_override("font_color", UIColors.TEXT_DIM)
+	_file_name.placeholder_text = "Untitled"
+	_file_name.expand_to_text_length = true
+	_file_name.select_all_on_focus = true
+	_file_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_file_name.text_submitted.connect(func(_text: String) -> void: _file_name.release_focus())
+	_file_name.focus_exited.connect(func() -> void:
+		BV.UI.genome_saver.rename(_file_name.text)
+		_show_file_name())
+	_file_name.gui_input.connect(func(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_cancel"):
+			_file_name.text = BV.UI.genome_saver.shown_title()
+			_file_name.release_focus()
+			_file_name.accept_event())
 	row.add_child(_file_name)
+	_unsaved_mark = Label.new()
+	_unsaved_mark.name = "Unsaved"
+	_unsaved_mark.text = "*"
+	_unsaved_mark.tooltip_text = "Changes that are in no file yet"
+	_unsaved_mark.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(_unsaved_mark)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -261,24 +279,36 @@ func _fill_add(add: PopupMenu) -> void:
 	_add(add, "Input Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
 	_add(add, "Output Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
 	_add_line(add)
-	_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM))
-	_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY))
+	var in_circuit: Array[int] = [
+		_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
+		_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
+	]
 	_add(add, "Circuit...", func() -> void: BV.WM.spawn_select_region_template(null, true))
 	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
 	_add_line(add)
-	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology())
+	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)
 	_add(add, "Modulator...", func() -> void: BV.WM.spawn_create_modulator())
 	add.about_to_popup.connect(func() -> void:
 		for row in add.item_count:
-			add.set_item_disabled(row, not _has_brain))
+			add.set_item_disabled(row, not _has_brain)
+		var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
+		for row in in_circuit:
+			add.set_item_disabled(row, not _has_brain or not inside)
+			add.set_item_tooltip(row, "" if inside else "Open a circuit first. These areas go inside one."))
+
+
+## The Add menu under the pointer.
+func show_add_menu() -> void:
+	var add := menu("Add")
+	if _has_brain and not add.visible:
+		var pointer := get_global_mouse_position().clamp(BV.UI.workspace.area.position, BV.UI.workspace.area.get_center() + BV.UI.workspace.area.size * 0.25)
+		add.popup(Rect2i(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * pointer)), Vector2i.ZERO))
 
 
 ## New areas go into the circuit the user is looking at.
 func _add_area(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
 	var region := SelectionActions.region_in_view()
-	if region == null or region.is_root_region() or region.is_display_only:
-		BV.WM.spawn_create_cortical_with_type(type)
-	else:
+	if SelectionActions.check_holds_areas(region):
 		BV.WM.spawn_create_cortical_with_type_for_region(region, type)
 
 
@@ -297,7 +327,7 @@ func _fill_view(view: PopupMenu) -> void:
 		_add_check(view, "Show Circuit Builder", _set_split.bind(TempSplit.STATES.CB_FULL)): TempSplit.STATES.CB_FULL,
 	}
 	_add_line(view)
-	var outliner := _add_check(view, "Outliner", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.LEFT), KEY_O)
+	var explorer := _add_check(view, "Explorer", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.LEFT), KEY_O)
 	var properties := _add_check(view, "Properties", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.RIGHT), KEY_N)
 	_add_line(view)
 	var names := _add_check(view, "All Area Names", func() -> void:
@@ -305,12 +335,19 @@ func _fill_view(view: PopupMenu) -> void:
 	_add(view, "Circuit Schematic", func() -> void: BV.UI.show_circuit_schematic())
 	_add(view, "Camera Animations...", func() -> void: BV.WM.spawn_camera_animations())
 	var sizes := _add_submenu(view, "Interface Size")
+	var speeds := _add_submenu(view, "Scroll Speed")
+	for speed_name: String in UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS:
+		speeds.add_radio_check_item(speed_name)
+	speeds.index_pressed.connect(func(row: int) -> void: UI_BrainMonitor_PancakeCamera.set_scroll_speed(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS.values()[row]))
+	speeds.about_to_popup.connect(func() -> void:
+		for row in speeds.item_count:
+			speeds.set_item_checked(row, is_equal_approx(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS.values()[row], UI_BrainMonitor_PancakeCamera.scroll_speed())))
 	view.about_to_popup.connect(func() -> void:
 		for row: int in layouts:
 			view.set_item_checked(row, layouts[row] == _split_state)
 		view.set_item_disabled(frame_selected, BV.UI.selection_system.get_highlighted().is_empty())
 		view.set_item_checked(names, UI_BrainMonitor_AreaNames.show_all())
-		view.set_item_checked(outliner, BV.UI.workspace.is_shown(Workspace.SIDE.LEFT))
+		view.set_item_checked(explorer, BV.UI.workspace.is_shown(Workspace.SIDE.LEFT))
 		view.set_item_checked(properties, BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT))
 		_list_sizes(sizes))
 
@@ -388,17 +425,22 @@ func _update_file_buttons() -> void:
 	_file_buttons["redo"].disabled = redo == null
 	_file_buttons["undo"].tooltip_text = "Nothing to undo" if undo == null else "Undo %s (%s+Z)" % [undo.label, command]
 	_file_buttons["redo"].tooltip_text = "Nothing to redo" if redo == null else "Redo %s (%s+Y)" % [redo.label, command]
-	_file_buttons["save"].tooltip_text = "Save (%s+S)" % command
+	_file_buttons["save"].tooltip_text = "Download this brain to a file (%s+S)" % command
 	for action: String in _file_buttons:
 		var button: Button = _file_buttons[action]
-		button.icon = load(ICONS + action + ("_D.png" if button.disabled else "_S.png"))
+		button.icon = load(ICONS + ("download" if action == "save" else action) + ("_D.png" if button.disabled else "_S.png"))
 
 
 ## The name of the file, with a star while there are changes that are not in it.
 func _show_file_name() -> void:
 	var saver: GenomeSaver = BV.UI.genome_saver
-	_file_name.text = ("Untitled" if saver.path.is_empty() else saver.path.get_file()) + ("*" if saver.unsaved else "")
-	_file_name.tooltip_text = "Not saved to a file yet" if saver.path.is_empty() else saver.path
+	_unsaved_mark.modulate.a = 1.0 if saver.unsaved else 0.0 # keeps its room
+	_file_name.editable = _has_brain
+	if _file_name.has_focus():
+		return
+	if _file_name.text != saver.shown_title():
+		_file_name.text = saver.shown_title()
+	_file_name.tooltip_text = "The title of this brain. Click to change it.\n" + ("Not in a file yet" if saver.path.is_empty() else saver.path)
 
 
 ## Yellow when somebody else made one of the changes.

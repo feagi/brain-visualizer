@@ -30,6 +30,7 @@ void vertex() {
 	float depth = max((PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).w, 1e-4);
 	float unit_px = VIEWPORT_SIZE.y * 0.5 * abs(PROJECTION_MATRIX[1][1]) / depth;
 	VERTEX *= max(vec3(1.0), vec3(min_size_px) / max(size * unit_px, vec3(1e-5)));
+	POSITION = smaller_in_front(PROJECTION_MATRIX, MODELVIEW_MATRIX * vec4(VERTEX, 1.0), counts.x * counts.y * counts.z);
 }
 
 void fragment() {

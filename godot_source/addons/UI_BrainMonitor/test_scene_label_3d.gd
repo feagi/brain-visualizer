@@ -145,7 +145,7 @@ func _test_fixed_size_keeps_far_titles_legible() -> int:
 		region.free()
 		plate.free()
 		return 1
-	if area.no_depth_test or plate.no_depth_test:
+	if not area.no_depth_test or plate.no_depth_test:
 		push_error("area names and plate tags keep depth test; plate hover policy is applied later")
 		area.free()
 		region.free()

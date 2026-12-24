@@ -23,10 +23,10 @@ const IO_PRESET_INTERCONNECT: StringName = "Interconnect"
 const IO_PRESET_BOTH: StringName = FEAGIRequests.IO_PRESET_INPUT_AND_OUTPUT
 ## Item tooltips for the IO preset list. Each says what the role means and what picking it does.
 const IO_PRESET_TOOLTIPS: Dictionary = {
-	"Input": "Use this area as an input port of its circuit: other circuits can wire into it. Picking it stages the change; Apply Update sends it.",
-	"Output": "Use this area as an output port of its circuit: it can wire out to other circuits. Picking it stages the change; Apply Update sends it.",
-	"Interconnect": "Keep this area internal to its circuit: not an input or an output port. Picking it stages the change; Apply Update sends it.",
-	"Input & output": "Use this area as both an input and an output port of its circuit: other circuits can wire into it and out of it. Picking it stages the change; Apply Update sends it.",
+	"Input": "Use this area as an input port of its circuit: other circuits can wire into it.",
+	"Output": "Use this area as an output port of its circuit: it can wire out to other circuits.",
+	"Interconnect": "Keep this area internal to its circuit: not an input or an output port.",
+	"Input & output": "Use this area as both an input and an output port of its circuit: other circuits can wire into it and out of it.",
 }
 const IO_PRESET_MULTI: StringName = "Multiple Selected"
 var _cortical_area_refs: Array[AbstractCorticalArea]
@@ -214,6 +214,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	_window_panel.remove_theme_stylebox_override("panel")
 	fit_to_dock()
 	_cortical_area_refs = cortical_area_references
+	_start_at_usual_size()
 	
 	# Some sections are only in single cortical area mode
 	if len(cortical_area_references) == 1:
@@ -251,6 +252,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	_ensure_modulations_section()
 	_ensure_rate_modulated_leak_section()
 	_ensure_reset_weights_row()
+	_setup_applying()
 	
 	_refresh_all_relevant()
 	_apply_type_based_ui_restrictions()
@@ -320,6 +322,162 @@ func _on_any_area_updated(area: AbstractCorticalArea) -> void:
 		refresh_soon()
 
 
+#region Applying edits
+
+## An edit is sent when the user is done with it: a moment after Enter, after leaving the field or picking an option. Numbers with
+## arrows and sizes with several axes wait longer, so that going from 1 to 9 or typing three axes is one change.
+const APPLY_DELAY_SEC: float = 0.15
+const APPLY_DELAY_STEPS_SEC: float = 0.9
+
+signal edits_applied()
+
+static var _sized_for: Array[StringName] = [] ## The areas the panel had its size for
+var _apply_timer: Timer = null
+var _to_apply: Array[Button] = [] ## The sections that wait for being sent
+var _applying: bool = false
+var _leaving: bool = false ## Closed, and only here until its last edits are sent
+var _unit_id_question: WindowConfigurablePopup = null
+
+
+## A panel made larger for one area does not stay so for the next.
+func _start_at_usual_size() -> void:
+	var ids: Array[StringName] = []
+	for area in _cortical_area_refs:
+		ids.append(area.cortical_ID)
+	if ids == _sized_for:
+		return
+	_sized_for = ids
+	NeuronLayerGrid.forget_height()
+	BV.UI.workspace.reset_width(Workspace.SIDE.RIGHT)
+
+
+func _setup_applying() -> void:
+	_apply_timer = Timer.new()
+	_apply_timer.one_shot = true
+	_apply_timer.timeout.connect(_apply_edits)
+	add_child(_apply_timer)
+	for field: LineEdit in find_children("*", "LineEdit", true, false):
+		_leave_on_enter(field)
+	for spin: SpinBox in find_children("*", "SpinBox", true, false):
+		_leave_on_enter(spin.get_line_edit())
+	for button in _apply_buttons():
+		button.visible = false
+	var ids := _modulations_node("ModulatorIds") as LineEdit
+	if ids != null:
+		ids.focus_exited.connect(_send_modulator_text)
+
+
+## Enter finishes a field, so that the next key is not typed into it (Ctrl+Z undoes the change, not the typing).
+func _leave_on_enter(field: LineEdit) -> void:
+	field.text_submitted.connect(func(_text: String) -> void: field.release_focus.call_deferred())
+
+
+## OVERRIDDEN: Escape in a field puts back what it said and leaves the window open.
+func _cancel_typing() -> bool:
+	var field := get_viewport().gui_get_focus_owner() as LineEdit
+	if field == null or not is_ancestor_of(field):
+		return false
+	if field is AbstractLineInput:
+		if not (field as AbstractLineInput).cancel_typing():
+			return false
+	elif field.get_parent() is SpinBox:
+		var spin := field.get_parent() as SpinBox
+		if field.text.to_float() == spin.value:
+			return false
+		field.text = str(spin.value)
+	elif field.name == &"ModulatorIds" and _has_unsent_modulator_text():
+		field.text = _sent_modulator_text
+	else:
+		return false
+	field.release_focus()
+	return true
+
+
+func _apply_buttons() -> Array[Button]:
+	var buttons: Array[Button] = []
+	for button: Button in [_button_summary_send, _button_coding_send, _button_firing_send, _button_memory_send, _button_pspp_send,
+			_button_monitoring_send, _button_rml_apply, _modulations_node("ApplySubscriptions")]:
+		if button != null:
+			buttons.append(button)
+	return buttons
+
+
+func _apply_soon(send_button: Button, delay: float = APPLY_DELAY_SEC) -> void:
+	if send_button not in _to_apply:
+		_to_apply.append(send_button)
+	if _apply_timer != null and not _leaving:
+		_apply_timer.start(delay)
+
+
+## Typing goes on: what was entered before waits for it.
+func _apply_later() -> void:
+	if _apply_timer != null and not _apply_timer.is_stopped():
+		_apply_timer.start(APPLY_DELAY_STEPS_SEC)
+
+
+## One section after the other. What FEAGI refuses stays in its field, and its Apply button shows up to try again.
+func _apply_edits() -> void:
+	if _applying:
+		return
+	_applying = true
+	while not _to_apply.is_empty():
+		var send_button: Button = _to_apply.pop_front()
+		await _send(send_button)
+		send_button.visible = send_button not in _to_apply and _has_unsent_edits(send_button)
+	_applying = false
+	edits_applied.emit()
+
+
+func has_edits_on_the_way() -> bool:
+	return _applying or not _to_apply.is_empty()
+
+
+## Returns when everything entered here has been sent.
+func apply_now() -> void:
+	_commit_focused_editor()
+	if _apply_timer != null:
+		_apply_timer.stop()
+	_apply_edits()
+	if _applying:
+		await edits_applied
+
+
+## The window goes at once. What was just entered is still sent, and only then is it freed.
+func leave() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
+	if is_instance_valid(_unit_id_question) and not _unit_id_question.is_queued_for_deletion():
+		_unit_id_question.close_window()
+	await apply_now()
+	queue_free()
+
+
+func _areas_still_exist() -> bool:
+	return not _cortical_area_refs.is_empty() and _cortical_area_refs.all(func(area: Variant) -> bool:
+		return is_instance_valid(area) and FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(area.cortical_ID) == area)
+
+
+func _send_modulator_text() -> void:
+	if _has_unsent_modulator_text():
+		_on_modulator_subscriptions_apply()
+
+
+## The values as FEAGI has them, but never under the user's hands.
+func _refresh_when_free() -> void:
+	if _leaving or not is_inside_tree():
+		return
+	var focused := get_viewport().gui_get_focus_owner() as LineEdit
+	if focused == null or not is_ancestor_of(focused):
+		_refresh_all_relevant()
+	elif not focused.focus_exited.is_connected(_refresh_when_free):
+		focused.focus_exited.connect(_refresh_when_free, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+
+#endregion
+
+
 func _is_being_edited() -> bool:
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	return _pending_io_preset != &"" or not _growing_cortical_update.is_empty() or (focused is LineEdit and is_ancestor_of(focused))
@@ -327,9 +485,9 @@ func _is_being_edited() -> bool:
 
 var _refresh_queued: bool = false
 
-## Something else changed these areas: an undo, a drag in the 3D view, a rename in the outliner.
+## Something else changed these areas: an undo, a drag in the 3D view, a rename in the explorer.
 func refresh_soon(_what: Variant = null) -> void:
-	if _refresh_queued:
+	if _refresh_queued or _leaving:
 		return
 	_refresh_queued = true
 	(func() -> void:
@@ -396,19 +554,9 @@ func _has_unsent_edits(send_button: Button) -> bool:
 	return send_button.name in _growing_cortical_update
 
 
-## True when any section holds edits FEAGI does not have yet, including a value still being typed.
+## Edits apply by themselves, also when the window closes, so there is never a question about them.
 func has_unsaved_changes() -> bool:
-	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	if focused != null and is_ancestor_of(focused):
-		_commit_focused_editor()
-	return _pending_io_preset != &"" or not _growing_cortical_update.is_empty() or _has_unsent_modulator_text() or _has_refused_leak_edit
-
-
-func _on_keep_editing() -> void:
-	var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
-	if not shows_areas(selected):
-		BV.UI.selection_system.clear_all_highlighted()
-		BV.UI.selection_system.add_many_to_highlighted(_cortical_area_refs)
+	return false
 
 
 func shows_areas(cortical_areas: Array[AbstractCorticalArea]) -> bool:
@@ -420,12 +568,21 @@ func shows_areas(cortical_areas: Array[AbstractCorticalArea]) -> bool:
 	return true
 
 
-## Forgets the edits of one section after FEAGI accepted them. Other sections keep theirs.
-func _discard_sent_edits(send_button: Button) -> void:
-	_growing_cortical_update.erase(send_button.name)
+## Forgets the edits of one section after FEAGI accepted them. Other sections keep theirs, and so does what was entered since.
+func _discard_sent_edits(send_button: Button, sent: Dictionary) -> void:
+	var names: Array[StringName] = [send_button.name]
 	if send_button == _button_summary_send:
 		for segment in _isvi_all_segments:
-			_growing_cortical_update.erase(segment.cortical_ID)
+			names.append(segment.cortical_ID)
+	for section in names:
+		var edits: Variant = _growing_cortical_update.get(section)
+		if not edits is Dictionary:
+			continue
+		for key: Variant in sent.get(section, {}):
+			if edits.get(key) == sent[section][key]:
+				edits.erase(key)
+		if edits.is_empty():
+			_growing_cortical_update.erase(section)
 
 
 func _is_core_type_context() -> bool:
@@ -875,13 +1032,13 @@ func _set_control_to_value(control: Control, value: Variant) -> void:
 			(control as DropDown).set_option(StringName(str(value)))
 		
 
-## Wires a field to its section Apply button: typing enables immediately; confirm adds the payload.
+## Wires a field to its section: a finished edit adds to what is sent.
 func _connect_control_to_update_button(control: Control, FEAGI_key_name: StringName, send_update_button: Button) -> void:
 	if control == null:
 		push_error("AdvancedCorticalProperties: Attempted to connect null control for key '%s'" % FEAGI_key_name)
 		return
 	if (control as Variant).has_signal("user_interacted"):
-		(control as Variant).user_interacted.connect(_enable_button.bind(send_update_button))
+		(control as Variant).user_interacted.connect(_apply_later)
 	if control is TextInput:
 		(control as TextInput).text_confirmed.connect(_add_to_dict_to_send.bindv([send_update_button, FEAGI_key_name]))
 		return
@@ -943,6 +1100,7 @@ func _add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringN
 	if key_name == "visualization_voxel_granularity":
 		print("🔵 UI: Added %s = %s to update dict for button %s" % [key_name, value, send_button.name])
 	send_button.disabled = false
+	_apply_soon(send_button, APPLY_DELAY_STEPS_SEC if original_value is Vector3i or original_value is Vector3 or key_name in [&"unit_id", &"dev_count"] else APPLY_DELAY_SEC)
 
 ## Several areas may have sizes of which the user changed only one axis: each keeps its others.
 func _update_areas(update_data: Dictionary) -> FeagiRequestOutput:
@@ -974,6 +1132,14 @@ func _update_areas(update_data: Dictionary) -> FeagiRequestOutput:
 
 func _send_update(send_button: Button) -> void:
 	_commit_focused_editor()
+	_apply_soon(send_button)
+
+
+func _send(send_button: Button) -> void:
+	if not _areas_still_exist():
+		_growing_cortical_update.clear()
+		return
+	var sent: Dictionary = _growing_cortical_update.duplicate(true)
 	# Check if FeagiCore and requests are available
 	if not FeagiCore or not FeagiCore.requests:
 		print("UI: Cannot send update - FeagiCore or requests not available")
@@ -1039,11 +1205,11 @@ func _send_update(send_button: Button) -> void:
 				BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
 				send_button.disabled = false # Keep the edits so the user can correct them and try again
 			else:
-				_discard_sent_edits(send_button)
+				_discard_sent_edits(send_button, sent)
 				print("✅ UI: Successfully updated cortical areas %s" % area_names_str)
 				print("🔵 UI: Refreshing UI from cache to show updated values...")
 				# Refresh UI from cache to show updated values
-				_refresh_all_relevant()
+				_refresh_when_free()
 				print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
 		else:
 			# Special handling for isvi segments - need to update all segments in the group
@@ -1078,9 +1244,9 @@ func _send_update(send_button: Button) -> void:
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Partial Update Failure", error_message))
 				else:
 					print("UI: Successfully updated all %d isvi segments" % success_count)
-				_discard_sent_edits(send_button)
+				_discard_sent_edits(send_button, sent)
 				# Refresh UI from cache to show updated values
-				_refresh_all_relevant()
+				_refresh_when_free()
 			else:
 				# Normal single area update
 				var cortical_id = _cortical_area_refs[0].cortical_ID
@@ -1103,8 +1269,8 @@ func _send_update(send_button: Button) -> void:
 					if new_id != "":
 						print("BV [NEURAL-CODING]: Requesting ID update %s -> %s" % [cortical_id, new_id])
 				if remaining_update_data.is_empty():
-					_discard_sent_edits(send_button)
-					_refresh_all_relevant()
+					_discard_sent_edits(send_button, sent)
+					_refresh_when_free()
 					return
 				print("UI: Attempting to update cortical area '%s' with data: %s" % [cortical_id, remaining_update_data])
 				var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(cortical_id, remaining_update_data)
@@ -1127,11 +1293,11 @@ func _send_update(send_button: Button) -> void:
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", UPDATE_FAILED_POPUP_MIN_SIZE))
 					send_button.disabled = false # Keep the edits so the user can correct them and try again
 				else:
-					_discard_sent_edits(send_button)
+					_discard_sent_edits(send_button, sent)
 					print("✅ UI: Successfully updated cortical area '%s'" % cortical_id)
 					print("🔵 UI: Refreshing UI from cache to show updated values...")
 					# Refresh UI from cache to show updated values
-					_refresh_all_relevant()
+					_refresh_when_free()
 					if len(_cortical_area_refs) > 0:
 						print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
 
@@ -1168,12 +1334,33 @@ func _show_unit_id_update_confirmation(update_data: Dictionary, send_button: But
 		confirm_action,
 		"Apply"
 	)
-	BV.WM.spawn_popup(popup)
+	if _leaving: # nobody is there to answer
+		return
+	_unit_id_question = BV.WM.spawn_popup(popup)
+	_unit_id_question.tree_exited.connect(_on_unit_id_answered.bind(send_button), CONNECT_DEFERRED)
+
+
+## Anything but Apply leaves the Unit Index as it was.
+func _on_unit_id_answered(send_button: Button) -> void:
+	if _leaving or _unit_id_confirmed or not _growing_cortical_update.has(send_button.name):
+		return
+	_growing_cortical_update[send_button.name].erase("unit_id")
+	if _growing_cortical_update[send_button.name].is_empty():
+		_growing_cortical_update.erase(send_button.name)
+		send_button.visible = false
+	else:
+		_apply_soon(send_button)
+	_refresh_when_free()
+
+var _unit_id_confirmed: bool = false
 
 func _confirm_unit_id_update(send_button: Button) -> void:
+	_unit_id_confirmed = true
 	_skip_unit_id_confirmation = true
-	_send_update(send_button)
+	await _send(send_button)
 	_skip_unit_id_confirmation = false
+	_unit_id_confirmed = false
+	send_button.visible = _has_unsent_edits(send_button)
 
 func _send_unit_group_update(send_button: Button, update_data: Dictionary) -> bool:
 	var area = _cortical_area_refs[0]
@@ -1275,12 +1462,6 @@ func _commit_focused_editor() -> void:
 	focused.release_focus()
 
 
-func _enable_button(send_button: Button) -> void:
-	if send_button == null:
-		return
-	send_button.disabled = false
-	
-	
 ## OVERRIDDEN from Window manager, to save previous position and collapsible states
 func export_window_details() -> Dictionary:
 	return {
@@ -1559,6 +1740,7 @@ func _on_coding_option_changed(_index: int) -> void:
 		return
 	_growing_cortical_update[_button_coding_send.name] = update_data
 	_button_coding_send.disabled = false
+	_apply_soon(_button_coding_send)
 
 func _build_neuron_coding_update() -> Dictionary:
 	if len(_cortical_area_refs) != 1:
@@ -2051,6 +2233,8 @@ func _on_io_preset_user_picked(option: StringName) -> void:
 	else:
 		_pending_io_preset = &""
 	_refresh_summary_apply_enabled_state()
+	if _pending_io_preset != &"":
+		_apply_soon(_button_summary_send)
 
 
 ## True when a user IO preset pick should turn on Summary Apply Update.
@@ -2441,7 +2625,6 @@ func _init_memory() -> void:
 	_connect_control_to_update_button(_line_memory_neuron_cap, "memory_neuron_cap", _button_memory_send)
 	if _dropdown_ltm_eviction != null:
 		_dropdown_ltm_eviction.options = CorticalPropertyMemoryParameters.LTM_EVICTION_LABEL_OPTIONS
-		_dropdown_ltm_eviction.user_interacted.connect(_enable_button.bind(_button_memory_send))
 		_dropdown_ltm_eviction.option_changed.connect(_on_ltm_eviction_changed)
 	
 	_button_memory_send.pressed.connect(_send_update.bind(_button_memory_send))
@@ -2673,9 +2856,8 @@ func _init_monitoring() -> void:
 	_button_monitoring_send.pressed.connect(_montoring_update_button_pressed)
 	post_synaptic_toggle.disabled = !FeagiCore.feagi_local_cache.influxdb_availability
 	membrane_toggle.disabled = !FeagiCore.feagi_local_cache.influxdb_availability
-	render_activity_toggle.pressed.connect(_button_monitoring_send.set_disabled.bind(false))
-	post_synaptic_toggle.pressed.connect(_button_monitoring_send.set_disabled.bind(false))
-	membrane_toggle.pressed.connect(_button_monitoring_send.set_disabled.bind(false))
+	for toggle: ToggleButton in [render_activity_toggle, post_synaptic_toggle, membrane_toggle]:
+		toggle.pressed.connect(_montoring_update_button_pressed)
 	
 func _refresh_from_cache_monitoring() -> void:
 	if FeagiCore.feagi_local_cache.influxdb_availability:
@@ -3174,9 +3356,8 @@ func _connect_spinbox_typing_to_dirty(spin: SpinBox) -> void:
 
 
 func _on_rml_spin_text_changed(_text: String) -> void:
-	if _rml_suppress_change_signals:
-		return
-	_on_rml_control_changed()
+	if not _rml_suppress_change_signals:
+		_apply_later() # the box takes the number over on Enter or when it is left
 
 func _on_rml_toggled(_button_pressed: bool) -> void:
 	_on_rml_control_changed()
@@ -3207,6 +3388,7 @@ func _on_rml_control_changed() -> void:
 	_rml_set_leak_warning_visible(false)
 	_growing_cortical_update[_button_rml_apply.name] = _rml_build_update_dict()
 	_button_rml_apply.disabled = false
+	_apply_soon(_button_rml_apply, APPLY_DELAY_STEPS_SEC)
 
 ## True when the toggle is enabled and leak_min > leak_max (core rejects this config).
 func _rml_leak_range_invalid() -> bool:

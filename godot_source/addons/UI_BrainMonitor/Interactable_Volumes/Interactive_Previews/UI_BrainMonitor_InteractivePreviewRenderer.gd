@@ -51,6 +51,9 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 		var size: Vector3 = Vector3.ONE * _memory_size(new_dimensions)
 		(_static_body.get_node("MeshInstance3D") as MeshInstance3D).scale = size
 		(_static_body.get_node("CollisionShape3D") as CollisionShape3D).scale = size
+	else: # a little larger than the area it starts on, or the two flicker through each other
+		var more: float = maxf(0.1, 0.006 * maxf(_dimensions.x, maxf(_dimensions.y, _dimensions.z)))
+		(_static_body.get_node("MeshInstance3D") as MeshInstance3D).scale = Vector3.ONE + Vector3.ONE * more / Vector3(_dimensions)
 	
 	if _showing_voxels:
 		pass # todo

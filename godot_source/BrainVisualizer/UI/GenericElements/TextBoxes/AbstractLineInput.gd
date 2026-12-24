@@ -75,6 +75,14 @@ func _reject_text_change(replacing_text: String = previous_text) -> void:
 	text = prefix + replacing_text + suffix
 	_suppress_user_interacted = false
 
+## Puts back the value from before the typing. False when nothing was typed.
+func cancel_typing() -> bool:
+	if not _typed_since_confirm:
+		return false
+	_typed_since_confirm = false
+	_reject_text_change()
+	return true
+
 func _on_focus_enter() -> void:
 	_enter_typing_mode()
 

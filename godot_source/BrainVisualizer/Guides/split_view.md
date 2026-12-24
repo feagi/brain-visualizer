@@ -196,7 +196,7 @@ Each panel can have multiple tabs:
 
 **Opening Tabs:**
 - Right-click a circuit and choose **Open 3D Tab**
-- Double-click a circuit in the outliner to open it
+- Double-click a circuit in the explorer to open it
 - Switch using the tab bar
 
 **Closing Tabs:**

@@ -63,7 +63,7 @@ func _create_brain_region_preview() -> void:
 		return
 	
 	# Create the preview
-	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D, false, false)
+	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D + _shift(), false, false, true)
 	print("🔮 Brain region preview created for editing: %s" % _editing_region.friendly_name)
 
 func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
@@ -80,14 +80,21 @@ func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
 	
 	return null
 
-## The preview shows circuits at their genome positions, so it only comes once the position is being changed.
+## From the circuit's genome position to where the view draws it.
+func _shift() -> Vector3i:
+	var view: UI_BrainMonitor_3DScene = _find_brain_monitor_containing_region()
+	var circuit: UI_BrainMonitor_BrainRegion3D = view._brain_region_visualizations_by_ID.get(_editing_region.region_ID, null) if view != null else null
+	return circuit.display_offset() if circuit != null and is_instance_valid(circuit) else Vector3i.ZERO
+
+
+## The preview only comes once the position is being changed.
 func _update_preview_position(new_position: Vector3i) -> void:
 	if not _brain_region_preview:
 		if new_position == _editing_region.coordinates_3D: # the field also reports its first value
 			return
 		_create_brain_region_preview()
 	if _brain_region_preview:
-		_brain_region_preview.update_position_with_new_FEAGI_coordinate(new_position)
+		_brain_region_preview.update_position_with_new_FEAGI_coordinate(new_position + _shift())
 		print("🔮 Updated preview position to: %s" % new_position)
 
 func _cleanup_preview() -> void:
@@ -111,6 +118,9 @@ func _on_press_open_circuit() -> void:
 
 func _on_press_update() -> void:
 	var after_pos: Vector3i = _region_3D_position.current_vector
+	var view: UI_BrainMonitor_3DScene = _find_brain_monitor_containing_region()
+	if view != null and after_pos != _editing_region.coordinates_3D:
+		view.hold_circuit(_editing_region, after_pos)
 	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(_editing_region, _editing_region_parent, _region_name.text, StringName(_region_description.text), _editing_region.coordinates_2D, after_pos)
 	if result == null or result.has_errored:
 		if BV != null and BV.NOTIF != null:

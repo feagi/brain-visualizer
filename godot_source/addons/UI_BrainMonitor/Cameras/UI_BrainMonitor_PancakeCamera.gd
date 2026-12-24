@@ -20,7 +20,17 @@ const TANK_CAMERA_TURN_SPEED = 200
 const TANK_CAMERA_MOVEMENT_SPEED: float =  2.0
 ## Pan depth used when neither a hit under the cursor nor an orbit pivot is found.
 const PAN_FALLBACK_DEPTH: float = 50.0
-const WHEEL_ZOOM_SHARE: float = 0.12 ## of the distance to what is under the pointer, per notch
+const WHEEL_ZOOM_SHARE: float = 0.2 ## of the distance to what is under the pointer, per notch, from far away
+const LEAST_ZOOM_STEP: float = 0.5 ## so that one can go on through a surface
+## Close to something the steps get finer still: this much of the usual share, once nearer than CLOSE of its size.
+const CLOSE_ZOOM: float = 0.35
+const CLOSE: float = 0.3
+const FAR: float = 2.0
+## A trackpad sends many small scrolls, and more after the fingers left it. Each covers this share of the distance per
+## unit, so a long swipe comes close to something and never shoots past it.
+const TRACKPAD_ZOOM_SHARE: float = 0.01
+const TRACKPAD_LEAST_DEPTH: float = 20.0
+const SCROLL_SPEEDS: Dictionary = {"Slow": 0.5, "Normal": 1.0, "Fast": 2.0}
 ## Mouse turns are an angle per fraction of the view height, so a drag feels the same at any view size.
 ## Orbit, tumble and roll: dragging the full view height turns a full circle.
 const ORBIT_ANGLE_PER_VIEW_HEIGHT: float = TAU
@@ -69,6 +79,8 @@ func set_tank_pan_enabled(is_enabled: bool) -> void:
 var orbit_pivot_provider: Callable = Callable()
 ## Called when a pan drag starts with the cursor position in this camera's viewport. Returns {&"found": bool, &"position": Vector3}, the world point under the cursor. The Brain Monitor scene sets this.
 var pan_point_provider: Callable = Callable()
+## Given a screen position: {found, distance, size} of what zooming there goes towards.
+var zoom_target_provider: Callable = Callable()
 ## Isolated inspect view: left-drag tumbles without a pitch limit, right-drag rolls. The main brain monitor stays a turntable.
 var inspect_tumble: bool = false
 ## When true, key events are applied only through [method apply_key_input], so a parent window can forward them while the pointer is over this view.
@@ -253,6 +265,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		apply_key_input(event)
 		return
 
+	if event is InputEventMagnifyGesture and movement_mode == MODE.TANK and allow_tank_pan:
+		_apply_pinch(event as InputEventMagnifyGesture)
+		return
+
 	if event is InputEventPanGesture:
 		match(movement_mode):
 			MODE.ANIMATION:
@@ -277,7 +293,7 @@ static func is_camera_move_input(event: InputEvent) -> bool:
 		return button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN \
 			or button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT \
 			or button == MOUSE_BUTTON_LEFT or button == MOUSE_BUTTON_MIDDLE or button == MOUSE_BUTTON_RIGHT
-	if event is InputEventPanGesture:
+	if event is InputEventPanGesture or event is InputEventMagnifyGesture:
 		return true
 	if event is InputEventKey:
 		var key_event: InputEventKey = event as InputEventKey
@@ -304,8 +320,8 @@ func apply_key_input(event: InputEvent) -> void:
 			var dir: Vector3 = Vector3(0, 0, 0)
 			if _try_emit_standard_view(key_event):
 				return
-			if Input.is_key_pressed(key_tank_reset_position):
-				if _is_mouse_hovering_viewport:
+			if key_event.keycode == key_tank_reset_position:
+				if key_event.pressed and not key_event.echo and _is_mouse_hovering_viewport:
 					camera_reset_requested.emit()
 				return
 			if key_event.ctrl_pressed or key_event.meta_pressed: # held Ctrl+S or Ctrl+A is no movement
@@ -392,8 +408,30 @@ func _process(delta):
 			else:
 				translate(direction * _fps_velocity * delta)
 
+static var _scroll_speed: float = 0.0 ## 0 is not read yet
+
+## What the user chose in the View menu.
+static func scroll_speed() -> float:
+	if _scroll_speed <= 0.0:
+		_scroll_speed = clampf(UserLayout.read("camera", "scroll_speed", 1.0), 0.1, 10.0)
+	return _scroll_speed
+
+
+static func set_scroll_speed(speed: float) -> void:
+	_scroll_speed = speed
+	UserLayout.write("camera", "scroll_speed", speed)
+
+
+## How many notches a wheel event stands for. A Mac splits one turn of the wheel into many events that are a part of a
+## notch each, and speeds them up. Counting each as a whole notch made zooming there far too fast.
+static func notches(wheel: InputEventMouseButton) -> float:
+	return (clampf(wheel.factor, 0.1, 3.0) if wheel.factor > 0.0 else 1.0) * scroll_speed()
+
+
 ## Mouse wheel notches. Shift also accepts the horizontal wheel macOS reports for Shift+scroll.
 func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
+	if not wheel_event.pressed:
+		return # every notch comes as a press and a release
 	var button := wheel_event.button_index
 	var vertical := button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN
 	var horizontal := button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT
@@ -402,7 +440,7 @@ func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
 	var fast := _scroll_is_fast(wheel_event)
 	if horizontal and not fast:
 		return
-	var zoom_step: float = maxf(TANK_CAMERA_MOVEMENT_SPEED, _depth_ahead(wheel_event.position) * WHEEL_ZOOM_SHARE)
+	var zoom_step: float = maxf(LEAST_ZOOM_STEP, _depth_ahead(wheel_event.position) * WHEEL_ZOOM_SHARE * _nearness) * notches(wheel_event)
 	if fast:
 		zoom_step *= TANK_CAMERA_SCROLL_FAST_MULTIPLIER
 	var move_away := button == MOUSE_BUTTON_WHEEL_DOWN or button == MOUSE_BUTTON_WHEEL_RIGHT
@@ -411,13 +449,21 @@ func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
 
 var _depth_ahead_cache: float = PAN_FALLBACK_DEPTH
 var _depth_ahead_until: int = 0
+var _nearness: float = 1.0 ## share of the usual step, goes with the depth
 
 ## How far away the thing at [param screen_pos] is. Steps grow with it, so a large brain and a single area zoom alike.
 func _depth_ahead(screen_pos: Vector2) -> float:
 	if Time.get_ticks_msec() > _depth_ahead_until: # looking it up for every notch of a fast wheel would cost frames
 		_depth_ahead_until = Time.get_ticks_msec() + 100
-		_depth_ahead_cache = _pick_pan_depth(screen_pos)
+		var target: Dictionary = zoom_target_provider.call(screen_pos) if zoom_target_provider.is_valid() else {}
+		_depth_ahead_cache = target[&"distance"] if target.get(&"found", false) else _pick_pan_depth(screen_pos)
+		_nearness = nearness(target[&"distance"], target[&"size"]) if target.get(&"found", false) else 1.0
 	return _depth_ahead_cache
+
+
+## 1 far away from something of [param size], down to CLOSE_ZOOM next to it.
+static func nearness(distance: float, size: float) -> float:
+	return lerpf(CLOSE_ZOOM, 1.0, smoothstep(CLOSE, FAR, distance / maxf(size, 1.0)))
 
 
 ## Moving is as quick as before up to this distance, and in proportion beyond it.
@@ -427,14 +473,19 @@ func _distance_factor(screen_pos: Vector2) -> float:
 
 ## Trackpad scroll. Shift keeps the motion close or far and doubles it, including when macOS reports that scroll on X.
 func _apply_trackpad_scroll(pan_event: InputEventPanGesture) -> void:
-	var pan_delta: Vector2 = pan_event.delta * _distance_factor(pan_event.position)
+	var share: Vector2 = pan_event.delta * TRACKPAD_ZOOM_SHARE * scroll_speed()
+	var depth: float = maxf(_depth_ahead(pan_event.position), TRACKPAD_LEAST_DEPTH)
+	share.y *= _nearness
 	if not _scroll_is_fast(pan_event):
-		translate(Vector3(pan_delta.x, 0, pan_delta.y))
+		translate(Vector3(share.x, 0, exp(share.y) - 1.0) * depth)
 		return
-	var along_view: float = pan_delta.y
-	if absf(pan_delta.x) > absf(pan_delta.y):
-		along_view = pan_delta.x
-	translate(Vector3(0, 0, along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER))
+	var along_view: float = share.x if absf(share.x) > absf(share.y) else share.y
+	translate(Vector3(0, 0, exp(along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER) - 1.0) * depth)
+
+
+## Two fingers apart or together on a trackpad.
+func _apply_pinch(pinch: InputEventMagnifyGesture) -> void:
+	translate(Vector3(0, 0, (1.0 / clampf(pinch.factor, 0.5, 2.0) - 1.0) * maxf(_depth_ahead(pinch.position), TRACKPAD_LEAST_DEPTH)))
 
 
 func _scroll_is_fast(event: InputEvent) -> bool:

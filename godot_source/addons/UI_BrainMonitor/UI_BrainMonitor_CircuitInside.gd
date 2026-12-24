@@ -404,6 +404,8 @@ func _process(delta: float) -> void:
 		return
 	var now: int = Time.get_ticks_msec()
 	for index in _areas.size():
+		if _areas[index].cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
+			continue # its firing neurons are drawn. An outline lit as well makes the whole area look as if it fires
 		if store.firing_now(String(_areas[index].cortical_ID)) > 0:
 			_lit_until[index] = now + FIRING_HOLD_MSEC
 		var lit: int = 1 if _lit_until[index] > now else 0

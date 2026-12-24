@@ -126,7 +126,7 @@ See [Mapping Connections](mapping_connections.md) for more details.
 - When zoomed far out, the text rows inside boxes and the numbers on lines are left out until you zoom back in
 
 ### Focus on Object
-1. Find it in the outliner, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on the tab bar
+1. Find it in the explorer, or hover **Circuits**, **Interconnect Areas**, or **Memory Areas** on the tab bar
 2. Select an entry from the list
 3. The current view focuses on it
 
@@ -138,7 +138,7 @@ See [Mapping Connections](mapping_connections.md) for more details.
 - Double-click a brain circuit node to open it
 
 **Method 2: Circuits list**
-- Find the circuit in the outliner
+- Find the circuit in the explorer
 - Double-click it
 - The circuit opens in its own 3D view.
 
@@ -166,7 +166,7 @@ You can open multiple Circuit Builder tabs to view different regions simultaneou
 1. Right-click a circuit node
 2. Select **Open 3D Tab**
 
-Double-clicking a circuit in the outliner also opens it.
+Double-clicking a circuit in the explorer also opens it.
 
 Switch between tabs using the tab bar at the top of the Circuit Builder area.
 
@@ -317,7 +317,7 @@ Use [Split View](split_view.md) to work with both views at once.
 - Wait a few seconds for the update to complete
 
 **"Lost my place after double-clicking"**
-- Double-click the parent circuit in the outliner to focus it in the current view
+- Double-click the parent circuit in the explorer to focus it in the current view
 - Use browser-style back button (if available)
 - Click parent circuit to go up one level
 

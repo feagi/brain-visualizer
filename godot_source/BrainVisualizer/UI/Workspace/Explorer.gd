@@ -1,5 +1,5 @@
 extends PanelContainer
-class_name Outliner
+class_name Explorer
 ## The left side of the workspace: the genome as a tree, with a search field on top. Connectivity rules are under Edit.
 ## Click selects, double-click goes there, right-click opens the quick menu.
 ## A name followed by three numbers finds a neuron: "MF_Mat 3 58 0".
@@ -32,7 +32,7 @@ var _taking_over: bool = false # the tree is being changed by code, not by the u
 
 
 func _init() -> void:
-	name = "Outliner"
+	name = "Explorer"
 	theme_type_variation = &"WorkspacePanel"
 	var margin := MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
@@ -99,6 +99,10 @@ func _ready() -> void:
 	search.focus_entered.connect(read_modulators) # another program may have added one
 	tree.mouse_entered.connect(read_modulators)
 	_rebuild_if_changed()
+
+
+func _process(_delta: float) -> void:
+	_areas.watch(show_only.selected)
 
 
 func focus_search() -> void:
@@ -235,7 +239,8 @@ static func _by_name(a: Object, b: Object) -> bool:
 	return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0
 
 
-## A filled square in the color of the kind. A circuit is a frame, because it holds things.
+## A filled square in the color of the kind. A circuit is a frame, because it holds things. Inputs and outputs are arrows into
+## and out of a bar.
 func _icon(kind: StringName) -> Texture2D:
 	if not _icons.has(kind):
 		var side := roundi(ICON_PX * BV.UI.loaded_theme_scale.x)
@@ -244,11 +249,26 @@ func _icon(kind: StringName) -> Texture2D:
 			var line := maxi(1, side / 7)
 			image.fill(UIColors.TEXT_DIM)
 			image.fill_rect(Rect2i(line, line, side - 2 * line, side - 2 * line), UIColors.CLEAR)
+		elif kind == Catalog.KIND_IPU or kind == Catalog.KIND_OPU:
+			_draw_io_icon(image, kind == Catalog.KIND_IPU)
 		else:
 			var plain: bool = kind == Catalog.KIND_AREA or kind == Catalog.KIND_INTERCONNECT or kind == Catalog.KIND_CORE
 			image.fill(UIColors.TEXT_FAINT if plain else Catalog.kind_chip_color(kind).lightened(0.2))
 		_icons[kind] = ImageTexture.create_from_image(image)
 	return _icons[kind]
+
+
+static func _draw_io_icon(image: Image, is_input: bool) -> void:
+	var color := UI_BrainMonitor_SceneStyle.INPUT_TEXT_COLOR if is_input else UI_BrainMonitor_SceneStyle.OUTPUT_TEXT_COLOR
+	for x in image.get_width():
+		for y in image.get_height():
+			var at := (Vector2(x, y) + Vector2(0.5, 0.5)) / image.get_width()
+			var bar: float = absf(at.x - (0.92 if is_input else 0.08)) - 0.07
+			var on := at - Vector2(0.0 if is_input else 0.22, 0.5) # the arrow is 0.78 long
+			var shaft: float = maxf(absf(on.y) - 0.07, maxf(-on.x, on.x - 0.60))
+			var head: float = maxf(absf(on.y) - (0.74 - on.x) * 0.95, 0.38 - on.x)
+			var ink: float = clampf(0.5 - minf(bar, minf(shaft, head)) * image.get_width(), 0.0, 1.0)
+			image.set_pixel(x, y, Color(color, ink))
 
 #endregion
 

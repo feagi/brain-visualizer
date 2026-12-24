@@ -8,9 +8,12 @@ const EXTENSIONS: PackedStringArray = ["genome", "connectome"]
 const TIMEOUT_SECONDS: float = 120.0 ## a large connectome takes FEAGI a while
 
 var path: String = "" ## Where Ctrl+S saves. Empty until the user picked a file for this brain.
+var title: String = "" ## What the user calls this brain. It becomes the name of the file.
 var unsaved: bool = false ## The brain changed since it was saved, opened or loaded
 var use_native_dialog: bool = true
 var dialog: FileDialog = null
+var _folder: String = "" ## Where a brain that got a new name was saved before
+var _extension: String = "genome"
 var _busy: bool = false
 var _asking: bool = false
 var _opening: String = "" ## A file FEAGI is loading. Ctrl+S saves to it once it is there.
@@ -41,9 +44,32 @@ func run(action: StringName) -> void:
 		await save(action == &"save_as")
 
 
+## The name in the top bar.
+func shown_title() -> String:
+	return title if title != "" else path.get_file().get_basename()
+
+
+## The next save asks where to put the file, with the new name filled in. The file under the old name stays as it is.
+func rename(new_title: String) -> void:
+	new_title = new_title.strip_edges().validate_filename()
+	if new_title.get_extension().to_lower() in EXTENSIONS:
+		new_title = new_title.get_basename()
+	if new_title == shown_title() or new_title == "":
+		return
+	title = new_title
+	if path != "":
+		_folder = path.get_base_dir()
+		_extension = path.get_extension()
+		path = ""
+	unsaved = true
+
+
 ## Another brain is loaded: it must not be written over the file of the last one.
 func forget() -> void:
 	path = ""
+	title = ""
+	_folder = ""
+	_extension = "genome"
 	unsaved = false
 	if is_instance_valid(dialog):
 		_close_dialog("")
@@ -136,7 +162,8 @@ func may_quit() -> bool:
 
 
 func _would_lose_changes() -> bool:
-	return unsaved or _has_unapplied_changes()
+	_finish_typing()
+	return unsaved or _has_unapplied_changes() or BV.WM.has_open_edits_on_the_way()
 
 
 func _what_is_unsaved() -> String:
@@ -168,7 +195,9 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	if path != "":
 		dialog.current_path = path
 	elif mode == FileDialog.FILE_MODE_SAVE_FILE:
-		dialog.current_file = "brain.genome"
+		dialog.current_file = "%s.%s" % [title if title != "" else "brain", _extension]
+		if _folder != "":
+			dialog.current_dir = _folder
 	dialog.file_selected.connect(_close_dialog)
 	dialog.canceled.connect(_close_dialog.bind(""))
 	add_child(dialog)
@@ -187,6 +216,7 @@ func save_to(target: String) -> bool:
 	if _busy:
 		return false
 	_busy = true
+	await _finish_typing()
 	var was_unsaved := unsaved
 	unsaved = false # an edit while FEAGI answers sets it again
 	var problem := await _write(target)
@@ -225,7 +255,16 @@ func _write(target: String) -> String:
 		DirAccess.remove_absolute(part)
 		return error_string(error)
 	path = target
+	title = ""
 	return ""
+
+
+## A number still being typed counts too.
+func _finish_typing() -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused is LineEdit:
+		focused.release_focus()
+	await BV.WM.apply_open_edits()
 
 
 func _has_unapplied_changes() -> bool:

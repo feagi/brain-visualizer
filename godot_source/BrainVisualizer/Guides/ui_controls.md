@@ -37,21 +37,21 @@ The theme affects:
 
 ## The Window
 
-**Menu bar (top):** **File**, **Edit**, **Add**, **View**, **Inspect** and **Help**, then undo, redo and save. The name of the open file is next to them; a `*` after it means there are changes that are not saved.
+**Menu bar (top):** **File**, **Edit**, **Add**, **View**, **Inspect** and **Help**, then undo, redo and download, which writes the brain to a file like **Save** does. Next to them is the title of the brain. Click it to change it: the next save then suggests it as the name of a new file, and the file under the old name stays as it is. A `*` after the title means there are changes that are not saved.
 
 - **File**: open, save, change history and settings
 - **Edit**: undo and redo, find, select all, duplicate, rename, delete, organize the selection, **Apply Compact Layout**, connectivity rules and modulators
-- **Add**: input, output, interconnect and memory areas, circuits, classifiers, connectivity rules and modulators
-- **View**: camera sides, split view, the panels, the circuit schematic, camera animations and interface size
+- **Add**: input, output, interconnect and memory areas, circuits, classifiers, connectivity rules and modulators. **Ctrl+Shift+A** opens this menu at the pointer, and **Ctrl+Shift+R** starts a new connectivity rule. Interconnect and memory areas go inside a circuit, so open one first
+- **View**: camera sides, scroll speed, split view, the panels, the circuit schematic, camera animations and interface size
 - **Inspect**: the voxel, memory and cortical inspectors
 - **Help**: this guide and the keyboard shortcuts
 
-**Outliner (left):** a search field and a tree of everything in the genome. Circuits come first, with their areas inside them. Inputs, outputs and core areas have their own groups. Connectivity rules are under **Edit > Connectivity Rules**.
+**Explorer (left):** a search field and a tree of everything in the genome. Circuits come first, with their areas inside them. Inputs, outputs and core areas have their own groups. Connectivity rules are under **Edit > Connectivity Rules**.
 
 - **Click** selects an area or circuit. What you select in 3D is selected here too
 - **Double-click** moves the view to an area, or opens a circuit in its own 3D view
 - **Right-click** opens its quick menu
-- **O** shows or hides the outliner
+- **O** shows or hides the explorer
 - The list beside the search field picks which areas to show: **All**, **Firing**, **Inhibited**, **No Input**, **No Output** or **Learning**. See [Search](navigation.md#search)
 
 **Properties (right):** the properties of the selected area. **N** shows or hides them. While they are hidden, the properties button of the quick menu opens them as a window that you can move and close, and that stays on its area when you select something else. See [Cortical Area Details](cortical_area_details.md).
@@ -62,7 +62,7 @@ The theme affects:
 
 **Floating windows** stay below the menus. One that is too tall for the screen scrolls inside.
 
-Drag the edge of a panel to change its width.
+Drag the edge of a panel to change its width. Drag it all the way to the side of the window to close the panel. A round arrow button then appears there and brings the panel back.
 
 ### Tab Bars in Split View
 
@@ -233,7 +233,7 @@ See [Split View](split_view.md) for details.
 - Small UI scale to maximize content
 - Single view or heavily asymmetric split
 - Minimize open windows
-- Use the outliner for navigation
+- Use the explorer for navigation
 
 ### For Presentations
 

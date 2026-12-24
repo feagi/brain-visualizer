@@ -1,6 +1,6 @@
 extends Node
 class_name Workspace
-## Places the panels around the 3D view: the menu bar on top, the outliner left, the properties right, the status bar below.
+## Places the panels around the 3D view: the menu bar on top, the explorer left, the properties right, the status bar below.
 ## [member area] is what is left for the views. Everything that floats over a view stays inside it.
 
 signal area_changed(area: Rect2)
@@ -12,6 +12,9 @@ const LEFT_WIDTH: float = 300.0
 const RIGHT_WIDTH: float = 455.0
 const MIN_WIDTH: float = 220.0
 const GRIP_WIDTH: float = 7.0
+const ARROW_SIDE: float = 26.0
+## Dragged narrower than this share of the least width, a panel closes.
+const CLOSE_SHARE: float = 0.5
 ## The views keep at least this share of the window. The panels give way, and hide when they would get too narrow.
 const MIN_VIEW_SHARE: float = 0.4
 
@@ -20,10 +23,12 @@ var area: Rect2:
 var _area: Rect2 = Rect2()
 var _panels: Dictionary = {} # SIDE -> Control
 var _grips: Dictionary = {} # SIDE -> Control
+var _arrows: Dictionary = {} # SIDE -> Button that brings a closed panel back
 var _wanted: Dictionary = {SIDE.LEFT: true, SIDE.RIGHT: true}
 var _widths: Dictionary = {} # unscaled
 var _bottom: Control = null
 var _dragged: int = -1
+var _width_before: float = 0.0 ## of the dragged panel, so that it opens again as wide as it was
 var _views: Array[Control] = [] # fill the area
 var _queued: bool = false
 
@@ -44,6 +49,15 @@ func setup(left: Control, right: Control, bottom: Control) -> void:
 		grip.gui_input.connect(_on_grip_input.bind(side))
 		_grips[side] = grip
 		add_child(grip)
+	for side: SIDE in [SIDE.LEFT, SIDE.RIGHT]:
+		var arrow := Button.new()
+		arrow.name = "Fold%d" % side
+		arrow.focus_mode = Control.FOCUS_NONE # Space fires neurons
+		arrow.z_index = 1
+		arrow.pressed.connect(toggle.bind(side))
+		arrow.draw.connect(_draw_arrow.bind(side))
+		_arrows[side] = arrow
+		add_child(arrow)
 	bottom.minimum_size_changed.connect(refresh)
 	BV.UI.screen_size_changed.connect(func(_size: Vector2) -> void: refresh())
 	BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _apply_theme())
@@ -64,10 +78,23 @@ func set_shown(side: SIDE, shown: bool) -> void:
 	_wanted[side] = shown
 	UserLayout.write("workspace", "shown_%d" % side, shown)
 	_place()
+	if shown and not is_shown(side): # no room for both in a small window: the one asked for last wins
+		_wanted[SIDE.RIGHT if side == SIDE.LEFT else SIDE.LEFT] = false
+		_place()
 
 
 func toggle(side: SIDE) -> void:
 	set_shown(side, not is_shown(side))
+
+
+## Back to the usual width. Not in the middle of a drag.
+func reset_width(side: SIDE) -> void:
+	var usual := LEFT_WIDTH if side == SIDE.LEFT else RIGHT_WIDTH
+	if _dragged == side or is_equal_approx(_widths[side], usual):
+		return
+	_widths[side] = usual
+	UserLayout.write("workspace", "width_%d" % side, usual)
+	refresh()
 
 
 func panel_rect(side: SIDE) -> Rect2:
@@ -132,15 +159,46 @@ func _place() -> void:
 	_put(_bottom, Rect2(0.0, bottom, window.x, window.y - bottom))
 	_put(_panels[SIDE.LEFT], Rect2(0.0, top, left_width, bottom - top))
 	_put(_panels[SIDE.RIGHT], Rect2(window.x - right_width, top, right_width, bottom - top))
-	_put(_grips[SIDE.LEFT], Rect2(left_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if left_width > 0.0 else 0.0, bottom - top))
-	_put(_grips[SIDE.RIGHT], Rect2(window.x - right_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if right_width > 0.0 else 0.0, bottom - top))
+	_put(_grips[SIDE.LEFT], Rect2(left_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if left_width > 0.0 or _dragged == SIDE.LEFT else 0.0, bottom - top))
+	_put(_grips[SIDE.RIGHT], Rect2(window.x - right_width - GRIP_WIDTH * 0.5, top, GRIP_WIDTH if right_width > 0.0 or _dragged == SIDE.RIGHT else 0.0, bottom - top))
 	_area = Rect2(left_width, top, window.x - left_width - right_width, bottom - top)
+	_place_arrow(SIDE.LEFT, left_width)
+	_place_arrow(SIDE.RIGHT, window.x - right_width)
 	for i in range(_views.size() - 1, -1, -1):
 		if is_instance_valid(_views[i]):
 			_place_view(_views[i])
 		else:
 			_views.remove_at(i)
 	area_changed.emit(_area)
+
+
+## A round button at the edge of the window while the panel is closed. An open panel has none: drag its edge shut.
+func _place_arrow(side: SIDE, edge: float) -> void:
+	var arrow: Button = _arrows[side]
+	arrow.visible = not is_shown(side)
+	var width: float = roundf(ARROW_SIDE * BV.UI.loaded_theme_scale.x)
+	var inward: float = 1.0 if side == SIDE.LEFT else -1.0
+	var middle: float = edge + inward * (width * 0.5 + 4.0)
+	arrow.size = Vector2.ONE * width
+	arrow.position = Vector2(middle - width * 0.5, _area.get_center().y - width * 0.5).round()
+	arrow.tooltip_text = "Show the %s (%s)" % ["explorer" if side == SIDE.LEFT else "properties", "O" if side == SIDE.LEFT else "N"]
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var disc := StyleBoxFlat.new()
+		disc.bg_color = UIColors.BUTTON if state == "normal" else UIColors.BUTTON_HOVER
+		disc.border_color = UIColors.BORDER_STRONG
+		disc.set_border_width_all(1)
+		disc.set_corner_radius_all(ceili(width * 0.5))
+		disc.corner_detail = 16
+		arrow.add_theme_stylebox_override(state, disc)
+	arrow.queue_redraw()
+
+
+func _draw_arrow(side: SIDE) -> void:
+	var arrow: Button = _arrows[side]
+	var way: float = 1.0 if side == SIDE.LEFT else -1.0
+	var unit: float = arrow.size.x / 26.0
+	var middle := arrow.size * 0.5
+	arrow.draw_polyline(PackedVector2Array([middle + Vector2(-2.0 * way, -5.0) * unit, middle + Vector2(2.5 * way, 0.0) * unit, middle + Vector2(-2.0 * way, 5.0) * unit]), UIColors.TEXT, 2.0 * unit, true)
 
 
 func refresh_main_view() -> void:
@@ -168,16 +226,22 @@ func _place_view(view: Control) -> void:
 func _on_grip_input(event: InputEvent, side: SIDE) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_dragged = side if event.is_pressed() else -1
+		if event.is_pressed():
+			_width_before = _widths[side]
 		if not event.is_pressed():
 			UserLayout.write("workspace", "width_%d" % side, _widths[side])
+			UserLayout.write("workspace", "shown_%d" % side, _wanted[side])
+			_place() # the edge of a closed panel goes too
 	elif event is InputEventMouseMotion and _dragged == side:
 		var x: float = (_grips[side] as Control).get_global_transform().origin.x + (event as InputEventMouseMotion).position.x
 		var width: float = x if side == SIDE.LEFT else BV.UI.screen_size.x - x
-		_widths[side] = maxf(width / BV.UI.loaded_theme_scale.x, MIN_WIDTH)
+		width /= BV.UI.loaded_theme_scale.x
+		_wanted[side] = width >= MIN_WIDTH * CLOSE_SHARE # still held, the edge can be dragged open again
+		_widths[side] = maxf(width, MIN_WIDTH) if _wanted[side] else _width_before
 		_place()
 
 
-## O shows or hides the outliner, N the properties. Returns SIDE_NONE for any other key.
+## O shows or hides the explorer, N the properties. Returns SIDE_NONE for any other key.
 static func panel_for_key(event: InputEventKey) -> int:
 	if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or event.shift_pressed:
 		return SIDE_NONE

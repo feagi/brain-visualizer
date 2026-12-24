@@ -55,9 +55,12 @@ float symbol_at(vec2 p) {
 		float knob = box(p - vec2(0.61, 0.0), vec2(0.05, 0.11));
 		return min(min(shell, knob), box(p + vec2(0.38, 0.0), vec2(0.07, 0.15)));
 	}
-	if (symbol == 4 || symbol == 5) { // pain: minus, pleasure: plus, as on the connections
-		float across = box(p, vec2(0.48, 0.10));
-		return symbol == 4 ? across : min(across, box(p, vec2(0.10, 0.48)));
+	if (symbol == 4 || symbol == 5) { // pain: a frowning face, pleasure: a smiling one
+		float ring = abs(length(p) - 0.56) - 0.06;
+		float eyes = length(m - vec2(0.21, 0.17)) - 0.085;
+		vec2 q = symbol == 4 ? vec2(p.x, -(p.y + 0.40)) : vec2(p.x, p.y - 0.02);
+		float mouth = max(abs(length(q) - (symbol == 4 ? 0.25 : 0.31)) - 0.055, q.y + (symbol == 4 ? 0.06 : 0.10));
+		return min(min(ring, eyes), mouth);
 	}
 	if (symbol == 6) { // fear: exclamation mark
 		return min(line(p, vec2(0.0, 0.50), vec2(0.0, -0.12), 0.10), length(p - vec2(0.0, -0.46)) - 0.12);
@@ -118,9 +121,7 @@ void fragment() {
 		float d = symbol_at(face);
 		float px = max(length(fwidth(face)) * 0.7, 1e-5);
 		float ink = 1.0 - smoothstep(-px * 0.5, px * 0.5, d);
-		vec3 lit = mix(firing_color, vec3(1.0, 0.80, 0.70), smoothstep(0.0, -0.09, d));
-		color = mix(color, firing_color, activity * 0.45 * exp(-max(d, 0.0) * 7.0));
-		color = mix(color, mix(symbol_color, lit, activity), ink);
+		color = mix(color, mix(symbol_color, firing_color, activity), ink);
 	}
 	ALBEDO = color;
 }

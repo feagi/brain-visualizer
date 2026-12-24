@@ -2,6 +2,17 @@
 // Shared by single areas (AreaBox.gdshaderinc) and by all the areas inside a circuit (CircuitInside.gdshaderinc).
 // AREA_SOLID: the box is opaque, for areas one neuron deep.
 
+// Where a corner of an area goes on screen. Areas can stand in one another with their fronts in one plane, and would
+// flicker through each other there. The depth of a smaller area is pulled a little more toward the camera, so it wins.
+vec4 smaller_in_front(mat4 projection, vec4 view, float neurons) {
+	float far = length(view.xyz);
+	float pull = max(0.05, far * 0.0005) * (1.0 - clamp(log2(max(neurons, 1.0)) / 24.0, 0.0, 1.0));
+	vec4 clip = projection * view;
+	vec4 pulled = projection * vec4(view.xyz * (1.0 - min(pull / max(far, 1e-4), 0.5)), 1.0);
+	clip.z = pulled.z / max(pulled.w, 1e-5) * clip.w;
+	return clip;
+}
+
 // p: place in the unit cube, -0.5 to 0.5. n: the face's own axis. counts: neurons along each axis.
 vec4 area_look(vec3 base, vec3 counts, vec3 p, vec3 n, bool front, float front_opacity, vec4 edge_rgba, float edge_px, float edge_max) {
 	vec3 own_axis = step(vec3(0.5), abs(n));

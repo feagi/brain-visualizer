@@ -14,7 +14,7 @@ Each has its own navigation system optimized for its purpose.
 
 ### Direct Navigation (Fastest)
 
-Use the **outliner** on the left:
+Use the **explorer** on the left:
 
 1. Find the area or circuit in the tree, or press **Ctrl+F** (**Cmd+F** on macOS) and type part of its name
 2. Double-click it. The view moves to an area. A circuit opens in its own 3D view
@@ -46,9 +46,9 @@ See [Camera Controls](camera_controls.md) for complete details.
 
 Press **Ctrl+F** (**Cmd+F** on macOS) to search the loaded genome by name. The full behavior is in [Search](#search) below.
 
-### Using the Outliner
+### Using the Explorer
 
-The outliner shows every circuit with its areas inside it. Inputs, outputs and core areas have their own groups below the circuits. Connectivity rules are under **Edit > Connectivity Rules**. Click the arrow of a row to open it.
+The explorer shows every circuit with its areas inside it. Inputs, outputs and core areas have their own groups below the circuits. Connectivity rules are under **Edit > Connectivity Rules**. Click the arrow of a row to open it.
 
 ### Using Hierarchy
 
@@ -88,7 +88,7 @@ Inputs and outputs that no connected robot or program uses stand together under 
 
 ## Search
 
-**Ctrl+F** (**Cmd+F** on macOS) goes to the search field above the outliner. If the outliner is hidden, it comes back. The tree then shows only what matches. The search bar inside this user guide is a separate control and only finds help topics.
+**Ctrl+F** (**Cmd+F** on macOS) goes to the search field above the explorer. If the explorer is hidden, it comes back. The tree then shows only what matches. The search bar inside this user guide is a separate control and only finds help topics.
 
 ### What a query matches
 
@@ -111,7 +111,7 @@ To find one neuron, type the name of its area and the neuron's X, Y and Z, for e
 
 The list beside the search field works together with what you type:
 
-- **Firing**: areas that are firing now. The tree follows along live
+- **Firing**: areas that fired in the last two seconds. The tree follows along live
 - **Inhibited**: silent areas that a firing area inhibits
 - **No Input**: areas that no other area connects to. Inputs and core areas are left out
 - **No Output**: areas that connect to no other area. Outputs and core areas are left out
@@ -337,7 +337,7 @@ Understanding flow helps navigate purposefully.
 Navigate hierarchically:
 1. View Main Circuit (top level)
 2. Identify major regions
-3. Double-click a circuit in 3D or in the outliner to open it
+3. Double-click a circuit in 3D or in the explorer to open it
 4. Explore contents
 5. Return to parent as needed
 
@@ -347,7 +347,7 @@ Navigate hierarchically:
 
 **Finding Lost Objects:**
 - Right-click → Fit All to see everything
-- Double-click the object in the outliner
+- Double-click the object in the explorer
 - Check you're in the correct region
 
 **Organizing for Navigation:**
@@ -356,7 +356,7 @@ Navigate hierarchically:
 - Name areas descriptively
 
 **Quick Operations:**
-- Double-click an area or circuit in the outliner to go to it
+- Double-click an area or circuit in the explorer to go to it
 - Right-click empty space and choose **Fit All** to see everything
 - Tabs keep multiple views open
 
@@ -407,7 +407,7 @@ See [Split View](split_view.md) for more details.
 - **Home**: Frame the whole Brain Monitor from the front
 - **W/A/S/D** or **Arrow Keys**: Move in 3D. **Q/E**: Down and up
 - **Ctrl+F** (**Cmd+F** on macOS): Go to the search field. See [Search](#search)
-- **O**: Show or hide the outliner on the left
+- **O**: Show or hide the explorer on the left
 - **N**: Show or hide the properties on the right
 - **Escape**: Deselect voxels and cortical areas. Cancels an in-progress move, resize, or box select first. Also stops continuous voxel fire and closes the quick menu. With nothing selected, closes the front window. In the search field, Escape clears the search
 - **Ctrl+S** (Cmd+S on macOS): Save the brain to a file. The first time asks where. Pick **genome** for the design, or **connectome** for the design and what it learned
@@ -496,13 +496,13 @@ Access via **Options** → **Display** or **Developer Options**.
 ### For Medium Genomes (20-100 areas)
 
 - Use regions to organize
-- Combine manual navigation with the outliner
+- Combine manual navigation with the explorer
 - Split view for efficiency
 
 ### For Large Genomes (100+ areas)
 
 - Heavy use of regions and hierarchy
-- Primarily the outliner and its search
+- Primarily the explorer and its search
 - Region-specific tabs
 - Camera animations for presentations
 
@@ -511,16 +511,16 @@ Access via **Options** → **Display** or **Developer Options**.
 **"I'm lost and can't find anything"**
 - In Brain Monitor, press **Home** to frame the whole brain, or **T**, **B**, **F**, **L**, or **R** for a side
 - In Circuit Builder, right-click empty space and choose **Fit All**
-- Close the region tab, or open the main circuit from its parent view. The outliner does not list the main circuit itself.
+- Close the region tab, or open the main circuit from its parent view. The explorer does not list the main circuit itself.
 - Close all tabs and start over
 
 **"Object isn't where I expected"**
-- Check which region it is in. The outliner shows every circuit with its areas.
+- Check which region it is in. The explorer shows every circuit with its areas.
 - Verify you're viewing correct region
 - Press **Ctrl+F** (**Cmd+F** on macOS) and type the name. See [Search](#search)
 
 **"Navigation is too slow"**
-- Use the outliner instead of panning across the genome
+- Use the explorer instead of panning across the genome
 - Learn and use keyboard shortcuts
 - Increase camera speed in Options
 
@@ -537,8 +537,8 @@ Access via **Options** → **Display** or **Developer Options**.
 ## Best Practices
 
 1. **Learn Keyboard Shortcuts**: Much faster than mouse-only
-2. **Use the Outliner for Long Distances**: Don't manually pan across large circuits
-3. **Name Objects Clearly**: Makes the outliner easier to scan
+2. **Use the Explorer for Long Distances**: Don't manually pan across large circuits
+3. **Name Objects Clearly**: Makes the explorer easier to scan
 4. **Organize with Regions**: Essential for large genomes
 5. **Use Split View**: Best for understanding structure + activity
 6. **Save Important Views**: Camera animations preserve your work

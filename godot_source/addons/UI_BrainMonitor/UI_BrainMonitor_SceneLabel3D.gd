@@ -75,7 +75,7 @@ static func apply(label: Label3D, role: ROLE) -> void:
 	match role:
 		ROLE.AREA_NAME:
 			label.fixed_size = true
-			label.no_depth_test = false
+			label.no_depth_test = true
 			apply_render_priority(label, AREA_NAME_RENDER_PRIORITY)
 			label.modulate = Color.WHITE
 		ROLE.REGION_TITLE:

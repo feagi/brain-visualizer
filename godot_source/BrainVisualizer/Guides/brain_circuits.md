@@ -87,7 +87,7 @@ Add areas later using "Add to Region" operation.
 - The view switches to show that region's contents
 
 **Method 2: Circuits list**
-- Find the circuit in the outliner
+- Find the circuit in the explorer
 - Double-click it
 - The circuit opens in its own 3D view.
 
@@ -99,12 +99,12 @@ Add areas later using "Add to Region" operation.
 
 To return to parent circuit:
 - Use the navigation breadcrumbs (if visible)
-- Double-click the parent circuit in the outliner
+- Double-click the parent circuit in the explorer
 - Close the current region tab
 
 ### Viewing Hierarchy
 
-The outliner on the left shows circuits as a tree, each with its areas and circuits inside it.
+The explorer on the left shows circuits as a tree, each with its areas and circuits inside it.
 
 ## Region Structure
 
@@ -218,7 +218,7 @@ Right-click region → **Details** to edit:
 1. Right-click region
 2. Select **Details**
 3. Edit name field
-4. Press Enter or click Apply
+4. Press **Update**
 
 Good names describe the function or purpose.
 
@@ -280,7 +280,7 @@ Each region can open in its own Circuit Builder tab:
 
 **Opening Tabs:**
 - Right-click a circuit and choose **Open 3D Tab**
-- Double-click a circuit in the outliner to open it
+- Double-click a circuit in the explorer to open it
 - Switch tabs using the tab bar
 
 **Closing Tabs:**
@@ -480,7 +480,7 @@ For genomes with 100+ cortical areas:
 - Check which region it's in
 - Press **Ctrl+F** (**Cmd+F** on macOS) and type the area name. See [Navigation Basics](navigation.md)
 - Navigate through region hierarchy
-- Look through the outliner on the left
+- Look through the explorer on the left
 
 **"Region appears empty"**
 - Ensure you've navigated into it (double-click or open)
@@ -493,7 +493,7 @@ For genomes with 100+ cortical areas:
 - Ensure no references elsewhere
 
 **"Lost in hierarchy"**
-- The outliner shows every circuit with its areas. The list is not a tree of the whole hierarchy.
+- The explorer shows every circuit with its areas. The list is not a tree of the whole hierarchy.
 - Click on parent circuits to go up
 - Open Main Circuit to start over
 

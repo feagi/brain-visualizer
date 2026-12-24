@@ -69,6 +69,9 @@ func _input(event: InputEvent) -> void:
 			if BV != null and BV.UI != null and BV.UI.cancel_drag_on_escape(): # the window stays
 				accept_event()
 				return
+			if _cancel_typing():
+				accept_event()
+				return
 			if has_unsaved_changes():
 				accept_event()
 				request_close_window()
@@ -81,6 +84,10 @@ func _input(event: InputEvent) -> void:
 			close_window()
 			return
 	_handle_condensed_chrome_input(event)
+
+## Escape while typing. Windows whose fields apply by themselves put the old value back and return true.
+func _cancel_typing() -> bool:
+	return false
 
 ## An open question is answered first, whatever window gets the key first.
 func _leaves_escape_to_question() -> bool:
@@ -172,6 +179,10 @@ static func _read_input_values(node: Node) -> Array:
 func close_window():
 	close_window_requested.emit(_window_name)
 	close_window_requesed_no_arg.emit()
+
+## Called by the window manager once the window is closed and forgotten.
+func leave() -> void:
+	queue_free()
 
 ## Primarily used by Window Manager to save position (plus other details
 func export_window_details() -> Dictionary:

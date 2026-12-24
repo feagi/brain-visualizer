@@ -42,7 +42,7 @@ func _escape_clears_selection() -> bool:
 
 
 func setup(selection: Array[GenomeObject], region_deleting_internals: bool = false) -> void:
-	get_viewport().gui_release_focus() # Enter and Escape are for this question, not for the outliner
+	get_viewport().gui_release_focus() # Enter and Escape are for this question, not for the explorer
 	_label = _window_internals.get_node("DeleteText")
 	_scroll = _window_internals.get_node("ScrollSectionGeneric")
 	var cancel_button: Button = _window_internals.get_node("HBoxContainer/No")

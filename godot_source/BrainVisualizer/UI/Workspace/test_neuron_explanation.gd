@@ -73,10 +73,10 @@ func _run() -> void:
 	_check("rests", explain.why(neuron.merged({"refractory_countdown": 3, "consecutive_fire_limit": 2, "consecutive_fire_count": 2}), false, [], [], false, true),
 		"Silent: it fired 2 times in a row and rests for 3 more bursts.")
 	_check("not connected", explain.why({"threshold": 1.0}, false, [], [], false, true), "Silent: nothing connects to it.")
-	var outliner: GDScript = load("res://BrainVisualizer/UI/Workspace/Outliner.gd")
+	var explorer: GDScript = load("res://BrainVisualizer/UI/Workspace/Explorer.gd")
 	for typed: String in ["mf_mat 3 58 0", "mf_mat 3, 58, 0", "mf_mat (3,58,0)"]:
-		_check("neuron search: " + typed, outliner.split_neuron(typed), {"name": "mf_mat", "at": Vector3i(3, 58, 0)})
-	_check("a name with one number is no neuron", outliner.split_neuron("layer 3"), {})
+		_check("neuron search: " + typed, explorer.split_neuron(typed), {"name": "mf_mat", "at": Vector3i(3, 58, 0)})
+	_check("a name with one number is no neuron", explorer.split_neuron("layer 3"), {})
 	var live: GDScript = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_LiveConnections.gd")
 	var entries: Array = []
 	for pair: Array in [["a", "b", false], ["b", "c", false], ["c", "a", false], ["b", "d", false], ["e", "b", true], ["x", "y", false], ["f", "b", false]]:

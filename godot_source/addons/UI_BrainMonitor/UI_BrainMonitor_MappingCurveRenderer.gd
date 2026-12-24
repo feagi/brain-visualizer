@@ -40,11 +40,11 @@ const TRAVEL_SEC: float = 2.0
 const LOOP_TRAVEL_SEC: float = 3.0
 const LINE_COLOR: Color = Color(0.86, 0.86, 0.86)
 const INHIBITORY_COLOR: Color = Color(0.86, 0.16, 0.14)
-## Episodic lines, next to being dotted.
-const EPISODIC_COLOR: Color = Color(0.90, 0.85, 0.72)
 ## The signal on its way along a line while its source fires.
 const EXCITATORY_SIGNAL_COLOR: Color = Color(0.16, 0.86, 0.36)
 const INHIBITORY_SIGNAL_COLOR: Color = Color(1.0, 0.14, 0.09)
+## Into, out of and between memory areas.
+const MEMORY_SIGNAL_COLOR: Color = Color(1.0, 0.80, 0.10)
 ## From this many lines on, those nobody asks about are drawn quietly.
 const QUIET_FROM: int = 60
 ## End marks of quiet lines: how far they fade to gray, and their size.
@@ -632,18 +632,21 @@ static func _line_ends(entry: Dictionary) -> Array:
 	return [sp, ep]
 
 
-## Count button anchors for the drawn mappings that touch [param area_id].
-func count_button_specs(area_id: StringName) -> Array[Dictionary]:
+var _anchors: Dictionary = {} # mapping key -> where its number goes, for lines with an end mark
+
+
+## Count button anchors for the drawn mappings that touch [param area_id], or for all of them.
+func count_button_specs(area_id: StringName = &"") -> Array[Dictionary]:
 	flush()
 	var specs: Array[Dictionary] = []
 	for key in _visible_keys:
 		var entry: Dictionary = _by_key[key]
 		if int(entry["count"]) <= 0:
 			continue
-		if entry["src_id"] != area_id and entry["dst_id"] != area_id and entry["dst_vis_id"] != area_id:
+		if area_id != &"" and entry["src_id"] != area_id and entry["dst_id"] != area_id and entry["dst_vis_id"] != area_id:
 			continue
 		specs.append({
-			"world_position": anchor_of_entry(entry, _walls),
+			"world_position": _anchors.get(key, Vector3.INF) if area_id == &"" else anchor_of_entry(entry, _walls),
 			"count": int(entry["count"]),
 			"source": entry["source"],
 			"destination": entry["destination"],
@@ -781,6 +784,7 @@ static func lift_over(walls: Array[AABB], bundle: Array, start: Vector3, end: Ve
 
 func _build_visible() -> void:
 	_visible_keys.clear()
+	_anchors.clear()
 	var wanted: Array = []
 	var capacity: int = 0
 	for entry in _entries:
@@ -820,10 +824,10 @@ func _build_visible() -> void:
 	var n_sign: int = 0
 	var low := Vector3(INF, INF, INF)
 	var high := Vector3(-INF, -INF, -INF)
-	var signal_colors: Array[Color] = [EXCITATORY_SIGNAL_COLOR.srgb_to_linear(), INHIBITORY_SIGNAL_COLOR.srgb_to_linear()]
+	var signal_colors: Array[Color] = [EXCITATORY_SIGNAL_COLOR.srgb_to_linear(), INHIBITORY_SIGNAL_COLOR.srgb_to_linear(), MEMORY_SIGNAL_COLOR.srgb_to_linear()]
 	var colors: Array[Color] = []
 	for fade: float in [0.0, QUIET_MARK_FADE]:
-		for color: Color in [LINE_COLOR, INHIBITORY_COLOR, EPISODIC_COLOR]:
+		for color: Color in [LINE_COLOR, INHIBITORY_COLOR, LINE_COLOR]:
 			colors.append(color.lerp(QUIET_MARK_COLOR, fade).srgb_to_linear())
 	for entry in wanted:
 		var polarities: Array = entry["polarities"]
@@ -894,11 +898,13 @@ func _build_visible() -> void:
 				n_std += 1
 			if quiet and some_stand_out: # their marks would hide more than they say
 				continue
+			if i == 0:
+				_anchors[entry["key"]] = _bundled_point(_bundles[bundle - 1], p0, p2, 0.8) if quiet and bundle > 0 else anchor_of_entry(entry, _walls)
 			_put(end_buf, n_end, p0, p1, p2, half, colors[3 + kind] if quiet else color, QUIET_MARK_SIZE if quiet else 1.0, loop, seed, bundle * 2 + int(inhibitory))
 			n_end += 1
-			if pulses and (assoc or not use_arc):
+			if pulses:
 				var travel: float = LOOP_TRAVEL_SEC if recursive else ASSOCIATIVE_TRAVEL_SEC if use_arc else TRAVEL_SEC
-				_put(pulse_buf, n_pulse, p0, p1, p2, half, signal_colors[int(inhibitory)], travel, loop, seed, bundle * 2 + int(quiet))
+				_put(pulse_buf, n_pulse, p0, p1, p2, half, signal_colors[2 if episodic or assoc else int(inhibitory)], travel, loop, seed, bundle * 2 + int(quiet))
 				n_pulse += 1
 		if not recursive and chord_len > 0.001 and (entry["reward"] or entry["pain"]):
 			var control: Vector3 = mid + Vector3(0.0, chord_len * (QUIET_ARC if quiet else 0.4), 0.0)

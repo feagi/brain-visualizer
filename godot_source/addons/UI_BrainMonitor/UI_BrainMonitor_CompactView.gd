@@ -25,6 +25,28 @@ var enabled: bool = true:
 			request()
 
 
+## What the user moved here stays where it was dropped.
+var held := UI_BrainMonitor_HeldPlaces.new("gaps")
+
+
+## How far from its genome position an area is drawn, in FEAGI coordinates.
+func shift_of(area: AbstractCorticalArea) -> Vector3i:
+	for viz in free_areas():
+		if viz.cortical_area == area:
+			return viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D
+	return Vector3i.ZERO
+
+
+## Call before the user's own move changes these genome positions (area to position).
+func hold_moves(moves: Dictionary) -> void:
+	if _placing > 0 or not enabled:
+		return
+	for viz in free_areas():
+		var area: AbstractCorticalArea = viz.cortical_area
+		if moves.has(area):
+			held.hold(area.cortical_ID, area.coordinates_3D, moves[area], viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D)
+
+
 func request() -> void:
 	if not _pending:
 		_pending = true
@@ -69,12 +91,15 @@ func apply(_what: Variant = null) -> void:
 	var areas := free_areas()
 	var circuits: Array[UI_BrainMonitor_BrainRegion3D] = []
 	var boxes: Array[AABB] = []
+	var stay: Array = [] # the shift of what the user placed, null for the others
 	for viz in areas:
 		var area: AbstractCorticalArea = viz.cortical_area
 		for changed in [area.coordinates_3D_updated, area.dimensions_3D_updated]:
 			if not changed.is_connected(_on_changed):
 				changed.connect(_on_changed)
-		boxes.append(UI_BrainMonitor_CircuitInside.own_box(Vector3(area.coordinates_3D), Vector3(area.dimensions_3D)))
+		var place: Dictionary = held.place_of(area.cortical_ID, area.coordinates_3D)
+		stay.append(place.get("shift"))
+		boxes.append(UI_BrainMonitor_CircuitInside.own_box(Vector3(place.get("home", area.coordinates_3D)), Vector3(area.dimensions_3D)))
 	var fixed_box: AABB = _scene.fixed_world_aabb()
 	if _places_circuits():
 		for circuit in _scene.circuit_boxes._region_vizs():
@@ -84,17 +109,25 @@ func apply(_what: Variant = null) -> void:
 			if box.size != Vector3.ZERO:
 				var offset: Vector3i = circuit.display_offset()
 				box.position -= Vector3(offset.x, offset.y, -offset.z)
+				var at: Vector3i = circuit.representing_region.coordinates_3D
+				var place: Dictionary = held.place_of(circuit.representing_region.region_ID, at)
+				var moved: Vector3i = at - place.get("home", at)
+				box.position -= Vector3(moved.x, moved.y, -moved.z)
+				stay.append(place.get("shift"))
 				circuits.append(circuit)
 				boxes.append(box)
 	if fixed_box.size != Vector3.ZERO:
 		boxes.append(fixed_box)
-	var signature: Array = [_placing, enabled, areas, circuits, boxes]
+	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay]
 	if signature == _built_from and not _put_all_back:
 		return
 	_built_from = signature
 	var by: Array[Vector3] = []
 	by.resize(boxes.size())
 	var packed: Array[Vector3] = CircuitCompact.shifts(boxes, boxes.size() - 1 if fixed_box.size != Vector3.ZERO else -1)
+	for index in stay.size():
+		if stay[index] != null:
+			packed[index] = Vector3(stay[index].x, stay[index].y, -stay[index].z)
 	if _placing == 0 and enabled:
 		by = packed
 	_to_packed.clear()

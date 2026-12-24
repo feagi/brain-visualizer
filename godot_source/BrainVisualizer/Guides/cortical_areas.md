@@ -535,7 +535,7 @@ See [Mapping Connections](mapping_connections.md) for complete guide.
 **Via Properties:**
 - Right-click → **Details**
 - Edit position X, Y, Z values
-- Click Apply
+- Press Enter. The area moves by itself
 
 ### Resizing
 
@@ -548,7 +548,7 @@ For Custom and Memory areas:
 **Via Properties:**
 - Right-click → **Details**
 - Edit dimensions X, Y, Z
-- Click Apply
+- Press Enter. The area gets its new size by itself
 
 **Note:** IPU/OPU size is chosen when the area is added. Open **Advanced** and edit the axes that template allows. Fixed axes cannot be changed.
 
@@ -646,7 +646,7 @@ Before creating areas:
 
 **"Area not visible"**
 - Use Fit All in Circuit Builder
-- Double-click the area in the outliner
+- Double-click the area in the explorer
 - Check area is in expected region
 
 **"No activity showing"**

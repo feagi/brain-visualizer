@@ -44,7 +44,7 @@ func _follow() -> void:
 			else "Only areas have properties here. Right click a circuit for its details"
 	var window := _window()
 	if areas.is_empty():
-		if window != null and not window.has_unsaved_changes():
+		if window != null:
 			window.close_window()
 	elif window == null or not window.shows_areas(areas):
 		BV.WM.spawn_adv_cortical_properties(areas)
@@ -54,7 +54,7 @@ func _on_area_changed() -> void:
 	var window := _window()
 	if visible:
 		_timer.start()
-	elif window != null and window.docked and not window.has_unsaved_changes():
+	elif window != null and window.docked:
 		window.close_window()
 		return
 	if window != null:

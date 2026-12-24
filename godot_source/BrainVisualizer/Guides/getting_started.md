@@ -26,7 +26,7 @@ Brain Visualizer's interface consists of several key areas:
 
 **Menu bar** (top): everything you can do, in menus, with undo, redo and save next to them
 
-**Outliner** (left): search, and a tree of all circuits and areas
+**Explorer** (left): search, and a tree of all circuits and areas
 
 **Properties** (right): the settings of the selected area, and a picker for its neurons
 

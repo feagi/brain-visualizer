@@ -50,7 +50,7 @@ Neural activity is visualized through:
 - **Shift + Left mouse drag** is box selection, not pan (see Multi-Selection below)
 
 **Zoom**
-- **Mouse wheel scroll**: Zoom in (scroll up) or out (scroll down)
+- **Mouse wheel scroll**: Zoom in (scroll up) or out (scroll down). Steps are large from far away and get finer close to a circuit
 - Get closer to see details or pull back for overview
 
 **Focus on Object**
@@ -98,22 +98,28 @@ Each cortical area appears as a 3D box with:
 
 ### Area Titles
 
-Each cortical area that has room shows its name just below its volume, or just above when the space below is taken. Zoom in and more names appear; zoom out and they hide again.
+Each cortical area that has room shows its name just below its volume, or just above when the space below is taken. Zoom in and more names appear; zoom out and they hide again. Names of circuits fade when a circuit gets too small to make out.
 
 Names that don't fit are counted instead, one label per kind on each plate: "6 input areas", "4 output areas" or "5 areas". Areas off screen are not counted.
 
 The area under the pointer, the area named in the bottom-left line, and selected areas always show their name. An area a red focus arrow points at gets its name before others when space is short.
 
+### Inputs, Outputs and Axes
+
+Two small teal chevrons point into an input area, and two purple ones point out of an output area. They move along with the area.
+
+The small voxel in the bottom right corner turns with the view and shows where the axes point. Click **X**, **Y** or **Z** to look along that axis.
+
 ### Connection Lines
 
 When the pointer is over a cortical area, that area's incoming and outgoing mapping lines are drawn.
 
-Hold **Shift** to keep those lines after the pointer leaves the area. While Shift is held, each line has a button at its midpoint with the number of mappings between the two areas. Click the button to open the mapping editor, the same window Circuit Builder opens from its connection button. Release Shift and the lines hide again, unless the pointer is still over the area.
+Hold **Shift** to keep those lines after the pointer leaves the area. While Shift is held, each line has a button at its midpoint with the number of mappings between the two areas. When there are more than 60 lines, the 60 nearest to the pointer get one. Click the button to open the mapping editor, the same window Circuit Builder opens from its connection button. Release Shift and the lines hide again, unless the pointer is still over the area.
 
 - **Outgoing connections**: Lines from this area to others
 - **Incoming connections**: Lines from other areas to this
 - **Direction**: a line gets brighter toward the area it ends in, and ends in an arrow there. A flat bar instead of an arrow means it inhibits
-- **Signals**: while the source fires, short streaks run along the line, green when the connection excites and red when it inhibits
+- **Signals**: while the source fires, short streaks run along the line, green when the connection excites, red when it inhibits and yellow for memory connections
 - **Connection type**: Light gray is excitatory, red is inhibitory, dotted is episodic (`episodic_memory` and `episodic_scan`). Dashed lines are plastic. Dash and dot is associative memory, or two areas that learn from each other
 - **Reward and punishment**: a small plus or minus on the line
 - **Mixed polarity**: Brain Monitor does not roll the colour up into one. If the mappings between two areas differ in polarity, it draws one arc for each polarity present. Circuit Builder draws a single line instead, see [Circuit Builder](circuit_builder.md)
@@ -200,12 +206,10 @@ Neural activity can be visualized in different ways:
 **Voxel-Level Activity**
 - Individual voxels light up when neurons fire
 - Spatial patterns emerge showing processing
-- Color intensity indicates firing strength
 
 **Area-Level Activity**
-- Entire cortical area glows based on average activity
-- Quickly see which areas are active
-- Useful for high-level understanding
+- Only firing neurons turn red, not the area around them. The red you see in an area is the share of it that fires
+- From far away, a neuron firing nearly alone is drawn a little larger, so that you can find it
 
 **Connection Activity**
 - White pulses run along a connection line while its source area is firing
@@ -254,11 +258,11 @@ Quickly return to important views:
 ### Focus Operations
 
 **Focus on Cortical Area:**
-1. Double-click the area in the outliner
+1. Double-click the area in the explorer
 2. Or, with the mouse over Brain Monitor, press **Home** to frame the whole brain, or **T**, **B**, **F**, **L**, or **R** for one side
 
 **Focus on Brain Circuit:**
-1. Find the circuit in the outliner
+1. Find the circuit in the explorer
 2. Double-click it
 3. The circuit opens in its own 3D view.
 
@@ -288,7 +292,7 @@ Manipulate objects directly in 3D space:
 
 ### Indicator Flashing
 
-When you go to an object from the outliner:
+When you go to an object from the explorer:
 - Selected object flashes briefly
 - Helps locate object in busy scenes
 - Visual confirmation of focus target
@@ -407,7 +411,7 @@ Open **File**, then **Settings...**.
 
 **"Can't see my cortical areas"**
 - Zoom out to get overview
-- Double-click a circuit in the outliner to open it
+- Double-click a circuit in the explorer to open it
 - Check you're in correct region tab
 - Verify areas exist in FEAGI
 
@@ -425,7 +429,7 @@ Open **File**, then **Settings...**.
 **"Lost my position"**
 - Press **Home** to frame the whole brain from the front
 - Press **T**, **B**, **F**, **L**, or **R** for top, bottom, front, left, or right
-- Double-click a circuit in the outliner to open it
+- Double-click a circuit in the explorer to open it
 
 ## Tips for Effective Monitoring
 

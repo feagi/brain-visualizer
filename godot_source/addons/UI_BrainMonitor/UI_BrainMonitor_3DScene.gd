@@ -217,6 +217,10 @@ func _ready() -> void:
 		if not _pancake_cam.current:
 			_pancake_cam.current = true
 		resized.connect(_refit_opening_view)
+		resized.connect(keep_in_frame)
+		FeagiCore.feagi_local_cache.cortical_areas.cortical_area_added.connect(_on_area_added_to_brain)
+		($SubViewport/Center/Arrows as Node3D).visible = false # the axes are in the corner of the view instead
+		add_child(UI_BrainMonitor_AxisCorner.new(self))
 		if BV.UI != null:
 			BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _refit_opening_view.call_deferred())
 		_pancake_cam.BM_input_events.connect(_process_user_input)
@@ -230,6 +234,7 @@ func _ready() -> void:
 			_pancake_cam.camera_standard_view_requested.connect(_on_camera_standard_view_requested)
 		_pancake_cam.orbit_pivot_provider = _resolve_orbit_pivot
 		_pancake_cam.pan_point_provider = _resolve_pan_point
+		_pancake_cam.zoom_target_provider = _resolve_zoom_target
 		# Track mouse enter/exit on this container so keyboard actions (R) are scoped to hovered tab/viewport
 		if not mouse_entered.is_connected(_on_container_mouse_entered):
 			mouse_entered.connect(_on_container_mouse_entered)
@@ -775,6 +780,7 @@ func _play_startup_camera_intro() -> void:
 		_startup_intro_animating = false
 		_pancake_cam.position = _intro_final_pos
 		_pancake_cam.quaternion = _intro_target_rot
+		_framed_as = _pancake_cam.global_transform
 		_pancake_cam.fov = final_fov
 		_pancake_cam.movement_mode = _startup_prev_cam_mode
 		_pancake_cam.allow_user_control = true
@@ -783,10 +789,38 @@ func _play_startup_camera_intro() -> void:
 
 ## Circuits and plates can arrive after the first framing. Keeps the whole brain in frame until the user does something.
 func _refit_opening_view() -> void:
-	if _user_has_acted() or not _has_auto_framed_once or transforms._manipulation_active or _pancake_cam == null:
+	if not _user_has_acted():
+		_fit_everything()
+
+
+var _framed_as: Transform3D ## Where the camera stood when BV last put everything in frame
+var _refit_queued: bool = false
+var _settles_until: int = 0
+const SETTLE_MSEC: int = 1500 ## Circuits and plates find their places within this after something is added
+
+## Something was added, or the view changed size. Everything stays in frame until the user moves the camera.
+func _on_area_added_to_brain(_area: AbstractCorticalArea) -> void:
+	keep_in_frame() # also when it is inside a circuit, which grows
+
+
+func keep_in_frame(added := true) -> void:
+	if added:
+		_settles_until = Time.get_ticks_msec() + SETTLE_MSEC
+	if _refit_queued or not _has_auto_framed_once or not is_inside_tree():
 		return
-	var own_view: bool = _is_circuit_view()
-	if not own_view and (not circuit_boxes.arranged() or _brain_region_visualizations_by_ID.is_empty()):
+	_refit_queued = true
+	await get_tree().process_frame
+	await get_tree().process_frame # circuits and plates take their places first
+	_refit_queued = false
+	if _pancake_cam != null and _pancake_cam.global_transform.is_equal_approx(_framed_as):
+		_fit_everything()
+
+
+func _fit_everything() -> void:
+	if not _has_auto_framed_once or transforms._manipulation_active or _pancake_cam == null or _isolated_cortical_area != null:
+		return
+	var own_view: bool = _is_circuit_view() or _brain_region_visualizations_by_ID.is_empty()
+	if not own_view and not circuit_boxes.arranged():
 		return
 	var fov_now: float = _pancake_cam.fov
 	if _startup_intro_animating:
@@ -798,6 +832,7 @@ func _refit_opening_view() -> void:
 		_intro_target_rot = view.basis.get_rotation_quaternion()
 	else:
 		_pancake_cam.global_transform = view
+		_framed_as = _pancake_cam.global_transform
 
 
 ## No _input() here: with one, this view would get every key before UIManager does.
@@ -1094,9 +1129,30 @@ func _sync_mapping_count_buttons(shift_held: bool) -> void:
 			if not MappingHoverHold.should_show_count_buttons(viz.neural_connections_visible(), true):
 				continue
 			specs.append_array(viz.mapping_count_button_specs())
+		# Nobody points at an area: number every line that is drawn, whatever asked for it, the nearest to the pointer first.
+		if (specs.is_empty() or _connection_inspector_latched) and _mapping_renderer != null:
+			specs = _nearest_to_pointer(_mapping_renderer.count_button_specs())
 		specs = _dedupe_mapping_count_specs(specs)
 	_mapping_count_buttons_active = not specs.is_empty()
 	_UI_layer_for_BM.sync_mapping_count_buttons(specs, _pancake_cam)
+
+
+const MOST_COUNT_BUTTONS: int = 60
+
+
+## The numbers of a big brain would cover each other, so only those around the pointer are shown.
+func _nearest_to_pointer(specs: Array[Dictionary]) -> Array[Dictionary]:
+	var pointer: Vector2 = ($SubViewport as SubViewport).get_mouse_position()
+	var found: Array = []
+	for spec in specs:
+		var at: Vector3 = spec["world_position"]
+		if at.is_finite() and _pancake_cam.is_position_in_frustum(at):
+			found.append([_pancake_cam.unproject_position(at).distance_squared_to(pointer), spec])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var near: Array[Dictionary] = []
+	for item: Array in found.slice(0, MOST_COUNT_BUTTONS):
+		near.append(item[1])
+	return near
 
 
 ## Closest cortical renderer hit along the ray. Skips plate pick volumes and any other non-cortical colliders
@@ -1360,11 +1416,13 @@ func _auto_frame_camera_to_objects() -> void:
 	if circuit_boxes.arranged() and not _brain_region_visualizations_by_ID.is_empty():
 		# Circuits stand in rows on one floor: look down at them a little, from the left.
 		_pancake_cam.global_transform = _fit_brain_with_names()
+		_framed_as = _pancake_cam.global_transform
 		_pancake_cam.current = true
 		_has_auto_framed_once = true
 		return
 	if _is_circuit_view() or (_isolated_cortical_area == null and _brain_region_visualizations_by_ID.is_empty()):
 		_pancake_cam.global_transform = _fit_own_view()
+		_framed_as = _pancake_cam.global_transform
 		_pancake_cam.current = true
 		_has_auto_framed_once = true
 		return
@@ -1690,6 +1748,8 @@ const VIEW_TOP_GAP_PX: float = 12.0
 const VIEW_BOTTOM_MARGIN_PX: float = 90.0
 ## A circuit's own view: room under it for the names of the lowest areas, and smaller names, as every area has one.
 const OWN_VIEW_BOTTOM_MARGIN_PX: float = 40.0
+## The least a circuit's own view takes in, in neurons.
+const SMALLEST_VIEW: float = 10.0
 const BOXED_VIEW_ANGLES := Vector3(-0.5, -0.26, 0.0)
 
 
@@ -1802,6 +1862,40 @@ func _resolve_pan_point(screen_pos: Vector2) -> Dictionary:
 	if hit.has(&"position"):
 		return {&"found": true, &"position": hit[&"position"] as Vector3}
 	return {&"found": false}
+
+
+## What zooming goes by: the distance to the thing under the cursor, or to the nearest one in front when the cursor is on
+## nothing, and the size of the circuit (in a circuit's own view: of all of it) so that the steps get finer close to it.
+func _resolve_zoom_target(screen_pos: Vector2) -> Dictionary:
+	if _pancake_cam == null:
+		return {&"found": false}
+	var eye: Vector3 = _pancake_cam.global_position
+	var forward: Vector3 = -_pancake_cam.global_transform.basis.z.normalized()
+	var boxes: Array[AABB] = _scene_boxes() if not _is_circuit_view() else ([] as Array[AABB])
+	if boxes.is_empty():
+		boxes = _boxes_in_view()
+	var whole := AABB()
+	var nearest: float = INF
+	var size: float = 0.0
+	for box in boxes:
+		whole = box if whole.size == Vector3.ZERO else whole.merge(box)
+		var closest: Vector3 = eye.clamp(box.position, box.end)
+		if (closest - eye).dot(forward) >= 0.0 and eye.distance_to(closest) < nearest:
+			nearest = eye.distance_to(closest)
+			size = box.get_longest_axis_size()
+	if _is_circuit_view():
+		size = whole.get_longest_axis_size()
+	# Anything that is there counts, also an area inside a circuit that is only drawn as part of it.
+	var ray := PhysicsRayQueryParameters3D.create(_pancake_cam.project_ray_origin(screen_pos), _pancake_cam.project_ray_origin(screen_pos) + _pancake_cam.project_ray_normal(screen_pos) * UI_BrainMonitor_PancakeCamera.RAYCAST_LENGTH)
+	ray.collide_with_areas = true
+	var hit: Dictionary = _world_3D.direct_space_state.intersect_ray(ray) if _world_3D != null else {}
+	if not hit.is_empty():
+		var depth: float = ((hit[&"position"] as Vector3) - eye).dot(forward)
+		if depth > 0.001:
+			return {&"found": true, &"distance": depth, &"size": maxf(size, 1.0)}
+	if nearest == INF or nearest < 0.001: # nothing in front, or inside a box: the camera's own way of telling
+		return {&"found": false}
+	return {&"found": true, &"distance": nearest, &"size": size}
 
 
 ## Orbit pivot for the camera, chosen when an orbit drag starts. See [method CameraOrbitLib.choose_pivot] for the order.
@@ -2704,13 +2798,14 @@ func remove_neuron_cortical_are_selection_restrictions() -> void:
 	_restrict_neuron_selection_to = null
 
 ## Allows any external element to create a 3D preview in this BM that it can edit and free as needed
-func create_preview(initial_FEAGI_position: Vector3i, initial_dimensions: Vector3i, show_voxels: bool, cortical_area_type: AbstractCorticalArea.CORTICAL_AREA_TYPE = AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN, existing_cortical_area: AbstractCorticalArea = null, auto_frame_on_create: bool = true, auto_frame_on_interaction: bool = true) -> UI_BrainMonitor_InteractivePreview:
+func create_preview(initial_FEAGI_position: Vector3i, initial_dimensions: Vector3i, show_voxels: bool, cortical_area_type: AbstractCorticalArea.CORTICAL_AREA_TYPE = AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN, existing_cortical_area: AbstractCorticalArea = null, auto_frame_on_create: bool = true, auto_frame_on_interaction: bool = true, stays_as_drawn: bool = false) -> UI_BrainMonitor_InteractivePreview:
 	var preview: UI_BrainMonitor_InteractivePreview = UI_BrainMonitor_InteractivePreview.new()
 	_node_3D_root.add_child(preview)  # CRITICAL FIX: Add to 3D scene root, not brain monitor container
 	preview.setup(initial_FEAGI_position, initial_dimensions, show_voxels, cortical_area_type, existing_cortical_area)
 	_active_previews.append(preview)
 	preview.tree_exiting.connect(_preview_closing)
-	compact_view.show_true_positions_during(preview, existing_cortical_area)
+	if not stays_as_drawn:
+		compact_view.show_true_positions_during(preview, existing_cortical_area)
 	# Defer indicator spawn to ensure preview children are initialized and transforms updated
 	_spawn_indicator_for_node_center(preview)
 	# Keep camera framing valid while preview is added or moved/resized by user
@@ -2995,14 +3090,16 @@ func create_brain_region_preview(
 	brain_region: BrainRegion,
 	initial_FEAGI_position: Vector3i,
 	auto_frame_on_create: bool = true,
-	auto_frame_on_interaction: bool = true
+	auto_frame_on_interaction: bool = true,
+	stays_as_drawn: bool = false
 ) -> UI_BrainMonitor_BrainRegionPreview:
 	var preview: UI_BrainMonitor_BrainRegionPreview = UI_BrainMonitor_BrainRegionPreview.new()
 	_node_3D_root.add_child(preview)  # Add to 3D scene root
 	preview.setup(brain_region, initial_FEAGI_position)
 	preview.tree_exiting.connect(_brain_region_preview_closing)
-	compact_view.show_true_positions_during(preview, null)
-	circuit_boxes.show_true_positions_during(preview, _brain_region_visualizations_by_ID.get(brain_region.region_ID) if brain_region != null else null)
+	if not stays_as_drawn:
+		compact_view.show_true_positions_during(preview, null)
+		circuit_boxes.show_true_positions_during(preview, _brain_region_visualizations_by_ID.get(brain_region.region_ID) if brain_region != null else null)
 	print("Created brain region preview for: %s" % brain_region.friendly_name)
 	# Defer indicator spawn to ensure preview children are initialized and transforms updated
 	_spawn_indicator_for_node_center(preview)
@@ -3022,6 +3119,13 @@ func create_brain_region_preview(
 				)
 		)
 	return preview
+
+## The user is moving [param region]: it stays where it is dropped, also in a view that sets circuits out itself.
+func hold_circuit(region: BrainRegion, to: Vector3i) -> void:
+	var circuit: UI_BrainMonitor_BrainRegion3D = _brain_region_visualizations_by_ID.get(region.region_ID, null)
+	if circuit != null and is_instance_valid(circuit) and (circuit_boxes.arranged() if _monitor_is_root_scene() else compact_view.enabled):
+		(circuit_boxes if _monitor_is_root_scene() else compact_view).held.hold(region.region_ID, region.coordinates_3D, to, circuit.display_offset())
+
 
 ## Closes all currently active previews
 func clear_all_open_previews() -> void:
@@ -3247,6 +3351,7 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	core_plates._schedule_core_cluster_layout_refresh()
 	if not inside_circuit:
 		compact_view.request()
+		keep_in_frame()
 	
 	# If this area is I/O of a child region, it will be moved later by the brain region component
 	# For now, position it normally - it will be repositioned when brain regions populate
@@ -3340,6 +3445,10 @@ func _fit_own_view(basis: Basis = Basis.IDENTITY) -> Transform3D:
 	var boxes := _boxes_in_view()
 	if boxes.is_empty():
 		return _pancake_cam.global_transform
+	var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
+	var side: float = whole.get_longest_axis_size()
+	if side < SMALLEST_VIEW: # a first area of one neuron would fill the whole view
+		boxes.append(whole.grow((SMALLEST_VIEW - side) * 0.5))
 	return _fit_view(boxes, basis, OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y)
 
 
@@ -3373,7 +3482,7 @@ func _boxes_in_view() -> Array[AABB]:
 		boxes = _scene_boxes()
 	for viz in _all_cortical_visualizations():
 		if viz != null and is_instance_valid(viz):
-			var box: AABB = viz.get_volume_world_aabb()
+			var box: AABB = viz.drawn_world_aabb()
 			if box.size != Vector3.ZERO:
 				boxes.append(box)
 	for more in [fixed_world_aabb(), _compute_brain_region_frames_aabb(), _compute_previews_aabb()]:
@@ -3385,7 +3494,7 @@ func _boxes_in_view() -> Array[AABB]:
 ## Camera placement for the whole brain. Names keep their size on screen and make way for each other downwards, so how much
 ## room they need below the brain is only known from where they end up.
 func _fit_brain_with_names() -> Transform3D:
-	var boxes := _scene_boxes()
+	var boxes := _scene_boxes() if not _io_plate_pairs.is_empty() else _boxes_in_view() # no plates: inputs and outputs stand by themselves
 	var basis := Basis.from_euler(BOXED_VIEW_ANGLES)
 	var before: Transform3D = _pancake_cam.global_transform
 	var height: float = _pancake_cam.get_viewport().get_visible_rect().size.y
@@ -3461,6 +3570,8 @@ func _fit_clip_planes() -> void:
 func on_circuits_arranged() -> void:
 	drop_moved_out()
 	_refit_opening_view()
+	if Time.get_ticks_msec() < _settles_until: # not after a drag: the view would jump under the user's hand
+		keep_in_frame(false)
 	area_names._mark_name_geometry_membership_changed()
 	refresh_connection_lines()
 
@@ -3491,7 +3602,7 @@ func drop_moved_out() -> void:
 func fixed_world_aabb() -> AABB:
 	var bounds := AABB()
 	for plates in _io_plate_pairs + [_external_io_plates]:
-		if plates != null and is_instance_valid(plates):
+		if plates != null and is_instance_valid(plates) and plates.visible:
 			var box: AABB = plates.circuit_box()
 			box.position += plates.global_position
 			if box.size != Vector3.ZERO:
@@ -4191,6 +4302,7 @@ func _add_brain_region_frame(brain_region: BrainRegion):  # -> UI_BrainMonitor_B
 	brain_region.about_to_be_deleted.connect(_remove_brain_region_frame.bind(brain_region))
 	circuit_boxes.update()
 	compact_view.request()
+	keep_in_frame()
 	
 	return region_frame
 

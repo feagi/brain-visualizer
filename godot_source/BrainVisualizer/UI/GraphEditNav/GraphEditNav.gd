@@ -52,7 +52,10 @@ func handle_input(graph_edit: GraphEdit, event: InputEvent) -> bool:
 		var gesture: InputEventPanGesture = event as InputEventPanGesture
 		# Fingers up (delta.y < 0) zooms in, like wheel up. Horizontal part is dropped.
 		if gesture.delta.y != 0.0:
-			zoom_at(graph_edit, pow(PAN_GESTURE_ZOOM_BASE, -gesture.delta.y), gesture.position)
+			zoom_at(graph_edit, pow(PAN_GESTURE_ZOOM_BASE, -gesture.delta.y * UI_BrainMonitor_PancakeCamera.scroll_speed()), gesture.position)
+		return true
+	if event is InputEventMagnifyGesture:
+		zoom_at(graph_edit, (event as InputEventMagnifyGesture).factor, (event as InputEventMagnifyGesture).position)
 		return true
 	return false
 
@@ -73,7 +76,7 @@ func _on_button(graph_edit: GraphEdit, mb: InputEventMouseButton) -> bool:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if mb.pressed:
 				var step: float = maxf(graph_edit.zoom_step, 1.0001)
-				zoom_at(graph_edit, step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / step, mb.position)
+				zoom_at(graph_edit, pow(step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / step, UI_BrainMonitor_PancakeCamera.notches(mb)), mb.position)
 			return true
 		MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
 			return true

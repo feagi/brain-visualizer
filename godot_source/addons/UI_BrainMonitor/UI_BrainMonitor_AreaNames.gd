@@ -263,7 +263,7 @@ func _rebuild_name_geometry() -> void:
 ## Reads one area's centre, bounding radius and whether it has a title into the cache.
 func _read_name_geometry(i: int) -> void:
 	var viz: UI_BrainMonitor_CorticalArea = _geo_vizs[i] # valid: the cache was just built, or the area just reported a change
-	var box: AABB = viz.get_volume_world_aabb()
+	var box: AABB = viz.drawn_world_aabb()
 	_geo_center[i] = box.get_center()
 	_geo_radius[i] = box.size.length() * 0.5
 	var label: Label3D = viz.get_area_name_label()
@@ -356,6 +356,8 @@ func _separate_region_titles() -> void:
 		if region_viz == null or not is_instance_valid(region_viz) or not region_viz.has_method("set_region_title_nudge_px"):
 			continue
 		region_viz.set_title_behind_wall(_is_behind_a_wall(region_viz, cam.global_position))
+		if not region_viz.fade_title_with_distance(cam):
+			continue # nobody makes room for a name that is not there
 		var home: Rect2 = region_viz.get_region_title_home_screen_rect(cam)
 		if home.size != Vector2.ZERO:
 			rows.append([region_viz, home])
@@ -665,7 +667,7 @@ func _nm_rebuild_follow() -> void:
 		var viz_v: Variant = info["viz"]
 		if viz_v == null or not is_instance_valid(viz_v):
 			continue
-		var box: AABB = (viz_v as UI_BrainMonitor_CorticalArea).get_volume_world_aabb()
+		var box: AABB = (viz_v as UI_BrainMonitor_CorticalArea).drawn_world_aabb()
 		if box.size == Vector3.ZERO:
 			continue
 		_nm_f_keys.append(key)
@@ -737,7 +739,7 @@ func _nm_follow_shown(cam: Camera3D, vp_size: Vector2) -> void:
 		var anchor: Rect2
 		var depth_used: float
 		if crossing:
-			var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+			var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
 			if m["unplaced"] or not m["on_screen"]:
 				continue
 			anchor = m["anchor_rect_px"]
@@ -765,7 +767,7 @@ func _force_show_name_moving(viz: UI_BrainMonitor_CorticalArea, cam: Camera3D, v
 	if _name_layout_prev_slots.has(key):
 		viz.set_layout_hidden(false)
 		return false
-	var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+	var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
 	if m["unplaced"] or not m["on_screen"]:
 		return false
 	viz.set_name_layout_target(AreaNameEntryMath.name_world_position(cam, m["default_center_px"], float(m["depth"])))
@@ -817,7 +819,7 @@ func _nm_try_waiting(cam: Camera3D, vp_size: Vector2) -> Dictionary:
 		if label == null or label.text == "":
 			_nm_waiting.erase(key)
 			continue
-		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
 		var counted: bool = not m["unplaced"] and m["on_screen"]
 		if counted != wait[1]:
 			wait[1] = counted
@@ -825,7 +827,7 @@ func _nm_try_waiting(cam: Camera3D, vp_size: Vector2) -> Dictionary:
 		if not counted:
 			continue
 		var priority: int = _area_name_priority(viz, _name_always_ids.has(viz.cortical_area.cortical_ID))
-		if priority == AreaNameLabelLayout.PRIORITY_COUNT_ONLY:
+		if priority == AreaNameLabelLayout.PRIORITY_COUNT_ONLY or (_names_crowded and priority == AreaNameLabelLayout.PRIORITY_OTHER):
 			continue
 		entrants.append({
 			"key": key,
@@ -1094,7 +1096,7 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 		var label: Label3D = viz.get_area_name_label()
 		var key: int = label.get_instance_id()
 		next_active[key] = {"viz": viz, "label": label}
-		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.get_volume_world_aabb())
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
 		# Off-screen rule: an area whose box is entirely outside the viewport is not a candidate and is not counted in a group.
 		if m["unplaced"] or not m["on_screen"]:
 			meta[key] = {"viz": viz, "label": label, "unplaced": true}
@@ -1136,6 +1138,11 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 		var widest: String = AreaNameLabelLayout.group_text(AreaNameLabelLayout.KIND_OUTPUT, int(group_totals[total_key]))
 		if (group_spans[total_key] as Rect2).size.x >= (measure_group.call(widest) as Vector2).x:
 			counted_groups[total_key] = true
+	_names_crowded = _are_names_crowded(entries, vp_size)
+	if _names_crowded:
+		for entry in entries:
+			if int(entry["priority"]) == AreaNameLabelLayout.PRIORITY_OTHER:
+				entry["priority"] = AreaNameLabelLayout.PRIORITY_COUNT_ONLY
 	var placeable: Array = []
 	for entry in entries:
 		if int(entry["priority"]) == AreaNameLabelLayout.PRIORITY_COUNT_ONLY and not counted_groups.has(AreaNameLabelLayout.group_key(int(entry["kind"]), entry["container"])):
@@ -1202,6 +1209,26 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 		_name_group_size_units[gkey] = _size_px_to_units((g["rect_px"] as Rect2).size, group_pixel_size, unit_px)
 
 
+var _names_crowded: bool = false
+const CROWDED_BELOW: float = 0.4 ## of the view's width and height. A circuit takes up about 0.9 when it opens.
+const CROWDED_NAMES: float = 0.5 ## of the room the areas take up on screen
+
+## Zoomed far out, names keep their size while the areas shrink, so that they pile up over them. Ordinary names then step
+## aside. A handful of small areas has room for its names from any distance.
+func _are_names_crowded(entries: Array, vp_size: Vector2) -> bool:
+	var room := Rect2()
+	var names_px: float = 0.0
+	for entry in entries:
+		var box: Rect2 = (entry["anchor_rect_px"] as Rect2).intersection(Rect2(Vector2.ZERO, vp_size))
+		room = box if room.size == Vector2.ZERO else room.merge(box)
+		if int(entry["priority"]) == AreaNameLabelLayout.PRIORITY_OTHER:
+			var name_size: Vector2 = entry["label_size_px"]
+			names_px += name_size.x * name_size.y
+	var ease_px: float = 1.1 if _names_crowded else 1.0 # so that it does not flip back and forth at the limit
+	return room.size.x < vp_size.x * CROWDED_BELOW * ease_px and room.size.y < vp_size.y * CROWDED_BELOW * ease_px \
+		and entries.size() > 8 and names_px > room.get_area() * CROWDED_NAMES / ease_px
+
+
 ## Titles that left the candidate set go back to the default slot. A brain reload frees their nodes while the
 ## dictionary still holds them, so validity is tested on the raw value before any cast (casting a freed object errors).
 static func _reset_dropped_name_layouts(active: Dictionary, next_active: Dictionary) -> void:
@@ -1258,7 +1285,7 @@ func _apply_area_group_labels(groups: Dictionary, meta: Dictionary, cam: Camera3
 			label.pixel_size = _name_title_pixel_size
 		# Plate names draw over everything on the plate; groups follow the first area they count.
 		var on_plate: bool = first_viz._is_on_brain_region_plate()
-		label.no_depth_test = on_plate
+		label.no_depth_test = true
 		SceneLabel3DLib.apply_render_priority(label, 2 if on_plate else 1)
 		# Fixed-size billboard: its world point only has to project to the middle of the placed rect.
 		var center: Vector2 = (g["rect_px"] as Rect2).get_center()

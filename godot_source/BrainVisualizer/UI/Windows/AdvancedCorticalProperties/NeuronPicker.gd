@@ -19,9 +19,10 @@ var _axis_buttons: Array[Button] = []
 var _slider: HSlider
 var _number: SpinBox
 var _info: Label
-var _select_layer: Button
+var _all_layers: Button
 var _details: NeuronDetails
 var _slice: MeshInstance3D = null
+var _isolated_in: UI_BrainMonitor_FiringField = null ## Shows only the picked layer of this area
 var _in_use: bool = false ## The user picked a layer or a neuron here
 var _hover: Vector2i = NeuronLayerGrid.NOWHERE
 
@@ -93,7 +94,7 @@ func _init() -> void:
 		button.toggle_mode = true
 		button.button_group = group
 		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(func() -> void: set_layer(i, 0))
+		button.pressed.connect(func() -> void: set_layer(i, layer if i == axis else 0))
 		_axis_buttons.append(button)
 		row.add_child(button)
 	_slider = HSlider.new()
@@ -108,12 +109,26 @@ func _init() -> void:
 	_number.value_changed.connect(func(value: float) -> void: set_layer(axis, int(value)))
 	row.add_child(_number)
 	grid = NeuronLayerGrid.new()
-	grid.tooltip_text = "Click or drag to select neurons. Shift adds or removes. Ctrl+wheel zooms, the middle button moves.\nSpace fires the selection, Ctrl+C copies it, Delete clears it."
+	grid.tooltip_text = "Click or drag to select neurons. Shift adds or removes. Scroll to zoom, the middle button moves.\nCtrl+A selects the whole layer. Space fires the selection, Ctrl+C copies it, Delete clears it."
 	grid.picked.connect(_on_picked)
 	grid.hovered.connect(func(cell: Vector2i) -> void:
 		_hover = cell
 		_show_info())
+	grid.select_all_asked.connect(_on_select_layer)
 	add_child(grid)
+	var strip := Control.new()
+	strip.name = "HeightGrip"
+	strip.custom_minimum_size.y = 9.0
+	strip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+	strip.tooltip_text = "Drag to make the grid taller or shorter. Double-click for the automatic height."
+	strip.gui_input.connect(_on_strip_input)
+	strip.mouse_entered.connect(strip.queue_redraw)
+	strip.mouse_exited.connect(strip.queue_redraw)
+	strip.draw.connect(func() -> void:
+		var middle := strip.size * 0.5
+		for y: float in [-2.0, 2.0]:
+			strip.draw_line(middle + Vector2(-14.0, y), middle + Vector2(14.0, y), UIColors.GRIP if strip.get_global_rect().has_point(strip.get_global_mouse_position()) else UIColors.BORDER, 1.0))
+	add_child(strip)
 	var footer := HBoxContainer.new()
 	add_child(footer)
 	_info = Label.new()
@@ -122,12 +137,13 @@ func _init() -> void:
 	_info.clip_text = true
 	_info.add_theme_color_override("font_color", UIColors.TEXT_DIM)
 	footer.add_child(_info)
-	_select_layer = Button.new()
-	_select_layer.name = "SelectLayer"
-	_select_layer.text = "Select Layer"
-	_select_layer.focus_mode = Control.FOCUS_NONE # Space fires neurons
-	_select_layer.pressed.connect(_on_select_layer)
-	footer.add_child(_select_layer)
+	_all_layers = Button.new()
+	_all_layers.name = "AllLayers"
+	_all_layers.text = "Show All Layers"
+	_all_layers.tooltip_text = "The 3D view shows only this layer firing. Go back to the whole area."
+	_all_layers.focus_mode = Control.FOCUS_NONE # Space fires neurons
+	_all_layers.pressed.connect(show_all_layers)
+	footer.add_child(_all_layers)
 
 
 func _ready() -> void:
@@ -148,12 +164,25 @@ func _exit_tree() -> void:
 
 
 func set_layer(along: int, at: int) -> void:
-	if along == axis and at == layer:
+	if along == axis and at == layer and _in_use:
 		return
 	_in_use = true
 	axis = along
 	layer = at
 	_refresh()
+
+
+## The 3D view shows the whole area again. The grid keeps its layer, and the selection stays.
+func show_all_layers() -> void:
+	_in_use = false
+	_refresh()
+
+
+func _on_strip_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		grid.set_wanted_height((grid.size.y + event.relative.y) / BV.UI.loaded_theme_scale.x)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+		grid.set_wanted_height(0.0)
 
 
 func selected() -> Array[Vector3i]:
@@ -237,8 +266,7 @@ func _refresh() -> void:
 			cells.append(to_cell(neuron, axis, dimensions))
 	var axes := grid_axes(axis, dimensions)
 	grid.show_layer(Vector2i(dimensions[axes.x], dimensions[axes.y]), cells)
-	var usable := _view() != null
-	_select_layer.disabled = not usable or grid.cells.x * grid.cells.y > MAX_AT_ONCE
+	_all_layers.visible = _in_use and dimensions[axis] > 1
 	_show_info(neurons.size())
 	_details.show_neuron(neurons[0] if neurons.size() == 1 else null)
 	_show_slice(dimensions)
@@ -257,7 +285,7 @@ func _show_info(count: int = -1) -> void:
 
 
 ## The layer as a cross-section through the area in the 3D view, with its selected neurons in white. It appears when the
-## user picks a layer or a neuron, and never for an area with one layer.
+## user picks a layer or a neuron, and never for an area with one layer. The area then fires only in that layer.
 func _show_slice(dimensions: Vector3i) -> void:
 	var view := _view()
 	if view == null or not _in_use or dimensions[axis] <= 1 or not is_visible_in_tree():
@@ -286,9 +314,20 @@ func _show_slice(dimensions: Vector3i) -> void:
 			_slice.get_parent().remove_child(_slice)
 		view.world_root().add_child(_slice)
 	_slice.mesh = _slice_mesh(first - (right + down) * 0.5, right * grid.cells.x, down * grid.cells.y, grid.selected_texture())
+	if is_instance_valid(_isolated_in) and _isolated_in != view.firing_field:
+		_isolated_in.show_all_layers()
+	_isolated_in = view.firing_field
+	var thick := box.size[axis] / dimensions[axis]
+	var sheet := box.grow(0.01)
+	sheet.position[axis] = first[axis] - thick * 0.49
+	sheet.size[axis] = thick * 0.98
+	_isolated_in.isolate(box.grow(0.01), sheet)
 
 
 func _drop_slice() -> void:
+	if is_instance_valid(_isolated_in):
+		_isolated_in.show_all_layers()
+	_isolated_in = null
 	if _slice != null and is_instance_valid(_slice):
 		_slice.queue_free()
 	_slice = null
