@@ -201,6 +201,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
+name = "burst-basis"
+version = "0.1.1"
+dependencies = [
+ "connectome-basis",
+ "feagi-basis",
+ "half",
+ "heapless 0.9.3",
+ "paste",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "burst-cpu"
+version = "0.1.1"
+dependencies = [
+ "burst-basis",
+ "connectome-basis",
+ "feagi-basis",
+ "half",
+ "heapless 0.9.3",
+ "libm",
+ "paste",
+ "rayon",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "burst-esp32"
+version = "0.1.1"
+dependencies = [
+ "connectome-basis",
+ "feagi-basis",
+ "heapless 0.9.3",
+ "paste",
+ "serde",
+]
+
+[[package]]
 name = "byteorder"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -268,6 +308,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -275,6 +324,31 @@ checksum = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "connectome-basis"
+version = "0.1.1"
+dependencies = [
+ "feagi-basis",
+ "half",
+ "heapless 0.9.3",
+ "libm",
+ "paste",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "connectome-burst"
+version = "0.1.1"
+dependencies = [
+ "burst-basis",
+ "burst-cpu",
+ "burst-esp32",
+ "connectome-basis",
+ "feagi-basis",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -619,6 +693,18 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "embedded-io"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
+
+[[package]]
+name = "embedded-io"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "embedded-io"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9eb1aa714776b75c7e67e1da744b81a129b3ff919c8712b5e1b32252c1f07cc7"
@@ -629,7 +715,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2564b9f813c544241430e147d8bc454815ef9ac998878d30cc3055449f7fd4c0"
 dependencies = [
- "embedded-io",
+ "embedded-io 0.7.1",
 ]
 
 [[package]]
@@ -667,6 +753,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "feagi-agent-loop"
+version = "0.1.1"
+dependencies = [
+ "feagi-basis",
+ "feagi-interop",
+ "feagi-io-units",
+ "heapless 0.9.3",
+ "postcard",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "feagi-basis"
 version = "0.1.1"
 dependencies = [
@@ -700,6 +799,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "feagi-connectome"
+version = "0.1.1"
+dependencies = [
+ "connectome-basis",
+ "connectome-burst",
+]
+
+[[package]]
+name = "feagi-core"
+version = "0.1.1"
+dependencies = [
+ "feagi-agent-loop",
+ "feagi-basis",
+ "feagi-connectome",
+ "feagi-genome",
+ "feagi-interop",
+ "feagi-io-units",
+ "feagi-migrator",
+ "feagi-pns",
+ "heapless 0.9.3",
+ "postcard",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "feagi-genome"
+version = "0.1.1"
+dependencies = [
+ "base64 0.23.1",
+ "crc32fast",
+ "feagi-basis",
+ "feagi-connectome",
+ "feagi-io-units",
+ "half",
+ "heapless 0.9.3",
+ "paste",
+ "postcard",
+ "rand 0.10.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "feagi-interop"
 version = "0.1.1"
 dependencies = [
@@ -718,6 +864,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "feagi-io-units"
+version = "0.1.1"
+dependencies = [
+ "feagi-basis",
+ "serde",
+]
+
+[[package]]
 name = "feagi-macro-components"
 version = "0.1.1"
 dependencies = [
@@ -729,10 +883,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "feagi-migrator"
+version = "0.1.1"
+dependencies = [
+ "migrator-legacy-v7",
+]
+
+[[package]]
+name = "feagi-pns"
+version = "0.1.1"
+dependencies = [
+ "feagi-basis",
+ "feagi-genome",
+ "feagi-interop",
+ "heapless 0.9.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zenoh",
+]
+
+[[package]]
 name = "feagi_zenoh_client"
 version = "0.1.0"
 dependencies = [
  "feagi-basis",
+ "feagi-core",
  "feagi-interop",
  "godot",
  "tungstenite",
@@ -1624,6 +1800,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "migrator-legacy-v7"
+version = "0.1.0"
+dependencies = [
+ "feagi-basis",
+ "feagi-connectome",
+ "feagi-genome",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2099,6 +2284,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "postcard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca"
+dependencies = [
+ "cobs",
+ "embedded-io 0.4.0",
+ "embedded-io 0.6.1",
+ "serde",
 ]
 
 [[package]]
@@ -3509,6 +3706,7 @@ checksum = "4a0e2d11620c50695fe12bbbfde96b3477fe606e7284c22d505c12ce51214514"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 
