@@ -96,7 +96,8 @@ static func history_line(event: Dictionary) -> String:
 
 
 ## Rows for the history window from one `GET /v1/genome/changes` page.
-## Local edits and edits with no author are this member. A replayed change keeps its author id.
+## Local edits, and edits with this member's author id, are this member's. A replayed change keeps its author id;
+## one without an author is a teammate's, as FEAGI records an author only if the caller gave one.
 static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	for entry in changes:
@@ -110,12 +111,13 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 		var agent := str(entry.get("agent_id", ""))
 		if agent == "<null>":
 			agent = ""
-		var mine := str(entry.get("origin", "")) == "local" or agent == "" or (self_agent_id != "" and agent == self_agent_id)
-		var actor := "You" if mine else agent
+		var mine := str(entry.get("origin", "")) == "local" or (self_agent_id != "" and agent == self_agent_id)
+		var actor := "You" if mine else (agent if agent != "" else "A teammate")
 		events.append({
 			"kind": "genome_change",
 			"actor_display_name": actor,
 			"agent_id": agent,
+			"group_id": str(entry.get("group_id", "")),
 			"operation": str(operation.get("kind", "change")),
 			"target_id": _ledger_target_label(entry),
 			"target_ids": _ledger_target_ids(entry),
@@ -128,7 +130,8 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 
 
 ## History rows, oldest first, with each burst of layout moves folded into one row.
-## A burst is consecutive moves by the same person, of the same kind, in the same second.
+## A burst is consecutive moves by the same person, of the same kind, in the same second. Teammates without an
+## author id can't be told apart, so their moves fold only within one request (group_id).
 ## Every other change (deletes, creates, renames, parameter edits) keeps its own row.
 static func grouped_history(events: Array) -> Array:
 	var rows: Array = []
@@ -151,6 +154,10 @@ static func grouped_history(events: Array) -> Array:
 static func _same_burst(first: Dictionary, event: Dictionary) -> bool:
 	if not bool(event.get("position_only", false)) or str(event.get("kind", "")) != "genome_change":
 		return false
+	if not bool(event.get("mine", false)) and str(event.get("agent_id", "")) == "":
+		var request := str(event.get("group_id", ""))
+		if request == "" or request != str(first.get("group_id", "")):
+			return false
 	return (
 		str(event.get("operation", "")) == str(first.get("operation", ""))
 		and bool(event.get("mine", false)) == bool(first.get("mine", false))

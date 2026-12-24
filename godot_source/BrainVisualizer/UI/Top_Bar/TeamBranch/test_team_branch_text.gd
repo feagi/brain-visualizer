@@ -17,6 +17,7 @@ func _initialize() -> void:
 	failures += _test_live_health_poll_refreshes_change_chip()
 	failures += _test_layout_moves_fold_into_one_row()
 	failures += _test_teammate_names()
+	failures += _test_changes_without_an_author()
 	if failures == 0:
 		print("TeamBranchText tests: PASS")
 		quit(0)
@@ -318,6 +319,33 @@ func _test_layout_moves_fold_into_one_row() -> int:
 	failures += _expect(str(rows[3].get("agent_id", "")) == "NU-2", "another person's move is its own row")
 	failures += _expect(not rows[4].has("group_count"), "a move in the next second is a new row")
 	failures += _expect(not bool(rows[5].get("position_only", true)), "a move with a parameter edit is an edit")
+	return failures
+
+
+## The new core records an author only if the caller gave one.
+func _test_changes_without_an_author() -> int:
+	var failures := 0
+	var unnamed := func(origin: String, sequence: int, request: String) -> Dictionary:
+		var entry := _move("", sequence, 5_000 + sequence, "a%d" % sequence)
+		entry.erase("agent_id")
+		entry["origin"] = origin
+		entry["group_id"] = request
+		return entry
+	var events: Array = TeamBranchTextScript.events_from_ledger([
+		unnamed.call("local", 1, "r1"),
+		unnamed.call("replayed", 2, "r2"),
+		unnamed.call("replayed", 3, "r2"),
+		unnamed.call("replayed", 4, "r3"),
+	], "NU-0")
+	failures += _expect(str(events[0]["actor_display_name"]) == "You", "an unnamed change made here is yours")
+	failures += _expect(str(events[1]["actor_display_name"]) == "A teammate" and not bool(events[1]["mine"]), "an unnamed change from elsewhere is a teammate's")
+	failures += _expect(TeamBranchTextScript.actor_name(events[1], {}) == "A teammate", "the table says so too")
+	var mine := _move("NU-0", 5, 6_000, "b")
+	mine["origin"] = "replayed"
+	failures += _expect(str(TeamBranchTextScript.events_from_ledger([mine], "NU-0")[0]["actor_display_name"]) == "You", "your own id is you, from elsewhere too")
+	var rows: Array = TeamBranchTextScript.grouped_history(events)
+	failures += _expect(rows.size() == 3, "moves of unnamed teammates fold only within one request: got %d rows" % rows.size())
+	failures += _expect(int(rows[1].get("group_count", 0)) == 2, "the moves of one request are one row")
 	return failures
 
 
