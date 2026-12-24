@@ -3,6 +3,8 @@ class_name MappingEditorMemoryMapping
 
 signal user_changed_something()
 
+const PLAYS_BACK_LABEL: String = "Plays back into"
+
 var _morphologies: MorphologyDropDown
 var _scalar: Vector3iField
 var _PSP: FloatInput
@@ -16,6 +18,11 @@ var _LTD_multiplier: FloatInput
 var _edit: TextureButton
 var _row_container: HBoxContainer
 var _header_row_wrapper: HBoxContainer
+var _playback_row: HBoxContainer
+var _playback_name: Label
+var _playback_show: Button
+var _playback_area: AbstractCorticalArea = null
+var _pair_key: String = ""
 
 func _ready() -> void:
 	_initialize_references()
@@ -40,6 +47,63 @@ func _initialize_references() -> void:
 	_LTP_multiplier = $RowContainer/LTP_Multiplier
 	_LTD_multiplier = $RowContainer/LTD_Multiplier
 	_edit = $RowContainer/MappingDefinitionGroup/edit
+	_show_rule_only()
+
+## A memory input has a rule and no settings, so only the rule and the remove button show.
+func _show_rule_only() -> void:
+	_header_row_wrapper.visible = false
+	for child in _row_container.get_children():
+		if not String(child.name) in ["MappingDefinitionGroup", "remove_placeholder", "remove"]:
+			(child as Control).visible = false
+	var rule_label := Label.new()
+	rule_label.text = "Rule"
+	rule_label.custom_minimum_size = Vector2(160, 0)
+	_row_container.add_child(rule_label)
+	_row_container.move_child(rule_label, 0)
+
+	_playback_row = HBoxContainer.new()
+	_playback_row.name = "PlaybackRow"
+	_playback_row.visible = false
+	_playback_row.add_theme_constant_override("separation", 16)
+	var label := Label.new()
+	label.text = PLAYS_BACK_LABEL
+	label.custom_minimum_size = Vector2(160, 0)
+	_playback_row.add_child(label)
+	_playback_name = Label.new()
+	_playback_row.add_child(_playback_name)
+	_playback_show = Button.new()
+	_playback_show.text = "Show"
+	_playback_show.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(_playback_area))
+	_playback_row.add_child(_playback_show)
+	add_child(_playback_row)
+
+## Names the area the source is played back into, read fresh from FEAGI. No line if there is none.
+func set_pair(source: AbstractCorticalArea, memory: AbstractCorticalArea) -> void:
+	_initialize_references()
+	_playback_row.visible = false
+	if source == null or memory == null:
+		_pair_key = ""
+		return
+	var key: String = "%s>%s" % [source.cortical_ID, memory.cortical_ID]
+	_pair_key = key
+	var out: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(memory.cortical_ID)
+	if not is_instance_valid(self) or key != _pair_key or out == null or not out.success:
+		return
+	var twin_id: String = playback_twin_id(out.decode_response_as_dict(), String(source.cortical_ID))
+	if twin_id.is_empty():
+		return
+	_playback_area = FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(StringName(twin_id))
+	if _playback_area == null:
+		return
+	_playback_name.text = String(_playback_area.friendly_name)
+	_playback_row.visible = true
+
+## The id of the twin of [param source_id] in a memory area's properties, or "".
+static func playback_twin_id(area: Dictionary, source_id: String) -> String:
+	var twins: Variant = area.get("memory_twin_areas", null)
+	if not twins is Dictionary and area.get("properties", null) is Dictionary:
+		twins = area["properties"].get("memory_twin_areas", null)
+	return str(twins.get(source_id, "")) if twins is Dictionary else ""
 
 func _align_headers_to_row() -> void:
 	if not is_instance_valid(_row_container) or not is_instance_valid(_header_row_wrapper):

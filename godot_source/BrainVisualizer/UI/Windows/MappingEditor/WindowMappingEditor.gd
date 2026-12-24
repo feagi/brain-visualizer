@@ -20,6 +20,7 @@ var _generic_mapping_settings_partial: GenericMappingDetailSettingsPartial
 var _set_mapping_button: Button
 var _classifier_destination: GenomeClassifier = null
 var _reset_weights_button: Button
+var _learned_count: MappingEditorLearnedCount
 
 
 ## Source / Destination cortical are or region, or null.
@@ -33,6 +34,8 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	_generic_mapping_settings_partial = _window_internals.get_node("GenericMappingDetailSettingsPartial")
 	_set_mapping_button = _window_internals.get_node("HBoxContainer/Button")
 	_setup_base_window(WINDOW_NAME)
+	_learned_count = MappingEditorLearnedCount.new()
+	_generic_mapping_settings.add_sibling(_learned_count)
 	# "Reset weights" sits left of Cancel in the bottom row; built in code to keep the scene untouched.
 	_reset_weights_button = Button.new()
 	_reset_weights_button.name = "ResetWeightsButton"
@@ -60,6 +63,7 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 	_classifier_destination = null
 	# Learning needs a plain cortical-area pair; cleared here, set again below for that case only.
 	_generic_mapping_settings.set_learning_pair(null, null)
+	_learned_count.show_pair(null, null)
 	if _reset_weights_button != null:
 		_reset_weights_button.disabled = not (source is AbstractCorticalArea and destination is AbstractCorticalArea)
 	_source_button.update_selection_no_signal(source)
@@ -142,12 +146,15 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 		_generic_mapping_settings.visible = false
 		_memory_mapping_setting.visible = true
 		_memory_mapping_setting.load_mappings(current_mappings)
+		_memory_mapping_setting.set_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		return
 	else:
 		_generic_mapping_settings.visible = true
 		_memory_mapping_setting.visible = false
 		_generic_mapping_settings.set_learning_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		_generic_mapping_settings.load_mappings(current_mappings, restrictions, defaults)
+		if source_is_memory:
+			_learned_count.show_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 
 
 func _user_pressed_reset_weights() -> void:

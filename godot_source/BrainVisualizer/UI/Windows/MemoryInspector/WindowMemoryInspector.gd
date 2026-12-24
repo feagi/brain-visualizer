@@ -237,7 +237,7 @@ static func format_memory_details(d: Dictionary) -> String:
 		for area in d.get(direction[1], []):
 			links.append("    %s %s: %d" % [direction[0], area.get("cortical_name", ""), int(area.get("link_count", 0))])
 	if not links.is_empty():
-		lines.append("Learned connections:")
+		lines.append("Learned synapses:")
 		lines.append_array(links)
 	return "\n".join(lines)
 
