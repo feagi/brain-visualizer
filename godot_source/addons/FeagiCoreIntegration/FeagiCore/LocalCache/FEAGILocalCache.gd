@@ -822,14 +822,18 @@ func merge_device_registrations_for_agent(agent_id: String, device_registrations
 ## Whether a connected agent's device registrations need this area, so it must not be deleted.
 ## True also when that can't be told: the registrations or the area's record are not loaded.
 func is_cortical_id_required_by_connected_agent_device_registration(cortical_id: StringName) -> bool:
+	return connected_agent_need_of_cortical_id(cortical_id) != RegisteredUnitAreas.Need.FREE
+
+## The same, telling a known need apart from one that can't be judged.
+func connected_agent_need_of_cortical_id(cortical_id: StringName) -> RegisteredUnitAreas.Need:
 	if not cortical_areas.available_cortical_areas.has(cortical_id):
-		return false
+		return RegisteredUnitAreas.Need.FREE
 	var area: AbstractCorticalArea = cortical_areas.available_cortical_areas[cortical_id]
 	if area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU and area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-		return false
+		return RegisteredUnitAreas.Need.FREE
 	if not _agent_registrations_known:
-		return true
-	return RegisteredUnitAreas.is_required(
+		return RegisteredUnitAreas.Need.UNKNOWN
+	return RegisteredUnitAreas.need(
 		_agent_capabilities_map,
 		area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU,
 		area.normalized_subtype(),

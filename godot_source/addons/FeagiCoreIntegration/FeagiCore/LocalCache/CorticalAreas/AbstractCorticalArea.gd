@@ -196,7 +196,10 @@ func user_delete_blocked_reason() -> String:
 			return "Core cortical areas cannot be deleted."
 		return "This cortical area cannot be deleted."
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
-		if FeagiCore.feagi_local_cache.is_cortical_id_required_by_connected_agent_device_registration(cortical_ID):
+		var need := FeagiCore.feagi_local_cache.connected_agent_need_of_cortical_id(cortical_ID)
+		if need == FeagiCore.feagi_local_cache.RegisteredUnitAreas.Need.UNKNOWN:
+			return "This cortical area can't be deleted yet because Brain Visualizer can't tell whether a connected agent needs it."
+		if need == FeagiCore.feagi_local_cache.RegisteredUnitAreas.Need.NEEDED:
 			return "This cortical area cannot be deleted while a connected agent lists it as a required input or output channel in its device registration. Disconnect the agent or update its device registrations, then try again."
 	return ""
 
