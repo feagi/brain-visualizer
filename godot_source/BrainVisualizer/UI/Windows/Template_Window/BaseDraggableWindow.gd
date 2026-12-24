@@ -371,7 +371,7 @@ func _handle_condensed_chrome_input(event: InputEvent) -> void:
 		return
 	if not (mouse_event.button_index in MOUSE_BUTTONS_THAT_BRING_WINDOW_TO_TOP):
 		return
-	if not condensed_click_should_dismiss(get_global_rect(), get_global_mouse_position(), _condensed_keep_open_rects()):
+	if not condensed_click_should_dismiss(get_global_rect(), mouse_event.global_position, _condensed_keep_open_rects()):
 		return
 	_dismiss_condensed_window()
 

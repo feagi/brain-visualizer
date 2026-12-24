@@ -20,6 +20,7 @@ func _initialize() -> void:
 	failures += _test_quick_menu_icons_have_tooltips()
 	failures += _test_quick_menu_script_compiles()
 	failures += _test_arrange_dropdown_actions()
+	failures += _test_quick_menu_never_covers_the_click()
 	if failures == 0:
 		print("Selection arrange tests: PASS")
 		quit(0)
@@ -284,4 +285,17 @@ func _test_arrange_dropdown_actions() -> int:
 		dropdown.queue_free()
 		return 1
 	dropdown.queue_free()
+	return 0
+
+
+func _test_quick_menu_never_covers_the_click() -> int:
+	var menu: Script = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.gd")
+	var room := Rect2(0, 31, 1920, 1018)
+	var size := Vector2(244, 100)
+	for x in range(0, 1921, 60):
+		for y in range(31, 1050, 7):
+			var at: Vector2 = menu.call("place_near", Vector2(x, y), size, room)
+			if Rect2(at, size).has_point(Vector2(x, y)) or not room.encloses(Rect2(at, size)):
+				push_error("The quick menu opens at %s for a click at %s" % [at, Vector2(x, y)])
+				return 1
 	return 0

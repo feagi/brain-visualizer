@@ -62,8 +62,14 @@ def main():
 
     started = time.time()
     # A second import at the same time empties the class list for every Godot that starts meanwhile.
-    log = "" if os.environ.get("BV_ALREADY_IMPORTED") else run(godot, ["--import"], 600)[1]
-    broken = re.findall(r"(?:Parse Error|SHADER ERROR).*(?:\n.*)?", log)
+    # The first import of a new checkout compiles scripts before the pictures and extension types they use exist, and
+    # reports errors that are gone the next time. So errors only count when a second import finds them too.
+    broken = []
+    for _ in range(0 if os.environ.get("BV_ALREADY_IMPORTED") else 2):
+        code, log = run(godot, ["--import"], 600)
+        broken = re.findall(r"(?:Parse Error|SHADER ERROR).*(?:\n.*)?", log)
+        if not broken and code == 0:
+            break
     if broken:
         sys.exit("The project does not compile:\n" + "\n".join(broken))
 

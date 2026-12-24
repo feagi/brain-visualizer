@@ -1012,22 +1012,21 @@ func try_refresh_without_respawn(selection: Array[GenomeObject], context: Select
 	_reposition_near_mouse()
 	return true
 
+## Above the pointer, or below it where there is no room above, so that the menu never covers what was clicked.
+static func place_near(pointer: Vector2, window_size: Vector2, room: Rect2) -> Vector2:
+	var at := Vector2(pointer.x - window_size.x / 2.0, pointer.y - window_size.y - SPAWN_DISTANCE_PX)
+	if at.y < room.position.y:
+		at.y = pointer.y + SPAWN_DISTANCE_PX
+	# The pointer may be outside the window, for example after Enter in the search field.
+	return at.clamp(room.position, (room.end - window_size).max(room.position))
+
+
 func _reposition_near_mouse() -> void:
-	var viewport_size: Vector2 = get_viewport_rect().size
 	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
 	var window_size: Vector2i = size
 	if window_size.x <= 2 or window_size.y <= 2:
 		window_size = get_combined_minimum_size()
-	var position_to_spawn: Vector2i = Vector2i(
-		mouse_pos.x - (window_size.x / 2.0),
-		mouse_pos.y - window_size.y - SPAWN_DISTANCE_PX
-	)
-	if position_to_spawn.y < 0:
-		position_to_spawn.y = mouse_pos.y + SPAWN_DISTANCE_PX
-		position_to_spawn.y = min(position_to_spawn.y, viewport_size.y - window_size.y)
-	# The pointer may be outside the window, for example after Enter in the search field.
-	var room: Rect2 = BV.WM.window_room()
-	position = Vector2(position_to_spawn).clamp(room.position, (room.end - Vector2(window_size)).max(room.position))
+	position = place_near(mouse_pos, window_size, BV.WM.window_room())
 
 func _reposition_near_mouse_after_layout() -> void:
 	await get_tree().process_frame
