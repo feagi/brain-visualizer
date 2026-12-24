@@ -18,6 +18,10 @@ func _initialize() -> void:
 	failures += _test_delete_snapshot_keeps_properties_and_mappings()
 	failures += _test_memory_replay_edge_is_not_restored()
 	failures += _test_learned_results_are_not_sent_back()
+	failures += _test_unit_create_keeps_neighbour_sizes()
+	failures += _test_unit_create_needs_the_coding_number()
+	failures += _test_restored_areas_are_picked_by_subunit()
+	failures += _test_unit_area_gets_name_and_place_back()
 	failures += _test_position_scripts_compile()
 	if failures == 0:
 		print("Genome history tests: PASS")
@@ -225,6 +229,102 @@ func _test_learned_results_are_not_sent_back() -> int:
 	var payload: Dictionary = DeleteAreaEdit.update_payload(record)
 	if payload != {"temporal_depth": 3, "modulators": ["reward"]}:
 		push_error("Undo of a delete must send a memory area's settings only, not %s" % payload)
+		return 1
+	return 0
+
+
+## Three areas; the last has one coding, the others have four, as in a servo unit.
+func _several_codings_template() -> Dictionary:
+	var four: Array = []
+	for coding in [["Absolute", "Linear", 1.0], ["Absolute", "Fractional", 513.0], ["Incremental", "Linear", 257.0], ["Incremental", "Fractional", 769.0]]:
+		four.append({"frame_change_handling": coding[0], "percentage_positioning": coding[1], "config_value": coding[2]})
+	var one: Array = [{"frame_change_handling": "Absolute", "percentage_positioning": null, "config_value": 9.0}]
+	return {"subunits": {"0": {"supported_data_types": four}, "1": {"supported_data_types": four}, "2": {"supported_data_types": one}}}
+
+
+func _unit_area_record(subunit: int, height: int, number: int = -1) -> Dictionary:
+	var record := {
+		"cortical_group": "OPU", "cortical_subtype": "opse", "cortical_name": "Elbow %d" % subunit,
+		"coordinates_3d": [float(subunit), 2.0, 3.0], "subunit_id": float(subunit), "dev_count": 2.0,
+		"neurons_per_voxel": 1.0, "cortical_dimensions_per_device": [1.0, 1.0, float(height)],
+	}
+	if number >= 0:
+		record["data_type_config"] = float(number)
+	return record
+
+
+func _unit_snapshot(record: Dictionary) -> Dictionary:
+	return {"original_id": "gone_%d" % int(record["subunit_id"]), "restored_id": "", "unit_id": 4, "properties": record}
+
+
+func _test_unit_create_keeps_neighbour_sizes() -> int:
+	var edit := DeleteAreaEdit.new()
+	edit.add_area(_unit_snapshot(_unit_area_record(1, 11, 513)))
+	edit.add_area(_unit_snapshot(_unit_area_record(2, 12)))
+	var units := edit.pending_units()
+	if units.size() != 1 or units.values()[0].size() != 2:
+		push_error("Deleted areas of one unit must be restored with one request")
+		return 1
+	var survivors: Array = [_unit_area_record(0, 7, 513)]
+	var plan := DeleteAreaEdit.plan_unit([edit.snapshot_at(0), edit.snapshot_at(1)], survivors, _several_codings_template())
+	if not bool(plan.get("ok", false)):
+		push_error("A unit with its coding number must be planned: %s" % plan.get("reason", ""))
+		return 1
+	if plan["sizes"] != {"0": [1, 1, 7], "1": [1, 1, 11], "2": [1, 1, 12]}:
+		push_error("The area that stayed must be asked for at its own size, got %s" % plan["sizes"])
+		return 1
+	if plan["data_types"] != {"0": 513, "1": 513, "2": 9} or plan["device_count"] != 2 or plan["unit_id"] != 4:
+		push_error("Wrong coding, channels or unit in %s" % plan)
+		return 1
+	var other_channels := _unit_area_record(0, 7, 513)
+	other_channels["dev_count"] = 3.0
+	plan = DeleteAreaEdit.plan_unit([edit.snapshot_at(0), edit.snapshot_at(1)], [other_channels], _several_codings_template())
+	if plan.get("device_count", 0) != 3:
+		push_error("The channel count of the area that stayed must not change")
+		return 1
+	return 0
+
+
+func _test_unit_create_needs_the_coding_number() -> int:
+	var snapshot := _unit_snapshot(_unit_area_record(1, 11))
+	var plan := DeleteAreaEdit.plan_unit([snapshot], [_unit_area_record(0, 7)], _several_codings_template())
+	if bool(plan.get("ok", false)):
+		push_error("Without the coding number no create request may be planned")
+		return 1
+	var single: Array = [{"frame_change_handling": "Absolute", "percentage_positioning": null, "config_value": 9.0}]
+	plan = DeleteAreaEdit.plan_unit([snapshot], [_unit_area_record(0, 7)], {"subunits": {"0": {"supported_data_types": single}, "1": {"supported_data_types": single}}})
+	if not bool(plan.get("ok", false)) or plan["data_types"] != {"0": 9, "1": 9}:
+		push_error("A unit with one coding needs no number in the records")
+		return 1
+	if bool(DeleteAreaEdit.plan_unit([snapshot], [], {}).get("ok", false)):
+		push_error("Without the template nothing can be planned")
+		return 1
+	return 0
+
+
+func _test_restored_areas_are_picked_by_subunit() -> int:
+	var created: Array = [
+		{"cortical_id": "new_0", "subunit_id": 0.0},
+		{"cortical_id": "new_2", "subunit_id": 2.0},
+		{"cortical_id": "new_1", "subunit_id": 1.0},
+	]
+	var picked := DeleteAreaEdit.match_created(created, {1: 0, 2: 1})
+	if picked["ids"] != {0: "new_1", 1: "new_2"} or picked["extra"] != ["new_0"] or not picked["complete"]:
+		push_error("Areas must be picked by sub-unit, got %s" % picked)
+		return 1
+	if DeleteAreaEdit.match_created([], {1: 0})["complete"]:
+		push_error("A reply without the area is not complete")
+		return 1
+	return 0
+
+
+func _test_unit_area_gets_name_and_place_back() -> int:
+	var payload: Dictionary = DeleteAreaEdit.update_payload(_unit_area_record(1, 11, 513))
+	if payload.has("data_type_config"):
+		push_error("The coding number is given when the area is created, not edited")
+		return 1
+	if payload.get("cortical_name") != "Elbow 1" or JSON.stringify(payload.get("coordinates_3d")) != "[1,2,3]" or payload.get("dev_count") != 2.0:
+		push_error("A restored sensor or motor area must get its own name, place and channels, got %s" % payload)
 		return 1
 	return 0
 

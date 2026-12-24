@@ -2163,7 +2163,7 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 	# Ensure all created areas appear in the correct region's 3D view immediately
 	# This fixes timing issues with large areas where get_cortical_area takes longer
 	var root_region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	if root_region != null:
+	if root_region != null and BV.UI != null:
 		var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(root_region)
 		if bm != null:
 			for cortical_id in created_cortical_ids:

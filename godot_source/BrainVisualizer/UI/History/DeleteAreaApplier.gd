@@ -60,8 +60,23 @@ static func apply(edit: DeleteAreaEdit, forward: bool) -> Dictionary:
 
 
 static func _recreate(edit: DeleteAreaEdit) -> bool:
+	# Every unit is checked before anything is created, so a refused undo leaves nothing half restored.
+	var units: Array[Dictionary] = []
+	var pending := edit.pending_units()
+	for key in pending.keys():
+		var unit: Dictionary = await _plan_unit(edit, pending[key])
+		if not bool(unit.get("ok", false)):
+			push_error("Delete undo: unit %s cannot be created again: %s" % [key, unit.get("reason", "")])
+			return false
+		units.append(unit)
 	for index in edit.area_count():
+		var properties: Dictionary = edit.snapshot_at(index)["properties"]
+		if _is_io_group(String(properties.get("cortical_group", ""))):
+			continue
 		if not await _ensure_created(edit, index):
+			return false
+	for unit in units:
+		if not await _create_unit(edit, unit):
 			return false
 	for index in edit.area_count():
 		if not await _restore_properties(edit, index):
@@ -111,36 +126,74 @@ static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 	return true
 
 
+## Reads the areas of the unit that still exist and the unit's template, then plans the create request.
+static func _plan_unit(edit: DeleteAreaEdit, indices: Array) -> Dictionary:
+	var snapshots: Array = []
+	for index in indices:
+		snapshots.append(edit.snapshot_at(index))
+	var first: Dictionary = snapshots[0]
+	var properties: Dictionary = first["properties"]
+	var group := String(properties.get("cortical_group", "")).to_upper()
+	var template: CorticalTemplate = _template_by_id(StringName(String(first.get("template_id", ""))), group)
+	if template == null:
+		return {"ok": false, "reason": "no I/O template"}
+	var parsed_position: Dictionary = PositionEdit.parse_vector3i(properties.get("coordinates_3d", null))
+	if not bool(parsed_position.get("ok", false)):
+		return {"ok": false, "reason": "no coordinates"}
+	var survivors: Array = []
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	for area: AbstractCorticalArea in areas.values():
+		if AbstractCorticalArea.cortical_type_to_str(area.cortical_type).to_upper() != group:
+			continue
+		if area.cortical_subtype != String(properties.get("cortical_subtype", "")) or area.unit_id != int(first["unit_id"]):
+			continue
+		var read: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID)
+		if not _accepted(read):
+			return {"ok": false, "reason": "an area that stayed could not be read"}
+		survivors.append(read.decode_response_as_dict())
+	var metadata: FeagiRequestOutput = await FeagiCore.requests.get_cortical_template_metadata()
+	if not _accepted(metadata):
+		return {"ok": false, "reason": "the unit templates could not be read"}
+	var templates: Dictionary = metadata.decode_response_as_dict()
+	if templates.get("types") is Dictionary:
+		templates = templates["types"]
+	var unit: Dictionary = DeleteAreaEdit.plan_unit(snapshots, survivors, templates.get(String(template.ID), {}))
+	if not bool(unit.get("ok", false)):
+		return unit
+	unit["template"] = template
+	unit["indices"] = indices
+	unit["position"] = parsed_position["value"]
+	return unit
+
+
+static func _create_unit(edit: DeleteAreaEdit, unit: Dictionary) -> bool:
+	var first: Dictionary = edit.snapshot_at(unit["indices"][0])
+	var created: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(unit["template"], int(unit["device_count"]), unit["position"], bool(first["coordinates_2d_defined"]), first["coordinates_2d"], int(unit["unit_id"]), int(unit["neurons_per_voxel"]), unit["data_types"], unit["sizes"])
+	if not _accepted(created):
+		return false
+	var wanted: Dictionary = {}
+	for index in unit["indices"]:
+		wanted[int(DeleteAreaEdit.find_property(edit.snapshot_at(index)["properties"], "subunit_id")["value"])] = index
+	var picked: Dictionary = DeleteAreaEdit.match_created(created.decode_response_as_dict().get("areas", []), wanted)
+	for index in picked["ids"].keys():
+		edit.set_restored_id(index, picked["ids"][index])
+	# FEAGI creates the whole unit. Areas that were already gone before this delete are removed again.
+	for cortical_id in picked["extra"]:
+		var area: AbstractCorticalArea = _cortical_area(StringName(cortical_id))
+		if area == null or not _accepted(await FeagiCore.requests.delete_cortical_area(area)):
+			push_warning("Delete undo: could not remove %s, which was not part of the delete" % cortical_id)
+	if not bool(picked["complete"]):
+		push_error("Delete undo: FEAGI did not return every area of the unit")
+		return false
+	return true
+
+
 static func _create_area(snapshot: Dictionary, properties: Dictionary, parent: BrainRegion, group: String, position: Vector3i, dimensions: Vector3i) -> FeagiRequestOutput:
 	var cortical_name := StringName(String(properties["cortical_name"]))
 	var coordinates_2d: Vector2i = snapshot["coordinates_2d"]
 	var coordinates_2d_defined: bool = bool(snapshot["coordinates_2d_defined"])
 	if group == "MEMORY":
 		return await FeagiCore.requests.add_custom_memory_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
-	if group == "IPU" or group == "OPU":
-		var template: CorticalTemplate = _template_by_id(StringName(String(snapshot.get("template_id", ""))), group)
-		if template == null:
-			push_error("Delete undo: no I/O template for %s" % snapshot["original_id"])
-			return null
-		var device_count_field: Dictionary = _find_property(properties, "dev_count")
-		if not bool(device_count_field.get("ok", false)):
-			device_count_field = _find_property(properties, "device_count")
-		var neurons_field: Dictionary = _find_property(properties, "neurons_per_voxel")
-		if not bool(device_count_field.get("ok", false)) or not bool(neurons_field.get("ok", false)):
-			push_error("Delete undo: I/O area %s is missing its channel count or neurons per voxel" % snapshot["original_id"])
-			return null
-		var unit_id := int(snapshot["unit_id"])
-		if unit_id < 0:
-			push_error("Delete undo: I/O area %s is missing its unit index" % snapshot["original_id"])
-			return null
-		var data_types: Dictionary = {}
-		var data_type_field: Dictionary = _find_property(properties, "data_type_configs_by_subunit")
-		if bool(data_type_field.get("ok", false)):
-			if not (data_type_field["value"] is Dictionary):
-				push_error("Delete undo: I/O area %s has an unreadable subunit data type config" % snapshot["original_id"])
-				return null
-			data_types = data_type_field["value"]
-		return await FeagiCore.requests.add_IOPU_cortical_area(template, int(device_count_field["value"]), position, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), data_types)
 	return await FeagiCore.requests.add_custom_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
 
 
@@ -218,15 +271,6 @@ static func _template_by_id(template_id: StringName, group: String) -> CorticalT
 	if found is CorticalTemplate:
 		return found as CorticalTemplate
 	return null
-
-
-static func _find_property(properties: Dictionary, key: String) -> Dictionary:
-	if properties.has(key):
-		return {"ok": true, "value": properties[key]}
-	var bag: Variant = properties.get("properties", {})
-	if bag is Dictionary and (bag as Dictionary).has(key):
-		return {"ok": true, "value": (bag as Dictionary)[key]}
-	return {"ok": false}
 
 
 static func _cortical_area(cortical_id: StringName) -> AbstractCorticalArea:

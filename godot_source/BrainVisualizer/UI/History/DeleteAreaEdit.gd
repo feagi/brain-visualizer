@@ -28,6 +28,7 @@ const _PUT_SKIP: Array[String] = [
 	"outgoing_synapse_count",
 	"memory_twin_areas",
 	"associative_mappings",
+	"data_type_config",
 ]
 
 var _areas: Array[Dictionary] = []
@@ -107,7 +108,199 @@ static func update_payload(properties: Dictionary) -> Dictionary:
 	var bag: Variant = properties.get("properties", {})
 	if bag is Dictionary:
 		_copy_payload_fields(bag as Dictionary, payload)
+	_add_unit_area_fields(properties, payload)
 	return payload
+
+
+static func find_property(properties: Dictionary, key: String) -> Dictionary:
+	if properties.has(key):
+		return {"ok": true, "value": properties[key]}
+	var bag: Variant = properties.get("properties", {})
+	if bag is Dictionary and (bag as Dictionary).has(key):
+		return {"ok": true, "value": (bag as Dictionary)[key]}
+	return {"ok": false}
+
+
+## Not yet restored sensor and motor snapshots by unit. FEAGI makes the areas of a unit with one request.
+func pending_units() -> Dictionary:
+	var units: Dictionary = {}
+	for index in _areas.size():
+		if restored_id_at(index) != "":
+			continue
+		var properties: Dictionary = _areas[index]["properties"]
+		var group := String(properties.get("cortical_group", "")).to_upper()
+		if group != "IPU" and group != "OPU":
+			continue
+		var key := "%s|%s|%d" % [group, String(properties.get("cortical_subtype", "")), int(_areas[index]["unit_id"])]
+		if not units.has(key):
+			units[key] = []
+		units[key].append(index)
+	return units
+
+
+## The one create request for the areas of a unit being undone, or why none can succeed.
+## FEAGI creates every missing area of the unit and resizes any existing one that differs from the request,
+## so the sizes of the areas that stayed (survivors, their FEAGI records) go with it.
+## template is the unit's entry from genome/cortical_template.
+static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) -> Dictionary:
+	if snapshots.is_empty():
+		return _refused("no areas to restore")
+	var unit_id := int(snapshots[0]["unit_id"])
+	if unit_id < 0:
+		return _refused("the unit index is missing")
+	var subunits: Variant = template.get("subunits", {})
+	if not (subunits is Dictionary) or (subunits as Dictionary).is_empty():
+		return _refused("the unit's template is not known")
+
+	var sizes: Dictionary = {}
+	var numbers: Dictionary = {}
+	var taken: Dictionary = {}
+	var channels := 0
+	for record in survivors:
+		var subunit := _whole(record, "subunit_id")
+		var size := _size_per_device(record)
+		if subunit < 0 or size.is_empty():
+			return _refused("an area that stayed has no sub-unit or size per device")
+		var count := _whole(record, "dev_count")
+		if count >= 0:
+			if channels > 0 and count != channels:
+				return _refused("the areas that stayed differ in channel count, so one would be resized")
+			channels = count
+		taken[str(subunit)] = true
+		sizes[str(subunit)] = size
+		_merge_coding_numbers(record, numbers)
+
+	var wanted: Dictionary = {}
+	var neurons_per_voxel := -1
+	var first_channels := -1
+	for snapshot in snapshots:
+		var record: Dictionary = snapshot["properties"]
+		var subunit := _whole(record, "subunit_id")
+		var size := _size_per_device(record)
+		var count := _whole(record, "dev_count")
+		if count < 0:
+			count = _whole(record, "device_count")
+		neurons_per_voxel = _whole(record, "neurons_per_voxel")
+		if subunit < 0 or size.is_empty() or count < 1 or neurons_per_voxel < 1:
+			return _refused("a deleted area has no sub-unit, size per device, channel count or neurons per voxel")
+		if taken.has(str(subunit)):
+			return _refused("sub-unit %d exists again" % subunit)
+		wanted[subunit] = true
+		sizes[str(subunit)] = size
+		if first_channels < 0:
+			first_channels = count
+		_merge_coding_numbers(record, numbers)
+
+	if not _complete_coding_numbers(subunits as Dictionary, numbers):
+		return _refused("the coding number of the unit is not in the area records")
+	return {
+		"ok": true,
+		"unit_id": unit_id,
+		"device_count": channels if channels > 0 else first_channels,
+		"neurons_per_voxel": neurons_per_voxel,
+		"data_types": numbers,
+		"sizes": sizes,
+		"wanted": wanted,
+	}
+
+
+## Picks each restored area out of the create reply by its sub-unit. extra holds areas FEAGI made
+## that were not part of this delete.
+static func match_created(created: Array, wanted_by_subunit: Dictionary) -> Dictionary:
+	var ids: Dictionary = {}
+	var extra: Array[String] = []
+	for area in created:
+		if not (area is Dictionary):
+			continue
+		var cortical_id := String((area as Dictionary).get("cortical_id", ""))
+		var subunit := _whole(area, "subunit_id")
+		if cortical_id == "":
+			continue
+		if wanted_by_subunit.has(subunit):
+			ids[wanted_by_subunit[subunit]] = cortical_id
+		else:
+			extra.append(cortical_id)
+	return {"ids": ids, "extra": extra, "complete": ids.size() == wanted_by_subunit.size()}
+
+
+static func _refused(reason: String) -> Dictionary:
+	return {"ok": false, "reason": reason}
+
+
+static func _whole(record: Dictionary, key: String) -> int:
+	var field := find_property(record, key)
+	if not bool(field.get("ok", false)):
+		return -1
+	var value: Variant = field["value"]
+	return int(value) if value is int or value is float else -1
+
+
+static func _size_per_device(record: Dictionary) -> Array:
+	var field := find_property(record, "cortical_dimensions_per_device")
+	if not bool(field.get("ok", false)) or not (field["value"] is Array) or (field["value"] as Array).size() != 3:
+		return []
+	var size: Array = []
+	for side in field["value"]:
+		if not (side is int or side is float) or int(side) < 1:
+			return []
+		size.append(int(side))
+	return size
+
+
+## Each record holds the coding number of its own area.
+static func _merge_coding_numbers(record: Dictionary, numbers: Dictionary) -> void:
+	var subunit := _whole(record, "subunit_id")
+	var number := _whole(record, "data_type_config")
+	if subunit >= 0 and number >= 0:
+		numbers[str(subunit)] = number
+
+
+## Adds the sub-units whose number follows from the template and the known ones. False if one stays open,
+## as FEAGI would then refuse the request.
+static func _complete_coding_numbers(subunits: Dictionary, numbers: Dictionary) -> bool:
+	var known: Dictionary = {}
+	for subunit in numbers.keys():
+		var matched := false
+		for entry in (subunits.get(subunit, {}) as Dictionary).get("supported_data_types", []):
+			if int(entry.get("config_value", -1)) != int(numbers[subunit]):
+				continue
+			matched = true
+			for part in ["frame_change_handling", "percentage_positioning"]:
+				if entry.get(part) != null:
+					known[part] = entry[part]
+		if not matched:
+			return false
+	for subunit in subunits.keys():
+		if numbers.has(str(subunit)):
+			continue
+		var fitting: Array = []
+		for entry in (subunits[subunit] as Dictionary).get("supported_data_types", []):
+			var fits := true
+			for part in known.keys():
+				if entry.get(part) != null and entry[part] != known[part]:
+					fits = false
+			if fits:
+				fitting.append(int(entry.get("config_value", -1)))
+		if fitting.size() != 1:
+			return false
+		numbers[str(subunit)] = fitting[0]
+	return true
+
+
+## A unit is created with one name, one position and one channel count, so each area gets its own back after.
+static func _add_unit_area_fields(properties: Dictionary, payload: Dictionary) -> void:
+	var group := String(properties.get("cortical_group", "")).to_upper()
+	if group != "IPU" and group != "OPU":
+		return
+	for key in ["cortical_name", "dev_count"]:
+		var field := find_property(properties, key)
+		if bool(field.get("ok", false)) and field["value"] != null:
+			payload[key] = field["value"]
+	# A record read from JSON has decimals here, which FEAGI does not read as a position.
+	var position: Dictionary = PositionEdit.parse_vector3i(find_property(properties, "coordinates_3d").get("value", null))
+	if bool(position.get("ok", false)):
+		var place: Vector3i = position["value"]
+		payload["coordinates_3d"] = [place.x, place.y, place.z]
 
 
 ## Mapping PUTs for one undo. Edges between areas in this step are written once, from the source snapshot.
