@@ -17,6 +17,7 @@ func _initialize() -> void:
 	failures += _test_delete_shares_the_history_stack()
 	failures += _test_delete_snapshot_keeps_properties_and_mappings()
 	failures += _test_memory_replay_edge_is_not_restored()
+	failures += _test_learned_results_are_not_sent_back()
 	failures += _test_position_scripts_compile()
 	if failures == 0:
 		print("Genome history tests: PASS")
@@ -200,6 +201,30 @@ func _test_position_writers_record_history() -> int:
 	var confirm_text := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Windows/ConfirmDeletion/WindowConfirmDeletion.gd")
 	if not confirm_text.contains("DeleteAreaApplier.capture") or not confirm_text.contains("record_genome_edit"):
 		push_error("Area delete must snapshot the area and record one history step")
+		return 1
+	return 0
+
+
+## A memory area's record also holds what it has learned. FEAGI works that out and refuses it in an edit.
+func _test_learned_results_are_not_sent_back() -> int:
+	var record := {
+		"cortical_id": "memory",
+		"cortical_name": "Memory",
+		"neuron_count": 40,
+		"synapse_count": 12,
+		"incoming_synapse_count": 30,
+		"outgoing_synapse_count": 12,
+		"temporal_depth": 3,
+		"properties": {
+			"cortical_mapping_dst": {"other": [{"morphology_id": "projector"}]},
+			"modulators": ["reward"],
+			"memory_twin_areas": {"source": "twin"},
+			"associative_mappings": {"other": {"synapse_count": 12, "synapse_limit": 100}},
+		},
+	}
+	var payload: Dictionary = DeleteAreaEdit.update_payload(record)
+	if payload != {"temporal_depth": 3, "modulators": ["reward"]}:
+		push_error("Undo of a delete must send a memory area's settings only, not %s" % payload)
 		return 1
 	return 0
 

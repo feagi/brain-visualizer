@@ -27,6 +27,7 @@ const _PUT_SKIP: Array[String] = [
 	"incoming_synapse_count",
 	"outgoing_synapse_count",
 	"memory_twin_areas",
+	"associative_mappings",
 ]
 
 var _areas: Array[Dictionary] = []
