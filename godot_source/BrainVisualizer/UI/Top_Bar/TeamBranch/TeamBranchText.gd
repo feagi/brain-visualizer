@@ -558,7 +558,7 @@ static func _property_label(field: String) -> String:
 		"leak_variability":
 			return "Leak variability"
 		"burst_engine_active":
-			return "Burst engine"
+			return "Neural engine"
 		"visualization_voxel_granularity":
 			return "Voxel granularity"
 		"neurons_per_voxel":

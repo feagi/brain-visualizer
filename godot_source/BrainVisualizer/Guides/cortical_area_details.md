@@ -309,7 +309,7 @@ Strength multiplier of this area's OUTGOING synapses (it is set on the source ar
 **Range:** Typically 0.0 - 2.0
 
 Upper bound value stored in the genome and editable here:
-- The burst engine does not currently enforce it
+- The neural engine does not currently enforce it
 - It does not cap weights; the weight cap is the mapping's max_weight (set via API/MCP)
 
 ### Degeneracy Coefficient

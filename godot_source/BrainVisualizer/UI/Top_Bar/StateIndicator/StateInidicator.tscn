@@ -26,7 +26,7 @@ color_true = Color(0.360784, 1, 0.623529, 1)
 color_false = Color(0.24, 0.24, 0.24, 1)
 
 [node name="ColorRect" parent="HBoxContainer/BurstEngine" index="0"]
-tooltip_text = "Burst Engine"
+tooltip_text = "Neural Engine"
 
 [node name="GenomeAvailability" parent="HBoxContainer" instance=ExtResource("2_otodu")]
 layout_mode = 2
