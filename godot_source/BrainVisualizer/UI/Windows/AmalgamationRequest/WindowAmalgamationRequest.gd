@@ -8,7 +8,6 @@ signal null_dimchange_signal(val: Vector3i) # Not technically utilized, but need
 var _field_title: TextInput
 var _field_3d_location: Vector3iSpinboxField
 var _region_button: GenomeObjectSelectorButton
-var _wiring_selector: OptionButton
 var _import_button: Button
 var _cancel_button: Button
 
@@ -33,7 +32,6 @@ func _ready() -> void:
 	_field_title = _window_internals.get_node('HBoxContainer/AmalgamationTitle')
 	_field_3d_location = _window_internals.get_node('HBoxContainer2/Coordinates_3D')
 	_region_button = _window_internals.get_node('HBoxContainer4/GenomeObjectSelectorButton')
-	_wiring_selector = _window_internals.get_node('HBoxContainer5/OptionButton')
 	_import_button = _window_internals.get_node('HBoxContainer3/import')
 	_cancel_button = _window_internals.get_node('HBoxContainer3/cancel')
 
@@ -214,15 +212,6 @@ func _import_pressed():
 	print("🔧 DEBUG: Region button state: %s" % _region_button)
 	print("🔧 DEBUG: Region button current_selected: %s" % _region_button.current_selected)
 	
-	var wiring_mode: String = "none" #TODO move to an enum!
-	match(_wiring_selector.selected):
-		0:
-			wiring_mode = "all"
-		1:
-			wiring_mode = "system"
-		2:
-			wiring_mode = "none"
-	
 	var selected_region: BrainRegion = _get_parent_circuit_region()
 	if selected_region == null:
 		push_error("WindowAmalgamationRequest: No region available for amalgamation import!")
@@ -285,10 +274,10 @@ func _import_pressed():
 			return
 	
 	print("🔧 DEBUG: About to call request_import_amalgamation...")
-	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s, wiring_mode: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode])
+	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID])
 	print("🚨 WINDOW DEBUG: FeagiCore.requests exists: %s" % (FeagiCore.requests != null))
 	
-	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode)
+	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID)
 	print("🚨 WINDOW DEBUG: request_import_amalgamation call completed: %s" % (result != null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:
