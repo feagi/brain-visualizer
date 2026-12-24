@@ -652,7 +652,7 @@ Before creating areas:
 **"No activity showing"**
 - Verify area has input connections
 - Check upstream areas are active
-- Ensure burst rate > 0 Hz
+- Ensure FEAGI refresh rate > 0 Hz
 - Verify FEAGI is processing
 
 **"Can't resize area"**

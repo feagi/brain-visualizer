@@ -55,7 +55,7 @@ A comprehensive reference of terms used in Brain Visualizer and FEAGI.
 - One cycle of neural processing in FEAGI
 - The fundamental time unit for neural computation
 - Neural activity, firing, and timing are measured in bursts
-- Burst rate (Hz) indicates processing frequency
+- FEAGI refresh rate (Hz) indicates processing frequency
 
 ---
 

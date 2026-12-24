@@ -67,7 +67,7 @@ The main toolbar provides quick access to essential features:
 
 ### Left Section (Information Display)
 
-**Burst Rate:**
+**Refresh Rate:**
 - Shows neural processing frequency (Hz)
 - Editable field to change rate
 - 0 Hz = paused, higher = faster processing

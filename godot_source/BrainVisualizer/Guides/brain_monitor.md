@@ -316,10 +316,10 @@ For large genomes:
 
 ### Activity Update Rate
 
-Neural activity updates at the burst rate frequency:
-- Higher burst rates = more frequent updates
+Neural activity updates at the FEAGI refresh rate:
+- Higher FEAGI refresh rates = more frequent updates
 - Lower rates reduce visual updates but save performance
-- Adjust burst rate in top toolbar if needed
+- Adjust the Refresh Rate in top toolbar if needed
 
 ## Visual Customization
 
@@ -346,7 +346,7 @@ Access via **Options** menu in top toolbar.
 ### Monitoring Neural Activity
 
 1. Open Brain Monitor (use Split View)
-2. Ensure burst rate > 0 Hz
+2. Ensure FEAGI refresh rate > 0 Hz
 3. Watch cortical areas light up as they process
 4. Hover areas to see their connections
 5. Look for unexpected patterns or dead zones
@@ -386,7 +386,7 @@ Access via **Options** menu in top toolbar.
 ## Troubleshooting
 
 **"No activity showing"**
-- Check burst rate is above 0 Hz
+- Check the FEAGI refresh rate is above 0 Hz
 - Verify FEAGI is processing data
 - Ensure cortical areas have input connections
 - Check activity rendering is enabled

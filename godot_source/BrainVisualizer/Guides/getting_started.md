@@ -29,7 +29,7 @@ Brain Visualizer's interface consists of several key areas:
 
 **Top Toolbar**
 - Connection status and genome statistics
-- Burst rate control (neural processing speed)
+- Refresh Rate control (neural processing speed)
 - Root scene bar: Circuits, Inputs, Outputs, Connectivity Rules, and Modulators. Hover any of those titles to list them. **Add new** creates one. The square info button to its left opens the user guide for that list.
 - Circuit Builder and Brain Monitor tab bars: shown only while the pointer is on that tab. Circuits, Interconnect Areas, and Memory Areas. Those bars are two UI sizes smaller. Hover a title to list them. **Add new** creates one. The square info button to its left opens the user guide for that list.
 - Split view, inspectors, camera animations, this guide, and settings
@@ -81,7 +81,7 @@ See [Navigation Basics](navigation.md) for more details.
 ### Left Section (Genome Info)
 - **Neuron Count**: Current number of neurons / maximum
 - **Synapse Count**: Current number of synapses / maximum
-- **Burst Rate**: Neural processing frequency in Hz
+- **Refresh Rate**: Neural processing frequency in Hz
 
 ### Middle Section (Quick Access)
 
@@ -134,7 +134,7 @@ See [Quick Menu](quick_menu.md) and [Navigation Basics](navigation.md) for compl
 
 To see your genome in action:
 
-1. Ensure FEAGI is processing (check the Burst Rate is above 0 Hz)
+1. Ensure FEAGI is processing (check the Refresh Rate is above 0 Hz)
 2. Open the **Brain Monitor** (3D view)
 3. Neural activity will appear as colored highlights on cortical areas
 4. Hover over areas to see their connections
@@ -169,7 +169,7 @@ Now that you understand the basics, explore these topics:
 - Verify the connection status indicator is green
 
 **"Neural activity isn't showing"**
-- Check that Burst Rate is above 0 Hz
+- Check that Refresh Rate is above 0 Hz
 - Ensure your genome has active inputs providing data
 - Verify connections exist between areas
 
