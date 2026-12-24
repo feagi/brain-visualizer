@@ -249,6 +249,7 @@ func _ready():
 	FeagiCore.network.connection_state_changed.connect(_on_connection_state_changed)
 	FeagiCore.network.visualization_link_health_changed.connect(_on_websocket_health_changed)
 	FeagiCore.genome_load_state_changed.connect(_on_genome_load_state_changed)
+	FeagiCore.circuit_add_changed.connect(_on_circuit_add_changed)
 	_sync_position_history_acceptance(FeagiCore.genome_load_state)
 	BV.UI.selection_system.objects_selection_event_called.connect(_selection_processing)
 
@@ -1951,6 +1952,31 @@ func _on_connection_state_changed(_prev_state: FEAGINetworking.CONNECTION_STATE,
 	
 	_update_loading_screen_visibility()
 
+## The loading screen covers the app while FEAGI adds a circuit, so nothing else can be clicked or typed
+func _on_circuit_add_changed(adding: bool) -> void:
+	var title: Label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/Label
+	if adding:
+		title.text = "Adding circuit"
+		title.visible = true
+		update_loading_status("FEAGI is adding the circuit to the brain. This can take a while. Until it is done, the brain is paused and doesn't control the body.")
+		_input_blocker = InputBlocker.new()
+		get_tree().root.add_child(_input_blocker)
+	else:
+		title.text = " "
+		title.visible = false
+		if _input_blocker != null:
+			_input_blocker.queue_free()
+			_input_blocker = null
+	_update_loading_screen_visibility()
+
+## The last child of the root gets input first, so keys such as Escape and Undo reach no window
+class InputBlocker extends Node:
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey or event is InputEventMouseButton:
+			get_viewport().set_input_as_handled()
+
+var _input_blocker: InputBlocker = null
+
 ## Centralized function to determine if loading screen should be visible
 ## Loading screen is hidden ONLY when ALL conditions are met:
 ## 1. Connection is HEALTHY
@@ -1959,6 +1985,9 @@ func _on_connection_state_changed(_prev_state: FEAGINetworking.CONNECTION_STATE,
 ## 4. Websocket is actually connected (if using websocket transport)
 ## 5. Genome load state is GENOME_READY (3D scene has been initialized)
 func _update_loading_screen_visibility() -> void:
+	if FeagiCore.is_adding_circuit:
+		toggle_loading_screen(true)
+		return
 	var connection_healthy = FeagiCore.network.connection_state == FEAGINetworking.CONNECTION_STATE.HEALTHY
 	var brain_ready = FeagiCore.feagi_local_cache.brain_readiness
 	var genome_available = FeagiCore.feagi_local_cache.genome_availability

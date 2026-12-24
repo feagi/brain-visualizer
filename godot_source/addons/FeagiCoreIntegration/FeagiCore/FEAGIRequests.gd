@@ -4282,6 +4282,8 @@ func _refresh_classifier_after_input_unmap(destination_area: AbstractCorticalAre
 #endregion
 
 #region Amalgamation
+const SECONDS_TO_WAIT_FOR_A_CIRCUIT_ADD: float = 600.0
+
 #TODO move wiring mode to enum!
 ## Confirm the import of a pending amalgamation at a specific coordinate
 func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName) -> FeagiRequestOutput:
@@ -4315,9 +4317,18 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		FeagiCore.network.http_API.address_list.POST_genome_amalgamationDestination + "?circuit_origin_x=" + str(position.x) + "&circuit_origin_y=" + str(position.y) + "&circuit_origin_z=" + str(position.z) + "&amalgamation_id=" + amalgamation_ID + "&rewire_mode=" + rewire_mode_param
 		, dict_to_send)
 	
+	if FeagiCore.is_adding_circuit:
+		return FeagiRequestOutput.requirement_fail("CIRCUIT_ADD_RUNNING")
+	# Never sent twice: FEAGI may still be adding the circuit from the first one. The limit is for a FEAGI that
+	# never answers and keeps its connections open; a FEAGI that is gone is noticed before that.
+	FEAGI_request.number_of_retries_allowed = 0
+	FEAGI_request.http_timeout = SECONDS_TO_WAIT_FOR_A_CIRCUIT_ADD
+	
 	# Send request and await results
+	FeagiCore.set_adding_circuit(true)
 	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
 	await HTTP_FEAGI_request_worker.worker_done
+	FeagiCore.set_adding_circuit(false)
 	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to confirm amalgamation %s!" % amalgamation_ID)

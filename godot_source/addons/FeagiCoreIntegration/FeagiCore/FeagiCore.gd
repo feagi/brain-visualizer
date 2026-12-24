@@ -18,6 +18,11 @@ enum GENOME_LOAD_STATE {
 
 signal genome_load_state_changed(new_state: GENOME_LOAD_STATE, prev_state: GENOME_LOAD_STATE)
 signal delay_between_bursts_updated(new_delay: float)
+signal circuit_add_changed(adding: bool)
+
+## True while FEAGI adds a circuit to the brain. FEAGI answers nothing else until it is done, so an unanswered
+## request says nothing about the connection. A FEAGI that is gone still closes the add request or the data stream.
+var is_adding_circuit: bool = false
 signal skip_rate_updated(new_skip_rate: int)
 signal skip_rate_updated_supression_threshold(new_supression_threshold: int)
 signal about_to_reload_genome()
@@ -85,6 +90,7 @@ func _enter_tree():
 		network.genome_reset_request_recieved.connect(_recieve_genome_reset_request)
 		network.connection_state_changed.connect(_on_connection_state_changed_for_reload)
 		add_child(network)
+		network.connection_state_changed.connect(_end_circuit_add_if_disconnected)
 	feagi_local_cache = FEAGILocalCache.new()
 	feagi_local_cache.genome_refresh_needed.connect(_on_genome_refresh_needed)
 	feagi_local_cache.genome_loading_changed.connect(_on_feagi_genome_loading_changed)
@@ -270,6 +276,8 @@ func _fetch_simulation_timestep() -> void:
 	# Check if network components are available
 	if not network or not network.http_API:
 		return
+	if is_adding_circuit:
+		return
 	
 	# If disconnected, try to restore the address list for reconnection attempts
 	if not network.http_API.address_list and _in_use_endpoint_details:
@@ -321,9 +329,24 @@ func _fetch_simulation_timestep() -> void:
 			# Just restore HTTP health if it was down but connection wasn't fully disconnected
 			network.http_API._request_state_change(network.http_API.HTTP_HEALTH.CONNECTABLE)
 	else:
+		# A check sent just before a circuit is added runs out while FEAGI works on it
+		if is_adding_circuit:
+			return
 		_consecutive_health_failures += 1
 		if _consecutive_health_failures == MAX_HEALTH_FAILURES_BEFORE_DISCONNECT:
 			network.http_API._request_state_change(network.http_API.HTTP_HEALTH.NO_CONNECTION)
+
+
+func set_adding_circuit(adding: bool) -> void:
+	if adding == is_adding_circuit:
+		return
+	is_adding_circuit = adding
+	circuit_add_changed.emit(adding)
+
+
+func _end_circuit_add_if_disconnected(_previous: int, current: int) -> void:
+	if current == FEAGINetworking.CONNECTION_STATE.DISCONNECTED:
+		set_adding_circuit(false)
 
 
 # Disconnect from FEAGI

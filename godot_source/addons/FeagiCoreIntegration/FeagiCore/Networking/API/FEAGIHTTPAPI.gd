@@ -98,6 +98,9 @@ func _kill_all_web_workers() -> void:
 
 ## When a worker is retrying, this function is run per retry
 func _worker_retrying(current_retry_attempt: int, max_number_retries: int, request_definition: APIRequestWorkerDefinition, retrying_worker: APIRequestWorker):
+	# FEAGI answers nothing while it adds a circuit
+	if FeagiCore.is_adding_circuit:
+		return
 	if len(_retrying_workers) == 0:
 		push_warning("FEAGI HTTP: A HTTP worker has entered the retrying state! Retry %d / %d" % [current_retry_attempt, max_number_retries])
 		_request_state_change(HTTP_HEALTH.RETRYING)
@@ -121,7 +124,7 @@ func _retrying_worker_recovered_from_retrying(worker: APIRequestWorker):
 
 # Are you talking to me?
 func _retrying_worker_failed_to_recover(worker: APIRequestWorker):
-	if _http_health == HTTP_HEALTH.NO_CONNECTION:
+	if _http_health == HTTP_HEALTH.NO_CONNECTION or FeagiCore.is_adding_circuit:
 		return
 	push_warning("FEAGI HTTP: A HTTP worker has failed to recover from the retrying state!")
 	_request_state_change(HTTP_HEALTH.NO_CONNECTION)
