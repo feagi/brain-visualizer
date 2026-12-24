@@ -58,9 +58,10 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 	super(data)
 
 	var nested_props: Dictionary = data["properties"] if ("properties" in data.keys() and data["properties"] is Dictionary) else {}
-	if "dev_count" in data.keys():
+	# FEAGI sends null where it has no device count
+	if data.get("dev_count") != null:
 		FEAGI_set_device_count(int(data["dev_count"]))
-	elif nested_props.has("dev_count"):
+	elif nested_props.get("dev_count") != null:
 		FEAGI_set_device_count(int(nested_props["dev_count"]))
 	
 	var total: Vector3i = _safe_convert_to_vector3i(data.get("cortical_dimensions", dimensions_3D), "cortical_dimensions")
