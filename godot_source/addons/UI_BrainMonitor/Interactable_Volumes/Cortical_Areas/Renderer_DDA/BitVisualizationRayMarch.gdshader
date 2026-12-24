@@ -27,11 +27,15 @@ uniform float voxel_opacity : hint_range(0.0, 1.0) = 0.15;
 uniform vec3 voxel_color : source_color = vec3(0.0, 0.2, 0.0);
 uniform int shared_SVO_depth : hint_range(1, SVO_MAX_DEPTH);
 uniform float activation_min_red : hint_range(0.0, 1.0) = 0.3; // Red intensity of the furthest back firing voxels
-uniform float edge_thickness : hint_range(0.001, 0.05) = 0.008;
+// Wireframe edges, the same as WebGLRayMarch.gdshader. The renderer sets color and width per state (idle, hover, selected)
+uniform float edge_width_px : hint_range(0.0, 10.0) = 1.25; // Line width in screen pixels
+uniform vec4 edge_color : source_color = vec4(0.45, 0.5, 0.6, 0.85); // rgb = line color, a = line opacity
+uniform float edge_max_fraction : hint_range(0.0, 1.0) = 0.25; // Cap: a line never covers more than this fraction of an axis' own extent (per side)
 uniform sampler2D highlight_SVO : hint_default_black;
 uniform sampler2D selection_SVO : hint_default_black;
 
 varying vec3 local_vert_space_m05_05; // -0.5 -> 0.5 across the mesh surface of the cube
+varying vec3 local_normal; // Object-space face normal (axis aligned for a box); tells which axis is the face's own
 
 // Whether the bit of the voxel at mesh space cell [param cell] is on
 bool is_voxel_on(ivec3 cell)
@@ -100,6 +104,7 @@ bool get_first_on_voxel(vec3 entry_voxel_space, vec3 direction_voxel_space, out 
 void vertex()
 {
 	local_vert_space_m05_05 = VERTEX;
+	local_normal = NORMAL;
 }
 
 void fragment()
@@ -124,18 +129,21 @@ void fragment()
 	SVOInternalNode selection_root_SVO = read_SVO_node(selection_SVO, 0u, 0u);
 	bool selection_has_hit = get_01_model_distance_to_voxel_DDA(selection_SVO, selection_root_SVO, mesh_surface_position_svon, ray_direction_svon, unused_offset_svon, unused_normal_svon, unused_coordinate_svon);
 
-	// A faint outer shell, with solid edges where faces meet
+	// A faint outer shell, with constant pixel width edges where faces meet
 	vec3 distance_to_faces = vec3(0.5) - abs(local_vert_space_m05_05);
 	float min_distance_to_face = min(min(distance_to_faces.x, distance_to_faces.y), distance_to_faces.z);
 	float shell_mask = 1.0 - smoothstep(0.0, 0.02, min_distance_to_face);
 	vec4 final_color = vec4(voxel_color, voxel_opacity * shell_mask * 0.25);
-	int faces_close_to = 0;
-	if (distance_to_faces.x <= edge_thickness) faces_close_to++;
-	if (distance_to_faces.y <= edge_thickness) faces_close_to++;
-	if (distance_to_faces.z <= edge_thickness) faces_close_to++;
-	if (faces_close_to >= 2)
+	vec3 axis_pixel_size = fwidth(local_vert_space_m05_05); // mesh units per pixel, per axis
+	vec3 edge_half_width = min(vec3(edge_width_px) * axis_pixel_size, vec3(edge_max_fraction * 0.5));
+	vec3 edge_aa = max(axis_pixel_size * 0.5, vec3(1e-6));
+	vec3 axis_coverage = vec3(1.0) - smoothstep(edge_half_width - edge_aa, edge_half_width + edge_aa, distance_to_faces);
+	axis_coverage *= vec3(1.0) - step(vec3(0.5), abs(local_normal)); // skip the face's own axis
+	float edge_coverage = max(max(axis_coverage.x, axis_coverage.y), axis_coverage.z);
+	float edge_alpha = edge_color.a * edge_coverage;
+	if (edge_alpha > final_color.a)
 	{
-		final_color = vec4(0.45, 0.5, 0.6, max(final_color.a, 0.6));
+		final_color = vec4(mix(final_color.rgb, edge_color.rgb, edge_coverage), edge_alpha);
 	}
 
 	// Firing is drawn over selection and highlighting, so interacting never hides it
