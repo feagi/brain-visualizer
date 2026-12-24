@@ -323,6 +323,19 @@ func _test_unit_create_needs_the_coding_number() -> int:
 	if bool(DeleteAreaEdit.plan_unit([snapshot], [], {}).get("ok", false)):
 		push_error("Without the template nothing can be planned")
 		return 1
+	# An older FEAGI names the coding of an area instead of its number
+	var old_record := _unit_area_record(1, 11)
+	old_record.merge({"coding_behavior": "Absolute", "coding_type": "Linear"})
+	var old_neighbour := _unit_area_record(0, 7)
+	old_neighbour["properties"] = {"coding_behavior": "Absolute", "coding_type": "Fractional"}
+	plan = DeleteAreaEdit.plan_unit([_unit_snapshot(old_record)], [old_neighbour], _several_codings_template())
+	if not bool(plan.get("ok", false)) or plan["data_types"] != {"0": 513, "1": 1, "2": 9}:
+		push_error("The named coding must give the number, got %s" % plan)
+		return 1
+	old_record["coding_type"] = "N/A"
+	if bool(DeleteAreaEdit.plan_unit([_unit_snapshot(old_record)], [], _several_codings_template()).get("ok", false)):
+		push_error("A coding the template does not list gives no number")
+		return 1
 	return 0
 
 

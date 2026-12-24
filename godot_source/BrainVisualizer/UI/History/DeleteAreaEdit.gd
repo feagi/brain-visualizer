@@ -203,7 +203,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 			channels = count
 		taken[str(subunit)] = true
 		sizes[str(subunit)] = size
-		_merge_coding_numbers(record, numbers)
+		_merge_coding_numbers(record, subunits as Dictionary, numbers)
 
 	var wanted: Dictionary = {}
 	var neurons_per_voxel := -1
@@ -224,7 +224,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 		sizes[str(subunit)] = size
 		if first_channels < 0:
 			first_channels = count
-		_merge_coding_numbers(record, numbers)
+		_merge_coding_numbers(record, subunits as Dictionary, numbers)
 
 	if not _complete_coding_numbers(subunits as Dictionary, numbers):
 		return _refused("the coding number of the unit is not in the area records")
@@ -282,12 +282,30 @@ static func _size_per_device(record: Dictionary) -> Array:
 	return size
 
 
-## Each record holds the coding number of its own area.
-static func _merge_coding_numbers(record: Dictionary, numbers: Dictionary) -> void:
+## Each record holds the coding number of its own area. An older FEAGI's record names the coding instead.
+static func _merge_coding_numbers(record: Dictionary, subunits: Dictionary, numbers: Dictionary) -> void:
 	var subunit := _whole(record, "subunit_id")
+	if subunit < 0:
+		return
 	var number := _whole(record, "data_type_config")
-	if subunit >= 0 and number >= 0:
+	if number < 0:
+		number = _number_of_named_coding(record, subunits.get(str(subunit), {}))
+	if number >= 0:
 		numbers[str(subunit)] = number
+
+
+## The one number the template gives for the coding behavior and type the record names, or -1 if the record
+## does not name both or the template does not give exactly one.
+static func _number_of_named_coding(record: Dictionary, subunit_template: Dictionary) -> int:
+	var behavior: Variant = find_property(record, "coding_behavior").get("value")
+	var positioning: Variant = find_property(record, "coding_type").get("value")
+	if not (behavior is String) or not (positioning is String):
+		return -1
+	var numbers: Array[int] = []
+	for entry in subunit_template.get("supported_data_types", []):
+		if entry.get("frame_change_handling") == behavior and entry.get("percentage_positioning") == positioning:
+			numbers.append(int(entry.get("config_value", -1)))
+	return numbers[0] if numbers.size() == 1 else -1
 
 
 ## Adds the sub-units whose number follows from the template and the known ones. False if one stays open,
