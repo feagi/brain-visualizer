@@ -198,7 +198,14 @@ static func _create_area(snapshot: Dictionary, properties: Dictionary, parent: B
 
 
 static func _restore_properties(edit: DeleteAreaEdit, index: int) -> bool:
-	var payload: Dictionary = DeleteAreaEdit.update_payload(edit.snapshot_at(index)["properties"])
+	var properties: Dictionary = edit.snapshot_at(index)["properties"]
+	var created: Dictionary = {}
+	if DeleteAreaEdit.has_older_settings(properties):
+		var read: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(StringName(edit.restored_id_at(index)))
+		if not _accepted(read):
+			return false
+		created = read.decode_response_as_dict()
+	var payload: Dictionary = DeleteAreaEdit.update_payload(properties, created)
 	payload = DeleteAreaEdit.remap_value(payload, edit.id_map())
 	if payload.is_empty():
 		return true

@@ -23,12 +23,36 @@ func _initialize() -> void:
 	failures += _test_restored_areas_are_picked_by_subunit()
 	failures += _test_unit_area_gets_name_and_place_back()
 	failures += _test_position_scripts_compile()
+	failures += _test_undo_sends_settings_only()
 	if failures == 0:
 		print("Genome history tests: PASS")
 		quit(0)
 	else:
 		push_error("Genome history tests: FAIL (%d)" % failures)
 		quit(1)
+
+
+## Every setting an area had is restored; a value a newer FEAGI adds to the record is not sent.
+func _test_undo_sends_settings_only() -> int:
+	var record := {"cortical_id": "a", "neuron_count": 4, "some_new_read_only_value": 7, "coding_type": "Linear"}
+	var wanted := {}
+	for key in DeleteAreaEdit._SETTINGS:
+		record[key] = 2
+		wanted[key] = 2
+	for key in DeleteAreaEdit._OLDER_SETTINGS:
+		record[key] = 2
+	var payload: Dictionary = DeleteAreaEdit.update_payload(record)
+	if payload != wanted:
+		push_error("Undo of a delete must send the area's settings and nothing else, not %s" % payload)
+		return 1
+	# The area made again holds its own value of an older setting: it is set only where that differs
+	var created := {"mp_learning_enabled": 2, "mp_change_mode": 1}
+	wanted["mp_change_mode"] = 2
+	payload = DeleteAreaEdit.update_payload(record, created)
+	if payload != wanted:
+		push_error("Undo must restore an older setting only where the new area differs, not %s" % payload)
+		return 1
+	return 0
 
 
 func _test_equal_coordinates_are_not_stored() -> int:

@@ -3,32 +3,55 @@ class_name DeleteAreaEdit
 ## One cortical-area delete. Each entry keeps the FEAGI property record and the mappings
 ## that pointed at the area. Undo creates a new id and rewrites those mappings onto it.
 
-const _PUT_SKIP: Array[String] = [
-	"properties",
-	"cortical_mapping_dst",
-	"cortical_id",
-	"cortical_id_s",
-	"cortical_idx",
-	"cortical_name",
-	"cortical_dimensions",
-	"coordinates_3d",
-	"coordinates_2d",
-	"cortical_group",
-	"cortical_type",
-	"area_type",
-	"brain_region_id",
-	"parent_region_id",
-	"cortical_sub_group",
-	"group_id",
-	"dev_count",
-	"device_count",
-	"neuron_count",
-	"synapse_count",
-	"incoming_synapse_count",
-	"outgoing_synapse_count",
-	"memory_twin_areas",
-	"associative_mappings",
-	"data_type_config",
+## The settings an undo restores. What else a record holds is read only, or is given when the area is made, and is
+## not sent: FEAGI refuses a value it cannot set.
+const _SETTINGS: Array[String] = [
+	"neurons_per_voxel",
+	"neuron_fire_threshold",
+	"neuron_fire_threshold_increment",
+	"firing_threshold_increment_x",
+	"firing_threshold_increment_y",
+	"firing_threshold_increment_z",
+	"neuron_firing_threshold_limit",
+	"neuron_refractory_period",
+	"neuron_leak_coefficient",
+	"neuron_leak_variability",
+	"neuron_constant_leak",
+	"rate_modulated_leak",
+	"neuron_consecutive_fire_count",
+	"neuron_snooze_period",
+	"neuron_mp_charge_accumulation",
+	"neuron_excitability",
+	"neuron_post_synaptic_potential",
+	"neuron_post_synaptic_potential_max",
+	"neuron_degeneracy_coefficient",
+	"neuron_psp_uniform_distribution",
+	"neuron_mp_driven_psp",
+	"neuron_init_lifespan",
+	"neuron_lifespan_growth_rate",
+	"neuron_longterm_mem_threshold",
+	"temporal_depth",
+	"memory_neuron_cap",
+	"ltm_eviction",
+	"sensory_hold_last_frame",
+	"modulators",
+	"visible",
+]
+
+## Settings of an older FEAGI that a newer one does not have. Sent only where the area made again holds another
+## value, which cannot happen where FEAGI has no such setting.
+const _OLDER_SETTINGS: Array[String] = [
+	"burst_engine_active",
+	"capture_max_bursts",
+	"mp_change_mode",
+	"mp_delta_quantization",
+	"mp_learning_enabled",
+	"mp_ratio_quantization",
+	"neuron_plasticity_constant",
+	"replay_trigger",
+	"spike_train",
+	"synapse_attractivity",
+	"visualization_voxel_granularity",
 ]
 
 var _areas: Array[Dictionary] = []
@@ -101,15 +124,27 @@ static func outgoing_map(properties: Dictionary) -> Dictionary:
 	return outgoing
 
 
-## Property keys to send after create. Mappings and identity fields stay out of this payload.
-static func update_payload(properties: Dictionary) -> Dictionary:
+## The settings to send after create. `created` is the record of the area made again, needed for the older settings.
+static func update_payload(properties: Dictionary, created: Dictionary = {}) -> Dictionary:
 	var payload: Dictionary = {}
-	_copy_payload_fields(properties, payload)
-	var bag: Variant = properties.get("properties", {})
-	if bag is Dictionary:
-		_copy_payload_fields(bag as Dictionary, payload)
+	for key in _SETTINGS:
+		var setting := find_property(properties, key)
+		if bool(setting.get("ok", false)):
+			payload[key] = setting["value"]
+	for key in _OLDER_SETTINGS:
+		var older := find_property(properties, key)
+		var held := find_property(created, key)
+		if bool(older.get("ok", false)) and bool(held.get("ok", false)) and held["value"] != older["value"]:
+			payload[key] = older["value"]
 	_add_unit_area_fields(properties, payload)
 	return payload
+
+
+static func has_older_settings(properties: Dictionary) -> bool:
+	for key in _OLDER_SETTINGS:
+		if bool(find_property(properties, key).get("ok", false)):
+			return true
+	return false
 
 
 static func find_property(properties: Dictionary, key: String) -> Dictionary:
@@ -352,14 +387,6 @@ static func _mapped_id(cortical_id: String, id_map: Dictionary) -> String:
 	if id_map.has(cortical_id):
 		return String(id_map[cortical_id])
 	return cortical_id
-
-
-static func _copy_payload_fields(source: Dictionary, payload: Dictionary) -> void:
-	for key in source.keys():
-		var field := String(key)
-		if field in _PUT_SKIP or payload.has(field):
-			continue
-		payload[field] = source[key]
 
 
 ## Twin ids FEAGI recreates from the inbound episodic mapping. Those edges are not written back.
