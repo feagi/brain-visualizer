@@ -269,11 +269,11 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	if len(_cortical_area_refs) == 1:
 		if _is_isvi_segment:
 			
-			# Collect all vision segment IDs (those starting with "aXN2aQ")
+			# Collect all vision segments, by the unit kind on their records
 			var all_vision_segments: Array[AbstractCorticalArea] = []
 			var all_cortical_areas = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
 			for cortical_area in all_cortical_areas:
-				if cortical_area.cortical_ID.begins_with("aXN2aQ"):
+				if cortical_area.normalized_subtype() == "isvi":
 					all_vision_segments.append(cortical_area)
 			
 			
@@ -3206,7 +3206,6 @@ func _detect_and_setup_isvi_segment() -> void:
 		return
 
 	var area = _cortical_area_refs[0]
-	area.ensure_unit_subunit_ids_from_cortical_id()
 
 	if area.normalized_subtype() != "isvi":
 		return

@@ -1904,7 +1904,6 @@ func _io_block_layout(areas: Array) -> Dictionary:
 	var entries: Array = []
 	for area in areas:
 		var ca: AbstractCorticalArea = area
-		ca.ensure_unit_subunit_ids_from_cortical_id()
 		entries.append({
 			"id": String(ca.cortical_ID),
 			"subtype": ca.normalized_subtype(),

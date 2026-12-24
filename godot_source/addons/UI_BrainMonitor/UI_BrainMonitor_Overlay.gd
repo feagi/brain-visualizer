@@ -646,24 +646,6 @@ func _get_area_action_mode_text(cortical_area: AbstractCorticalArea) -> String:
 		return "absolute positioning"
 	if encoding_type == "incremental":
 		return "incremental"
-	# Fallback: derive frame mode from cortical ID bytes.
-	# ID layout: [unit_ref(4), cfg_lo, cfg_hi, sub_unit, unit_index]
-	# cfg bit 8 encodes frame handling (0=absolute, 1=incremental).
-	var cid := str(cortical_area.cortical_ID).strip_edges()
-	if cid != "":
-		var raw: PackedByteArray = FEAGIUtils.id_to_bytes(cid)
-		if raw.size() >= 7:
-			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
-			var frame_flag: int = (cfg >> 8) & 0x01
-			if frame_flag == 1:
-				return "incremental"
-			if frame_flag == 0:
-				return "absolute positioning"
-			var sub_unit: int = int(raw[6])
-			if sub_unit == 1:
-				return "incremental"
-			if sub_unit == 0:
-				return "absolute positioning"
 	return ""
 
 func _get_area_frame_mode_token(cortical_area: AbstractCorticalArea) -> String:
@@ -680,17 +662,6 @@ func _get_area_percentage_token(cortical_area: AbstractCorticalArea) -> String:
 		if signage.find("unsigned") >= 0:
 			return "percentage unsigned"
 		return "percentage"
-	# Fallback: derive from cortical ID variant when signage metadata is absent.
-	var cid := str(cortical_area.cortical_ID).strip_edges()
-	if cid != "":
-		var raw: PackedByteArray = FEAGIUtils.id_to_bytes(cid)
-		if raw.size() >= 6:
-			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
-			var variant: int = cfg & 0xFF
-			if variant == 5:
-				return "percentage signed"
-			if variant == 1:
-				return "percentage unsigned"
 	return ""
 
 func _get_area_encoding_summary_text(cortical_area: AbstractCorticalArea) -> String:

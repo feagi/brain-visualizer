@@ -1143,8 +1143,9 @@ func _prepare_websocket_transport() -> void:
 func supports_feature(feature: FEAGI_FEATURE) -> bool:
 	match _feagi_protocol:
 		FEAGI_PROTOCOL.ZENOH:
-			# feagi-interop serves no /v1/agent routes yet.
-			return false
+			# Zenoh FEAGI has no REST agent registration. The list of connected agents is still asked
+			# for: the delete guard needs it, and a FEAGI without it answers 404.
+			return feature == FEAGI_FEATURE.AGENT_REGISTRY
 		_:
 			return true
 

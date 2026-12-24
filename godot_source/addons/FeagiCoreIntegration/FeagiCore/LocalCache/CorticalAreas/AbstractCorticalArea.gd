@@ -839,10 +839,6 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 		if value != null:
 			_subunit_id = int(value)
 	
-	# Ensure IO unit/subunit IDs are available even if omitted by API.
-	# This derives values deterministically from cortical_id bytes (no defaults/fallbacks).
-	ensure_unit_subunit_ids_from_cortical_id()
-
 	if "coding_signage" in data.keys():
 		var value = data["coding_signage"]
 		if value != null:
@@ -1186,7 +1182,6 @@ func normalized_subtype() -> String:
 ## all_areas: Array of AbstractCorticalArea to search (e.g. from cortical_areas.available_cortical_areas.values()).
 func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 	var members: Array[AbstractCorticalArea] = []
-	ensure_unit_subunit_ids_from_cortical_id()
 	if _unit_id < 0 or _subunit_id < 0:
 		return members
 	var anchor_subtype := normalized_subtype()
@@ -1203,7 +1198,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 	for cortical_area in all_areas:
 		if cortical_area == null:
 			continue
-		cortical_area.ensure_unit_subunit_ids_from_cortical_id()
 		if cortical_area.unit_id != _unit_id:
 			continue
 		if cortical_area.subunit_id < 0:
@@ -1231,7 +1225,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 		for cortical_area in all_areas:
 			if cortical_area == null:
 				continue
-			cortical_area.ensure_unit_subunit_ids_from_cortical_id()
 			if cortical_area.cortical_type != cortical_type:
 				continue
 			if cortical_area.unit_id != _unit_id:
@@ -1244,27 +1237,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 		if loose_members.size() > members.size():
 			members = loose_members
 	return members
-
-## Ensures unit_id and subunit_id are derived from cortical_id when missing.
-## Unit index is little-endian u16 in bytes 6-7; subunit is flag bits 4-7 of bytes 4-5.
-func ensure_unit_subunit_ids_from_cortical_id() -> void:
-	if _unit_id >= 0 and _subunit_id >= 0:
-		return
-	if cortical_type not in [CORTICAL_AREA_TYPE.IPU, CORTICAL_AREA_TYPE.OPU]:
-		return
-	var raw_id: PackedByteArray = FEAGIUtils.id_to_bytes(String(cortical_ID))
-	if raw_id.size() != 8:
-		return
-	if _cortical_subtype.strip_edges() == "":
-		var subtype_bytes: PackedByteArray = raw_id.slice(0, 4)
-		var subtype_raw: String = subtype_bytes.get_string_from_ascii()
-		subtype_raw = subtype_raw.replace("\u0000", "").strip_edges()
-		if subtype_raw != "":
-			_cortical_subtype = subtype_raw
-	if _subunit_id < 0:
-		_subunit_id = FEAGIUtils.io_cortical_sub_unit_index_from_id_bytes(raw_id)
-	if _unit_id < 0:
-		_unit_id = FEAGIUtils.io_cortical_unit_index_from_id_bytes(raw_id)
 
 # The following functions are often overridden in child classes
 func _get_group() -> CORTICAL_AREA_TYPE:

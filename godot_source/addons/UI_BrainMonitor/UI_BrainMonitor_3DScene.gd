@@ -4608,7 +4608,6 @@ func _setup_manipulation_group_previews(area: AbstractCorticalArea) -> void:
 		if member == area:
 			continue
 		if is_peripheral_resize:
-			member.ensure_unit_subunit_ids_from_cortical_id()
 			if member.subunit_id == 4:
 				continue
 		_manipulation_group_start_positions[member] = member.coordinates_3D
@@ -5570,7 +5569,6 @@ func _apply_resize(new_dims: Vector3i) -> void:
 func _is_isvi_peripheral(area: AbstractCorticalArea) -> bool:
 	if area == null:
 		return false
-	area.ensure_unit_subunit_ids_from_cortical_id()
 	var subtype := area.cortical_subtype.replace("\u0000", "").strip_edges()
 	if subtype != "isvi":
 		return false
@@ -5585,7 +5583,6 @@ func _apply_isvi_peripheral_resize(area: AbstractCorticalArea, new_dims: Vector3
 		return
 	var failed: Array[StringName] = []
 	for member in members:
-		member.ensure_unit_subunit_ids_from_cortical_id()
 		if member.subunit_id == 4:
 			continue
 		var payload: Dictionary = resize_plan["payload"]

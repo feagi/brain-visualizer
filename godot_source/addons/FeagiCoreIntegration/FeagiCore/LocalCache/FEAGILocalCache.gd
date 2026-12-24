@@ -62,7 +62,7 @@ func _region_reload_debug_enabled() -> bool:
 	return val == "1" or val == "true" or val == "yes" or val == "on"
 
 ## Given several summary datas from FEAGI, we can build the entire cache at once
-func replace_whole_genome(cortical_area_summary: Dictionary, morphologies_summary: Dictionary, mapping_summary: Dictionary, regions_summary: Dictionary) -> void:
+func replace_whole_genome(cortical_area_summary: Dictionary, morphologies_summary: Dictionary, mapping_summary: Dictionary, regions_summary: Dictionary, io_area_records: Dictionary = {}) -> void:
 
 	var _stack: Array = get_stack()
 	var _caller: String = "unknown"
@@ -82,6 +82,9 @@ func replace_whole_genome(cortical_area_summary: Dictionary, morphologies_summar
 	
 	var cortical_area_IDs_mapped_to_parent_regions_IDs = brain_regions.FEAGI_load_all_regions_and_establish_relations_and_calculate_area_region_mapping(regions_summary) 
 	cortical_areas.FEAGI_load_all_cortical_areas(cortical_area_summary, cortical_area_IDs_mapped_to_parent_regions_IDs)
+	# Before anything reads which unit an input or output area belongs to
+	if not io_area_records.is_empty():
+		FeagiCore.requests._cache_cortical_area_records(io_area_records)
 	morphologies.update_morphology_cache_from_summary(morphologies_summary)
 	morphologies.ensure_morphologies_referenced_in_mappings(mapping_summary, morphologies_summary)
 	mapping_data.FEAGI_load_all_mappings(mapping_summary)
@@ -752,8 +755,9 @@ var _agent_capabilities_raw_json: String = ""
 var _agent_capabilities_schema_errors: Dictionary = {}
 var _OPU_cortical_ID_to_capability_key: Dictionary = {}
 var _IPU_cortical_ID_to_capability_key: Dictionary = {}
-## Lazily created [FeagiDataDeserializer] for deriving IO cortical IDs from cached device registrations.
-var _bv_feagi_data_deserializer: Object = null
+const RegisteredUnitAreas = preload("res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/RegisteredUnitAreas.gd")
+## True once FEAGI has said what every connected agent registered
+var _agent_registrations_known: bool = false
 
 func update_plasticity_queue_depth(new_depth: int) -> void:
 	if new_depth == _plasticity_queue_depth:
@@ -796,7 +800,7 @@ func clear_configuration_jsons() -> void:
 ## Overwrites cached agent capability data (capabilities + device registrations).
 func set_agent_capabilities_map(new_map: Dictionary) -> void:
 	_agent_capabilities_map = new_map
-	_bv_feagi_data_deserializer = null
+	_agent_registrations_known = true
 	agent_capabilities_updated.emit()
 
 
@@ -814,44 +818,22 @@ func merge_device_registrations_for_agent(agent_id: String, device_registrations
 		}
 	else:
 		(entry as Dictionary)["device_registrations"] = device_registrations
-	_bv_feagi_data_deserializer = null
 
-## Returns a cached [FeagiDataDeserializer] instance when the GDExtension class is available.
-func _bv_get_feagi_data_deserializer() -> Object:
-	if _bv_feagi_data_deserializer != null and is_instance_valid(_bv_feagi_data_deserializer):
-		return _bv_feagi_data_deserializer
-	if not ClassDB.class_exists("FeagiDataDeserializer"):
-		return null
-	_bv_feagi_data_deserializer = ClassDB.instantiate("FeagiDataDeserializer")
-	return _bv_feagi_data_deserializer
-
-## True when [param cortical_id] appears in any non-BV agent's cached [code]device_registrations[/code]
-## as a declared IPU/OPU channel (same derivation FEAGI uses for auto-provisioned IO areas).
+## Whether a connected agent's device registrations need this area, so it must not be deleted.
+## True also when that can't be told: the registrations or the area's record are not loaded.
 func is_cortical_id_required_by_connected_agent_device_registration(cortical_id: StringName) -> bool:
-	var id_norm := str(cortical_id).strip_edges()
-	if id_norm.is_empty():
+	if not cortical_areas.available_cortical_areas.has(cortical_id):
 		return false
-	var resolver := _bv_get_feagi_data_deserializer()
-	if resolver == null or not resolver.has_method("derive_io_cortical_ids_from_device_registrations_json"):
+	var area: AbstractCorticalArea = cortical_areas.available_cortical_areas[cortical_id]
+	if area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU and area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
 		return false
-	for agent_key in _agent_capabilities_map.keys():
-		if str(agent_key).begins_with("bv_"):
-			continue
-		var entry: Variant = _agent_capabilities_map[agent_key]
-		if not (entry is Dictionary):
-			continue
-		var dr: Variant = (entry as Dictionary).get("device_registrations", null)
-		if not (dr is Dictionary):
-			continue
-		var json_text := JSON.stringify(dr)
-		var out: Dictionary = resolver.call("derive_io_cortical_ids_from_device_registrations_json", json_text) as Dictionary
-		if not bool(out.get("success", false)):
-			continue
-		var ids: PackedStringArray = out.get("cortical_ids", PackedStringArray()) as PackedStringArray
-		for i in range(ids.size()):
-			if str(ids[i]).strip_edges() == id_norm:
-				return true
-	return false
+	if not _agent_registrations_known:
+		return true
+	return RegisteredUnitAreas.is_required(
+		_agent_capabilities_map,
+		area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU,
+		area.normalized_subtype(),
+		area.unit_id)
 
 ## Store raw agent capability JSON for schema validation.
 func set_agent_capabilities_raw_json(raw_json: String) -> void:
@@ -866,7 +848,7 @@ func clear_agent_capabilities_map() -> void:
 	_agent_capabilities_map = {}
 	_agent_capabilities_raw_json = ""
 	_agent_capabilities_schema_errors = {}
-	_bv_feagi_data_deserializer = null
+	_agent_registrations_known = false
 	agent_capabilities_updated.emit()
 
 ## Add a configuration json to the cache. Dictionary should be the dictionary holding inputs / output keys
@@ -875,7 +857,7 @@ func append_configuration_json(configuration: Dictionary) -> void:
 
 ## Build name_to_id_mapping from cortical areas in genome. Maps capability keys (motor, servo, etc.)
 ## to cortical IDs so get_custom_names can resolve joint/limb names from agent capabilities.
-## Uses unit ref from cortical ID (bytes 1-3) and maps to keys agents use in capabilities JSON.
+## Uses the unit kind on FEAGI's record of the area and maps to keys agents use in capabilities JSON.
 func build_iopu_name_to_id_mapping_from_genome() -> Dictionary:
 	var result := {"IPU": {}, "OPU": {}}
 	var ipu_mapping: Dictionary = {}
@@ -920,7 +902,8 @@ func build_iopu_name_to_id_mapping_from_genome() -> Dictionary:
 		var area: AbstractCorticalArea = cortical_areas.available_cortical_areas[cortical_id]
 		if area == null:
 			continue
-		var unit_ref: String = _decode_unit_ref_from_cortical_id(cortical_id)
+		# cortical_subtype is "i" or "o" and the unit ref
+		var unit_ref: String = area.normalized_subtype().substr(1)
 		if unit_ref.is_empty():
 			continue
 		if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
@@ -937,16 +920,6 @@ func build_iopu_name_to_id_mapping_from_genome() -> Dictionary:
 	result["IPU"] = ipu_mapping
 	result["OPU"] = opu_mapping
 	return result
-
-## Decode cortical ID (base64) to extract 3-char unit ref from bytes 1-3.
-func _decode_unit_ref_from_cortical_id(cortical_id: StringName) -> String:
-	var id_str := str(cortical_id).strip_edges()
-	if id_str.is_empty():
-		return ""
-	var raw: PackedByteArray = FEAGIUtils.id_to_bytes(id_str)
-	if raw.size() < 4:
-		return ""
-	return raw.slice(1, 4).get_string_from_ascii()
 
 ## given the name_to_ID_mapping for IPU/OPU from FEAGI, store it in cache for later use
 func _set_IPU_OPU_to_capability_key_mappings(IPU_mappings: Dictionary, OPU_mappings: Dictionary) -> void:

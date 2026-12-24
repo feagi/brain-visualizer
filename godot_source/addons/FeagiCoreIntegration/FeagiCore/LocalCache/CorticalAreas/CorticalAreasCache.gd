@@ -180,7 +180,14 @@ func FEAGI_add_cortical_area_from_dict(feagi_dictionary: Dictionary, brain_regio
 			"core":
 				type = AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE
 			_:
-				type = AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM
+				# The group says input or output whatever the type word is ("sensory"/"motor", "ipu"/"opu")
+				match str(feagi_dictionary.get("cortical_group", "")).strip_edges().to_upper():
+					"IPU":
+						type = AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU
+					"OPU":
+						type = AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
+					_:
+						type = AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM
 	else:
 		# Fallback: Use cortical_group (API field name for category: IPU/OPU/CORE/etc)
 		type = AbstractCorticalArea.cortical_type_str_to_type(feagi_dictionary["cortical_group"])

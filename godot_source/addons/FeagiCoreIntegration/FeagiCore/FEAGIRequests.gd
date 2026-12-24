@@ -232,11 +232,16 @@ func reload_genome() -> FeagiRequestOutput:
 		push_error("FEAGI Requests: Unable to grab FEAGI region data!")
 		return region_data
 	
+	# Geometry doesn't say which unit an input or output area belongs to; its record does
+	var geometry: Dictionary = cortical_data.decode_response_as_dict()
+	var io_records: Dictionary = await _load_io_area_records(geometry)
+	
 	FeagiCore.feagi_local_cache.replace_whole_genome(
-		cortical_data.decode_response_as_dict(),
+		geometry,
 		morphologies_data.decode_response_as_dict(),
 		mapping_data.decode_response_as_dict(),
-		region_data.decode_response_as_dict()
+		region_data.decode_response_as_dict(),
+		io_records
 	)
 	
 	# Get Template Data from dedicated IPU/OPU endpoints
@@ -290,6 +295,35 @@ func reload_genome() -> FeagiRequestOutput:
 	
 	return FeagiRequestOutput.generic_success() # use generic success since we made multiple calls
 	
+
+## The full records of the input and output areas in [param geometry], where their unit kind and
+## number are. Empty when the request fails: an unknown area counts as needed by any connected agent.
+func _load_io_area_records(geometry: Dictionary) -> Dictionary:
+	var ids: Array[StringName] = []
+	for cortical_id in geometry.keys():
+		if str((geometry[cortical_id] as Dictionary).get("cortical_group", "")).to_upper() in ["IPU", "OPU"]:
+			ids.append(StringName(cortical_id))
+	if ids.is_empty():
+		return {}
+	var request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(
+		FeagiCore.network.http_API.address_list.POST_corticalArea_multi_corticalAreaProperties, {"cortical_id_list": ids})
+	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(request)
+	await worker.worker_done
+	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	if _return_if_HTTP_failed_and_automatically_handle(output):
+		push_error("FEAGI Requests: Unable to grab the unit of each input and output area!")
+		return {}
+	return output.decode_response_as_dict()
+
+## Stores a multi/cortical_area_properties reply: {cortical_id: {...record...}}
+func _cache_cortical_area_records(records: Dictionary) -> void:
+	for cortical_id in records.keys():
+		var area_data: Dictionary = _flatten_cortical_area_response_dict(records[cortical_id])
+		# Ensure cortical_id is in the dict (some responses omit it).
+		# IMPORTANT: Cast to StringName so cache lookups using StringName keys work reliably.
+		if not "cortical_id" in area_data:
+			area_data["cortical_id"] = StringName(cortical_id)
+		FeagiCore.feagi_local_cache.cortical_areas.FEAGI_update_cortical_area_from_dict(area_data)
 
 ## Retrieves FEAGIs Burst Rate
 func get_burst_delay() -> FeagiRequestOutput:
@@ -469,7 +503,6 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 		push_warning("FEAGI Requests: Agent capabilities endpoint unavailable (404); skipping cache refresh.")
 		FeagiCore.feagi_local_cache.set_agent_capabilities_raw_json("{}")
 		FeagiCore.feagi_local_cache.set_agent_capabilities_schema_errors({})
-		FeagiCore.feagi_local_cache.set_agent_capabilities_map({})
 		return FeagiRequestOutput.generic_success()
 	if _return_if_HTTP_failed_and_automatically_handle(agent_caps_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI agent capability data!")
@@ -1606,29 +1639,7 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea]) -> FeagiReq
 		push_error("FEAGI Requests: Unable to grab cortical area details of %d cortical areas!" % len(checking_areas))
 		return FEAGI_response_data
 	
-	# Response is a dictionary with cortical_id as keys: {"cortical_id": {...properties...}}
-	var responses_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	# print("FEAGI REQUEST: Successfully retrieved details of %d cortical areas!" % len(responses_dict.keys()))
-	
-	for cortical_id in responses_dict.keys():
-		var area_data_raw: Dictionary = responses_dict[cortical_id]
-		# Log visualization_voxel_granularity if present (suppressed)
-		
-		var area_data: Dictionary = _flatten_cortical_area_response_dict(area_data_raw)
-		# Ensure cortical_id is in the dict (some responses omit it).
-		# IMPORTANT: Cast to StringName so cache lookups using StringName keys work reliably.
-		if not "cortical_id" in area_data:
-			area_data["cortical_id"] = StringName(cortical_id)
-		if "coding_options" in area_data:
-			var coding_options = area_data["coding_options"]
-			if coding_options is Dictionary:
-				pass
-			else:
-				pass
-		else:
-			pass
-		# print("🔵 FEAGI REQUEST: [MULTI] Updating cache for %s with visualization_voxel_granularity: %s" % [cortical_id, area_data.get("visualization_voxel_granularity", "NOT PRESENT")])
-		FeagiCore.feagi_local_cache.cortical_areas.FEAGI_update_cortical_area_from_dict(area_data)
+	_cache_cortical_area_records(FEAGI_response_data.decode_response_as_dict())
 	
 	return FEAGI_response_data
 	
@@ -4406,6 +4417,7 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 				cortical_areas_response.decode_response_as_dict(), 
 				cortical_area_IDs_mapped_to_parent_regions_IDs
 			)
+			_cache_cortical_area_records(await _load_io_area_records(cortical_areas_response.decode_response_as_dict()))
 			print("FEAGI REQUEST: ✅ Cortical areas cache updated successfully")
 			
 			# CRITICAL: Process inputs/outputs arrays from the response to create partial_mappings

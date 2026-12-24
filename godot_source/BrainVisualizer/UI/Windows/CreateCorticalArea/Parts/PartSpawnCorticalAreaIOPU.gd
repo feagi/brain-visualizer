@@ -254,23 +254,10 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 	print("PartSpawnCorticalAreaIOPU: Looking for existing neurons_per_voxel for type: %s" % cortical_type_key)
 	
 	# Find the largest unit_id for this cortical type and get its neurons_per_voxel
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue
-		
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		if cortical_subtype == cortical_type_key:
-			var unit_id_val: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			var area = existing_areas[cortical_id]
-			var area_neurons_per_voxel: int = area.cortical_neuron_per_vox_count
-			
-			if unit_id_val > largest_unit_id:
-				largest_unit_id = unit_id_val
-				neurons_per_voxel = area_neurons_per_voxel
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key and area.unit_id > largest_unit_id:
+			largest_unit_id = area.unit_id
+			neurons_per_voxel = area.cortical_neuron_per_vox_count
 	
 	print("  → Using neurons_per_voxel=%d (from unit_id=%d)" % [neurons_per_voxel, largest_unit_id])
 	return neurons_per_voxel
@@ -357,22 +344,9 @@ func _find_first_available_unit_id(cortical_type_key: String) -> int:
 	var used_unit_ids: Array[int] = []
 	
 	# Collect all used unit IDs for this cortical type
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		
-		# Decode the base64 cortical ID
-		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue
-		
-		# Extract cortical_subtype (bytes 0-3)
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		# If this matches our type, record its unit_id
-		if cortical_subtype == cortical_type_key:
-			var existing_unit_id: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			used_unit_ids.append(existing_unit_id)
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key:
+			used_unit_ids.append(area.unit_id)
 	
 	# Find the first available ID (0-65535)
 	for candidate_id in range(65536):
@@ -394,30 +368,14 @@ func _validate_unit_id() -> void:
 	# Check if this cortical type + unit ID combination already exists
 	var existing_areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
 	
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		
-		# Decode the base64 cortical ID to extract cortical_subtype and unit_id
-		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue  # Invalid cortical ID, skip
-		
-		# Extract cortical_subtype (bytes 0-3) and convert to string
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		# Check if this matches our template ID
-		if cortical_subtype == cortical_type_key:
-			var existing_unit_id: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			
-			if existing_unit_id == selected_unit_id:
-				# Found a match - this unit ID is already used!
-				var area_name: String = existing_areas[cortical_id].friendly_name
-				var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area_name]
-				_unit_id_status_label.text = message
-				_unit_id_status_label.modulate = Color(1.0, 0.5, 0.5)  # Red tint
-				unit_id_validation_changed.emit(false, message)
-				return
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key and area.unit_id == selected_unit_id:
+			# Found a match - this unit ID is already used!
+			var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area.friendly_name]
+			_unit_id_status_label.text = message
+			_unit_id_status_label.modulate = Color(1.0, 0.5, 0.5)  # Red tint
+			unit_id_validation_changed.emit(false, message)
+			return
 	
 	# Unit ID is available
 	var message: String = "✓ Unit ID %d is available" % selected_unit_id
