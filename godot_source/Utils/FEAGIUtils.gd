@@ -278,7 +278,10 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 			return ""
 	return name
 
-## Resolve display name for an agent. Never returns base64 - uses decoded name or "Agent" fallback.
+## What a robot that connected without a name is shown as
+const UNNAMED_ROBOT: String = "Unnamed robot"
+
+## Resolve display name for an agent. Never returns base64 - uses the decoded name, or "Unnamed robot".
 static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -> String:
 	var name_str := str(agent_name).strip_edges()
 	var id_str := str(agent_id).strip_edges()
@@ -287,7 +290,7 @@ static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -
 	var decoded := decode_agent_name_from_id(id_str)
 	if decoded != "":
 		return decoded
-	return "Agent"
+	return UNNAMED_ROBOT
 
 static func _looks_like_base64(s: String) -> bool:
 	if s.length() < 20:

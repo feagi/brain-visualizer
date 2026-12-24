@@ -35,11 +35,16 @@ static var _owner_label_by_area: Dictionary = {}
 static var _local_index_by_area: Dictionary = {}
 
 
-## `label`, or `Agent ` + the first 8 characters of the uuid when the label is null or empty.
-static func display_label(owner_agent_uuid: String, label: Variant) -> String:
+## `label`, or "Unnamed robot" when it is null or empty
+static func display_label(label: Variant) -> String:
 	if label is String and not (label as String).strip_edges().is_empty():
 		return label as String
-	return "Agent " + owner_agent_uuid.substr(0, 8)
+	return FEAGIUtils.UNNAMED_ROBOT
+
+
+## The small line under a robot's name, "ID …" + the last 6 characters. The first ones are the time the ID was made.
+static func id_line(owner_agent_uuid: String) -> String:
+	return "ID …" + owner_agent_uuid.right(6)
 
 
 ## Parses a response body. Returns {"valid": false} for anything that is not the contract
@@ -61,7 +66,7 @@ static func parse_response(body: Variant) -> Dictionary:
 		var uuid: String = String(entry.get("owner_agent_uuid", ""))
 		if uuid.is_empty():
 			continue
-		var label: String = display_label(uuid, entry.get("label"))
+		var label: String = display_label(entry.get("label"))
 		var inputs: Array = _string_ids(entry.get("input_area_ids"))
 		var outputs: Array = _string_ids(entry.get("output_area_ids"))
 		pairs.append({
@@ -69,6 +74,7 @@ static func parse_response(body: Variant) -> Dictionary:
 			"uuid": uuid,
 			"label": label,
 			"title": label,
+			"id_line": id_line(uuid),
 			"anchor": _anchor_from(entry.get("anchor")),
 			"input_ids": inputs,
 			"output_ids": outputs,

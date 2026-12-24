@@ -50,6 +50,8 @@ var _input_areas_container: Node3D
 var _enable_large_box_logging: bool = false # Debug toggle to avoid log spam
 var _output_areas_container: Node3D
 var _region_name_label: Label3D
+## The small ID line under a robot's name, as a share of the name's size.
+const IO_ID_LINE_SCALE: float = 0.7
 var _description_hover_label: Label3D
 var _description_hover_timer: Timer
 var _description_hover_pending: String = ""
@@ -3070,6 +3072,7 @@ func _place_external_io_label() -> void:
 		_region_name_label = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"ExternalIOLabel")
 		_frame_container.add_child(_region_name_label)
 	_region_name_label.text = String(_io_pair_spec["title"]) if not _io_pair_spec.is_empty() else EXTERNAL_IO_LABEL_TEXT
+	_set_io_id_line(String(_io_pair_spec.get("id_line", "")))
 	var input_areas: Array[AbstractCorticalArea] = _get_input_cortical_areas()
 	var output_areas: Array[AbstractCorticalArea] = _get_output_cortical_areas()
 	var input_plate_size: Vector3 = _calculate_plate_size_for_areas(input_areas, "INPUT")
@@ -3081,6 +3084,19 @@ func _place_external_io_label() -> void:
 		0.0
 	)
 	_region_name_label.visible = true
+
+
+## A robot's ID in small text on its own line under its name. It hangs from the name by a pixel offset, so the two stay together at any distance.
+func _set_io_id_line(text: String) -> void:
+	var line: Label3D = _region_name_label.get_node_or_null("IOPlateIdLine") as Label3D
+	if line == null:
+		if text.is_empty():
+			return
+		line = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"IOPlateIdLine")
+		line.pixel_size *= IO_ID_LINE_SCALE
+		line.offset = Vector2(0.0, -SceneLabel3D.FONT_SIZE / IO_ID_LINE_SCALE)
+		_region_name_label.add_child(line)
+	line.text = text
 
 
 ## Updates the region label position to center it between the new plates after refresh

@@ -430,6 +430,10 @@ func _render_device_config() -> void:
 		var header := Label.new()
 		header.text = "Agent: %s" % _get_agent_display_name(agent_id)
 		_config_content.add_child(header)
+		var id_label := Label.new()
+		id_label.text = _get_agent_id_line(agent_id)
+		id_label.add_theme_font_size_override("font_size", int(header.get_theme_default_font_size() * 0.75))
+		_config_content.add_child(id_label)
 		var error_key: Variant = agent_id
 		if not _schema_errors.has(error_key):
 			error_key = String(agent_id)
@@ -550,7 +554,7 @@ func _on_save_pressed() -> void:
 			registrations
 		)
 		if response.has_errored or not response.success:
-			_show_error_popup("Save Failed", "Failed to save device registrations for agent %s." % agent_id)
+			_show_error_popup("Save Failed", "Failed to save device registrations for agent %s." % _get_agent_display_name(agent_id))
 			return
 	BV.NOTIF.add_notification("Device registrations saved to FEAGI.")
 
@@ -1245,10 +1249,13 @@ func _get_agent_display_name(agent_id: StringName) -> StringName:
 	var name := _extract_agent_display_name(entry)
 	if name != "" and not _is_unusable_agent_label(name, agent_id):
 		return name
-	var inferred_name := _infer_agent_display_name(entry)
-	if inferred_name != "":
-		return inferred_name
+	if not _is_robot(entry):
+		return _other_client_name(entry)
 	return StringName(FEAGIUtils.resolve_agent_display_name("", agent_id))
+
+## The small line under a robot's name, "ID …" + the last 6 characters
+func _get_agent_id_line(agent_id: StringName) -> String:
+	return "ID …" + String(agent_id).rstrip("=").right(6)
 
 ## Resolve agent entry for StringName/String key variants.
 func _resolve_agent_entry(agent_id: StringName) -> Variant:
@@ -1261,7 +1268,7 @@ func _resolve_agent_entry(agent_id: StringName) -> Variant:
 
 ## Extract a human-readable name from known FEAGI payload variants.
 func _extract_agent_display_name(entry: Dictionary) -> StringName:
-	var direct_keys: Array[StringName] = [&"agent_name", &"friendly_name", &"display_name", &"name", &"agent_type"]
+	var direct_keys: Array[StringName] = [&"agent_name", &"friendly_name", &"display_name", &"name"]
 	for key in direct_keys:
 		var direct_name := _read_string_field(entry, key)
 		if direct_name != "":
@@ -1305,24 +1312,27 @@ func _looks_like_encoded_agent_id(value: String) -> bool:
 	return true
 
 ## Infer human-friendly agent label from capability signature.
-func _infer_agent_display_name(entry: Dictionary) -> StringName:
-	if not entry.has("capabilities"):
-		return ""
-	var caps = entry["capabilities"]
-	if caps is not Dictionary:
-		return ""
-	var has_visualization: bool = caps.has("visualization") or caps.has("receive_neuron_visualizations")
-	var has_motor: bool = caps.has("motor") or caps.has("receive_motor_data")
-	var has_vision: bool = caps.has("vision") or caps.has("input")
-	if has_visualization and not has_motor and not has_vision:
+## A client that senses or moves. Brain Visualizer and monitoring tools don't
+func _is_robot(entry: Dictionary) -> bool:
+	var caps: Variant = entry.get("capabilities")
+	if caps is Dictionary and ["motor", "receive_motor_data", "vision", "input"].any(func(key: String) -> bool: return caps.has(key)):
+		return true
+	var registrations: Variant = entry.get("device_registrations")
+	if not (registrations is Dictionary):
+		return false
+	return ["input_units_and_encoder_properties", "output_units_and_decoder_properties"].any(func(key: String) -> bool:
+		var units: Variant = registrations.get(key)
+		return units is Dictionary and not units.is_empty())
+
+## What a client that is not a robot and sent no name is called: its type, or what it does
+func _other_client_name(entry: Dictionary) -> StringName:
+	var type := _read_string_field(entry, &"agent_type")
+	if type != "":
+		return type
+	var caps: Variant = entry.get("capabilities")
+	if caps is Dictionary and (caps.has("visualization") or caps.has("receive_neuron_visualizations")):
 		return "Brain Visualizer"
-	if has_motor and not has_vision:
-		return "Motor Agent"
-	if has_vision and not has_motor:
-		return "Vision Agent"
-	if has_vision and has_motor:
-		return "Sensorimotor Agent"
-	return ""
+	return "Agent"
 
 ## Read a string field from a dictionary.
 func _read_string_field(source: Dictionary, key: StringName) -> StringName:
