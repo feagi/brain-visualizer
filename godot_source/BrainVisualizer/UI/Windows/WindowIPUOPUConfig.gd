@@ -1307,6 +1307,9 @@ func _looks_like_encoded_agent_id(value: String) -> bool:
 		var is_lower := ch >= 97 and ch <= 122
 		var is_digit := ch >= 48 and ch <= 57
 		var is_base64_symbol := ch == 43 or ch == 47 or ch == 61
+		# "-" and "_" count only at the length of an agent ID, as long names hold them too
+		if value.length() == 64 and (ch == 45 or ch == 95):
+			is_base64_symbol = true
 		if not (is_upper or is_lower or is_digit or is_base64_symbol):
 			return false
 	return true

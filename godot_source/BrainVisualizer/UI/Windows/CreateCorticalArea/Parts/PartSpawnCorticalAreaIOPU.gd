@@ -256,7 +256,7 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 	# Find the largest unit_id for this cortical type and get its neurons_per_voxel
 	for cortical_id: StringName in existing_areas.keys():
 		var cortical_id_str: String = String(cortical_id)
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
+		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
 		if decoded_bytes.size() != 8:
 			continue
 		
@@ -361,7 +361,7 @@ func _find_first_available_unit_id(cortical_type_key: String) -> int:
 		var cortical_id_str: String = String(cortical_id)
 		
 		# Decode the base64 cortical ID
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
+		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
 		if decoded_bytes.size() != 8:
 			continue
 		
@@ -398,7 +398,7 @@ func _validate_unit_id() -> void:
 		var cortical_id_str: String = String(cortical_id)
 		
 		# Decode the base64 cortical ID to extract cortical_subtype and unit_id
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
+		var decoded_bytes: PackedByteArray = FEAGIUtils.id_to_bytes(cortical_id_str)
 		if decoded_bytes.size() != 8:
 			continue  # Invalid cortical ID, skip
 		

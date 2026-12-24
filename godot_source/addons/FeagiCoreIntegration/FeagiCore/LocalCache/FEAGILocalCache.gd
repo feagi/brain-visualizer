@@ -943,7 +943,7 @@ func _decode_unit_ref_from_cortical_id(cortical_id: StringName) -> String:
 	var id_str := str(cortical_id).strip_edges()
 	if id_str.is_empty():
 		return ""
-	var raw: PackedByteArray = Marshalls.base64_to_raw(id_str)
+	var raw: PackedByteArray = FEAGIUtils.id_to_bytes(id_str)
 	if raw.size() < 4:
 		return ""
 	return raw.slice(1, 4).get_string_from_ascii()

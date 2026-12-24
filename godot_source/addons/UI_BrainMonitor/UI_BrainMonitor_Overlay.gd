@@ -651,7 +651,7 @@ func _get_area_action_mode_text(cortical_area: AbstractCorticalArea) -> String:
 	# cfg bit 8 encodes frame handling (0=absolute, 1=incremental).
 	var cid := str(cortical_area.cortical_ID).strip_edges()
 	if cid != "":
-		var raw: PackedByteArray = Marshalls.base64_to_raw(cid)
+		var raw: PackedByteArray = FEAGIUtils.id_to_bytes(cid)
 		if raw.size() >= 7:
 			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
 			var frame_flag: int = (cfg >> 8) & 0x01
@@ -683,7 +683,7 @@ func _get_area_percentage_token(cortical_area: AbstractCorticalArea) -> String:
 	# Fallback: derive from cortical ID variant when signage metadata is absent.
 	var cid := str(cortical_area.cortical_ID).strip_edges()
 	if cid != "":
-		var raw: PackedByteArray = Marshalls.base64_to_raw(cid)
+		var raw: PackedByteArray = FEAGIUtils.id_to_bytes(cid)
 		if raw.size() >= 6:
 			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
 			var variant: int = cfg & 0xFF

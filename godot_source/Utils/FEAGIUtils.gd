@@ -252,6 +252,11 @@ static func is_substring_in_array(arr: PackedStringArray, searching: String) -> 
 			return true
 	return false
 
+## The bytes of a cortical or agent ID. FEAGI writes IDs in standard base64 (+ /) or in the URL safe
+## form (- _), and Godot reads only the first
+static func id_to_bytes(id: String) -> PackedByteArray:
+	return Marshalls.base64_to_raw(id.strip_edges().replace("-", "+").replace("_", "/"))
+
 ## Decode agent_name from base64 agent_id (48-byte AgentDescriptor format).
 ## Format: instance_id(4) + manufacturer(20) + agent_name(20) + version(4).
 ## Returns empty string if decode fails or agent_name is invalid.
@@ -260,7 +265,7 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 	if id_str.is_empty():
 		return ""
 	var raw: PackedByteArray
-	raw = Marshalls.base64_to_raw(id_str)
+	raw = id_to_bytes(id_str)
 	const AGENT_DESC_SIZE: int = 48
 	if raw.size() == 0:
 		return ""
@@ -298,7 +303,9 @@ static func _looks_like_base64(s: String) -> bool:
 	for c in s:
 		var code := ord(c)
 		var is_alnum := (code >= 48 and code <= 57) or (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
-		if not (is_alnum or c == "+" or c == "/" or c == "="):
+		# "-" and "_" count only at the length of an agent ID, as long names hold them too
+		var is_url_safe := s.length() == 64 and (c == "-" or c == "_")
+		if not (is_alnum or is_url_safe or c == "+" or c == "/" or c == "="):
 			return false
 	return true
 

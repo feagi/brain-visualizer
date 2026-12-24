@@ -358,12 +358,12 @@ static func cortical_type_to_str(cortical_type: CORTICAL_AREA_TYPE) -> StringNam
 static func get_neuron_count(dimensions: Vector3i, density: float) -> int:
 	return int(float(dimensions.x * dimensions.y * dimensions.z) * density)
 
-## If [param token] is standard base64 for an 8-byte FEAGI cortical ID, returns the UTF-8 label; else "".
+## If [param token] is base64 for an 8-byte FEAGI cortical ID, returns the UTF-8 label; else "".
 static func _utf8_label_from_base64_cortical_token(token: String) -> String:
 	var trimmed := token.strip_edges()
 	if trimmed.is_empty():
 		return ""
-	var raw: PackedByteArray = Marshalls.base64_to_raw(trimmed)
+	var raw: PackedByteArray = FEAGIUtils.id_to_bytes(trimmed)
 	if raw.size() != 8:
 		return ""
 	# Only decode known ASCII-safe labels (e.g., "___death", "___power", "___fatig", "___pain_", "___pleas").
@@ -552,7 +552,7 @@ static func summary_may_join_root(area_summary: Dictionary) -> bool:
 	var cortical_id := String(area_summary.get("cortical_id", area_summary.get("cortical_id_s", ""))).strip_edges()
 	if cortical_id == "":
 		return false
-	var raw := Marshalls.base64_to_raw(cortical_id)
+	var raw := FEAGIUtils.id_to_bytes(cortical_id)
 	if raw.size() == 0:
 		return false
 	var first := int(raw[0])
@@ -1252,7 +1252,7 @@ func ensure_unit_subunit_ids_from_cortical_id() -> void:
 		return
 	if cortical_type not in [CORTICAL_AREA_TYPE.IPU, CORTICAL_AREA_TYPE.OPU]:
 		return
-	var raw_id: PackedByteArray = Marshalls.base64_to_raw(String(cortical_ID))
+	var raw_id: PackedByteArray = FEAGIUtils.id_to_bytes(String(cortical_ID))
 	if raw_id.size() != 8:
 		return
 	if _cortical_subtype.strip_edges() == "":
