@@ -5,12 +5,12 @@
 //! web. Native only: the web build has no sockets.
 
 use crate::link::{brain_visualizer_flags, Link, LinkState};
-use feagi_basis::feagi_id::feagi_id::FeagiID;
-use feagi_interop::node::feagi_node_flags::FeagiNodeFlags;
-use feagi_interop::node::feagi_node_id::FeagiNodeID;
-use feagi_interop::node::feagi_role::{FeagiRole, FeagiRoles};
-use feagi_interop::transport::zenoh::zenoh_liveliness_path::{FeagiNodeLivelinessPath, FeagiNodeLivelinessPathConfigurables};
-use feagi_interop::transport::zenoh::zenoh_visualization_key::neuron_visualization_key;
+use feagi_core::feagi_basis::feagi_id::feagi_id::FeagiID;
+use feagi_core::interop::node::feagi_node_flags::FeagiNodeFlags;
+use feagi_core::interop::node::feagi_node_id::FeagiNodeID;
+use feagi_core::interop::node::feagi_role::{FeagiRole, FeagiRoles};
+use feagi_core::interop::transport::zenoh::zenoh_liveliness_path::{FeagiNodeLivelinessPath, FeagiNodeLivelinessPathConfigurables};
+use feagi_core::interop::transport::zenoh::zenoh_visualization_key::neuron_visualization_key;
 use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};

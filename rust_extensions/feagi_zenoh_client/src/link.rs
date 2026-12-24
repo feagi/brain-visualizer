@@ -18,14 +18,17 @@
 use core::fmt;
 use core::str::FromStr;
 use core::time::Duration;
+// Off the web the core is linked through its outer crate alone
+#[cfg(not(target_os = "emscripten"))]
+use feagi_core::{feagi_basis, interop};
 use feagi_basis::feagi_id::feagi_id::FeagiID;
-use feagi_interop::node::feagi_node_flags::FeagiNodeFlags;
-use feagi_interop::node::feagi_node_id::FeagiNodeID;
-use feagi_interop::node::feagi_role::{FeagiRole, FeagiRoles};
-use feagi_interop::transport::zenoh::zenoh_liveliness_path::{
+use interop::node::feagi_node_flags::FeagiNodeFlags;
+use interop::node::feagi_node_id::FeagiNodeID;
+use interop::node::feagi_role::{FeagiRole, FeagiRoles};
+use interop::transport::zenoh::zenoh_liveliness_path::{
     FeagiNodeLivelinessPath, FeagiNodeLivelinessPathConfigurables, FEAGI_KEY_ROOT,
 };
-use feagi_interop::transport::zenoh::zenoh_visualization_key::{
+use interop::transport::zenoh::zenoh_visualization_key::{
     neuron_visualization_key, ALL_NEURON_VISUALIZATION_WILDCARD_KEY,
 };
 use std::collections::{BTreeMap, BTreeSet};

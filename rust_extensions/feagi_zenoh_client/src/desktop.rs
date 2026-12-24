@@ -9,13 +9,13 @@
 //! Connecting blocks on network round trips, so it runs on a background thread. Godot polls the
 //! state with `poll_state` each frame.
 
-use feagi_basis::parallelism::block_on_thread;
-use feagi_basis::parallelism::feagi_worker::feagi_worker_builder::FeagiWorkerBuilder;
-use feagi_basis::parallelism::feagi_worker::worker_internals::worker_spawner_implementation::impl_std::FeagiStdThreadSpawner;
-use feagi_interop::transport::zenoh::zenoh_configuration::ZenohConfigurationBuilder;
-use feagi_interop::transport::zenoh::zenoh_liveliness_path::FEAGI_KEY_ROOT;
-use feagi_interop::transport::zenoh::zenoh_visualization_key::ALL_NEURON_VISUALIZATION_WILDCARD_KEY;
-use feagi_interop::transport::zenoh::zenoh_worker_builder::{ZenohStdWorker, ZenohWorkerBuilder};
+use feagi_core::feagi_basis::parallelism::block_on_thread;
+use feagi_core::feagi_basis::parallelism::feagi_worker::feagi_worker_builder::FeagiWorkerBuilder;
+use feagi_core::feagi_basis::parallelism::feagi_worker::worker_internals::worker_spawner_implementation::impl_std::FeagiStdThreadSpawner;
+use feagi_core::interop::transport::zenoh::zenoh_configuration::ZenohConfigurationBuilder;
+use feagi_core::interop::transport::zenoh::zenoh_liveliness_path::FEAGI_KEY_ROOT;
+use feagi_core::interop::transport::zenoh::zenoh_visualization_key::ALL_NEURON_VISUALIZATION_WILDCARD_KEY;
+use feagi_core::interop::transport::zenoh::zenoh_worker_builder::{ZenohStdWorker, ZenohWorkerBuilder};
 use crate::link::{brain_visualizer_flags, is_brain_liveliness_key, visualization_key_of};
 use godot::prelude::*;
 use std::collections::HashSet;
@@ -352,8 +352,8 @@ fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use feagi_interop::node::feagi_node_flags::FeagiNodeFlags;
-    use feagi_interop::node::feagi_role::{FeagiRole, FeagiRoles};
+    use feagi_core::interop::node::feagi_node_flags::FeagiNodeFlags;
+    use feagi_core::interop::node::feagi_role::{FeagiRole, FeagiRoles};
 
     #[test]
     fn brain_liveliness_keys_are_told_apart() {

@@ -21,8 +21,8 @@ zenoh-buffers = { version = "=1.10.1", default-features = false }
 # Off the web: Zenoh's full library, the threads and sockets of the desktop client
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
-feagi-basis = { path = "../../../feagi-core/crates/feagi-basis", features = ["std"] }
-feagi-interop = { path = "../../../feagi-core/crates/feagi-interop", features = ["std", "transport_ws"] }
+# The only link to the core: its inner crates are reached through it
+feagi-core = { path = "../../../feagi-core", default-features = false, features = ["std"] }
 # Same version and features feagi-interop uses, for the observer session
 zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws"] }
 
