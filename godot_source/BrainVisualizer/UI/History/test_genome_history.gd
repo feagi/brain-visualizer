@@ -321,6 +321,13 @@ func _test_unit_create_needs_the_coding_number() -> int:
 	if not bool(plan.get("ok", false)) or plan["data_types"] != {"0": 9, "1": 9}:
 		push_error("A unit with one coding needs no number in the records")
 		return 1
+	for lacking in [[_unit_area_record(1, 11), []], [_unit_area_record(1, 11, 513), [_unit_area_record(0, 7)]]]:
+		var short: Dictionary = lacking[1][0] if not lacking[1].is_empty() else lacking[0]
+		short.erase("cortical_dimensions_per_device")
+		var refusal := DeleteAreaEdit.plan_unit([_unit_snapshot(lacking[0])], lacking[1], _several_codings_template())
+		if refusal.get("cause") != DeleteAreaEdit.CAUSE_CHANNEL_DETAILS_MISSING or refusal.get("area") != short["cortical_name"] or not refusal.get("never", false):
+			push_error("A record without channel details must be named, got %s" % refusal)
+			return 1
 	if bool(DeleteAreaEdit.plan_unit([snapshot], [], {}).get("ok", false)):
 		push_error("Without the template nothing can be planned")
 		return 1

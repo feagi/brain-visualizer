@@ -54,6 +54,9 @@ const _OLDER_SETTINGS: Array[String] = [
 	"visualization_voxel_granularity",
 ]
 
+## Cause of a refusal when a record from an older FEAGI lacks what a unit is made from.
+const CAUSE_CHANNEL_DETAILS_MISSING: StringName = &"channel_details_missing"
+
 var _areas: Array[Dictionary] = []
 ## Ids of areas a later delete removed for good. Mappings to or from them are not written back.
 var _gone: Dictionary = {}
@@ -210,7 +213,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 		var subunit := _whole(record, "subunit_id")
 		var size := _size_per_device(record)
 		if subunit < 0 or size.is_empty():
-			return _refused("an area that stayed has no sub-unit or size per device")
+			return _lacks_channel_details("an area that stayed has no sub-unit or size per device", record)
 		var count := _whole(record, "dev_count")
 		if count >= 0:
 			if channels > 0 and count != channels:
@@ -232,7 +235,7 @@ static func plan_unit(snapshots: Array, survivors: Array, template: Dictionary) 
 			count = _whole(record, "device_count")
 		neurons_per_voxel = _whole(record, "neurons_per_voxel")
 		if subunit < 0 or size.is_empty() or count < 1 or neurons_per_voxel < 1:
-			return _never_possible("a deleted area has no sub-unit, size per device, channel count or neurons per voxel")
+			return _lacks_channel_details("a deleted area has no sub-unit, size per device, channel count or neurons per voxel", record)
 		if taken.has(str(subunit)):
 			return _refused("sub-unit %d exists again" % subunit)
 		wanted[subunit] = true
@@ -279,6 +282,14 @@ static func _refused(reason: String) -> Dictionary:
 
 static func _never_possible(reason: String) -> Dictionary:
 	return {"ok": false, "reason": reason, "never": true}
+
+
+## No retry can complete the record, and "area" names whose it is.
+static func _lacks_channel_details(reason: String, record: Dictionary) -> Dictionary:
+	var refusal := _never_possible(reason)
+	refusal["cause"] = CAUSE_CHANNEL_DETAILS_MISSING
+	refusal["area"] = String(find_property(record, "cortical_name").get("value", ""))
+	return refusal
 
 
 static func _whole(record: Dictionary, key: String) -> int:
