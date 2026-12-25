@@ -88,6 +88,9 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 			_label.text = "Are you sure you wish to delete %d cortical areas?" % len(selection)
 			_scroll_show_objects(selection)
+		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			_label.text = "Are you sure you wish to delete %d classifiers and everything inside them?" % len(selection)
+			_scroll_show_objects(selection)
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS:
 			_label.text = "Are you sure you wish to delete %d neural circuits and their internals?" % len(selection)
 			_scroll_show_objects(selection)
@@ -133,8 +136,8 @@ func _yes_pressed() -> void:
 	match _mode:
 		GenomeObject.ARRAY_MAKEUP.SINGLE_CORTICAL_AREA, GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 			deleted = await _delete_areas_with_history(GenomeObject.filter_cortical_areas(_deletion_targets))
-		GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
-			FeagiCore.requests.delete_classifier(_deletion_targets[0] as GenomeClassifier)
+		GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER, GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
 		GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION:
 			var single_region: BrainRegion = _deletion_targets[0] as BrainRegion
 			deleted = await _delete_regions([single_region], _is_deleting_internals)
@@ -147,6 +150,8 @@ func _yes_pressed() -> void:
 				deleted = await _delete_areas_with_history(cortical_areas)
 			if deleted:
 				deleted = await _delete_regions(GenomeObject.filter_brain_regions(_deletion_targets), true)
+			if deleted:
+				deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
 		_:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
 	_delete_in_progress = false
@@ -170,6 +175,19 @@ func _delete_regions(regions: Array[BrainRegion], with_internals: bool) -> bool:
 			result = await FeagiCore.requests.delete_region_and_internals(region)
 		else:
 			result = await FeagiCore.requests.delete_regions_and_raise_internals(region)
+		if result == null or result.has_errored or not result.success or result.failed_requirement:
+			BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+			return false
+	return true
+
+
+## Deletes classifiers one by one. One already removed with its circuit earlier in this batch is skipped.
+## Returns false on the first failure.
+func _delete_classifiers(classifiers: Array[GenomeClassifier]) -> bool:
+	for classifier in classifiers:
+		if not (classifier.classifier_id in FeagiCore.feagi_local_cache.classifiers):
+			continue
+		var result: FeagiRequestOutput = await FeagiCore.requests.delete_classifier(classifier)
 		if result == null or result.has_errored or not result.success or result.failed_requirement:
 			BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			return false

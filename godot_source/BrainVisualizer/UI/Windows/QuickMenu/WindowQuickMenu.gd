@@ -319,6 +319,15 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			_refresh_multi_cortical_controls()
 				
 			
+		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			# Delete is the only action that works on several classifiers.
+			for button: BaseButton in [details_button, open_3d_tab_button, quick_connect_button, quick_connect_CA_N_button, quick_connect_N_CA_button, quick_connect_N_N_button, move_to_region_button, clone_button, _btn_relocate_2d, _btn_move_3d, _btn_resize_3d, iopu_config_button, reset_button]:
+				if button != null:
+					button.visible = false
+			delete_button.visible = true
+			delete_button.tooltip_text = "Delete selected classifiers..."
+			_titlebar.title = "Selected multiple classifiers"
+
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS:
 			reset_button.visible = false
 			iopu_config_button.visible = false

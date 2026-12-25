@@ -1450,11 +1450,14 @@ func delete_region_and_internals(deleting_region: BrainRegion) -> FeagiRequestOu
 	# Mirror the delete locally, deepest first: areas of a region (with their mappings), then the emptied region.
 	var regions_deepest_first: Array[BrainRegion] = []
 	_collect_regions_deepest_first(deleting_region, regions_deepest_first)
+	var removes_classifiers: bool = regions_deepest_first.any(func(region: BrainRegion) -> bool: return not region.contained_classifiers.is_empty())
 	for region in regions_deepest_first:
 		for area in region.contained_cortical_areas.duplicate():
 			FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(area)
 		FeagiCore.feagi_local_cache.brain_regions.FEAGI_remove_emptied_region(region)
 	await _synchronize_cache_after_cortical_delete()
+	if removes_classifiers: # FEAGI removed them with their circuit
+		await FeagiCore.feagi_local_cache.refresh_classifiers_from_feagi()
 	return FEAGI_response_data
 
 ## Post-order walk: descendants are appended before their parent.
