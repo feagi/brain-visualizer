@@ -907,9 +907,7 @@ dependencies = [
 name = "feagi_zenoh_client"
 version = "0.1.0"
 dependencies = [
- "feagi-basis",
  "feagi-core",
- "feagi-interop",
  "godot",
  "tungstenite",
  "zenoh",

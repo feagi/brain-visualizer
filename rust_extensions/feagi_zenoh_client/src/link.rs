@@ -18,8 +18,6 @@
 use core::fmt;
 use core::str::FromStr;
 use core::time::Duration;
-// Off the web the core is linked through its outer crate alone
-#[cfg(not(target_os = "emscripten"))]
 use feagi_core::{feagi_basis, interop};
 use feagi_basis::feagi_id::feagi_id::FeagiID;
 use interop::node::feagi_node_flags::FeagiNodeFlags;

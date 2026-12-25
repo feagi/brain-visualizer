@@ -26,12 +26,11 @@ feagi-core = { path = "../../../feagi-core", default-features = false, features 
 # Same version and features feagi-interop uses, for the observer session
 zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws"] }
 
-# On the web: no sockets, no threads. Godot's WebSocketPeer carries the bytes. feagi-core's crates
-# without `std`, so only the key names, node IDs and roles are used
+# On the web: no sockets, no threads. Godot's WebSocketPeer carries the bytes. feagi-core without
+# `std`, so only the key names, node IDs and roles are used
 [target.'cfg(target_os = "emscripten")'.dependencies]
 godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
-feagi-basis = { path = "../../../feagi-core/crates/feagi-basis", default-features = false, features = ["alloc"] }
-feagi-interop = { path = "../../../feagi-core/crates/feagi-interop", default-features = false, features = ["alloc"] }
+feagi-core = { path = "../../../feagi-core", default-features = false, features = ["alloc"] }
 
 # The conformance test carries the engine's bytes over a real WebSocket to a real Zenoh router
 [target.'cfg(not(target_os = "emscripten"))'.dev-dependencies]
