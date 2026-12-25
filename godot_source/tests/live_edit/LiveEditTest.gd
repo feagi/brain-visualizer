@@ -70,7 +70,7 @@ func _core_has_area(id: StringName) -> bool:
 
 func _core_dimensions(id: StringName) -> Array:
 	var reply: Array = await _core(HTTPClient.METHOD_POST, "cortical_area/cortical_area_properties", {"cortical_id": id})
-	return reply[1]["properties"]["cortical_dimensions"] if reply[1] is Dictionary else []
+	return reply[1].get("cortical_dimensions", []) if reply[1] is Dictionary else []
 
 
 ## Any message on screen: popups and notification cards. Closes popups so the next step starts clean.
