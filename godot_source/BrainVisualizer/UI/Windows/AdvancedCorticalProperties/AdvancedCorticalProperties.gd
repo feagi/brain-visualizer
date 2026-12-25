@@ -35,6 +35,11 @@ const IO_PRESET_TOOLTIPS: Dictionary = {
 const IO_PRESET_MULTI: StringName = "Multiple Selected"
 var _cortical_area_refs: Array[AbstractCorticalArea]
 var _growing_cortical_update: Dictionary = {}
+## Fields the user touched since their section was last sent: control -> Apply button name. With
+## [member _growing_cortical_update] this is what a refresh from the cache must not overwrite.
+var _typing_controls: Dictionary = {}
+## Which Apply payload each field writes to: control -> {"button": Button, "keys": FEAGI key names}.
+var _control_bindings: Dictionary = {}
 var _memory_section_enabled: bool # NOTE: exists so we need to renable it or not given advanced mode changes
 var _preview: UI_BrainMonitor_InteractivePreview
 var _aux_previews: Array[UI_BrainMonitor_InteractivePreview] = []
@@ -716,6 +721,8 @@ func _update_control_with_value_from_areas(control: Control, composition_section
 	if control == null:
 		push_error("AdvancedCorticalProperties: Attempted to update null control for property '%s'" % property_name)
 		return
+	if _holds_unsent_edit(control):
+		return
 	if AbstractCorticalArea.do_cortical_areas_have_matching_values_for_property(_cortical_area_refs, composition_section_name, property_name):
 		_set_control_to_value(control, _cortical_area_refs[0].return_property_by_name_and_section(composition_section_name, property_name))
 	else:
@@ -765,8 +772,7 @@ func _connect_control_to_update_button(control: Control, FEAGI_key_name: StringN
 	if control == null:
 		push_error("AdvancedCorticalProperties: Attempted to connect null control for key '%s'" % FEAGI_key_name)
 		return
-	if (control as Variant).has_signal("user_interacted"):
-		(control as Variant).user_interacted.connect(_enable_button.bind(send_update_button))
+	_bind_control(control, send_update_button, [FEAGI_key_name])
 	if control is TextInput:
 		(control as TextInput).text_confirmed.connect(_add_to_dict_to_send.bindv([send_update_button, FEAGI_key_name]))
 		return
@@ -795,6 +801,51 @@ func _connect_control_to_update_button(control: Control, FEAGI_key_name: StringN
 		(control as DropDown).option_changed.connect(_add_to_dict_to_send.bindv([send_update_button, FEAGI_key_name]))
 		return
 	
+func _bind_control(control: Control, send_button: Button, key_names: Array) -> void:
+	_control_bindings[control] = {"button": send_button, "keys": key_names}
+	if control.has_signal("user_interacted"):
+		control.connect("user_interacted", _on_field_touched.bind(control, send_button))
+
+func _on_field_touched(control: Control, send_button: Button) -> void:
+	_typing_controls[control] = send_button.name
+	_enable_button(send_button)
+
+## True while [param control] holds an edit FEAGI has not accepted: typed, or waiting in an Apply payload.
+func _holds_unsent_edit(control: Control) -> bool:
+	if _typing_controls.has(control):
+		return true
+	if not _control_bindings.has(control):
+		return false
+	var binding: Dictionary = _control_bindings[control]
+	var payload: Dictionary = _growing_cortical_update.get((binding["button"] as Button).name, {})
+	for key in binding["keys"]:
+		if payload.has(key):
+			return true
+	return false
+
+## Called as a section is sent: its fields are all in the payload now. A later touch marks one again.
+func _forget_typed_fields(send_button: Button) -> void:
+	for control in _typing_controls.keys():
+		if _typing_controls[control] == send_button.name:
+			_typing_controls.erase(control)
+
+## Drops from one payload what FEAGI accepted. A value changed while the request was in flight differs
+## from the value sent, so it stays pending.
+func _drop_sent(payload_id: StringName, sent: Dictionary) -> void:
+	var pending: Dictionary = _growing_cortical_update.get(payload_id, {})
+	for key in sent:
+		if pending.has(key) and pending[key] == sent[key]:
+			pending.erase(key)
+	if pending.is_empty():
+		_growing_cortical_update.erase(payload_id)
+
+## An Apply button is enabled only while its section has something to send.
+func _sync_apply_button(send_button: Button) -> void:
+	if send_button == _button_summary_send:
+		_refresh_summary_apply_enabled_state()
+		return
+	send_button.disabled = not (_growing_cortical_update.has(send_button.name) or _typing_controls.values().has(send_button.name))
+
 func _add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringName) -> void:
 	if !send_button.name in _growing_cortical_update:
 		_growing_cortical_update[send_button.name] = {}
@@ -858,7 +909,11 @@ func _send_update(send_button: Button) -> void:
 			_refresh_summary_apply_enabled_state()
 			return
 	
-	if send_button.name in _growing_cortical_update:
+	if not (send_button.name in _growing_cortical_update):
+		# Nothing to send, e.g. the only entry was invalid and the field rejected it
+		_forget_typed_fields(send_button)
+		_sync_apply_button(send_button)
+	else:
 		var update_data: Dictionary = _growing_cortical_update[send_button.name].duplicate(true)
 		if send_button == _button_firing_send:
 			_strip_memory_inapplicable_firing_keys(update_data)
@@ -873,6 +928,9 @@ func _send_update(send_button: Button) -> void:
 			_show_unit_id_update_confirmation(update_data, send_button)
 			return
 		send_button.disabled = true
+		# What this request carries. Only this is dropped once FEAGI accepts it.
+		var sent: Dictionary = _growing_cortical_update[send_button.name].duplicate(true)
+		_forget_typed_fields(send_button)
 		if len(_cortical_area_refs) > 1:
 			var area_names = []
 			for area in _cortical_area_refs:
@@ -904,7 +962,9 @@ func _send_update(send_button: Button) -> void:
 				print("✅ UI: Successfully updated cortical areas %s" % area_names_str)
 				print("🔵 UI: Refreshing UI from cache to show updated values...")
 				# Refresh UI from cache to show updated values
+				_drop_sent(send_button.name, sent)
 				_refresh_all_relevant()
+				_sync_apply_button(send_button)
 				print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
 		else:
 			# Special handling for isvi segments - need to update all segments in the group
@@ -921,18 +981,22 @@ func _send_update(send_button: Button) -> void:
 					if not await _send_unit_group_update(send_button, {"unit_id": update_data["unit_id"]}):
 						send_button.disabled = false
 						return
-					_growing_cortical_update[send_button.name].erase("unit_id")
+					update_data.erase("unit_id")
+					_drop_sent(send_button.name, {"unit_id": sent["unit_id"]})
 				
-				# Send updates for all segments that have changes
+				# Layout edits are stored per segment (by cortical ID) and belong to Summary's Apply.
+				# Position and dimensions in the shared payload are those of the segment being edited.
+				var edited_id: StringName = _cortical_area_refs[0].cortical_ID
 				for segment in _isvi_all_segments:
-					var segment_update_data: Dictionary = {}
-					# isvi layout edits are stored per-segment by cortical_ID.
-					# Regular control edits are stored by send button name.
-					if segment.cortical_ID in _growing_cortical_update:
-						segment_update_data = _growing_cortical_update[segment.cortical_ID].duplicate(true)
-					elif send_button.name in _growing_cortical_update:
-						segment_update_data = _growing_cortical_update[send_button.name].duplicate(true)
-					
+					var segment_update_data: Dictionary = update_data.duplicate(true)
+					var sent_layout: Dictionary = {}
+					if send_button == _button_summary_send:
+						if segment.cortical_ID != edited_id:
+							segment_update_data.erase("coordinates_3d")
+							segment_update_data.erase("cortical_dimensions")
+						sent_layout = _growing_cortical_update.get(segment.cortical_ID, {}).duplicate(true)
+						segment_update_data.merge(sent_layout, true)
+
 					if segment_update_data.is_empty():
 						continue
 					var before_pos: Vector3i = segment.coordinates_3D
@@ -941,6 +1005,7 @@ func _send_update(send_button: Button) -> void:
 					if result.has_errored:
 						failed_areas.append(segment.cortical_ID)
 					else:
+						_drop_sent(segment.cortical_ID, sent_layout)
 						success_count += 1
 						if bool(parsed_position.get("ok", false)):
 							position_edit.add_cortical_3d(segment.cortical_ID, before_pos, parsed_position["value"])
@@ -950,12 +1015,13 @@ func _send_update(send_button: Button) -> void:
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Partial Update Failure", error_message))
 				else:
 					print("UI: Successfully updated all %d isvi segments" % success_count)
+					_drop_sent(send_button.name, sent)
 				_record_position_edit(position_edit)
 				# Refresh UI from cache to show updated values
 				_refresh_all_relevant()
+				_sync_apply_button(send_button)
 			else:
 				# Normal single area update
-				var cortical_id = _cortical_area_refs[0].cortical_ID
 				var remaining_update_data = update_data.duplicate(true)
 				var group_update_data: Dictionary = {}
 				if update_data.has("unit_id"):
@@ -966,6 +1032,9 @@ func _send_update(send_button: Button) -> void:
 					if not group_success:
 						send_button.disabled = false
 						return
+					_drop_sent(send_button.name, {"unit_id": sent["unit_id"]})
+				# Read after the unit update, which can give the area a new cortical ID
+				var cortical_id = _cortical_area_refs[0].cortical_ID
 				if send_button == _button_coding_send:
 					remaining_update_data = _finalize_neuron_coding_update(remaining_update_data, _cortical_area_refs[0])
 					if remaining_update_data.is_empty():
@@ -976,7 +1045,7 @@ func _send_update(send_button: Button) -> void:
 						print("BV [NEURAL-CODING]: Requesting ID update %s -> %s" % [cortical_id, new_id])
 				if remaining_update_data.is_empty():
 					_refresh_all_relevant()
-					_growing_cortical_update.clear()
+					_sync_apply_button(send_button)
 					return
 				print("UI: Attempting to update cortical area '%s' with data: %s" % [cortical_id, remaining_update_data])
 				var position_edit := _position_edit_from_shared_payload(_cortical_area_refs, remaining_update_data)
@@ -1004,12 +1073,11 @@ func _send_update(send_button: Button) -> void:
 					print("✅ UI: Successfully updated cortical area '%s'" % cortical_id)
 					print("🔵 UI: Refreshing UI from cache to show updated values...")
 					# Refresh UI from cache to show updated values
+					_drop_sent(send_button.name, sent)
 					_refresh_all_relevant()
+					_sync_apply_button(send_button)
 					if len(_cortical_area_refs) > 0:
 						print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
-		
-		# Clear the update dictionary
-		_growing_cortical_update.clear()
 
 
 func _position_edit_from_shared_payload(areas: Array, payload: Dictionary) -> PositionEdit:
@@ -1400,6 +1468,8 @@ func _refresh_from_cache_neuron_coding() -> void:
 		_section_neuron_coding.visible = false
 		return
 	_section_neuron_coding.visible = true
+	if _button_coding_send != null and _growing_cortical_update.has(_button_coding_send.name):
+		return
 	
 	if _dropdown_coding_signage != null:
 		_dropdown_coding_signage.options = area.coding_signage_options
@@ -1683,7 +1753,8 @@ func _refresh_from_cache_summary() -> void:
 	
 	# Update IPU/OPU decoded ID info if applicable
 	_refresh_ipu_opu_decoded_info()
-	_refresh_io_preset()
+	if _pending_io_preset == &"": # a picked but unsent role stays selected
+		_refresh_io_preset()
 	
 	if len(_cortical_area_refs) != 1:
 		_line_cortical_name.text = "Multiple Selected"
@@ -1698,7 +1769,8 @@ func _refresh_from_cache_summary() -> void:
 		#TODO connect size vector
 	else:
 		# single
-		_line_cortical_name.set_value_from_text(_cortical_area_refs[0].friendly_name)
+		if not _holds_unsent_edit(_line_cortical_name):
+			_line_cortical_name.set_value_from_text(_cortical_area_refs[0].friendly_name)
 		_region_button.text = _cortical_area_refs[0].current_parent_region.friendly_name
 		_line_cortical_ID.text = _cortical_area_refs[0].cortical_ID
 		if _line_unit_code != null:
@@ -1707,15 +1779,17 @@ func _refresh_from_cache_summary() -> void:
 			else:
 				_line_unit_code.text = "-"
 		if _line_unit_id != null:
-			if is_all_io:
+			if is_all_io and not _holds_unsent_edit(_line_unit_id):
 				_line_unit_id.set_value_no_signal(_cortical_area_refs[0].unit_id)
 		if _line_subunit_id != null:
 			if is_all_io:
 				_line_subunit_id.text = str(_cortical_area_refs[0].subunit_id)
-		_vector_position.current_vector = _cortical_area_refs[0].coordinates_3D
-		_vector_dimensions_spin.current_vector = _cortical_area_refs[0].dimensions_3D
+		if not _holds_unsent_edit(_vector_position):
+			_vector_position.current_vector = _cortical_area_refs[0].coordinates_3D
+		if not _holds_unsent_edit(_vector_dimensions_spin):
+			_vector_dimensions_spin.current_vector = _cortical_area_refs[0].dimensions_3D
 		# Set visualization_voxel_granularity directly like position and dimensions
-		if _vector_visualization_voxel_granularity != null:
+		if _vector_visualization_voxel_granularity != null and not _holds_unsent_edit(_vector_visualization_voxel_granularity):
 			var granularity_value = _cortical_area_refs[0].visualization_voxel_granularity
 			print("🔵 UI: Setting visualization_voxel_granularity in UI to: %s (from cache)" % granularity_value)
 			_vector_visualization_voxel_granularity.current_vector = granularity_value
@@ -1941,7 +2015,7 @@ func _summary_section_has_pending_payload() -> bool:
 func _refresh_summary_apply_enabled_state() -> void:
 	if _button_summary_send == null:
 		return
-	var enabled := _pending_io_preset != &"" or _summary_section_has_pending_payload()
+	var enabled := _pending_io_preset != &"" or _summary_section_has_pending_payload() or _typing_controls.values().has(_button_summary_send.name)
 	if _is_isvi_segment and _isvi_would_overflow:
 		enabled = false
 	_summary_apply_visual_generation += 1
@@ -2289,11 +2363,12 @@ func _init_memory() -> void:
 	_connect_control_to_update_button(_line_mp_ratio_quantization, "mp_ratio_quantization", _button_memory_send)
 	if _dropdown_mp_encoding != null:
 		_dropdown_mp_encoding.options = CorticalPropertyMemoryParameters.MP_ENCODING_OPTIONS
+		_bind_control(_dropdown_mp_encoding, _button_memory_send, ["mp_learning_enabled", "mp_change_mode"])
 		_dropdown_mp_encoding.option_changed.connect(_on_mp_encoding_changed)
 	_connect_control_to_update_button(_line_memory_neuron_cap, "memory_neuron_cap", _button_memory_send)
 	if _dropdown_ltm_eviction != null:
 		_dropdown_ltm_eviction.options = CorticalPropertyMemoryParameters.LTM_EVICTION_LABEL_OPTIONS
-		_dropdown_ltm_eviction.user_interacted.connect(_enable_button.bind(_button_memory_send))
+		_bind_control(_dropdown_ltm_eviction, _button_memory_send, ["ltm_eviction"])
 		_dropdown_ltm_eviction.option_changed.connect(_on_ltm_eviction_changed)
 	
 	_button_memory_send.pressed.connect(_send_update.bind(_button_memory_send))
@@ -2444,6 +2519,8 @@ func _refresh_from_cache_memory() -> void:
 	_update_control_with_value_from_areas(_line_temporal_depth, "memory_parameters", "temporal_depth")
 	if _temporal_depth_warning != null:
 		_temporal_depth_warning.visible = false
+	if _holds_unsent_edit(_line_temporal_depth): # the kept edit still makes the area forget
+		_sync_temporal_depth_warning(_line_temporal_depth.text)
 	_update_control_with_value_from_areas(_dropdown_mp_encoding, "memory_parameters", "mp_encoding")
 	_update_control_with_value_from_areas(_line_mp_delta_quantization, "memory_parameters", "mp_delta_quantization")
 	_update_control_with_value_from_areas(_line_mp_ratio_quantization, "memory_parameters", "mp_ratio_quantization")
@@ -2493,6 +2570,8 @@ func _refresh_from_cache_psp() -> void:
 func _capture_psp_numeric_backup_from_loaded_line() -> void:
 	if _cortical_area_refs == null or _cortical_area_refs.is_empty():
 		return
+	if _holds_unsent_edit(_line_Post_Synaptic_Potential):
+		return
 	var v: Variant = _cortical_area_refs[0].return_property_by_name_and_section(
 		"post_synaptic_potential_paramamters", "neuron_post_synaptic_potential"
 	)
@@ -2525,7 +2604,8 @@ func _apply_post_synaptic_line_for_mp_driven_state() -> void:
 		_line_Post_Synaptic_Potential.modulate = Color(0.62, 0.62, 0.62, 1.0)
 	else:
 		_line_Post_Synaptic_Potential.modulate = Color.WHITE
-		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
+		if not _holds_unsent_edit(_line_Post_Synaptic_Potential):
+			_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
 	_sync_psp_post_synaptic_tooltip(_button_MP_Driven_PSP.button_pressed)
 
 
@@ -3046,6 +3126,7 @@ func _on_rml_control_changed() -> void:
 		return
 	if _button_rml_apply == null:
 		return
+	_typing_controls[_rml_root] = _button_rml_apply.name
 	if _rml_leak_range_invalid():
 		_growing_cortical_update.erase(_button_rml_apply.name)
 		_rml_set_leak_warning_visible(true)
@@ -3101,6 +3182,8 @@ func _refresh_from_cache_rate_modulated_leak() -> void:
 	vis = vis and _cortical_area_refs[0].has_neuron_firing_parameters
 	_rml_root.visible = vis
 	if not vis:
+		return
+	if _typing_controls.has(_rml_root) or (_button_rml_apply != null and _growing_cortical_update.has(_button_rml_apply.name)):
 		return
 	_rml_suppress_change_signals = true
 	var a: AbstractCorticalArea = _cortical_area_refs[0]
