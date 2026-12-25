@@ -20,8 +20,13 @@ func _ready() -> void:
 func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 	
-func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.update_pattern_morphology(morphology_name, get_pattern_pair_array())
+## The values shown now: "send" updates the rule of a given name with them, "show" puts them back on screen.
+func capture_edit() -> Dictionary:
+	var pairs: Array[PatternVector3Pairs] = get_pattern_pair_array()
+	return {
+		"send": FeagiCore.requests.update_pattern_morphology.bind(pairs),
+		"show": _set_pattern_pair_array.bind(pairs, true),
+	}
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
 	FeagiCore.requests.add_pattern_morphology(morphology_name, get_pattern_pair_array())

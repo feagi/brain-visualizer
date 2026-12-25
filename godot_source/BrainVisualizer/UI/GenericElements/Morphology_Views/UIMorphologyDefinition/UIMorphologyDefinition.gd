@@ -94,17 +94,17 @@ func load_blank_morphology(morphology_type: BaseMorphology.MORPHOLOGY_TYPE, morp
 		_:
 			load_morphology(NullMorphology.new())
 
-func request_feagi_apply_morphology_settings(morphology_name: StringName) -> FeagiRequestOutput:
+## The edited values of the loaded rule, taken now to be sent later. See the views' capture_edit().
+func capture_edit() -> Dictionary:
 	match _morphology_loaded.type:
 		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
-			return await composite_view.request_feag_to_set_morphology(morphology_name)
+			return composite_view.capture_edit()
 		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
-			return await vectors_view.request_feag_to_set_morphology(morphology_name)
+			return vectors_view.capture_edit()
 		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			return await patterns_view.request_feag_to_set_morphology(morphology_name)
+			return patterns_view.capture_edit()
 		_:
-			push_error("Unable to send null or unknown type morphology!")
-			return FeagiRequestOutput.requirement_fail("UNKNOWN_MORPHOLOGY_TYPE")
+			return {}
 
 
 func _morphology_updated(_self_morphology: BaseMorphology) -> void:

@@ -3223,7 +3223,7 @@ func add_composite_morphology(morphology_name: StringName, source_seed: Vector3i
 	if len(source_pattern) == 0:
 		push_error("FEAGI Requests: Cannot create composite morphology of name %s with 0 vectors!" % morphology_name)
 		return FeagiRequestOutput.requirement_fail("0_VECTORS")
-	if !source_pattern in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys():
+	if !mapped_morphology_name in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys():
 		push_error("FEAGI Requests: Unable to find mapped morphology target by name of %s" % mapped_morphology_name)
 		return FeagiRequestOutput.requirement_fail("MAPPED_NONEXISTANT")
 	
@@ -3339,7 +3339,7 @@ func update_composite_morphology(morphology_name: StringName, source_seed: Vecto
 	if len(source_pattern) == 0:
 		push_error("FEAGI Requests: Cannot update composite morphology of name %s with 0 vectors!" % morphology_name)
 		return FeagiRequestOutput.requirement_fail("0_VECTORS")
-	if !source_pattern in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys():
+	if !mapped_morphology_name in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys():
 		push_error("FEAGI Requests: Unable to find mapped morphology target by name of %s" % mapped_morphology_name)
 		return FeagiRequestOutput.requirement_fail("MAPPED_NONEXISTANT")
 	
@@ -3365,7 +3365,7 @@ func update_composite_morphology(morphology_name: StringName, source_seed: Vecto
 		push_error("FEAGI Requests: Unable to update composite morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
 	print("FEAGI REQUEST: Successfully updated composite morphology of name %s" % morphology_name)
-	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_confirmed_value_update(source_seed, source_pattern)
+	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_confirmed_value_update(source_seed, source_pattern, mapped_morphology_name)
 	return FEAGI_response_data
 
 

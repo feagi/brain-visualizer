@@ -40,14 +40,20 @@ func _ready() -> void:
 func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_is_UI_editable = allow_editing_if_morphology_editable
 
-func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
+## The values shown now: "send" updates the rule of a given name with them, "show" puts them back on screen.
+func capture_edit() -> Dictionary:
+	var seed_vector: Vector3i = _seed.current_vector
 	var vector_field: Array[Vector2i] = [_patternX.current_vector, _patternY.current_vector, _patternZ.current_vector]
-	return await FeagiCore.requests.update_composite_morphology(
-		morphology_name,
-		_seed.current_vector,
-		vector_field,
-		_mapped_morphology.get_selected_morphology_name()
-	)
+	var mapped: StringName = _mapped_morphology.get_selected_morphology_name()
+	return {
+		"send": FeagiCore.requests.update_composite_morphology.bind(seed_vector, vector_field, mapped),
+		"show": func() -> void:
+			_seed.current_vector = seed_vector
+			_patternX.current_vector = vector_field[0]
+			_patternY.current_vector = vector_field[1]
+			_patternZ.current_vector = vector_field[2]
+			_mapped_morphology.set_selected_morphology_by_name(mapped),
+	}
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
 	var vector_field: Array[Vector2i] = [_patternX.current_vector, _patternY.current_vector, _patternZ.current_vector]

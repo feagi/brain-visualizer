@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://BrainVisualizer/UI/GenericElements/Morphology_Views/UIMorphologyOverviews/test_morphology_rename_and_update.gd" id="1"]
+
+[node name="TestMorphologyRenameAndUpdate" type="Node"]
+script = ExtResource("1")
