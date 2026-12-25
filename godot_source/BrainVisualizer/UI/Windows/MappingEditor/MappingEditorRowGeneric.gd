@@ -55,6 +55,8 @@ var _learning_state_label: Label
 var _learning_gap: Control
 ## True only when the owner knows the area pair (two cortical areas) and so can send the Learning request.
 var _learning_available: bool = false
+## True while learning is on only because associative_memory needs it, not because the user or the rule chose it.
+var _learning_forced_by_rule: bool = false
 
 func _ready() -> void:
 	_main_row = $MainRow
@@ -304,6 +306,7 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 		_morphologies.set_selected_morphology(defaults.try_get_default_morphology())
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(_MODE_OFF)
 	_apply_associative_plasticity_mode(_morphologies.get_selected_morphology())
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -317,6 +320,7 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_inhibitory.set_toggle_no_signal(mapping.post_synaptic_current_multiplier < 0)
 
 	var mode_index: int = _resolve_mode_index_from_mapping(mapping)
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(mode_index)
 
 	_plasticity_window.current_int = mapping.plasticity_window
@@ -396,6 +400,7 @@ func _on_user_PSP(_value: float) -> void:
 ## according to the new mode selection.
 func _on_user_select_plasticity_mode(mode_index: int) -> void:
 	var mode: int = _plasticity_mode.get_item_id(mode_index)
+	_learning_forced_by_rule = false
 	_apply_mode_field_state(mode)
 
 ## Full morphology name on hover (the dropdown ellipsizes names longer than its 240px).
@@ -407,18 +412,22 @@ func _on_morphology_selected(morphology: BaseMorphology) -> void:
 	_apply_associative_plasticity_mode(morphology)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
 
-## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP.
+## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP. Learning that
+## was only on for that rule goes off again with it.
 func _apply_associative_plasticity_mode(morphology: BaseMorphology) -> void:
 	if _is_associative_memory_morphology(morphology):
-		_set_off_mode_visible(false)
 		if _get_selected_plasticity_mode() == _MODE_OFF:
-			_select_plasticity_mode(_MODE_STDP)
+			_learning_forced_by_rule = true
+		_set_off_mode_visible(false)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:
 			_plasticity_mode.disabled = false
 	else:
 		_set_off_mode_visible(true)
+		if _learning_forced_by_rule:
+			_learning_forced_by_rule = false
+			_select_plasticity_mode(_MODE_OFF)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:
