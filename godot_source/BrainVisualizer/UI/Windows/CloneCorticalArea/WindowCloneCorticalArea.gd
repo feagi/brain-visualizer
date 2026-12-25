@@ -94,16 +94,51 @@ static func free_name(original: String, taken: Array, longest: int = 1000) -> St
 
 ## The first place to the right of [param area] where a copy covers no other area of [param circuit].
 static func free_place(area: AbstractCorticalArea, circuit: BrainRegion) -> Vector3i:
-	var place := AABB(Vector3(area.coordinates_3D) + Vector3(area.dimensions_3D.x + GAP, 0, 0), Vector3(area.dimensions_3D))
-	var others: Array = circuit.contained_cortical_areas if circuit != null else []
+	return _free_from(AABB(Vector3(area.coordinates_3D) + Vector3(area.dimensions_3D.x + GAP, 0, 0), Vector3(area.dimensions_3D)), circuit)
+
+
+## Where something new of [param size] goes: to the right of the area made last, or of the one furthest right.
+static func place_for_new(size: Vector3i, circuit: BrainRegion, made_last: Vector3i) -> Vector3i:
+	var beside: AbstractCorticalArea = null
+	for area: AbstractCorticalArea in (circuit.contained_cortical_areas if circuit != null else []):
+		if area.coordinates_3D == made_last:
+			beside = area
+			break
+		if beside == null or area.coordinates_3D.x + area.dimensions_3D.x > beside.coordinates_3D.x + beside.dimensions_3D.x:
+			beside = area
+	if beside == null:
+		return Vector3i.ZERO
+	return _free_from(AABB(Vector3(beside.coordinates_3D) + Vector3(beside.dimensions_3D.x + GAP, 0, 0), Vector3(size)), circuit)
+
+
+static func _free_from(place: AABB, circuit: BrainRegion) -> Vector3i:
+	var others: Array = (circuit.contained_cortical_areas if circuit != null else []).map(func(other: AbstractCorticalArea) -> AABB: return AABB(Vector3(other.coordinates_3D), Vector3(other.dimensions_3D)))
+	others.append_array(_circuits_in(circuit))
 	var moved := true
 	while moved:
 		moved = false
-		for other: AbstractCorticalArea in others:
-			if place.intersects(AABB(Vector3(other.coordinates_3D), Vector3(other.dimensions_3D))):
-				place.position.x = other.coordinates_3D.x + other.dimensions_3D.x + GAP
+		for other: AABB in others:
+			if place.intersects(other):
+				place.position.x = ceilf(other.end.x) + GAP
 				moved = true
 	return Vector3i(place.position)
+
+
+## The boxes the smaller circuits in [param circuit] are drawn as, in FEAGI's coordinates. Empty when no view shows them.
+static func _circuits_in(circuit: BrainRegion) -> Array[AABB]:
+	var out: Array[AABB] = []
+	if circuit == null or BV == null or BV.UI == null:
+		return out
+	for view: UI_BrainMonitor_3DScene in BV.UI._find_all_brain_monitors_in_scene_tree():
+		if view._representing_region != circuit:
+			continue
+		for drawn: UI_BrainMonitor_BrainRegion3D in view._brain_region_visualizations_by_ID.values():
+			if is_instance_valid(drawn) and drawn.representing_region.current_parent_region == circuit:
+				var box: AABB = drawn.circuit_box()
+				var shift := Vector3(drawn.display_offset())
+				out.append(AABB(Vector3(box.position.x, box.position.y, -box.end.z) - shift, box.size))
+		break
+	return out
 
 
 var _cloning: bool = false
@@ -111,12 +146,12 @@ var _cloning: bool = false
 func _clone_pressed():
 	if _cloning: # a double click is one wish
 		return
-	#TODO check for conflicting name and alert user
 	var target_parent_region: BrainRegion = _cloning_cortical_area.current_parent_region
 	if target_parent_region == null:
 		push_error("WindowCloneCorticalArea: Cannot clone '%s' because its parent region is null" % _cloning_cortical_area.cortical_ID)
 		return
 	_cloning = true
+	SelectionActions.say_if_name_is_taken(_field_cortical_name.text, SelectionActions.all_areas())
 	var result: FeagiRequestOutput = await FeagiCore.requests.clone_cortical_area(
 		_cloning_cortical_area,
 		_field_cortical_name.text,

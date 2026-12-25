@@ -21,6 +21,10 @@ func setup(adding: Array[GenomeObject], current_parent: BrainRegion) -> void:
 	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_selecting_new_parent_region(current_parent, _objects_adding)
 	_region_label.text = "Not in a circuit now" if current_parent.is_root_region() else "Now in " + current_parent.friendly_name
 	_explorer.setup_from_starting_region(config)
+	for field: LineEdit in find_children("*", "LineEdit", true, false): # the filter: what is typed belongs there
+		if field.is_visible_in_tree():
+			field.grab_focus.call_deferred()
+			break
 	
 
 func _region_selected(object: GenomeObject) -> void:
@@ -29,7 +33,7 @@ func _region_selected(object: GenomeObject) -> void:
 	
 	var region: BrainRegion = (object as BrainRegion)
 	_region_to_move_to = region
-	_region_label.text = "Selected " + region.friendly_name +" as the move destination"
+	_region_label.text = "Selected " + region.shown_name +" as the move destination"
 	_select.disabled = false
 
 func _add_region_pressed() -> void:

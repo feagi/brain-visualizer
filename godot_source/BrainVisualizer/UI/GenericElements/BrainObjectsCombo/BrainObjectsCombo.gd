@@ -624,6 +624,19 @@ func _strip_proportion() -> float:
 	return _control_size_from_theme(_theme_for_this_strip()).x / loaded_width
 
 
+static var _icon_material: ShaderMaterial = null
+
+## The colored pictures of the categories in the light grey of the buttons beside them.
+static func _one_color_icon() -> ShaderMaterial:
+	if _icon_material == null:
+		var shader := Shader.new()
+		shader.code = "shader_type canvas_item;\nuniform vec4 ink : source_color = vec4(1.0);\nvoid fragment() { COLOR = vec4(ink.rgb, texture(TEXTURE, UV).a * COLOR.a); }"
+		_icon_material = ShaderMaterial.new()
+		_icon_material.shader = shader
+		_icon_material.set_shader_parameter("ink", UIColors.TEXT)
+	return _icon_material
+
+
 ## Buttons use TextureButton_TopBar from the loaded theme. Category icons are a fraction of that size.
 func _apply_uniform_control_size(node: Node, theme_button_size: Vector2) -> void:
 	for child in node.get_children():
@@ -631,6 +644,7 @@ func _apply_uniform_control_size(node: Node, theme_button_size: Vector2) -> void
 			var icon := child as Control
 			var full_bleed := bool(child.get_meta("full_bleed_icon", false))
 			icon.custom_minimum_size = COMBO_STYLER.category_icon_size(theme_button_size, full_bleed)
+			icon.material = _one_color_icon()
 			icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		elif child is TextureButton:

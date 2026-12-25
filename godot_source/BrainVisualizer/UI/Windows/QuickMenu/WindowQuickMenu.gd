@@ -149,7 +149,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			open_3d_tab_button.visible = false  # Hide 3D tab button for cortical areas
 			details_button.tooltip_text = "View Cortical Area Properties"
 			details_button.visible = not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT) # they are in the panel already
-			quick_connect_button.tooltip_text = "Quick Connet: Map two areas together."
+			quick_connect_button.tooltip_text = "Quick Connect: Map two areas together."
 			move_to_region_button.tooltip_text = "Add to a circuit..."
 			clone_button.tooltip_text = "Clone Cortical Area..."
 			reset_button.tooltip_text = "Reset this Cortical Area..."
@@ -169,11 +169,11 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				_btn_move_3d.visible = not is_circuit_builder_context
 				if _btn_move_3d.visible:
 					_btn_move_3d.disabled = is_on_plate_of_other_region
-					_btn_move_3d.tooltip_text = "Relocate from within the area's circuit" if is_on_plate_of_other_region else "Relocate this cortical area (3D gizmo)"
+					_btn_move_3d.tooltip_text = "Relocate from within the area's circuit" if is_on_plate_of_other_region else "Relocate this cortical area"
 			if _btn_resize_3d != null:
 				_btn_resize_3d.visible = true
 				_btn_resize_3d.disabled = is_circuit_builder_context or is_on_plate_of_other_region or not area.user_can_edit_dimensions_directly
-				_btn_resize_3d.tooltip_text = "Resize from within the area's circuit" if is_on_plate_of_other_region else ("Resize this cortical area (3D gizmo)" if area.user_can_edit_dimensions_directly else "This cortical area cannot be resized")
+				_btn_resize_3d.tooltip_text = "Resize from within the area's circuit" if is_on_plate_of_other_region else ("Resize this cortical area" if area.user_can_edit_dimensions_directly else "This cortical area cannot be resized")
 			if is_circuit_builder_context:
 				quick_connect_CA_N_button.disabled = true
 				quick_connect_N_CA_button.disabled = true
@@ -221,7 +221,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				_btn_move_3d.visible = not is_circuit_builder_region
 				if _btn_move_3d.visible:
 					_btn_move_3d.disabled = false
-					_btn_move_3d.tooltip_text = "Relocate this circuit (3D gizmo)"
+					_btn_move_3d.tooltip_text = "Relocate this circuit"
 			if _btn_resize_3d != null:
 				_btn_resize_3d.visible = false
 			quick_connect_button.visible = false
@@ -280,7 +280,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				_btn_move_3d.visible = not is_circuit_builder_classifier
 				if _btn_move_3d.visible:
 					_btn_move_3d.disabled = false
-					_btn_move_3d.tooltip_text = "Relocate this classifier (3D gizmo)"
+					_btn_move_3d.tooltip_text = "Relocate this classifier"
 			if _btn_resize_3d != null:
 				_btn_resize_3d.visible = false
 			if _selection.size() == 0:
@@ -309,7 +309,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if _btn_relocate_2d != null:
 				_btn_relocate_2d.visible = true
 				_btn_relocate_2d.disabled = false
-				_btn_relocate_2d.tooltip_text = "Relocate selected areas (2D)" if is_circuit_builder_context else "Relocate selected areas (3D gizmo)"
+				_btn_relocate_2d.tooltip_text = "Relocate selected areas (2D)" if is_circuit_builder_context else "Relocate selected areas"
 			if _btn_move_3d != null:
 				_btn_move_3d.visible = false
 			if _btn_resize_3d != null:
@@ -351,7 +351,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if _btn_relocate_2d != null:
 				_btn_relocate_2d.visible = true
 				_btn_relocate_2d.disabled = false
-				_btn_relocate_2d.tooltip_text = "Relocate selected circuits (2D)"
+				_btn_relocate_2d.tooltip_text = "Relocate selected circuits"
 			if _btn_move_3d != null:
 				_btn_move_3d.visible = false
 			if _btn_resize_3d != null:
@@ -374,7 +374,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if _btn_relocate_2d != null:
 				_btn_relocate_2d.visible = true
 				_btn_relocate_2d.disabled = false
-				_btn_relocate_2d.tooltip_text = "Relocate selected objects (2D)"
+				_btn_relocate_2d.tooltip_text = "Relocate selected objects"
 			if _btn_move_3d != null:
 				_btn_move_3d.visible = false
 			if _btn_resize_3d != null:
@@ -804,6 +804,7 @@ func _button_move_3d() -> void:
 func _view_of(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	var view: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(region)
 	if view != null or region == null:
+		BV.UI.bring_to_front(view)
 		return view
 	BV.UI.open_circuit_in_3d(region)
 	for wait in 90: # its areas are drawn over the next frames
@@ -885,10 +886,20 @@ func _button_relocate_2d() -> void:
 				return
 		var bm: UI_BrainMonitor_3DScene = await _view_of(parent_region)
 		if bm == null:
-			BV.NOTIF.add_notification("No active Brain Monitor tab found for selected areas.")
+			BV.NOTIF.add_notification("No open 3D view shows the selected areas.")
 			close_window()
 			return
 		bm.transforms.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
+		close_window(false)
+		return
+	if _selection_context not in [SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK, SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG] and _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
+		var circuit: BrainRegion = _selection[0].current_parent_region
+		if _selection.any(func(object: GenomeObject) -> bool: return object.current_parent_region != circuit):
+			BV.NOTIF.add_notification("Only what is in the same circuit can be moved together.")
+			return
+		var view: UI_BrainMonitor_3DScene = await _view_of(circuit)
+		if view != null:
+			view.transforms.start_group_manipulation(_selection)
 		close_window(false)
 		return
 	var cb := _get_active_cb_from_ui()
@@ -1041,7 +1052,20 @@ func _reposition_near_mouse() -> void:
 	var window_size: Vector2i = size
 	if window_size.x <= 2 or window_size.y <= 2:
 		window_size = get_combined_minimum_size()
-	position = place_near(mouse_pos, window_size, BV.WM.window_room())
+	var room: Rect2 = BV.WM.window_room()
+	for side: int in [Workspace.SIDE.LEFT, Workspace.SIDE.RIGHT]:
+		if BV.UI.workspace.is_shown(side):
+			room = without_panel(room, BV.UI.workspace.panel_rect(side), mouse_pos)
+	position = place_near(mouse_pos, window_size, room)
+
+
+## [param room] without a side panel, unless the pointer is over that panel.
+static func without_panel(room: Rect2, panel: Rect2, pointer: Vector2) -> Rect2:
+	if panel.has_point(pointer) or not panel.has_area():
+		return room
+	if panel.get_center().x < room.get_center().x:
+		return Rect2(panel.end.x, room.position.y, room.end.x - panel.end.x, room.size.y)
+	return Rect2(room.position, Vector2(panel.position.x - room.position.x, room.size.y))
 
 func _reposition_near_mouse_after_layout() -> void:
 	await get_tree().process_frame
@@ -1076,7 +1100,7 @@ func _refresh_multi_cortical_controls() -> void:
 	if _btn_relocate_2d != null:
 		_btn_relocate_2d.visible = true
 		_btn_relocate_2d.disabled = false
-		_btn_relocate_2d.tooltip_text = "Relocate selected areas (2D)" if is_circuit_builder_context else "Relocate selected areas (3D gizmo)"
+		_btn_relocate_2d.tooltip_text = "Relocate selected areas (2D)" if is_circuit_builder_context else "Relocate selected areas"
 	_sync_arrange_button(areas)
 	if !AbstractCorticalArea.can_all_areas_exist_in_subregion(areas):
 		move_to_region_button.disabled = true

@@ -68,8 +68,10 @@ func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, de
 	_circuit_size = Vector3i(1,1,1) # Unknown until server computes; preview minimal
 	_field_title.text = suggested_title
 	_field_3d_location.current_vector = default_position
-	var root_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	_region_button.setup(root_region, GenomeObject.SINGLE_MAKEUP.SINGLE_BRAIN_REGION)
+	var beside_it: BrainRegion = source_region.current_parent_region
+	if beside_it == null:
+		beside_it = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+	_region_button.setup(beside_it, GenomeObject.SINGLE_MAKEUP.SINGLE_BRAIN_REGION)
 	_connect_parent_circuit_selection()
 	_field_3d_location.user_updated_vector.connect(func(new_vec: Vector3i):
 		if _region_preview != null:
@@ -78,6 +80,16 @@ func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, de
 	FeagiCore.about_to_reload_genome.connect(func():
 		_cleanup_placement_previews()
 	)
+	if not beside_it.is_root_region() and BV.UI.get_brain_monitor_for_region(beside_it) == null:
+		await _ensure_brain_monitor_for_parent_circuit(beside_it)
+		var better: Vector3i = default_position
+		for frame in 40: # until the circuit is drawn there
+			await get_tree().process_frame
+			better = BV.WM.place_beside(source_region)
+			if better != default_position:
+				break
+		if _field_3d_location.current_vector == default_position:
+			_field_3d_location.current_vector = better
 	await _attach_placement_preview()
 
 
@@ -227,6 +239,14 @@ func _import_pressed():
 			_cancel_button.disabled = false
 		return
 	
+	var classifier := GenomeClassifier.of_circuit(_source_region_for_clone) as GenomeClassifier if _is_pre_submit_clone else null
+	if classifier != null:
+		var new_name := _field_title.text
+		var place := _field_3d_location.current_vector
+		close_window(false)
+		await FeagiCore.requests.duplicate_classifier(classifier, new_name, place, selected_region, wiring_mode)
+		return
+
 	print("🔧 DEBUG: Selected region: %s" % selected_region.friendly_name)
 	print("🔧 DEBUG: Selected region genome ID: %s" % selected_region.genome_ID)
 	

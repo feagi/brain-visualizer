@@ -134,6 +134,9 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			defined_cortical_area.dimensions_3D_updated.connect(_dda_renderer.update_dimensions)
 	
 	if _directpoints_renderer != null:
+		if _dda_renderer == null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.get_classifier_owning_area(defined_cortical_area.cortical_ID) == null \
+				and not defined_cortical_area.friendly_name_updated.is_connected(_directpoints_renderer.update_friendly_name): # a stamp has its classifier's name
+			defined_cortical_area.friendly_name_updated.connect(_directpoints_renderer.update_friendly_name)
 		# Death / fatigue (slaved to power row): cache may carry non-layout FEAGI coords from API; visual position is
 		# owned by [_refresh_core_cluster_layout] via [method UI_BrainMonitor_3DScene.get_cortical_area_visualization]
 		# + [method set_new_position]. Do not move the mesh on every coordinates_3D_updated or selection refetch.
@@ -182,6 +185,8 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 	if defined_cortical_area:
 		if not defined_cortical_area.coordinates_3D_updated.is_connected(_refresh_io_direction_indicator):
 			defined_cortical_area.coordinates_3D_updated.connect(_refresh_io_direction_indicator)
+		if not defined_cortical_area.dimensions_3D_updated.is_connected(_keep_picks_after_resize): # after the renderers' own
+			defined_cortical_area.dimensions_3D_updated.connect(_keep_picks_after_resize)
 		if not defined_cortical_area.dimensions_3D_updated.is_connected(_refresh_io_direction_indicator):
 			defined_cortical_area.dimensions_3D_updated.connect(_refresh_io_direction_indicator)
 	# Guards prevent duplicate deferred calls when hundreds of cortical areas initialize in the same frame.
@@ -721,6 +726,12 @@ func set_neuron_selection_state(neuron_coordinate: Vector3i, is_selected: bool) 
 		_directpoints_renderer.set_neuron_selections(_selected_neuron_coordinates)
 
 ## Replaces the whole selection in one go.
+## The renderers start empty after every size they are told, also when it is the same one again.
+func _keep_picks_after_resize(new_dimensions: Vector3i) -> void:
+	if not _selected_neuron_coordinates.is_empty():
+		set_neuron_selection_states(VoxelClipboardPayload.fitting(_selected_neuron_coordinates, new_dimensions))
+
+
 func set_neuron_selection_states(neuron_coordinates: Array[Vector3i]) -> void:
 	_selected_neuron_coordinates = neuron_coordinates.duplicate()
 	if _dda_renderer != null:

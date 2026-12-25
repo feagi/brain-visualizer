@@ -6,14 +6,12 @@ const AUTOMATIC: float = 0.0
 var _version: LineEdit
 var _interface_dropdown: OptionButton
 var _advanced_mode: ToggleButton
-var _autoconfigure_IO: ToggleButton
 
 
 func _ready() -> void:
 	_version = $VBoxContainer/Version
 	_interface_dropdown = $VBoxContainer2/OptionButton
 	_advanced_mode = $VBoxContainer3/ToggleButton
-	_autoconfigure_IO = $VBoxContainer4/ToggleButton
 	
 	_advanced_mode.set_toggle_no_signal(BV.UI.is_in_advanced_mode)
 	# Keep the UI magnification dropdown in sync with the global UI scale controls (top-right +/-).
@@ -37,6 +35,7 @@ func apply_settings() -> void:
 		else:
 			BV.UI.request_user_theme_scale(picked, UIManager.THEME_COLORS.DARK)
 	BV.UI.set_advanced_mode(_advanced_mode.button_pressed)
+	UserLayout.write("interface", "advanced_mode", _advanced_mode.button_pressed)
 
 
 func _fill_scales() -> void:

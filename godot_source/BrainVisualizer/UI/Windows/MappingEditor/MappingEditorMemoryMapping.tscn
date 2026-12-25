@@ -44,7 +44,7 @@ size_flags_horizontal = 0
 custom_minimum_size = Vector2(150, 48)
 layout_mode = 2
 size_flags_horizontal = 0
-text = "Mapping Definition"
+text = "Rule"
 autowrap_mode = 3
 vertical_alignment = 1
 
@@ -62,7 +62,7 @@ size_flags_horizontal = 0
 custom_minimum_size = Vector2(168, 48)
 layout_mode = 2
 size_flags_horizontal = 0
-text = "Overwrite Scalar"
+text = "Scalar (x, y, z)"
 horizontal_alignment = 0
 autowrap_mode = 3
 vertical_alignment = 1
@@ -78,7 +78,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Post-Synaptic Potential Multiplier"
 mouse_filter = 1
-text = "PSP Multiplier"
+text = "PSP ×"
 horizontal_alignment = 0
 autowrap_mode = 3
 vertical_alignment = 1
@@ -94,7 +94,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Whole bursts from presynaptic fire until PSP is applied (minimum 1)."
 mouse_filter = 1
-text = "Delay (bursts)"
+text = "Delay"
 horizontal_alignment = 0
 autowrap_mode = 3
 vertical_alignment = 1
@@ -343,6 +343,7 @@ editable = false
 modulate = Color(0.5, 0.5, 0.5, 1)
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+number_decimal_places = 0
 
 [node name="Spacer_AfterPlasticityConst" type="Control" parent="RowContainer"]
 custom_minimum_size = Vector2(8, 0)
@@ -358,6 +359,9 @@ editable = false
 modulate = Color(0.5, 0.5, 0.5, 1)
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="Spacer_BetweenLTPAndLTD" type="Control" parent="RowContainer"]
 custom_minimum_size = Vector2(8, 0)
@@ -373,6 +377,9 @@ editable = false
 modulate = Color(0.5, 0.5, 0.5, 1)
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="remove_placeholder" type="Control" parent="RowContainer"]
 custom_minimum_size = Vector2(32, 32)

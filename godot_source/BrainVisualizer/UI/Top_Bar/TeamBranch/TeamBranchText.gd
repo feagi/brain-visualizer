@@ -13,6 +13,10 @@ const MODE_PENDING: String = "pending"
 const ACTOR_COLOR: String = "8ab4f8"
 ## Target column. Bold amber in the history table.
 const TARGET_COLOR: String = "f5bd6b"
+## Longest pause between making an area and what BV writes to it by itself.
+const _FOLLOW_UP_MS: int = 3000
+## An update of this many settings is BV putting an area back, not a person typing.
+const _WHOLE_AREA_FIELDS: int = 8
 ## Keys that identify an area. They are not a change a person reads.
 const _HIDDEN_CHANGE_KEYS: Array[String] = ["cortical_id", "cortical_id_list", "previous_cortical_id", "new_cortical_id"]
 ## Fields a layout move writes. A change touching only these is a move, not an edit.
@@ -127,6 +131,7 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 			"mine": mine,
 			"timestep_s": float(operation.get("timestep_s", 0.0)),
 			"position_only": _is_position_only(entry),
+			"follows_up": str(operation.get("kind", "")) == "update_cortical_area" and (_is_position_only(entry) or (operation.get("changes") is Dictionary and operation["changes"].size() >= _WHOLE_AREA_FIELDS)),
 		})
 	return events
 
@@ -153,12 +158,22 @@ static func _remember_names(snapshot: Variant) -> void:
 
 ## History rows, oldest first, with each burst of layout moves folded into one row.
 ## A burst is consecutive moves by the same person, of the same kind, in the same second.
+## What BV writes right after making an area (its place, or all its settings after a redo) belongs to that row.
 ## Every other change (deletes, creates, renames, parameter edits) keeps its own row.
 static func grouped_history(events: Array) -> Array:
 	var rows: Array = []
 	var burst: Array = []
+	var made: Array = [] # ids of the areas made last
+	var made_at := 0
 	for event in events:
 		if typeof(event) != TYPE_DICTIONARY:
+			continue
+		var at := int(event.get("timestamp_ms")) if event.get("timestamp_ms") != null else 0
+		if str(event.get("operation", "")) == "create_cortical_areas":
+			made = event.get("target_ids", [])
+			made_at = at
+		elif bool(event.get("follows_up", false)) and at > 0 and at - made_at < _FOLLOW_UP_MS and made.any(func(id: Variant) -> bool: return id in event.get("target_ids", [])):
+			made_at = at
 			continue
 		if not burst.is_empty() and not _same_burst(burst[0], event):
 			rows.append(_fold_burst(burst))
@@ -349,7 +364,8 @@ static func _ledger_target_label(change: Dictionary) -> String:
 		_append_names(names, operation.get("classifier"))
 		if kind == "rename_morphology":
 			_append_plain_name(names, str(operation.get("new_id", "")))
-	_append_names(names, change.get("before"))
+	if names.is_empty() or kind not in ["update_cortical_area", "update_brain_region"]: # after a rename the old name is said in the action
+		_append_names(names, change.get("before"))
 	if names.size() > 0:
 		return ", ".join(names)
 	if kind == "update_cortical_mapping" or kind == "rekey_memory_twin_source":
@@ -505,6 +521,9 @@ static func _change_detail(change: Dictionary) -> String:
 		if old_text != "" and not looks_like_cortical_id(old_text):
 			if old_text == new_text:
 				continue
+			if previous_field == "name":
+				lines.append("renamed from %s" % old_text)
+				continue
 			lines.append("%s %s → %s" % [label, old_text, new_text])
 		else:
 			lines.append("%s %s" % [label, new_text])
@@ -519,8 +538,10 @@ static func _previous_value_field(field: String) -> String:
 	match field:
 		"coordinates_3d", "coordinate_3d", "coordinates", "position":
 			return "position"
+		"cortical_name", "title":
+			return "name"
 		_:
-			return field
+			return field.trim_prefix("neuron_").replace("fire_threshold", "firing_threshold").replace("firing_firing", "firing")
 
 
 static func _has_previous(before, field: String) -> bool:

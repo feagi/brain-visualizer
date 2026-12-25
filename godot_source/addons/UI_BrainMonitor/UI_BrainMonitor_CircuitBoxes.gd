@@ -20,6 +20,8 @@ const SWAPS_AT_ONCE: int = 20
 const MOST_REAL: int = 80 ## More real areas than this in the circuits cost too much to draw
 const SWAP_BUDGET_USEC: int = 9000
 var _waiting: Dictionary = {} # selected areas still to be swapped in, used as a set
+const RETURN_WITHIN_MSEC: int = 3000
+var _return_until: Dictionary = {} # selected areas of circuits that are being rebuilt -> msec after which to give up
 var _swap_frame: int = -1
 var _swaps_this_frame: int = 0
 var _swapped: Dictionary = {} # cortical id -> the UI_BrainMonitor_CircuitInside whose area is a real one right now
@@ -117,11 +119,20 @@ func _arrange() -> void:
 	var floor_y: float = roundf(front.position.y)
 	_scale = Arrangement.scale_for(boxes, front)
 	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, floor_y, _scale)
+	var in_row: Array[Vector3i] = []
+	var shifts: Array[Vector3i] = []
+	var drawn: Array[AABB] = []
 	for index in circuits.size():
 		var home: Vector3i = circuits[index].representing_region.coordinates_3D
 		var place: Vector3 = places[index]
-		var in_row: Vector3i = Vector3i(roundi(place.x), roundi(place.y), roundi(-place.z)) - home
-		circuits[index].set_display_offset(held.place_of(circuits[index].representing_region.region_ID, home).get("shift", in_row))
+		in_row.append(Vector3i(roundi(place.x), roundi(place.y), roundi(-place.z)) - home)
+		shifts.append(held.place_of(circuits[index].representing_region.region_ID, home).get("shift", in_row[index]))
+		var at: Vector3i = home + shifts[index]
+		drawn.append(AABB(boxes[index].position + Vector3(at.x, at.y, -at.z), boxes[index].size))
+	for index in circuits.size():
+		if shifts[index] != in_row[index] and Arrangement.is_covered(drawn, index, Arrangement.NAME_ROOM * _scale): # the others have changed since it was put there
+			shifts[index] = in_row[index]
+		circuits[index].set_display_offset(shifts[index])
 	_place_swapped()
 	if _scene.unused_io_stands_beside_circuits():
 		_scene._place_unassigned_pair_by_core_plate()
@@ -243,6 +254,20 @@ func swap_out_all(inside: UI_BrainMonitor_CircuitInside) -> void:
 	for cortical_id in _swapped.keys():
 		if _swapped[cortical_id] == inside:
 			_swap_out(cortical_id)
+			_return_until[cortical_id] = Time.get_ticks_msec() + RETURN_WITHIN_MSEC
+
+
+## A rebuilt circuit gets its selected areas back, or they would lose their name and their neurons could not be picked.
+func _swap_in_returning() -> void:
+	for cortical_id: StringName in _return_until.keys():
+		var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(cortical_id)
+		if area == null or not area.UI_is_highlighted or Time.get_ticks_msec() > _return_until[cortical_id]:
+			_return_until.erase(cortical_id)
+		elif _scene.has_cortical_area_visualization(cortical_id):
+			_return_until.erase(cortical_id)
+		elif inside_of(cortical_id) != null:
+			_return_until.erase(cortical_id)
+			_waiting[cortical_id] = true
 
 
 func _swap_out(cortical_id: StringName) -> void:
@@ -274,6 +299,8 @@ func _place_swapped() -> void:
 
 
 func _process(_delta: float) -> void:
+	if not _return_until.is_empty() and showing():
+		_swap_in_returning()
 	if not _waiting.is_empty() and _scene.is_visible_in_tree():
 		_swap_in_waiting()
 	for cortical_id in _swapped.keys():
@@ -281,6 +308,7 @@ func _process(_delta: float) -> void:
 		var inside: Variant = _swapped[cortical_id]
 		if viz == null or not is_instance_valid(inside) or not inside.has_area(cortical_id):
 			_swap_out(cortical_id)
+			_return_until[cortical_id] = Time.get_ticks_msec() + RETURN_WITHIN_MSEC
 		elif _scene.is_area_in_use(viz):
 			_keep_until[cortical_id] = Time.get_ticks_msec() + KEEP_MSEC
 		elif Time.get_ticks_msec() > _keep_until[cortical_id]:

@@ -129,7 +129,7 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate/HBoxContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Circuit internals"
+text = "In this circuit"
 
 [node name="PanelContainer" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate"]
 custom_minimum_size = Vector2(0, 200)

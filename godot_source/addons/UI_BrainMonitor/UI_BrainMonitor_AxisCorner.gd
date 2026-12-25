@@ -184,7 +184,7 @@ func _drag_to(at: Vector2) -> void:
 		_turning = true
 		_hover(-1)
 		camera.begin_turn()
-	camera.turn_by((at - _pressed_at) / (size.x * 0.3))
+	camera.turn_by((at - _pressed_at) / (size.x * 0.5)) # a little slower than the pointer, or a small drag throws a large scene around
 	_pressed_at = at
 
 

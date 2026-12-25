@@ -129,23 +129,6 @@ ignore_texture_size = true
 stretch_mode = 0
 script = ExtResource("3_y5jb7")
 
-[node name="VBoxContainer4" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General"]
-layout_mode = 2
-theme_override_constants/separation = 14
-
-[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer4"]
-custom_minimum_size = Vector2(240, 0)
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Auto-create Inputs / Outputs"
-
-[node name="ToggleButton" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer4"]
-custom_minimum_size = Vector2(60, 0)
-layout_mode = 2
-ignore_texture_size = true
-stretch_mode = 0
-script = ExtResource("3_y5jb7")
-
 [node name="Control" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General"]
 custom_minimum_size = Vector2(0, 12)
 layout_mode = 2
@@ -365,7 +348,7 @@ initial_label_text = &"Modulation (Y)"
 
 [node name="Enhancements" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision" instance=ExtResource("8_dx5bi")]
 layout_mode = 2
-section_text = &"Enchancements"
+section_text = &"Enhancements"
 
 [node name="Section_Title" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/HBoxContainer" index="1"]
 text = "Enhancements"
@@ -379,7 +362,7 @@ initial_label_text = &"Brightness"
 
 [node name="Contrast" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/PanelContainer/PutThingsHere/VBoxContainer" instance=ExtResource("12_gaeu8")]
 layout_mode = 2
-initial_label_text = &"Constrast"
+initial_label_text = &"Contrast"
 
 [node name="Shadows" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/PanelContainer/PutThingsHere/VBoxContainer" instance=ExtResource("12_gaeu8")]
 layout_mode = 2

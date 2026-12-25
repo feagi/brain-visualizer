@@ -34,7 +34,10 @@ func setup(editing_region: BrainRegion) -> void:
 	_region_name.text = editing_region.friendly_name
 	_region_ID.text = editing_region.region_ID
 	_region_description.text = String(editing_region.description)
-	_region_parent.text = editing_region.current_parent_region.friendly_name
+	_region_parent.text = editing_region.current_parent_region.shown_name
+	_region_parent.pressed.connect(func() -> void: BV.WM.spawn_move_to_region([_editing_region] as Array[GenomeObject], _editing_region.current_parent_region))
+	editing_region.parent_region_updated.connect(func(_old: BrainRegion, now: BrainRegion) -> void: _editing_region_parent = now; _region_parent.text = now.shown_name)
+	editing_region.name_updated.connect(func(now: StringName) -> void: _region_name.text = now) # renamed elsewhere, or undone
 	_region_3D_position.current_vector = editing_region.coordinates_3D
 	for areas in editing_region.contained_cortical_areas:
 		_load_internal_listing(areas)
@@ -53,7 +56,15 @@ func _exit_tree() -> void:
 func _load_internal_listing(genome_object: GenomeObject) -> void:
 	if genome_object == null:
 		return
-	_scroll_section.add_text_button(genome_object, genome_object.friendly_name, Callable())
+	_scroll_section.add_text_button(genome_object, genome_object.friendly_name, _select.bind(genome_object))
+
+
+func _select(genome_object: GenomeObject) -> void:
+	var selection: SelectionSystem = BV.UI.selection_system
+	selection.clear_all_highlighted()
+	selection.add_to_highlighted(genome_object)
+	selection.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [genome_object] as Array[GenomeObject])
+
 
 func _create_brain_region_preview() -> void:
 	# Find the brain monitor scene that contains this region
@@ -126,5 +137,6 @@ func _on_press_update() -> void:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Circuit update failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
+	SelectionActions.say_if_name_is_taken(_region_name.text, SelectionActions.all_circuits(), _editing_region)
 	close_window()
 

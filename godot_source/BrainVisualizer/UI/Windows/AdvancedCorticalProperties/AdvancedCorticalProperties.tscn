@@ -359,19 +359,19 @@ layout_mode = 2
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters/Row_IO_Preset"]
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "This area's role in its circuit: Input, Output, Interconnect, or Input & output. Open the list to pick a role, then press Apply Update to send it."
+tooltip_text = "This area's role in its circuit: Input, Output, Interconnect, or Input & output. Open the list to pick a role."
 mouse_filter = 1
 text = "IO Preset"
 
 [node name="IO_Preset" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters/Row_IO_Preset"]
 custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
-tooltip_text = "This area's role in its circuit: Input, Output, Interconnect, or Input & output. Open the list to pick a role, then press Apply Update to send it."
+tooltip_text = "This area's role in its circuit: Input, Output, Interconnect, or Input & output. Open the list to pick a role."
 script = ExtResource("25_4f9l1")
 
 [node name="Label_Dimensions" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters"]
 layout_mode = 2
-tooltip_text = "The dimensions of the cortical area, determines the nymber and layout of neurons"
+tooltip_text = "The dimensions of the cortical area, determines the number and layout of neurons"
 mouse_filter = 1
 text = "Dimension"
 
@@ -387,6 +387,9 @@ int_z_min = 1
 [node name="Cortical_Size_ns" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters" instance=ExtResource("11_dteg2")]
 visible = false
 layout_mode = 2
+label_x_text = &"W"
+label_y_text = &"H"
+label_z_text = &"D"
 
 [node name="Label_Position" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters"]
 layout_mode = 2
@@ -399,7 +402,7 @@ layout_mode = 2
 
 [node name="Label_Visualization_Voxel_Granularity" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Summary/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesCorticalParameters"]
 layout_mode = 2
-tooltip_text = "Visualization voxel granularity for large-area rendering (x, y, z). If set, this area uses aggregated rendering instead of individual neuron rendering. Zero means normal rendering."
+tooltip_text = "Visualization voxel granularity for large-area rendering (x, y, z). If set, this area uses aggregated rendering instead of individual neuron rendering. 1, 1, 1 means normal rendering."
 mouse_filter = 1
 text = "Visualization Voxel Granularity"
 
@@ -765,7 +768,7 @@ layout_mode = 2
 
 [node name="MP_Accumulation" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/Neuron_Firing/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesNeuronFiringParameters"]
 layout_mode = 2
-tooltip_text = "If True, the neuron will hold on to its level of membrane potential across bursts. If False, the level of membrane potential will reset with the passing of each burst"
+tooltip_text = "On: a neuron keeps its membrane potential from burst to burst, and input that adds up to less than zero counts as zero. Off: the potential goes back to zero in every burst"
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Neuron_Firing/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesNeuronFiringParameters/MP_Accumulation"]
 layout_mode = 2
@@ -913,7 +916,7 @@ suffix = " %"
 
 [node name="Degeneracy_Constant" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/Neuron_Firing/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesNeuronFiringParameters"]
 layout_mode = 2
-tooltip_text = "The amount of PSP degredation after each neuron firing"
+tooltip_text = "The amount of PSP degradation after each neuron firing. What is lost stays lost when you set this back to 0. Reset Cortical Area restores it."
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Neuron_Firing/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesNeuronFiringParameters/Degeneracy_Constant"]
 layout_mode = 2

@@ -186,6 +186,7 @@ tooltip_text = "Constant: base size of each trace change per burst.\nBoth fired:
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+number_decimal_places = 0
 
 [node name="Label_LTP" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -201,6 +202,9 @@ tooltip_text = "LTP x: scales the trace increase when both neurons fired within 
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="Label_LTD" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -216,6 +220,9 @@ tooltip_text = "LTD x: scales the trace decrease when only one neuron fired with
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="EligibilityGroup" type="HBoxContainer" parent="SubRow/Panel/Fields"]
 layout_mode = 2

@@ -63,7 +63,8 @@ func _memory_size(dimensions: Vector3i) -> float:
 	var neuron_count: int = dimensions.x * dimensions.y * dimensions.z # of a new area, one neuron for each voxel
 	if _existing_cortical_area != null and _existing_cortical_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		neuron_count = _existing_cortical_area.neuron_count
-	return UI_BrainMonitor_SpecialArea.memory_size(neuron_count)
+	var size: float = UI_BrainMonitor_SpecialArea.memory_size(neuron_count)
+	return size if _existing_cortical_area == null else maxf(size, UI_BrainMonitor_SpecialArea.BLOCK_SIZE)
 
 func is_classifier_stamp_preview() -> bool:
 	return _is_classifier_stamp_preview

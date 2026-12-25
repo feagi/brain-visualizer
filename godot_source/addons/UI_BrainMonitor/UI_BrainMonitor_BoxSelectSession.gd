@@ -131,7 +131,10 @@ func _commit_box_select(screen_rect: Rect2) -> void:
 			&"object": _scene._selection_object_for_cortical_area(viz.cortical_area),
 			&"bounds": BoxSelectLib.screen_bounds_from_points(points),
 		})
+	var circuits: Array[GenomeObject] = _circuits_inside(screen_rect)
+	entries = entries.filter(func(entry: Dictionary) -> bool: return not _is_in_any(entry[&"object"], circuits))
 	var selected_raw: Array = BoxSelectLib.collect_overlapping_objects(entries, screen_rect)
+	selected_raw.append_array(circuits)
 	if selected_raw.is_empty():
 		return
 	var selected: Array[GenomeObject] = []
@@ -140,8 +143,34 @@ func _commit_box_select(screen_rect: Rect2) -> void:
 			selected.append(obj as GenomeObject)
 	if selected.is_empty():
 		return
-	BV.UI.dismiss_area_firing_recorder_for_normal_selection()
 	var selection_system: SelectionSystem = BV.UI.selection_system
 	selection_system.clear_all_highlighted()
 	selection_system.add_many_to_highlighted(selected)
 	selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_3D_SCENE, selected)
+
+
+## A circuit counts only when all of its base is in [param screen_rect], because one can be dragged over to get at what stands on it.
+func _circuits_inside(screen_rect: Rect2) -> Array[GenomeObject]:
+	var inside: Array[GenomeObject] = []
+	for viz: UI_BrainMonitor_BrainRegion3D in _scene.circuit_boxes._region_vizs():
+		var base: AABB = viz.get_circuit_base_world_aabb()
+		if viz.representing_region == null or base.size == Vector3.ZERO or not viz.is_visible_in_tree():
+			continue
+		var all_in := true
+		for corner in 8:
+			var at := base.get_endpoint(corner)
+			if _scene._pancake_cam.is_position_behind(at) or not screen_rect.has_point(_scene._pancake_cam.unproject_position(at)):
+				all_in = false
+				break
+		if all_in:
+			inside.append(viz.representing_region)
+	return inside.filter(func(circuit: GenomeObject) -> bool: return not _is_in_any(circuit, inside))
+
+
+static func _is_in_any(object: GenomeObject, circuits: Array[GenomeObject]) -> bool:
+	var parent: BrainRegion = object.current_parent_region if object != null else null
+	while parent != null:
+		if parent in circuits:
+			return true
+		parent = parent.current_parent_region
+	return false

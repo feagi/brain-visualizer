@@ -143,6 +143,7 @@ var _cache_rebuild_pending: bool = false
 ## Set by genome replacement, region reloads and cortical ID remaps: the pending coalesced rebuild must be a full
 ## teardown. Without it the rebuild is a partial reconcile that keeps existing visuals. A full request wins the frame.
 var _cache_full_rebuild_requested: bool = false
+var _picks_are_of_last_brain: bool = false
 ## Debug counters (printed when BV_REGION_RELOAD_DEBUG is on).
 var _dbg_full_teardown_count: int = 0
 var _dbg_partial_reconcile_count: int = 0
@@ -399,6 +400,24 @@ func _pick_region_title_at_screen(mouse_pos: Vector2) -> UI_BrainMonitor_BrainRe
 	return best
 
 
+## The circuit title that hovering and clicking at [param screen_pos] means. A title may lie over the circuit's own areas:
+## then the area in [param area_hit] counts, so that what lights up is also what a click selects.
+func _title_in_front_of(screen_pos: Vector2, area_hit: Dictionary) -> UI_BrainMonitor_BrainRegion3D:
+	var title := _pick_region_title_at_screen(screen_pos)
+	if title == null or area_hit.is_empty():
+		return title
+	var renderer := (area_hit[&"collider"] as Node).get_parent() as UI_BrainMonitor_AbstractCorticalAreaRenderer
+	var hit_area: UI_BrainMonitor_CorticalArea = renderer.get_parent_BM_abstraction() if renderer != null else null
+	if hit_area == null or hit_area.cortical_area == null:
+		return title
+	var circuit: BrainRegion = hit_area.cortical_area.current_parent_region
+	while circuit != null and not circuit.is_root_region():
+		if circuit == title.representing_region:
+			return null
+		circuit = circuit.current_parent_region
+	return title
+
+
 func _apply_region_title_or_plate_hover(region_frame: UI_BrainMonitor_BrainRegion3D) -> void:
 	if region_frame == null or region_frame.representing_region == null:
 		return
@@ -435,6 +454,14 @@ func _activate_region_frame_click(
 	if bm_input_event.was_dragging or _pressed_region_frame != region_frame:
 		return
 	_pressed_region_frame = null
+	if bm_input_event.ctrl_pressed and _focus_plane_from_held_number_keys() == &"": # as with areas: one more, or one less
+		var selection := BV.UI.selection_system
+		if selection.is_highlighted(region_frame.representing_region):
+			selection.remove_from_highlighted(region_frame.representing_region)
+		else:
+			selection.add_to_highlighted(region_frame.representing_region)
+		selection.select_objects(SelectionSystem.SOURCE_CONTEXT.UNKNOWN)
+		return
 	if bm_input_event.ctrl_pressed:
 		if _pancake_cam:
 			var region_aabb = _compute_region_frame_aabb(region_frame)
@@ -443,9 +470,18 @@ func _activate_region_frame_click(
 			else:
 				_pancake_cam.teleport_to_look_at_without_changing_angle(region_frame.global_position)
 		return
+	if _is_menu_click_on_group(bm_input_event, region_frame.representing_region):
+		BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.UNKNOWN)
+		return
 	BV.UI.selection_system.clear_all_highlighted()
 	BV.UI.selection_system.add_to_highlighted(region_frame.representing_region)
 	BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.UNKNOWN)
+
+
+## A right click on one of several selected things is for all of them.
+static func _is_menu_click_on_group(click: UI_BrainMonitor_InputEvent_Click, object: GenomeObject) -> bool:
+	return click.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY and BV.UI.selection_system.is_highlighted(object) \
+		and BV.UI.selection_system.get_highlighted().size() > 1
 
 
 ## Focus camera on a cortical area with framing when possible.
@@ -824,10 +860,11 @@ func keep_in_frame(added := true) -> void:
 	if _refit_queued or not _has_auto_framed_once or not is_inside_tree():
 		return
 	_refit_queued = true
-	await get_tree().process_frame
-	await get_tree().process_frame # circuits and plates take their places first
+	var tree := get_tree() # this view may be out of the tree by the next frame, while its tab moves
+	await tree.process_frame
+	await tree.process_frame # circuits and plates take their places first
 	_refit_queued = false
-	if _pancake_cam != null and _pancake_cam.global_transform.is_equal_approx(_framed_as):
+	if is_inside_tree() and _pancake_cam != null and (_startup_intro_animating or _pancake_cam.global_transform.is_equal_approx(_framed_as)):
 		_fit_everything()
 
 
@@ -852,7 +889,7 @@ func _fit_everything() -> void:
 
 ## No _input() here: with one, this view would get every key before UIManager does.
 func _user_has_acted() -> bool:
-	return BV.UI.last_user_action_msec >= _opened_at_msec
+	return BV.UI.last_user_action_msec > _opened_at_msec # the click that opened this view can be in the same millisecond
 
 
 func are_io_direction_indicators_allowed() -> bool:
@@ -884,6 +921,7 @@ func _on_area_changed_circuit(_from: BrainRegion, _to: BrainRegion) -> void:
 		if not is_inside_tree():
 			return
 	_arrows_due = false
+	_drop_areas_of_gone_circuit()
 	_refresh_all_io_direction_indicators()
 
 
@@ -1275,6 +1313,8 @@ func _emit_tab_hover_event() -> void:
 	):
 		if is_root_bm and tab_has_mouse:
 			_hide_all_region_description_labels()
+		if not _previously_moused_over_volumes.is_empty(): # the view changed under the pointer, or a tab took its place
+			_process_user_input([])
 		return
 	
 	# With the pointer and camera at rest, look again only now and then, for things that moved under the pointer.
@@ -1924,7 +1964,7 @@ func _resolve_zoom_target(screen_pos: Vector2) -> Dictionary:
 	if not hit.is_empty():
 		var depth: float = ((hit[&"position"] as Vector3) - eye).dot(forward)
 		if depth > 0.001:
-			return {&"found": true, &"distance": depth, &"size": maxf(size, 1.0)}
+			return {&"found": true, &"distance": depth, &"size": maxf(size, 1.0), &"under_pointer": true}
 	if nearest == INF or nearest < 0.001: # nothing in front, or inside a box: the camera's own way of telling
 		return {&"found": false}
 	return {&"found": true, &"distance": nearest, &"size": size}
@@ -1967,7 +2007,10 @@ func is_pointer_over_view() -> bool:
 
 ## True while this scene is drawing every mapping, not only the area under the pointer.
 func _tell_shown() -> void:
-	if BV.UI != null and is_visible_in_tree():
+	if not is_visible_in_tree():
+		if not _previously_moused_over_volumes.is_empty():
+			_process_user_input([])
+	elif BV.UI != null:
 		BV.UI.on_view_shown(self)
 
 
@@ -2123,7 +2166,7 @@ func _update_tab_title_after_setup() -> void:
 		var tab_container = get_parent() as TabContainer
 		var tab_index = tab_container.get_tab_idx_from_control(self)
 		if tab_index >= 0:
-			tab_container.set_tab_title(tab_index, _representing_region.friendly_name)
+			tab_container.set_tab_title(tab_index, _representing_region.shown_name)
 
 
 ## Keeps the owning TabContainer's tab label in sync when the represented region is renamed.
@@ -2132,7 +2175,7 @@ func _on_representing_region_friendly_name_updated(new_name: StringName) -> void
 		var tab_container = get_parent() as TabContainer
 		var tab_index = tab_container.get_tab_idx_from_control(self)
 		if tab_index >= 0:
-			tab_container.set_tab_title(tab_index, new_name)
+			tab_container.set_tab_title(tab_index, _representing_region.shown_name)
 
 
 ## Click handling when the ray hits a cortical renderer collider (primary hit only).
@@ -2242,15 +2285,14 @@ func _handle_cortical_pick_click_event(
 						else:
 							selection_system.add_to_highlighted(clicked_area)
 					BV.UI.selection_system.select_objects(ctx)
-					if BV.UI != null:
-						BV.UI.refresh_area_firing_recorder_from_ctrl_selection()
 				return
 			if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN or bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY:
-				if BV != null and BV.UI != null:
-					BV.UI.dismiss_area_firing_recorder_for_normal_selection()
 				var ctx_select: SelectionSystem.SOURCE_CONTEXT = SelectionSystem.SOURCE_CONTEXT.FROM_3D_SCENE
 				if hit_parent_parent.cortical_area.current_parent_region != _representing_region:
 					ctx_select = SelectionSystem.SOURCE_CONTEXT.FROM_3D_SCENE_ON_PLATE
+				if _is_menu_click_on_group(bm_input_event, arr_test[0]):
+					BV.UI.selection_system.select_objects(ctx_select)
+					return
 				var to_select: Array[GenomeObject] = arr_test
 				BV.UI.selection_system.clear_all_highlighted()
 				for obj in to_select:
@@ -2442,7 +2484,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 			# Plate volumes sit in front of neurons mounted on a region. Do not let that hover
 			# swallow the neuron; live neuron and synapse inspectors use the cortical hit.
 			var cortical_hover_hit: Dictionary = _raycast_first_cortical_renderer_hit(current_space, bm_input_event.get_ray_query())
-			var neuron_under_cursor: bool = not cortical_hover_hit.is_empty()
+			var neuron_under_cursor: bool = not cortical_hover_hit.is_empty() and _title_in_front_of(_get_bm_mouse_position(), cortical_hover_hit) == null
 			if not VoxelInspectorSummary.plate_hover_defers_to_neuron(neuron_under_cursor):
 				var title_region: UI_BrainMonitor_BrainRegion3D = _pick_region_title_at_screen(_get_bm_mouse_position())
 				if title_region != null:
@@ -2587,6 +2629,8 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						continue
 					var had_selected_neurons: bool = not bm_cortical_area.get_neuron_selection_states().is_empty()
 					bm_cortical_area.clear_all_neuron_selection_states() # slow but I dont care right now
+					if had_selected_neurons:
+						SelectionActions.neurons_cleared_in = Engine.get_process_frames()
 					if had_selected_neurons and bm_cortical_area.cortical_area != null and not announced_clear.has(bm_cortical_area.cortical_area.cortical_ID):
 						announced_clear[bm_cortical_area.cortical_area.cortical_ID] = true
 						var cleared_selection: Array[Vector3i] = []
@@ -2676,6 +2720,8 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 #region Interaction
 
 func _get_bm_mouse_position() -> Vector2:
+	if _pancake_cam != null and _pancake_cam.pointer != Vector2.INF:
+		return _pancake_cam.pointer
 	var sv: SubViewport = $SubViewport
 	return sv.get_mouse_position()
 
@@ -2725,7 +2771,7 @@ func _process_scene_pick_click(
 		if is_instance_valid(pair) and pair.is_unused_io() and pair.get_region_title_screen_rect(_pancake_cam).has_point(clicked_at):
 			_on_io_plate_clicked(pair, bm_input_event)
 			return
-	var title_region: UI_BrainMonitor_BrainRegion3D = _pick_region_title_at_screen(clicked_at)
+	var title_region: UI_BrainMonitor_BrainRegion3D = _title_in_front_of(clicked_at, _raycast_first_cortical_renderer_hit(current_space, bm_input_event.get_ray_query()))
 	if title_region != null:
 		_activate_region_frame_click(title_region, bm_input_event)
 		return
@@ -2777,6 +2823,15 @@ func get_selected_neurons(cortical_id: StringName) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
 	out.assign(repeated_firing._collect_selected_neuron_coordinates_by_area().get(cortical_id, []))
 	return out
+
+
+## Selects [param neurons] in an area and drops what was selected in the others, so that Space does not fire those as well.
+func select_only_neurons(cortical_id: StringName, neurons: Array[Vector3i]) -> void:
+	for view: UI_BrainMonitor_3DScene in get_tree().get_nodes_in_group(GROUP): # Space fires what is selected in any of them
+		for other: Variant in view.repeated_firing._collect_selected_neuron_coordinates_by_area():
+			if StringName(other) != cortical_id:
+				view.set_selected_neurons(StringName(other), [] as Array[Vector3i])
+	set_selected_neurons(cortical_id, neurons)
 
 
 ## Selects exactly [param neurons] in an area, on every copy of it in this view.
@@ -3361,6 +3416,16 @@ func _scene_boxes() -> Array[AABB]:
 	return boxes
 
 
+## The plates under the core areas and modulators. They are wider than what stands on them.
+func _core_plate_boxes() -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	for plate: Variant in [core_plates._core_cluster_plate, core_plates._modulator_plate]:
+		if is_instance_valid(plate) and plate.visible and plate.is_inside_tree():
+			var plate_size: Vector3 = (plate.mesh as BoxMesh).size
+			boxes.append(AABB(plate.global_position - plate_size * 0.5, plate_size))
+	return boxes
+
+
 ## How far the top bar reaches into this view, with a small gap.
 func _covered_by_top_bar() -> float:
 	var bar: Control = BV.UI.top_bar
@@ -3384,6 +3449,15 @@ func _fit_own_view(basis: Basis = Basis.IDENTITY) -> Transform3D:
 	if side < SMALLEST_VIEW: # a first area of one neuron would fill the whole view
 		boxes.append(whole.grow((SMALLEST_VIEW - side) * 0.5))
 	return _fit_view(boxes, basis, OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y)
+
+
+## Brings everything selected into frame, seen from where the camera looks now. Returns false when nothing selected is drawn here.
+func frame_selected() -> bool:
+	var boxes := _selected_boxes()
+	if boxes.is_empty() or _pancake_cam == null:
+		return false
+	_pancake_cam.global_transform = _fit_view(boxes, _pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y)
+	return true
 
 
 ## Boxes around what is selected in this view.
@@ -3429,6 +3503,10 @@ func _boxes_in_view() -> Array[AABB]:
 ## room they need below the brain is only known from where they end up.
 func _fit_brain_with_names() -> Transform3D:
 	var boxes := _scene_boxes() if not _io_plate_pairs.is_empty() else _boxes_in_view() # no plates: inputs and outputs stand by themselves
+	boxes.append_array(_core_plate_boxes())
+	var previews := _compute_previews_aabb()
+	if previews.size != Vector3.ZERO:
+		boxes.append(previews)
 	var basis := Basis.from_euler(BOXED_VIEW_ANGLES)
 	var before: Transform3D = _pancake_cam.global_transform
 	var height: float = _pancake_cam.get_viewport().get_visible_rect().size.y
@@ -3497,7 +3575,10 @@ func _fit_clip_planes() -> void:
 	for box in _clip_boxes:
 		nearest = minf(nearest, _distance_point_to_aabb(eye, box))
 		farthest = maxf(farthest, eye.distance_to(box.get_center()) + box.size.length() * 0.5)
-	_pancake_cam.near = clampf(nearest * 0.2, 0.05, 50.0) if nearest != INF else 0.05
+	nearest *= 0.2
+	if _scene_floor != null and _scene_floor.visible: # the floor in front of the camera is not cut off either
+		nearest = minf(nearest, absf(eye.y - _scene_floor.global_position.y) * 0.6)
+	_pancake_cam.near = clampf(nearest, 0.05, 50.0) if nearest != INF else 0.05
 	_pancake_cam.far = maxf(4000.0, farthest * 3.0)
 
 
@@ -3537,8 +3618,9 @@ func drop_moved_out() -> void:
 ## What areas at their genome position are kept near: plates, and the rows of core areas and modulators.
 func fixed_world_aabb() -> AABB:
 	var bounds := AABB()
+	var unused_follows: bool = _monitor_is_root_scene() and unused_io_stands_beside_circuits() # which stand behind what is placed around these
 	for plates in _io_plate_pairs + [_external_io_plates]:
-		if plates != null and is_instance_valid(plates) and plates.visible:
+		if plates != null and is_instance_valid(plates) and plates.visible and not (unused_follows and plates.is_unused_io()):
 			var box: AABB = plates.circuit_box()
 			box.position += plates.global_position
 			if box.size != Vector3.ZERO:
@@ -3591,13 +3673,24 @@ func on_view_compacted() -> void:
 	refresh_connection_lines()
 
 
+## The first connection to something outside brings a plate, and the circuit's areas move next to it: [param moved_by] in the
+## world. The view goes along, and shows everything again if the user has not moved the camera.
+func on_plates_changed(moved_by: Vector3) -> void:
+	if _pancake_cam == null or _startup_intro_animating:
+		return
+	if _pancake_cam.global_transform.is_equal_approx(_framed_as):
+		keep_in_frame()
+	else:
+		_pancake_cam.global_position += moved_by
+
+
 ## Areas moved out of sight, for example because Compact was switched while the camera was elsewhere: show them again.
 func _look_for_lost_view() -> void:
-	if _pancake_cam == null or not is_inside_tree():
+	if _pancake_cam == null or not is_inside_tree() or _refit_queued: # everything comes into frame anyway
 		return
 	var boxes := _boxes_in_view()
 	if not boxes.is_empty() and not boxes.any(func(box: AABB) -> bool: return is_in_view(box.get_center())):
-		_on_camera_standard_view_requested(CameraStandardViewLib.VIEW.FRONT)
+		_pancake_cam.global_transform = _fit_own_view()
 
 
 ## Redraws connection lines on the next frame, from where areas are by then.
@@ -4086,19 +4179,53 @@ func _apply_io_homes() -> void:
 	for id: String in body["unassigned"]["input_area_ids"] + body["unassigned"]["output_area_ids"]:
 		if available.has(StringName(id)):
 			free.append(available[StringName(id)])
+	var homes: Dictionary = IOPlatesLib.circuits_of(free)
+	body["unassigned"]["wired"] = free.any(func(area: AbstractCorticalArea) -> bool:
+		return not homes.has(String(area.cortical_ID)) and not (area.afferent_mappings.is_empty() and area.efferent_mappings.is_empty()))
 	var before: String = _io_plates_signature
+	var looked_at: AbstractCorticalArea = _area_looked_at()
+	var stood_at: Vector3 = _place_of(looked_at)
 	var drivers: Array = available.values().filter(func(area: AbstractCorticalArea) -> bool:
 		return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _is_area_direct_child_of_representing_region(area))
-	apply_io_plates_response(IOPlatesLib.with_modulators(IOPlatesLib.placed_in_circuits(body, IOPlatesLib.circuits_of(free)), IOPlatesLib.circuits_of(drivers, IOPlatesLib.users_of_modulators(available.values()))))
+	apply_io_plates_response(IOPlatesLib.with_modulators(IOPlatesLib.placed_in_circuits(body, homes), IOPlatesLib.circuits_of(drivers, IOPlatesLib.users_of_modulators(available.values()))))
 	for area: AbstractCorticalArea in drivers: # one that left its circuit is back in the row beside Brain Power
 		if IOPlatesLib.circuit_of_area(area.cortical_ID) == &"" and not has_cortical_area_visualization(area.cortical_ID):
 			_add_cortical_area(area)
 	if before != _io_plates_signature:
 		core_plates._schedule_core_cluster_layout_refresh()
 		keep_in_frame()
+		_follow_area(looked_at, stood_at)
 		for view: UI_BrainMonitor_3DScene in BV.UI.get_all_visible_brain_monitors():
 			if view != self and is_instance_valid(view._external_io_plates):
 				view._external_io_plates.force_refresh()
+
+
+## The one selected area, when it is in the picture.
+func _area_looked_at() -> AbstractCorticalArea:
+	var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
+	return selected[0] if selected.size() == 1 and _is_in_picture(_place_of(selected[0])) else null
+
+
+func _place_of(area: AbstractCorticalArea) -> Vector3:
+	var place: Vector3 = _mapping_center_of(area.cortical_ID, {}) if area != null else Vector3.ZERO
+	return place if place != Vector3.ZERO else Vector3.INF # zero: not drawn here
+
+
+func _is_in_picture(place: Vector3) -> bool:
+	return place.is_finite() and _pancake_cam != null and _pancake_cam.is_position_in_frustum(place)
+
+
+## BV gave [param area] another place, so the camera goes along. Otherwise the user would look at an empty floor.
+func _follow_area(area: AbstractCorticalArea, stood_at: Vector3) -> void:
+	if area == null:
+		return
+	for frame in 4: # the rest takes its place as well
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	var now: Vector3 = _place_of(area)
+	if now.is_finite() and not _is_in_picture(now) and not transforms._manipulation_active:
+		_pancake_cam.global_position += now - stood_at
 
 
 const HIDDEN_BY_PLATES: float = 0.25 ## A circuit narrower than this part of the plates is lost in front of them
@@ -4403,10 +4530,14 @@ func _belongs_in_this_view(area: AbstractCorticalArea) -> bool:
 func _drop_areas_of_gone_circuit() -> void:
 	if _representing_region == null or _isolated_cortical_area != null:
 		return
+	var dropped := false
 	for area_id in _cortical_visualizations_by_ID.keys():
 		var viz: Variant = _cortical_visualizations_by_ID.get(area_id)
 		if is_instance_valid(viz) and viz.cortical_area != null and not _belongs_in_this_view(viz.cortical_area):
 			_remove_cortical_area(viz.cortical_area)
+			dropped = true
+	if dropped: # a circuit's plate may show one of them
+		_refresh_existing_region_plates_after_cortical_rebuild()
 
 
 func _remove_brain_region_frame(brain_region: BrainRegion) -> void:
@@ -4544,6 +4675,7 @@ func _ensure_representing_region_from_cache() -> void:
 	_disconnect_representing_region_dynamic_signals(_representing_region)
 	_representing_region = new_region
 	_connect_representing_region_dynamic_signals(_representing_region)
+	_update_tab_title_after_setup() # another brain may use the same ID for a circuit of another name
 	if _combo != null and is_instance_valid(_combo):
 		_combo.set_3d_context(self, _representing_region)
 
@@ -4755,6 +4887,7 @@ func resync_visualization_after_transport_recovery() -> void:
 ## signals in one frame produce a single rebuild. The suspend push here is balanced by the deferred release
 ## below (1:1 per handler), so the indicator-suspend depth stays correct regardless of how many signals fire.
 func _on_cache_replaced_refresh_all_connections() -> void:
+	_picks_are_of_last_brain = true
 	_push_io_indicator_suspend()
 	_cache_full_rebuild_requested = true
 	_request_coalesced_cache_rebuild()
@@ -4801,6 +4934,8 @@ func _request_coalesced_cache_rebuild() -> void:
 ## Performs the single, coalesced full rebuild. Replaces the per-handler synchronous rebuilds.
 func _perform_coalesced_cache_rebuild() -> void:
 	_cache_rebuild_pending = false
+	var picked: Dictionary = {} if _picks_are_of_last_brain else repeated_firing._collect_selected_neuron_coordinates_by_area().duplicate(true)
+	_picks_are_of_last_brain = false
 	_ensure_representing_region_from_cache()
 	# CRITICAL: Check for new brain regions that need visualization after cloning / reload.
 	_create_missing_brain_region_visualizations()
@@ -4813,6 +4948,7 @@ func _perform_coalesced_cache_rebuild() -> void:
 		visuals_changed = _reconcile_cortical_visualizations_after_cache_touch()
 	if visuals_changed:
 		_refresh_existing_region_plates_after_cortical_rebuild()
+	_drop_areas_of_gone_circuit.call_deferred()
 	_ensure_external_io_plates()
 	_rebuild_io_plate_pairs_if_volumes_replaced()
 	# Force refresh connections for hovered areas and any Shift-held mapping lines.
@@ -4821,6 +4957,16 @@ func _perform_coalesced_cache_rebuild() -> void:
 			cortical_viz.refresh_neural_connections_if_shown()
 	area_names._update_all_cortical_area_label_positions_to_camera_edge.call_deferred()
 	core_plates._schedule_core_cluster_layout_refresh()
+	_give_back_picks(picked)
+
+
+## A property change can draw the areas anew. The neurons picked in them stay picked.
+func _give_back_picks(picked: Dictionary) -> void:
+	for id: Variant in picked:
+		for viz: UI_BrainMonitor_CorticalArea in _all_cortical_visualizations():
+			if is_instance_valid(viz) and viz.cortical_area != null and viz.cortical_area.cortical_ID == StringName(id):
+				set_selected_neurons(StringName(id), VoxelClipboardPayload.fitting(picked[id], viz.cortical_area.dimensions_3D))
+				break
 
 
 ## Re-runs region plate population after cortical rebuild so rebuilt nodes are reparented off root.
@@ -4842,7 +4988,10 @@ func _add_missing_cortical_area_visualizations() -> void:
 	if FeagiCore.feagi_local_cache and FeagiCore.feagi_local_cache.brain_regions:
 		var fresh_region = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(_representing_region.region_ID)
 		if fresh_region and fresh_region != _representing_region:
+			_disconnect_representing_region_dynamic_signals(_representing_region)
 			_representing_region = fresh_region
+			_connect_representing_region_dynamic_signals(_representing_region)
+			_update_tab_title_after_setup()
 	
 	# Remove visualizations that no longer belong in this region.
 	for area_id in _cortical_visualizations_by_ID.keys():
@@ -4963,7 +5112,9 @@ func _create_missing_brain_region_visualizations() -> void:
 			var existing_plate: Variant = _brain_region_visualizations_by_ID[region_id]
 			if existing_plate != null and is_instance_valid(existing_plate):
 				var existing_plate_region := (existing_plate as UI_BrainMonitor_BrainRegion3D).representing_region if existing_plate is UI_BrainMonitor_BrainRegion3D else null
-				if existing_plate_region != region:
+				if existing_plate_region == region and not _should_render_region_plate(region): # it went into another circuit
+					_remove_brain_region_frame(region)
+				elif existing_plate_region != region:
 					# Cache replacement can reuse region IDs with new object instances; recreate plate
 					# so click bodies/signals are bound to the latest region object deterministically.
 					existing_plate.queue_free()

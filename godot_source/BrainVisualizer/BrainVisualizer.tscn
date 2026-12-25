@@ -73,7 +73,7 @@ layout_mode = 2
 [node name="TopBar" parent="UIManager" instance=ExtResource("1_yk4pp")]
 
 [node name="FloatingWindowsLayer" type="CanvasLayer" parent="UIManager"]
-layer = 1
+layer = 2
 
 [node name="WindowManager" type="Node" parent="UIManager/FloatingWindowsLayer"]
 script = ExtResource("9_eg4r6")

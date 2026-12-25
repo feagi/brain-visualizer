@@ -108,8 +108,8 @@ func _test_scenes_and_policy_hold() -> int:
 	if card.find("type=\"Label\"") < 0 or card.find("RichTextLabel") >= 0:
 		push_error("Notification text must be a Label")
 		failed += 1
-	if card.find("max_lines_visible = 2") < 0:
-		push_error("Notification text must stop at two lines")
+	if card.find("max_lines_visible = 5") < 0:
+		push_error("Notification text must stop at five lines")
 		failed += 1
 	if card.find("TextureButton_NotificationDismiss") < 0 or card.find("Dismiss this notification") < 0:
 		push_error("Dismiss control must use its theme type and explain the click")
@@ -151,7 +151,7 @@ func _test_one_line_row_at_1x() -> int:
 	label.add_theme_font_size_override("font_size", theme.get_font_size("font_size", "Label"))
 	label.text = "Genome loaded!"
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.max_lines_visible = 2
+	label.max_lines_visible = 5
 	root.add_child(label)
 	var line_height := label.get_line_height()
 	var dismiss := theme.get_constant("size_y", "TextureButton_NotificationDismiss")

@@ -288,7 +288,7 @@ func _setting_destination() -> void:
 	_destination = null
 	_destination_classifier = null
 	_destinations.clear()
-	_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+	_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 	_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 	_step4_button.disabled = true
 	_release_quick_connect_stick()
@@ -802,7 +802,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -848,7 +848,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -896,7 +896,7 @@ func _on_destination_explorer_selection(genome_objects: Array[GenomeObject]) -> 
 
 func _update_destination_label() -> void:
 	if _destinations.is_empty():
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		return
 	var target_names: PackedStringArray = []
 	for area in _destinations:

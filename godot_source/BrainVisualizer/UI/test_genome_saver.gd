@@ -26,6 +26,17 @@ func _initialize() -> void:
 	ok = ok and not saver.only_viewers_connected({"me": viewer, "robot": {"capabilities": {"motor": {}, "sensory": {}}}})
 	ok = ok and not saver.only_viewers_connected({"me": viewer, "unknown": {"capabilities": null}}) and not saver.only_viewers_connected({"x": {"capabilities": {}}})
 	ok = ok and not saver.only_viewers_connected(null) and not saver.only_viewers_connected([])
+	# a modulator whose trigger area is not in the file goes, with its uses. The rest of the text stays letter for letter.
+	var whole := '{"blueprint": {"_____10c-AAA=-cx-x-i": 1.0, "_____10c-BBB=-cx-m-d": {"BBB=": [{"modulators": ["do.or", "gain"], "n": 1}, {"modulators": ["do.or"]}]}}, "modulators": {"do.or": {"driver_cortical_id": "CCC=", "rest": 0}, "gain": {"driver_cortical_id": "AAA=", "rest": 1}}, "v": 3}'
+	var mended: Dictionary = saver.without_dead_modulators(whole)
+	ok = ok and mended["names"] == PackedStringArray(["do.or"]) and mended["text"].replace(" ", "") == '{"blueprint":{"_____10c-AAA=-cx-x-i":1.0,"_____10c-BBB=-cx-m-d":{"BBB=":[{"modulators":["gain"],"n":1},{"modulators":[]}]}},"modulators":{"gain":{"driver_cortical_id":"AAA=","rest":1}},"v":3}'
+	var last: Dictionary = saver.without_dead_modulators(whole.replace("AAA=", "DDD=").replace("CCC=", "BBB=")) # the last one in the list
+	ok = ok and last["names"].is_empty() and saver.without_dead_modulators("not a genome")["text"] == "not a genome"
+	last = saver.without_dead_modulators(whole.replace('"driver_cortical_id": "AAA="', '"driver_cortical_id": "EEE="').replace("CCC=", "BBB="))
+	ok = ok and last["names"] == PackedStringArray(["gain"]) and JSON.parse_string(last["text"])["modulators"].keys() == ["do.or"]
+	# saving is refused after a restart of FEAGI, but not because a number is unknown
+	ok = ok and saver.is_other_brain([5, 2], [6, 1]) and saver.is_other_brain([5, 2], []) \
+		and not saver.is_other_brain([5, 2], [5, 2]) and not saver.is_other_brain([0, 0], [1, 1])
 	ok = ok and saver.file_shortcut(KEY_O, true, false, false) == &"open"
 	var keys: GDScript = load("res://BrainVisualizer/UI/SelectionActions.gd")
 	ok = ok and keys.shortcut(KEY_DELETE, false, false, false) == &"delete" \

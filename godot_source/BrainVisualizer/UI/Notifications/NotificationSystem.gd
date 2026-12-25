@@ -7,6 +7,7 @@ var _top_bar_bottom: float = 0.0
 var _right_panel: float = 0.0
 var _bottom_bar: float = 0.0
 const MAX_VISIBLE_NOTIFICATIONS: int = 8
+const CONNECTION_PROBLEMS: Array[String] = ["Disconnected from FEAGI!", "Waiting for FEAGI API!", "Waiting for the FEAGI data stream!", "Waiting for FEAGI!"]
 const _COLUMN_THEME := &"NotificationSystem"
 
 func _ready() -> void:
@@ -121,6 +122,7 @@ func _apply_column_metrics() -> void:
 func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new_state: FEAGINetworking.CONNECTION_STATE):
 	match(new_state):
 		FEAGINetworking.CONNECTION_STATE.HEALTHY:
+			_drop_connection_problems()
 			add_notification("Connected to FEAGI!")
 		FEAGINetworking.CONNECTION_STATE.DISCONNECTED:
 			add_notification("Disconnected from FEAGI!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
@@ -130,6 +132,15 @@ func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new
 			add_notification("Waiting for the FEAGI data stream!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 		FEAGINetworking.CONNECTION_STATE.RETRYING_HTTP_STREAM:
 			add_notification("Waiting for FEAGI!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+
+## They are over once FEAGI is connected.
+func _drop_connection_problems() -> void:
+	for card in get_children():
+		if card is NotificationSystemNotification and (card as NotificationSystemNotification)._label.text in CONNECTION_PROBLEMS:
+			card.queue_free()
+	for message in CONNECTION_PROBLEMS: # the next time it is news again
+		_last_notification_emit_ms.erase("%s|%d" % [message, int(NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)])
+
 
 func _genome_state_change(new_state: FeagiCore.GENOME_LOAD_STATE, _prev_state: FeagiCore.GENOME_LOAD_STATE):
 	match(new_state):

@@ -22,6 +22,7 @@ var _request_definition: APIRequestWorkerDefinition
 var _output_response: FeagiRequestOutput
 var _number_retries_done: int = 0
 var _was_killed: bool = false
+static var last_answer_msec: int = 0 ## When FEAGI last answered anything
 
 ## Setup and execute the worker as per the request definition
 func setup_and_run_from_definition(call_header: PackedStringArray, request_definition: APIRequestWorkerDefinition) -> void:
@@ -94,7 +95,7 @@ func kill_worker() -> void:
 
 ## Reading twice is harmless. Anything that changes FEAGI is only sent again when it certainly never arrived.
 func _may_send_again(result: HTTPRequest.Result) -> bool:
-	if _request_definition.call_type == CALL_PROCESS_TYPE.POLLING or _request_definition.method == HTTPClient.METHOD_GET:
+	if _request_definition.call_type == CALL_PROCESS_TYPE.POLLING or _request_definition.method == HTTPClient.METHOD_GET or _request_definition.only_reads:
 		return true
 	return _was_never_sent(result)
 
@@ -141,6 +142,7 @@ func _call_complete(result: HTTPRequest.Result, response_code: int, _incoming_he
 				_make_call_to_FEAGI(_request_definition.full_address, _request_definition.method, _request_definition.data_to_send_to_FEAGI)
 		return
 	
+	last_answer_msec = Time.get_ticks_msec()
 	if _number_retries_done != 0:
 		# We were retying, but not anymore
 		worker_recovered_from_retrying.emit(self)

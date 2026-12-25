@@ -108,11 +108,12 @@ static func restore_twins(twins: Array) -> bool:
 			requests.changes.area_ids_changed.emit({old["twin"]: String(id)})
 		var properties: Dictionary = old["properties"]
 		var payload: Dictionary = GenomeChangeLog.whole_numbers(DeleteAreaEdit.update_payload(properties))
-		for key in ["cortical_name", "coordinates_3d"]:
+		for key in ["cortical_name", "coordinates_3d", "cortical_dimensions"]:
 			if properties.has(key):
 				payload[key] = GenomeChangeLog.whole_numbers(properties[key])
 		for key in ["memory_twin_of", "memory_twin_for", "upstream_cortical_areas"]:
 			payload.erase(key)
+		payload = await _without_deleted_modulators(payload)
 		if not payload.is_empty() and not _accepted(await requests.update_cortical_area(id, payload)):
 			return false
 		var parent := _brain_region(StringName(old["parent_region_id"]))
@@ -142,10 +143,11 @@ static func apply(edit: DeleteAreaEdit, forward: bool) -> Dictionary:
 			return {"ok": false, "save_failed": false}
 		edit.clear_restored_ids()
 	else:
+		edit.modulators_gone.clear()
 		if not await _recreate(edit):
 			return {"ok": false, "save_failed": false}
 	FeagiCore.requests.save_genome_soon()
-	return {"ok": true, "save_failed": false}
+	return {"ok": true, "save_failed": false, "gone": PackedStringArray() if forward else edit.modulators_gone, "skipped": false}
 
 
 static func _recreate(edit: DeleteAreaEdit) -> bool:
@@ -171,12 +173,14 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 	return await restore_twins(edit.twins())
 
 
-## The circuits this area is a port of, the innermost first.
+## The circuits this area is a port of, the innermost first. A genome file can have connections across an edge without a
+## port; FEAGI keeps them, but does not make them again without one.
 static func _ports_of(area: AbstractCorticalArea) -> Array:
 	var ports: Array = []
 	for region in FEAGIRequests._circuits_around(area):
-		var is_input := area.cortical_ID in region.designated_inputs
-		var is_output := area.cortical_ID in region.designated_outputs
+		var outside := func(other: AbstractCorticalArea) -> bool: return region not in FEAGIRequests._circuits_around(other)
+		var is_input: bool = area.cortical_ID in region.designated_inputs or area.afferent_mappings.keys().any(outside)
+		var is_output: bool = area.cortical_ID in region.designated_outputs or area.efferent_mappings.keys().any(outside)
 		if is_input or is_output:
 			ports.append({"region_id": String(region.region_ID), "input": is_input, "output": is_output})
 	return ports
@@ -229,7 +233,15 @@ static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 		push_error("Delete undo: parent circuit %s is not loaded" % snapshot["parent_region_id"])
 		return false
 	var group := String(properties.get("cortical_group", "")).to_upper()
-	var created: FeagiRequestOutput = await _create_area(snapshot, properties, parent, group, parsed_position["value"], parsed_dimensions["value"])
+	# FEAGI makes such an area only inside a circuit, but lets it move out, as it does when its circuit is deleted.
+	var by_way_of: BrainRegion = await _any_circuit(parent) if parent.is_root_region() and group in ["CUSTOM", "MEMORY"] else null
+	var created: FeagiRequestOutput = await _create_area(edit, snapshot, properties, by_way_of if by_way_of != null else parent, group, parsed_position["value"], parsed_dimensions["value"])
+	if by_way_of != null and _accepted(created):
+		var made := _cortical_area(StringName(String(created.decode_response_as_dict().get("cortical_id", ""))))
+		if made != null:
+			await FeagiCore.requests.move_objects_to_region(parent, [made] as Array[GenomeObject])
+	if by_way_of != null and by_way_of.friendly_name == PASSING_THROUGH:
+		await FeagiCore.requests.delete_regions_and_raise_internals(by_way_of)
 	if not _accepted(created):
 		return false
 	var response: Dictionary = created.decode_response_as_dict()
@@ -244,7 +256,17 @@ static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 	return true
 
 
-static func _create_area(snapshot: Dictionary, properties: Dictionary, parent: BrainRegion, group: String, position: Vector3i, dimensions: Vector3i) -> FeagiRequestOutput:
+const PASSING_THROUGH: StringName = &"Undoing"
+
+static func _any_circuit(root: BrainRegion) -> BrainRegion:
+	for region: BrainRegion in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values():
+		if not region.is_root_region() and not region.is_classifier_circuit:
+			return region
+	var made: FeagiRequestOutput = await FeagiCore.requests.create_region(root, [], PASSING_THROUGH, Vector2i.ZERO, Vector3i.ZERO, &"", false)
+	return _brain_region(StringName(String(made.decode_response_as_dict().get("region_id", "")))) if _accepted(made) else null
+
+
+static func _create_area(edit: DeleteAreaEdit, snapshot: Dictionary, properties: Dictionary, parent: BrainRegion, group: String, position: Vector3i, dimensions: Vector3i) -> FeagiRequestOutput:
 	var cortical_name := StringName(String(properties["cortical_name"]))
 	var coordinates_2d: Vector2i = snapshot["coordinates_2d"]
 	var coordinates_2d_defined: bool = bool(snapshot["coordinates_2d_defined"])
@@ -266,24 +288,79 @@ static func _create_area(snapshot: Dictionary, properties: Dictionary, parent: B
 		if unit_id < 0:
 			push_error("Delete undo: I/O area %s is missing its unit index" % snapshot["original_id"])
 			return null
-		var data_types: Dictionary = {}
-		var data_type_field: Dictionary = _find_property(properties, "data_type_configs_by_subunit")
-		if bool(data_type_field.get("ok", false)):
-			if not (data_type_field["value"] is Dictionary):
-				push_error("Delete undo: I/O area %s has an unreadable subunit data type config" % snapshot["original_id"])
-				return null
-			data_types = GenomeChangeLog.whole_numbers(data_type_field["value"])
-		return await FeagiCore.requests.add_IOPU_cortical_area(template, int(device_count_field["value"]), position, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), data_types)
+		var devices := int(device_count_field["value"])
+		var unit := io_unit(edit, String(snapshot["original_id"]), devices)
+		var offset := PartSpawnCorticalAreaIOPU.subunit_offset(template, unit["subunit"]) # FEAGI adds it again
+		return await FeagiCore.requests.add_IOPU_cortical_area(template, devices, position - offset, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), unit["data_types"], unit["sizes"])
 	return await FeagiCore.requests.add_custom_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
+
+
+## The areas of one device come back in one go. Their data types are only written in their ids: byte 4 and 5, with the number
+## of the area within the device in the upper half of byte 4.
+static func io_unit(edit: DeleteAreaEdit, id: String, devices: int) -> Dictionary:
+	var own := Marshalls.base64_to_raw(id)
+	var unit := {"subunit": 0, "data_types": {}, "sizes": {}}
+	if own.size() != 8:
+		return unit
+	unit["subunit"] = own[4] >> 4
+	var parts: Dictionary = {} # FEAGI wants to hear of the parts too that are still there
+	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
+		for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+			parts[String(area.cortical_ID)] = area.dimensions_3D
+	for index in edit.area_count():
+		var size: Dictionary = PositionEdit.parse_vector3i(edit.snapshot_at(index)["properties"].get("cortical_dimensions", null))
+		parts[edit.original_id_at(index)] = size["value"] if bool(size.get("ok", false)) else null
+	for part: String in parts:
+		var bytes := Marshalls.base64_to_raw(part)
+		if bytes.size() != 8 or bytes.slice(0, 4) != own.slice(0, 4) or bytes.slice(6) != own.slice(6):
+			continue
+		var subunit: int = bytes[4] >> 4
+		unit["data_types"][subunit] = (bytes[4] & 0x0F) | (bytes[5] << 8)
+		if parts[part] != null:
+			unit["sizes"][subunit] = [maxi(1, int(parts[part].x) / maxi(1, devices)), parts[part].y, parts[part].z]
+	return unit
+
+
+## FEAGI refuses all settings of an area when they name a modulator that was deleted since.
+static func _without_deleted_modulators(payload: Dictionary) -> Dictionary:
+	if not payload.get("modulators") is Array or (payload["modulators"] as Array).is_empty():
+		return payload
+	var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	return only_modulators_in(payload, listing.decode_response_as_dict()) if _accepted(listing) else payload
+
+
+## [param known] is what FEAGI lists: modulator id to definition.
+static func only_modulators_in(payload: Dictionary, known: Dictionary) -> Dictionary:
+	var out := payload.duplicate(true)
+	out["modulators"] = (payload["modulators"] as Array).filter(func(id: Variant) -> bool: return known.has(String(id)))
+	return out
 
 
 static func _restore_properties(edit: DeleteAreaEdit, index: int) -> bool:
 	var payload: Dictionary = DeleteAreaEdit.update_payload(edit.snapshot_at(index)["properties"])
 	# Read from JSON, so 5 is 5.0 here. FEAGI skips "5.0" for a setting that counts something.
 	payload = GenomeChangeLog.whole_numbers(DeleteAreaEdit.remap_value(payload, edit.id_map()))
+	var restored_id := StringName(edit.restored_id_at(index))
+	var properties: Dictionary = edit.snapshot_at(index)["properties"]
+	if _is_io_group(String(properties.get("cortical_group", ""))): # FEAGI made it with a name, a place and a circuit of its own
+		for key in ["cortical_name", "coordinates_3d"]:
+			payload[key] = GenomeChangeLog.whole_numbers(properties[key])
+		for key in payload.keys():
+			if String(key).begins_with("coding_") or String(key).begins_with("encoding_") or key in ["cortical_subtype", "cortical_dimensions_per_device", "unit_id"]:
+				payload.erase(key) # part of the id it was made with. FEAGI takes these only together with a new id.
+		var area := _cortical_area(restored_id)
+		var parent := _brain_region(StringName(String(edit.snapshot_at(index)["parent_region_id"])))
+		if area != null and parent != null and area.current_parent_region != parent:
+			var moving: Array[GenomeObject] = [area]
+			if not _accepted(await FeagiCore.requests.move_objects_to_region(parent, moving)):
+				return false
 	if payload.is_empty():
 		return true
-	var restored_id := StringName(edit.restored_id_at(index))
+	var wanted: Variant = payload.get("modulators")
+	payload = await _without_deleted_modulators(payload)
+	for id: Variant in (wanted if wanted is Array else []):
+		if id not in payload["modulators"] and String(id) not in edit.modulators_gone:
+			edit.modulators_gone.append(String(id))
 	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(restored_id, payload.duplicate(true))
 	if not _accepted(result):
 		return false

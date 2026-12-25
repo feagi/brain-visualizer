@@ -81,10 +81,10 @@ func _test_inhibitory_negates_psp_and_plasticity_exports_stdp() -> int:
 	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/Primary/Inhibitory").button_pressed = true
 	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/Primary/SynapticDelay").current_int = 4
 	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/Primary/Plasticity").button_pressed = true
-	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/PlasticityConstant").current_float = 0.25
+	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/PlasticityConstant").current_float = 2.0
 	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/PlasticityWindow").current_int = 6
-	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/LTP").current_float = 1.5
-	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/LTD").current_float = 0.5
+	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/LTP").current_float = 3.0
+	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/LTD").current_float = 2.6 # FEAGI keeps whole numbers only
 	var mapping: SingleMappingDefinition = panel.export_mapping(morphology)
 	var payload: Dictionary = mapping.to_FEAGI_JSON()
 	if payload["postSynapticCurrent_multiplier"] != -2.5:
@@ -99,11 +99,11 @@ func _test_inhibitory_negates_psp_and_plasticity_exports_stdp() -> int:
 		push_error("plasticity checkbox must export STDP")
 		panel.queue_free()
 		return 1
-	if payload["plasticity_constant"] != 0.25 or payload["plasticity_window"] != 6:
+	if payload["plasticity_constant"] != 2.0 or payload["plasticity_window"] != 6:
 		push_error("plasticity constant or window was not exported")
 		panel.queue_free()
 		return 1
-	if payload["ltp_multiplier"] != 1.5 or payload["ltd_multiplier"] != 0.5:
+	if payload["ltp_multiplier"] != 3.0 or payload["ltd_multiplier"] != 3.0:
 		push_error("LTP or LTD was not exported")
 		panel.queue_free()
 		return 1

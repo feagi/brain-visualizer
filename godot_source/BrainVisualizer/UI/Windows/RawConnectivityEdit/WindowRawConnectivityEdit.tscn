@@ -37,7 +37,9 @@ placeholder_text = "[[0,0,0], [1,2,3], ...]"
 wrap_mode = 0
 
 [node name="ErrorLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
+autowrap_mode = 3
 text = ""
 
 [node name="ButtonRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]

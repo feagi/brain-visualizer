@@ -31,6 +31,7 @@ var _manipulation_group_anchor_pos: Vector3i = Vector3i.ZERO
 var _manipulation_group_start_positions: Dictionary = {}  # AbstractCorticalArea -> Vector3i
 var _manipulation_group_previews: Dictionary = {}  # AbstractCorticalArea -> UI_BrainMonitor_InteractivePreview
 var _manipulation_explicit_members: Array[AbstractCorticalArea] = []  # Explicit user-selected members for multi-area manipulation
+var _manipulation_other_circuits: Dictionary = {}  # BrainRegion -> Vector3i, how far from its place it is drawn. They move along with _manipulation_region
 var _manipulation_is_core_cluster: bool = false  # Move session: save only power; slaved cores follow layout
 var _manipulation_external_preview_mode: bool = false  # true when gizmo controls a pre-create preview (no FEAGI save/apply)
 var _manipulation_external_position_changed: Callable = Callable()
@@ -127,6 +128,7 @@ func cancel_if_moving_any_of(gone: Array) -> void:
 	if not _manipulation_active:
 		return
 	if _manipulation_area in gone or _manipulation_region in gone \
+			or _manipulation_other_circuits.keys().any(func(circuit: Variant) -> bool: return circuit in gone) \
 			or _manipulation_group_start_positions.keys().any(func(area: Variant) -> bool: return area in gone) \
 			or _manipulation_explicit_members.any(func(area: AbstractCorticalArea) -> bool: return area in gone):
 		_cancel_manipulation()
@@ -195,67 +197,17 @@ func _nudge_camera_distance_for_manipulation_if_needed() -> void:
 	_scene._pancake_cam.global_position = center + view_dir * required
 
 
-## During external preview relocation: reframe only when the manipulation target drifts near the
-## viewport edge (within a margin) or behind the camera. Also pulls the camera back in when the
-## target returns toward the scene center and the current framing has excess empty space.
+## A location was typed for a preview: everything comes into view when the preview is not in it.
 func _reframe_if_manipulation_near_viewport_edge() -> void:
-	if _scene._pancake_cam == null or not _manipulation_active:
-		return
+	if _scene._pancake_cam == null or not _manipulation_active or _manipulation_dragging:
+		return # during a drag the view must stand still under the pointer
 	var aabb := _compute_manipulation_target_world_aabb()
 	if aabb.size == Vector3.ZERO or (aabb.size.x + aabb.size.y + aabb.size.z) < 0.01:
 		return
 	var center := aabb.get_center()
-	if _scene._pancake_cam.is_position_behind(center):
+	if _scene._pancake_cam.is_position_behind(center) \
+			or not _scene._pancake_cam.get_viewport().get_visible_rect().has_point(_scene._pancake_cam.unproject_position(center)):
 		_scene._auto_frame_camera_to_objects()
-		return
-	var screen_pos := _scene._pancake_cam.unproject_position(center)
-	var vp_size := _scene._pancake_cam.get_viewport().get_visible_rect().size
-	var margin_fraction := 0.15
-	var min_x := vp_size.x * margin_fraction
-	var max_x := vp_size.x * (1.0 - margin_fraction)
-	var min_y := vp_size.y * margin_fraction
-	var max_y := vp_size.y * (1.0 - margin_fraction)
-	if screen_pos.x < min_x or screen_pos.x > max_x or screen_pos.y < min_y or screen_pos.y > max_y:
-		_scene._auto_frame_camera_to_objects()
-		return
-	# Preview is comfortably inside the viewport; check if camera is zoomed out more than needed
-	# (from a prior edge-triggered reframe) and pull it back in using the full scene AABB.
-	var scene_aabb := _scene._compute_scene_aabb()
-	var previews_aabb := _scene._compute_previews_aabb()
-	if previews_aabb.size != Vector3.ZERO or !previews_aabb.position.is_equal_approx(Vector3.ZERO):
-		scene_aabb = previews_aabb if scene_aabb.size == Vector3.ZERO else scene_aabb.merge(previews_aabb)
-	if scene_aabb.size == Vector3.ZERO or (scene_aabb.size.x + scene_aabb.size.y + scene_aabb.size.z) < 0.01:
-		return
-	var scene_center := scene_aabb.get_center()
-	var cam_pos := _scene._pancake_cam.global_position
-	var to_cam := cam_pos - scene_center
-	var len_sq := to_cam.length_squared()
-	if len_sq < 1e-8:
-		return
-	var view_dir := to_cam.normalized()
-	var cam_up := _scene._pancake_cam.global_transform.basis.y.normalized()
-	if absf(cam_up.dot(view_dir)) > 0.98:
-		cam_up = Vector3.UP
-		if absf(cam_up.dot(view_dir)) > 0.98:
-			cam_up = Vector3.RIGHT
-	var fov_used := _scene._pancake_cam.fov
-	if fov_used < 5.0:
-		fov_used = 70.0
-	var vfov_rad := deg_to_rad(fov_used)
-	var vp := _scene._pancake_cam.get_viewport().get_visible_rect().size
-	var aspect: float = vp.x / max(1.0, vp.y)
-	var hfov_rad := 2.0 * atan(tan(vfov_rad * 0.5) * aspect)
-	var required := _scene._compute_frame_distance_for_aabb_from_orientation(
-		scene_aabb, vfov_rad, hfov_rad, view_dir, cam_up
-	)
-	var current := sqrt(len_sq)
-	if required > current * 1.002:
-		# Need to zoom out to fit
-		_scene._pancake_cam.global_position = scene_center + view_dir * required
-	elif current > required * 1.4:
-		# Camera is significantly further than needed; ease in to reduce empty space
-		var target_pos := scene_center + view_dir * required
-		_scene._pancake_cam.global_position = _scene._pancake_cam.global_position.lerp(target_pos, 0.12)
 
 
 ## Starts a runtime manipulation session (move or resize) for a cortical area.
@@ -369,6 +321,38 @@ func start_cortical_area_multi_manipulation(areas: Array[AbstractCorticalArea], 
 		_manipulation_group_previews[member] = preview
 
 
+## Moves circuits and areas together with one gizmo.
+func start_group_manipulation(objects: Array[GenomeObject]) -> void:
+	var areas: Array[AbstractCorticalArea] = []
+	var circuits: Array[BrainRegion] = []
+	for object in objects:
+		if object is AbstractCorticalArea and object not in areas:
+			areas.append(object)
+		elif object is BrainRegion and object not in circuits and not object.is_root_region():
+			circuits.append(object)
+	if circuits.is_empty():
+		start_cortical_area_multi_manipulation(areas)
+		return
+	start_brain_region_manipulation(circuits[0])
+	if not _manipulation_active:
+		return
+	for circuit in circuits.slice(1):
+		var drawn := _drawn_circuit(circuit)
+		_manipulation_other_circuits[circuit] = drawn.display_offset() if drawn != null else Vector3i.ZERO
+		if drawn != null:
+			drawn.set_collision_enabled(false)
+	_manipulation_explicit_members = areas
+	for area in areas:
+		_manipulation_group_start_positions[area] = area.coordinates_3D + _scene.compact_view.shift_of(area)
+		_manipulation_group_previews[area] = _scene.create_preview(
+			_manipulation_group_start_positions[area], area.dimensions_3D, false, area.cortical_type, area, false, false, true)
+
+
+func _drawn_circuit(circuit: BrainRegion) -> UI_BrainMonitor_BrainRegion3D:
+	var drawn: Variant = _scene._brain_region_visualizations_by_ID.get(circuit.region_ID, null)
+	return drawn if is_instance_valid(drawn) else null
+
+
 ## Starts 3D move for FEAGI invariant core areas as one row: previews move together; only power coordinates are saved to FEAGI.
 func start_core_cluster_cortical_manipulation(trigger_area: AbstractCorticalArea) -> void:
 	if trigger_area == null:
@@ -466,6 +450,7 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 		_manipulation_current_pos = p
 		if is_instance_valid(circuit):
 			circuit.set_display_offset(p - region.coordinates_3D)
+		_update_manipulation_group_previews(p)
 		_update_manipulation_gizmo_transform()
 		call_deferred("_nudge_camera_distance_for_manipulation_if_needed")
 	_manipulation_region_preview.user_moved_preview.connect(_manipulation_moved_cb)
@@ -488,6 +473,7 @@ func stop_brain_region_preview_relocation(preview: UI_BrainMonitor_BrainRegionPr
 ## Preview-only session: moves preview and emits callback, but never applies FEAGI updates.
 func start_cortical_preview_relocation(preview: UI_BrainMonitor_InteractivePreview, initial_pos: Vector3i, on_position_changed: Callable = Callable(), on_accept: Callable = Callable(), on_cancel: Callable = Callable()) -> void:
 	_start_external_preview_relocation(preview, false, initial_pos, on_position_changed)
+	_reframe_if_manipulation_near_viewport_edge.call_deferred()
 	_manipulation_external_accept = on_accept
 	_manipulation_external_cancel = on_cancel
 
@@ -609,6 +595,12 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 	_manipulation_area = null
 	_manipulation_region = null
 	_clear_manipulation_group_previews()
+	for circuit: BrainRegion in _manipulation_other_circuits:
+		var drawn := _drawn_circuit(circuit)
+		if drawn != null:
+			drawn.set_collision_enabled(true)
+			drawn.set_display_offset(_manipulation_other_circuits[circuit])
+	_manipulation_other_circuits.clear()
 	# Safety: ensure camera pan is restored if session ends while dragging.
 	if _scene._pancake_cam != null and _scene._pancake_cam.has_method("set_tank_pan_enabled"):
 		_scene._pancake_cam.call("set_tank_pan_enabled", true)
@@ -676,6 +668,10 @@ func _setup_manipulation_group_previews(area: AbstractCorticalArea) -> void:
 
 
 func _update_manipulation_group_previews(current_pos: Vector3i) -> void:
+	for circuit: BrainRegion in _manipulation_other_circuits:
+		var drawn := _drawn_circuit(circuit)
+		if drawn != null:
+			drawn.set_display_offset(_manipulation_other_circuits[circuit] + current_pos - _manipulation_group_anchor_pos)
 	if _manipulation_group_previews.is_empty():
 		return
 	var delta = current_pos - _manipulation_group_anchor_pos
@@ -1112,6 +1108,9 @@ func _apply_io_plate_move(new_pos: Vector3i) -> void:
 
 func _apply_region_move(new_pos: Vector3i) -> void:
 	var region: BrainRegion = _manipulation_region
+	if not _manipulation_other_circuits.is_empty() or not _manipulation_explicit_members.is_empty():
+		await _apply_group_move(new_pos - region.coordinates_3D)
+		return
 	_end_manipulation_session(true)
 	if region == null or region.current_parent_region == null:
 		return
@@ -1131,6 +1130,50 @@ func _apply_region_move(new_pos: Vector3i) -> void:
 	region_edit.add_region_3d(region.region_ID, before, new_pos)
 	BV.UI.record_position_edit(region_edit)
 	FeagiCore.requests.save_genome_soon()
+
+
+func _apply_group_move(by: Vector3i) -> void:
+	var circuits: Array[BrainRegion] = [_manipulation_region]
+	circuits.append_array(_manipulation_other_circuits.keys())
+	var moves: Dictionary = {}
+	var before: Dictionary = {}
+	for area in _manipulation_explicit_members:
+		before[area] = area.coordinates_3D
+		moves[area] = area.coordinates_3D + by
+	_end_manipulation_session(true)
+	if by == Vector3i.ZERO:
+		return
+	if not moves.is_empty():
+		_scene.compact_view.hold_moves(moves)
+	for circuit in circuits:
+		before[circuit] = circuit.coordinates_3D
+		_scene.hold_circuit(circuit, circuit.coordinates_3D + by)
+		circuit.FEAGI_change_coordinates_3D(circuit.coordinates_3D + by)
+	var edit := PositionEdit.new()
+	edit.label = "Move"
+	var refused: PackedStringArray = []
+	for circuit in circuits:
+		var there: Vector3i = before[circuit] + by
+		var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
+			circuit, circuit.current_parent_region, circuit.friendly_name, circuit.description, circuit.coordinates_2D, there)
+		if result.has_errored:
+			circuit.FEAGI_change_coordinates_3D(before[circuit])
+			refused.append(circuit.friendly_name)
+		else:
+			edit.add_region_3d(circuit.region_ID, before[circuit], there)
+	if not moves.is_empty():
+		var refused_areas: Array[StringName] = await FeagiCore.requests.move_cortical_areas_3D(moves)
+		for area: AbstractCorticalArea in moves:
+			if area.cortical_ID in refused_areas:
+				refused.append(area.friendly_name)
+			else:
+				edit.add_cortical_3d(area.cortical_ID, before[area], moves[area])
+	if refused.size() < circuits.size() + moves.size():
+		BV.UI.record_position_edit(edit)
+		FeagiCore.requests.save_genome_soon()
+	if not refused.is_empty():
+		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
+			"Move failed", "FEAGI refused to move these. They are back where they were.\n\n%s" % ", ".join(refused)))
 
 
 ## Shows the new size at once and tells FEAGI in the background, like a move. An area FEAGI refuses goes back to its old size.

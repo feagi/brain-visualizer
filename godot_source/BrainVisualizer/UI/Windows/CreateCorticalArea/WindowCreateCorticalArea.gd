@@ -169,7 +169,7 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 	
 	## All cases that a preview needs to be closed
 	var close_preview_signals: Array[Signal] = [
-		_window_internals.get_node("Buttons/Back").pressed,
+		_buttons.get_node("Back").pressed,
 		close_window_requesed_no_arg
 	]
 	
@@ -201,12 +201,12 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 	# Prefill location BEFORE creating preview so arrow/preview spawn at the right spot
 	var last_pos: Vector3i = BV.UI.last_created_cortical_location
 	var last_size: Vector3i = BV.UI.last_created_cortical_size
+	_IOPU_definition.location.current_vector = Vector3i.ZERO
+	var circuit: BrainRegion = host_bm.representing_region if host_bm != null else null
+	_custom_definition.location.current_vector = WindowCloneCorticalArea.place_for_new(Vector3i.ONE, circuit, last_pos)
+	_memory_definition.location.current_vector = _custom_definition.location.current_vector
 	if last_pos != Vector3i.ZERO:
 		match(cortical_type):
-			AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
-				_custom_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
-			AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-				_memory_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
 			AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
 				_IOPU_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
 
@@ -382,7 +382,7 @@ func _create_area() -> void:
 					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
-						_IOPU_definition.location.current_vector,
+						_IOPU_definition.location_for_feagi(),
 						false,
 						Vector2i.ZERO,
 						selected_unit_id,
@@ -439,7 +439,7 @@ func _create_area() -> void:
 					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
-						_IOPU_definition.location.current_vector,
+						_IOPU_definition.location_for_feagi(),
 						false,
 						Vector2i.ZERO,
 						selected_unit_id,
@@ -560,3 +560,7 @@ func _cleanup_creation_previews() -> void:
 
 func _exit_tree() -> void:
 	_cleanup_creation_previews()
+
+
+func _footer() -> Control:
+	return _buttons

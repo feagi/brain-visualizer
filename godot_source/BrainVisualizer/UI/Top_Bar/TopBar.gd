@@ -20,6 +20,7 @@ var _file_name: LineEdit
 var _unsaved_mark: Label
 var _changes: Button ## Changes in the genome's history that the user has not looked at
 var _split_state: TempSplit.STATES = TempSplit.STATES.CB_CLOSED
+var _split_before_builder: TempSplit.STATES = TempSplit.STATES.CB_CLOSED
 var _has_brain: bool = false
 
 
@@ -192,6 +193,7 @@ func _fill_menus() -> void:
 	_add(file, "New Project", func() -> void: BV.UI.genome_saver.new_project(), COMMAND | KEY_N)
 	_add(file, "Open...", func() -> void: BV.UI.genome_saver.open(), COMMAND | KEY_O)
 	_add(file, "Open Example", func() -> void: BV.UI.genome_saver.open_example())
+	var kept := _add(file, "Open Unsaved Project", func() -> void: BV.UI.genome_saver.open_kept())
 	_add(file, "Save", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
 	_add(file, "Save As...", func() -> void: BV.UI.genome_saver.save(true), COMMAND | SHIFT | KEY_S)
 	_add_line(file)
@@ -199,8 +201,11 @@ func _fill_menus() -> void:
 	_add_line(file)
 	_add(file, "Settings...", func() -> void: BV.WM.spawn_options())
 	file.about_to_popup.connect(func() -> void:
-		for item: int in [2, 3, 4]: # Open Example, Save, Save As
-			file.set_item_disabled(item, not _has_brain))
+		for item: int in [2, 4, 5]: # Open Example, Save, Save As
+			file.set_item_disabled(item, not _has_brain)
+		var project := BV.UI.genome_saver.kept_project()
+		file.set_item_text(kept, "Open Unsaved Project" if project.is_empty() else "Open Unsaved Project from %s" % project["copied"])
+		file.set_item_disabled(kept, project.is_empty() or not _has_brain))
 	_fill_edit(menu("Edit"))
 	_fill_add(menu("Add"))
 	_fill_view(menu("View"))
@@ -277,6 +282,13 @@ func _list_modulators(into: PopupMenu) -> void:
 		_actions[into].append(Callable())
 
 
+## Into the circuit in view, like areas. The main view is the place when no circuit is open.
+func _add_circuit() -> void:
+	var region: BrainRegion = SelectionActions.region_in_view()
+	var in_circuit: bool = SelectionActions.holds_areas(region)
+	BV.WM.spawn_select_region_template(region if in_circuit else null, not in_circuit)
+
+
 func _fill_add(add: PopupMenu) -> void:
 	_add(add, "Input Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
 	_add(add, "Output Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
@@ -287,7 +299,7 @@ func _fill_add(add: PopupMenu) -> void:
 	]
 	var core := _add_submenu(add, "Core Area")
 	core.about_to_popup.connect(_list_core_areas.bind(core))
-	_add(add, "Circuit...", func() -> void: BV.WM.spawn_select_region_template(null, true))
+	_add(add, "Circuit...", _add_circuit)
 	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
 	_add_line(add)
 	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)
@@ -344,7 +356,7 @@ func _fill_view(view: PopupMenu) -> void:
 		_add_check(view, "Main View Only", _set_split.bind(TempSplit.STATES.CB_CLOSED), KEY_1): TempSplit.STATES.CB_CLOSED,
 		_add_check(view, "Vertical Split", _set_split.bind(TempSplit.STATES.CB_HORIZONTAL), KEY_2): TempSplit.STATES.CB_HORIZONTAL, # side by side
 		_add_check(view, "Horizontal Split", _set_split.bind(TempSplit.STATES.CB_VERTICAL), KEY_3): TempSplit.STATES.CB_VERTICAL, # stacked
-		_add_check(view, "Show Circuit Builder", _set_split.bind(TempSplit.STATES.CB_FULL)): TempSplit.STATES.CB_FULL,
+		_add_check(view, "Show Circuit Builder", _switch_circuit_builder): TempSplit.STATES.CB_FULL,
 	}
 	_add_line(view)
 	var explorer := _add_check(view, "Explorer", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.LEFT), KEY_O)
@@ -358,11 +370,12 @@ func _fill_view(view: PopupMenu) -> void:
 	var speeds := _add_submenu(view, "Scroll Speed")
 	for speed_name: String in UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS:
 		speeds.add_radio_check_item(speed_name)
-	speeds.index_pressed.connect(func(row: int) -> void: UI_BrainMonitor_PancakeCamera.set_scroll_speed(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS.values()[row]))
+		_actions[speeds].append(func() -> void: UI_BrainMonitor_PancakeCamera.set_scroll_speed(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS[speed_name]))
 	speeds.about_to_popup.connect(func() -> void:
 		for row in speeds.item_count:
 			speeds.set_item_checked(row, is_equal_approx(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS.values()[row], UI_BrainMonitor_PancakeCamera.scroll_speed())))
 	view.about_to_popup.connect(func() -> void:
+		view.set_focused_item(-1) # after a new interface size, Godot starts on some entry in the middle
 		for row: int in layouts:
 			view.set_item_checked(row, layouts[row] == _split_state)
 		view.set_item_disabled(frame_selected, BV.UI.selection_system.get_highlighted().is_empty())
@@ -380,6 +393,10 @@ func _in_view(action: Callable) -> Callable:
 
 ## Selected circuits are framed in the main view, areas in the view in front.
 func _frame_selected() -> void:
+	if BV.UI.selection_system.get_highlighted().size() > 1:
+		for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
+			if view != null and view.frame_selected():
+				return
 	for object in BV.UI.selection_system.get_highlighted():
 		if object is BrainRegion:
 			focus_menu_region(object)
@@ -387,6 +404,20 @@ func _frame_selected() -> void:
 		if object is AbstractCorticalArea:
 			BV.UI.focus_searched_object(object)
 			return
+
+
+## Shows the builder of the circuit in view. Choosing it again goes back to the views there were before.
+func _switch_circuit_builder() -> void:
+	if _split_state == TempSplit.STATES.CB_FULL:
+		if BV.UI.root_UI_view.has_3d_tabs():
+			BV.UI.root_UI_view.show_2d_pane(false)
+		_set_split(_split_before_builder)
+		return
+	_split_before_builder = _split_state
+	var circuit: BrainRegion = SelectionActions.region_in_view()
+	_set_split(TempSplit.STATES.CB_FULL)
+	if circuit != null and not circuit.is_display_only:
+		BV.UI.open_circuit_in_2d(circuit)
 
 
 func _set_split(state: TempSplit.STATES) -> void:
@@ -413,6 +444,8 @@ func _fill_inspect(inspect: PopupMenu) -> void:
 	_add_line(inspect)
 	var capture := _add_check(inspect, "Voxel Selection Capture", func() -> void: BV.UI.show_voxel_capture(not BV.UI.voxel_capture_wanted))
 	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(capture, BV.UI.voxel_capture_wanted))
+	var recorder := _add_check(inspect, "Area Firing Recorder", func() -> void: BV.UI.show_area_firing_recorder(not BV.UI.area_firing_recorder_wanted))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(recorder, BV.UI.area_firing_recorder_wanted))
 
 
 func _connections_shown() -> bool:

@@ -416,6 +416,7 @@ func setup(brain_region: BrainRegion) -> void:
 	_representing_region.cortical_area_removed_from_region.connect(_on_cortical_area_removed)
 	_representing_region.coordinates_3D_updated.connect(_on_genome_position_changed)
 	_representing_region.friendly_name_updated.connect(_update_frame_label)
+	_representing_region.UI_highlighted_state_updated.connect(_show_if_selected)
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
 		FeagiCore.feagi_local_cache.memory_area_stats_updated.connect(_on_memory_stats_for_plate)
 	
@@ -450,7 +451,9 @@ func _show_if_connected() -> void:
 	if not _external_io_anchor or not _io_pair_spec.is_empty():
 		return
 	var connected: bool = not _get_input_cortical_areas().is_empty() or not _get_output_cortical_areas().is_empty()
-	visible = connected
+	if visible != connected:
+		visible = connected
+		circuit_box_changed.emit()
 	process_mode = Node.PROCESS_MODE_INHERIT if connected else Node.PROCESS_MODE_DISABLED # clicks go through it
 
 
@@ -1366,6 +1369,13 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	shadow.position = Vector3(box.get_center().x, box.position.y + 0.1, box.get_center().z)
 	shadow.set_meta("bv_exclude_from_scene_aabb", true)
 
+	var outline := _base_part("CircuitOutline", func() -> Mesh: return null)
+	outline.mesh = SceneStyle.box_outline(box)
+	if outline.material_override == null:
+		outline.material_override = SceneStyle.make_outline_material()
+	outline.set_meta("bv_exclude_from_scene_aabb", true)
+	outline.visible = _representing_region != null and _representing_region.UI_is_highlighted
+
 	_fit_base_click_shapes(box, wall if has_wall else null)
 	_place_title()
 	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
@@ -1466,6 +1476,13 @@ func _base_part(part_name: String, make_mesh: Callable) -> MeshInstance3D:
 	return part
 
 
+## A selected circuit has a white outline, like a selected area.
+func _show_if_selected(selected: bool) -> void:
+	var outline: Node3D = _frame_container.get_node_or_null("CircuitOutline") if _frame_container != null else null
+	if outline != null:
+		outline.visible = selected and not _external_io_anchor
+
+
 ## The wall behind this circuit's insides, in the world. Empty when there is none.
 func back_wall() -> AABB:
 	var wall: MeshInstance3D = _frame_container.get_node_or_null("CircuitWall") if _frame_container != null else null
@@ -1533,7 +1550,7 @@ func refresh_inside() -> void:
 
 
 func get_circuit_base_world_aabb() -> AABB:
-	var base := get_node_or_null("RegionAssembly/CircuitBase") as MeshInstance3D
+	var base := _frame_container.get_node_or_null("CircuitBase") as MeshInstance3D if is_instance_valid(_frame_container) else null
 	return base.global_transform * base.get_aabb() if base != null else AABB()
 
 
@@ -3368,6 +3385,11 @@ static func are_refreshes_held() -> bool:
 	return _holds > 0
 
 
+static func release_all_refreshes() -> void:
+	_holds = 0
+	release_refreshes()
+
+
 static func release_refreshes() -> void:
 	_holds = maxi(_holds - 1, 0)
 	if _holds > 0:
@@ -3411,6 +3433,7 @@ func _refresh_frame_contents() -> void:
 	# print("      🔗 Mapping %d: %s (%s)" % [i, mapping.internal_target_cortical_area.cortical_ID, "INPUT" if mapping.is_region_input else "OUTPUT"])
 	
 	# CRITICAL: Clean up ALL children to prevent node duplication
+	var shown_before: Array = _cortical_area_visualizations.keys()
 	_cleanup_all_children()
 	
 	# Get current I/O areas to determine what should be kept
@@ -3425,6 +3448,13 @@ func _refresh_frame_contents() -> void:
 	for area in current_output_areas:
 		current_io_ids.append(area.cortical_ID)
 	
+	var scene: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
+	if scene != null and not _external_io_anchor: # what is no input or output any more went back to the view, where it has no place
+		for area_id in shown_before:
+			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(area_id), null)
+			if String(area_id) not in current_io_ids and area != null:
+				scene.on_area_left_circuit(area)
+
 	# Only clear visualizations that are no longer I/O areas
 	var visualizations_to_remove: Array[String] = []
 	for area_id in _cortical_area_visualizations.keys():

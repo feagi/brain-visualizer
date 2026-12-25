@@ -201,7 +201,19 @@ func _view() -> UI_BrainMonitor_3DScene:
 	return null
 
 
+## How many are selected in other areas. Space fires those too.
+func _selected_elsewhere() -> int:
+	var count: int = 0
+	var by_area: Dictionary = _view().repeated_firing._collect_selected_neuron_coordinates_by_area() if _view() != null else {}
+	for id: Variant in by_area:
+		if StringName(id) != _area.cortical_ID:
+			count += by_area[id].size()
+	return count
+
+
 func _on_selection_changed(area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+	if area != null and area.cortical_ID != _area.cortical_ID:
+		_show_info.call_deferred()
 	if area != null and area.cortical_ID == _area.cortical_ID:
 		_refresh()
 		if neurons.size() == 1 and neurons[0][axis] == layer:
@@ -218,7 +230,9 @@ func _on_picked(cells: Rect2i, add: bool) -> void:
 		for x in range(cells.position.x, cells.end.x):
 			chosen.append(to_neuron(Vector2i(x, y), axis, layer, _area.dimensions_3D))
 	if not add:
-		_apply(chosen)
+		if _view() != null:
+			_view().select_only_neurons(_area.cortical_ID, chosen)
+		_refresh()
 		return
 	var now := {}
 	for neuron in selected():
@@ -282,7 +296,9 @@ func _show_info(count: int = -1) -> void:
 	elif _hover != NeuronLayerGrid.NOWHERE:
 		var neuron := to_neuron(_hover, axis, layer, _area.dimensions_3D)
 		where = "X %d   Y %d   Z %d" % [neuron.x, neuron.y, neuron.z]
-	_info.text = "%s selected" % StatusBar.with_commas(count) + ("" if where.is_empty() else "      " + where)
+	var elsewhere: int = _selected_elsewhere()
+	var others: String = "" if elsewhere == 0 else ", %s in other areas" % StatusBar.with_commas(elsewhere)
+	_info.text = "%s selected%s" % [StatusBar.with_commas(count), others] + ("" if where.is_empty() else "      " + where)
 
 
 ## The layer as a cross-section through the area in the 3D view, with its selected neurons in white. It appears when the

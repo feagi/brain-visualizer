@@ -38,3 +38,8 @@ static func remapped(value: Variant, ids: Dictionary) -> Variant:
 			copy[remapped(key, ids)] = remapped(value[key], ids)
 		return copy
 	return value
+
+
+## False for what can be taken away but not made again.
+func can_redo() -> bool:
+	return true

@@ -588,6 +588,9 @@ func _make_spec_control(spec: Dictionary) -> Control:
 		float_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		if spec.has("min"):
 			float_field.min_value = float(spec["min"])
+		if spec.has("max"):
+			float_field.max_value = float(spec["max"])
+		float_field.number_decimal_places = int(spec.get("decimals", 3))
 		return float_field
 	var int_field := IntInput.new()
 	int_field.custom_minimum_size = Vector2(120, 0)
@@ -854,13 +857,13 @@ func _populate_parent_options() -> void:
 	regions.sort_custom(func(a: BrainRegion, b: BrainRegion) -> bool:
 		return String(a.friendly_name).to_lower() < String(b.friendly_name).to_lower()
 	)
-	var selected := 0
+	var selected := -1 # no circuit is better than a wrong one
 	for region in regions:
-		if region == null:
+		if region == null or region.is_classifier_circuit:
 			continue
-		_parent_option.add_item(String(region.friendly_name))
+		_parent_option.add_item(String(region.shown_name))
 		_region_ids.append(region.region_ID)
-		if _editing_classifier.current_parent_region != null and region.region_ID == _editing_classifier.current_parent_region.region_ID:
+		if region == _editing_classifier.outer_circuit():
 			selected = _region_ids.size() - 1
 	if _parent_option.item_count > 0:
 		_parent_option.select(selected)
@@ -987,8 +990,7 @@ func _identity_changed() -> bool:
 	return (
 		_name_input.text.strip_edges() != String(_editing_classifier.friendly_name)
 		or _vector.current_vector != _editing_classifier.coordinates_3D
-		or _editing_classifier.current_parent_region == null
-		or _selected_region_id() != _editing_classifier.current_parent_region.region_ID
+		or _selected_region_id() != (_editing_classifier.outer_circuit().region_ID if _editing_classifier.outer_circuit() != null else &"")
 	)
 
 

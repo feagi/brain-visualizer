@@ -59,6 +59,6 @@ func _init() -> void:
 	_check("list label positive reward", Effect.list_type_label("synaptic.reward", 10.0) == "Reward")
 	_check("list label zero reward", Effect.list_type_label("synaptic.reward", 0.0) == "Reward")
 	_check("list label negative reward", Effect.list_type_label("synaptic.reward", -25.0) == "Punishment")
-	_check("list label other type keeps raw", Effect.list_type_label("synaptic.transmission_gain", -50.0) == "synaptic.transmission_gain")
+	_check("list label other type", Effect.list_type_label("synaptic.transmission_gain", -50.0) == Effect.type_info("synaptic.transmission_gain")["label"])
 	print("modulator_effect: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)

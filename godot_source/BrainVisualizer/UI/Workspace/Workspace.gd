@@ -98,6 +98,11 @@ func reset_width(side: SIDE, needed: float = 0.0) -> void:
 	refresh()
 
 
+## The properties show what is selected now.
+func follow_selection() -> void:
+	(_panels[SIDE.RIGHT] as PropertiesPanel).follow()
+
+
 func panel_rect(side: SIDE) -> Rect2:
 	return (_panels[side] as Control).get_global_rect()
 

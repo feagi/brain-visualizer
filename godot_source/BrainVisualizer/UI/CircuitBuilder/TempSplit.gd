@@ -49,10 +49,23 @@ func _apply_horizontal_split_offset() -> void:
 	var sep: int = 20
 	if theme != null:
 		sep = int(get_theme_constant("separation", "SplitContainer"))
-	var min_right: int = _min_secondary_width_for_tab_bar()
+	var min_right: int = mini(_min_secondary_width_for_tab_bar(), w / 2) # with large text the tabs would take everything
 	var max_first: int = maxi(0, w - sep - min_right)
 	var desired: int = int(round(float(w) * _share))
 	split_offset = clampi(desired, 0, max_first)
+
+
+const LEAST_VIEW: float = 200.0 ## unscaled
+
+
+## Side by side needs room for two. Without it the panes stand above each other until there is room again.
+func _apply_side_by_side() -> void:
+	var needed: float = (get_child(1) as Control).get_combined_minimum_size().x + LEAST_VIEW * (BV.UI.loaded_theme_scale.x if BV.UI != null else 1.0)
+	vertical = size.x > 0.0 and size.x < needed
+	if vertical:
+		split_offset = maxi(1, int(round(size.y * _share_vertical)))
+	else:
+		_apply_horizontal_split_offset()
 
 
 func _apply_vertical_split_offset() -> void:
@@ -84,15 +97,29 @@ func set_view(state: STATES) -> void:
 		STATES.CB_HORIZONTAL:
 			visible = true
 			dragger_visibility =SplitContainer.DRAGGER_VISIBLE
-			vertical = false
-			_apply_horizontal_split_offset()
+			if is_dragged_shut(): # asking for two views means both
+				_share = 0.45
+				_share_vertical = 0.5
+			_apply_side_by_side()
 			collapsed = false
 		STATES.CB_VERTICAL:
 			visible = true
 			dragger_visibility =SplitContainer.DRAGGER_VISIBLE
+			if is_dragged_shut():
+				_share_vertical = 0.5
 			vertical = true
 			_apply_vertical_split_offset()
 			collapsed = false
+
+## Whether the divider leaves next to nothing of one of the two views.
+func is_dragged_shut() -> bool:
+	if _current_state not in [STATES.CB_HORIZONTAL, STATES.CB_VERTICAL]:
+		return false
+	var stacked: bool = _current_state == STATES.CB_VERTICAL or vertical
+	var whole: float = size.y if stacked else size.x
+	var share: float = _share_vertical if stacked else _share
+	return minf(share, 1.0 - share) * whole < LEAST_VIEW * 0.5
+
 
 ## Close the split view and return to single screen.
 func close_split_view() -> void:
@@ -120,6 +147,6 @@ func fit(area: Rect2) -> void:
 	size = area.size
 	match(_current_state):
 		STATES.CB_HORIZONTAL:
-			_apply_horizontal_split_offset()
+			_apply_side_by_side()
 		STATES.CB_VERTICAL:
 			split_offset = maxi(1, int(round(size.y * _share_vertical)))

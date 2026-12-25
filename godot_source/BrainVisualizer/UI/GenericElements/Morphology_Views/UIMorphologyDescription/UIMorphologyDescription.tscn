@@ -5,7 +5,7 @@
 [node name="UIMorphologyDescription" type="TextEdit"]
 offset_right = 231.0
 offset_bottom = 64.0
-placeholder_text = "No Description Found!"
+placeholder_text = "No description"
 editable = false
 wrap_mode = 1
 script = ExtResource("1_bmr3o")

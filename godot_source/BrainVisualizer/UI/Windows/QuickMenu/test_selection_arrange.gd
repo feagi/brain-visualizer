@@ -298,4 +298,10 @@ func _test_quick_menu_never_covers_the_click() -> int:
 			if Rect2(at, size).has_point(Vector2(x, y)) or not room.encloses(Rect2(at, size)):
 				push_error("The quick menu opens at %s for a click at %s" % [at, Vector2(x, y)])
 				return 1
+	var right := Rect2(1500, 31, 420, 1018)
+	var left := Rect2(0, 31, 260, 1018)
+	var beside: Rect2 = menu.call("without_panel", menu.call("without_panel", room, left, Vector2(1490, 500)), right, Vector2(1490, 500))
+	if beside != Rect2(260, 31, 1240, 1018) or menu.call("without_panel", room, right, Vector2(1600, 500)) != room:
+		push_error("The quick menu may cover a side panel: %s" % beside)
+		return 1
 	return 0

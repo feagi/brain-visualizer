@@ -140,7 +140,7 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	# Do not auto-frame: reframing after adding the preview zooms the camera and can push existing circuit / region plates out of view or past the far plane.
 	if brain_monitor != null:
 		_preview_host_bm = brain_monitor
-		_preview = brain_monitor.create_brain_region_preview(temp_region, default_3d, false, false)
+		_preview = brain_monitor.create_brain_region_preview(temp_region, default_3d, false, false, true)
 		# Enable relocate gizmo for the transient preview so user can place before creation.
 		if _preview_host_bm.transforms.has_method("start_brain_region_preview_relocation"):
 			_preview_host_bm.transforms.start_brain_region_preview_relocation(
@@ -156,6 +156,10 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	# Also remove preview once FEAGI confirms the region was added
 	FeagiCore.feagi_local_cache.brain_regions.region_added.connect(_on_region_added)
 		
+
+func _footer() -> Control:
+	return _window_internals.get_node_or_null("Buttons") as Control
+
 
 func _add_button_pressed() -> void:
 	var selected: Array[GenomeObject] = []
@@ -188,6 +192,7 @@ func _create_region_button_pressed() -> void:
 	if BV != null and BV.WM != null and BV.WM.has_method("set_suppress_auto_open_3d_tabs"):
 		# Keep suppression active beyond this window's lifetime; auto-reset if no region-add event occurs.
 		BV.WM.set_suppress_auto_open_3d_tabs(true, 8000)
+	SelectionActions.say_if_name_is_taken(region_name, SelectionActions.all_circuits())
 	FeagiCore.requests.create_region(region, selected, region_name, coords_2D, coords_3D)
 	_cleanup_region_preview_session()
 	close_window()

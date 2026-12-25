@@ -31,7 +31,6 @@ var _resizing: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
 var _resize_start_size: Vector2 = Vector2.ZERO
 var _resize_edge: String = ""
-var _chosen_size: Vector2 = Vector2.ZERO
 var _opening_applied: bool = false
 
 

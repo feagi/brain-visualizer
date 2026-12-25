@@ -5,6 +5,12 @@ class_name GenomeChangeApplier
 
 static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 	var written: Array[Dictionary] = []
+	var gone: PackedStringArray = []
+	if uses_modulators(edit.parts):
+		var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+		if _accepted(listing):
+			var there: Array = listing.decode_response_as_dict().keys()
+			edit = GenomeChangeEdit.new(edit.label, without_deleted_modulators(edit.parts, there, forward, gone))
 	var ordered := in_writing_order(edit.parts, forward)
 	for part in ordered:
 		if ports_come_last(edit.parts) and _is_ports(part):
@@ -20,8 +26,42 @@ static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 		for done in written:
 			await _write(done, not forward)
 		return {"ok": false, "save_failed": false}
+	if ports_come_last(edit.parts):
+		await FeagiCore.requests.refresh_ports()
 	FeagiCore.requests.save_genome_soon()
-	return {"ok": true, "save_failed": false}
+	return {"ok": true, "save_failed": false, "gone": gone, "skipped": edit.parts.is_empty()}
+
+
+static func uses_modulators(parts: Array[Dictionary]) -> bool:
+	return parts.any(func(part: Dictionary) -> bool:
+		return part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_NAME, GenomeChangeLog.MAPPING] \
+			or (part["kind"] == GenomeChangeLog.AREA and (part["after"].has("modulators") or part["before"].has("modulators"))))
+
+
+## A deleted modulator does not come back, and FEAGI refuses every change that names it. [param gone] gets their names. It leaves the steps for good.
+static func without_deleted_modulators(parts: Array[Dictionary], there: Array, forward: bool, gone: PackedStringArray) -> Array[Dictionary]:
+	var left: Array[Dictionary] = []
+	for part in parts:
+		var named := ""
+		if part["kind"] == GenomeChangeLog.MODULATOR:
+			named = String(part["id"])
+		elif part["kind"] == GenomeChangeLog.MODULATOR_NAME:
+			named = String(part["before"] if forward else part["after"])
+		if named != "" and named not in there:
+			if named not in gone:
+				gone.append(named)
+			continue
+		if part["kind"] in [GenomeChangeLog.AREA, GenomeChangeLog.MAPPING]:
+			for side: String in ["before", "after"]:
+				for holder: Variant in (part[side] if part[side] is Array else [part[side]]):
+					if not (holder is Dictionary) or not (holder.get("modulators") is Array):
+						continue
+					for id: Variant in holder["modulators"]:
+						if String(id) not in there and String(id) not in gone and side == ("after" if forward else "before"):
+							gone.append(String(id))
+					holder["modulators"] = holder["modulators"].filter(func(id: Variant) -> bool: return String(id) in there)
+		left.append(part)
+	return left
 
 
 ## Undo runs backwards. Ports come last when areas or circuits come and go, because only a member can be a port.
@@ -76,6 +116,9 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 			return await _write_circuit(cache.brain_regions.available_brain_regions.get(id, null), wanted, _is_ports(part))
 		GenomeChangeLog.CIRCUIT_CREATED:
 			return await _create_circuit(id, wanted) if wanted != null else await _delete_circuit(id)
+		GenomeChangeLog.CIRCUIT_ADDED:
+			var circuit: BrainRegion = cache.brain_regions.available_brain_regions.get(id, null)
+			return not forward and (circuit == null or _accepted(await requests.delete_region_and_internals(circuit)))
 		GenomeChangeLog.MEMBERSHIP:
 			return await _move_members(wanted)
 		GenomeChangeLog.MAPPING:
@@ -106,6 +149,26 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 		GenomeChangeLog.CLASSIFIER:
 			var classifier: GenomeClassifier = cache.classifiers.get(id, null)
 			return classifier != null and _accepted(await requests.write_classifier_fields(classifier, wanted))
+		GenomeChangeLog.CLASSIFIER_CREATED:
+			if wanted == null:
+				var made: GenomeClassifier = cache.classifiers.get(id, null)
+				return made != null and _accepted(await requests.delete_classifier(made))
+			var parent: BrainRegion = cache.brain_regions.available_brain_regions.get(StringName(wanted["parent_region_id"]), null)
+			if parent == null:
+				return false
+			var added: FeagiRequestOutput = await requests.add_classifier_assembly(wanted["name"], FEAGIUtils.array_to_vector3i(wanted["coordinates_3d"]), parent)
+			if not _accepted(added):
+				return false
+			part["id"] = StringName(str(added.decode_response_as_dict().get("classifier_id", ""))) # FEAGI gives it a new one
+			var made_before: Dictionary = part.get("made", {})
+			var made_now: Dictionary = FEAGIRequests.ids_of_classifier(cache.classifiers.get(part["id"], null))
+			var new_ids: Dictionary = {}
+			for role: String in made_before:
+				if made_before[role] != "" and String(made_now.get(role, "")) != "":
+					new_ids[made_before[role]] = made_now[role]
+			part["made"] = made_now
+			requests.changes.area_ids_changed.emit(new_ids)
+			return true
 	push_error("Undo: nothing writes a %s" % part["kind"])
 	return false
 
@@ -114,8 +177,9 @@ static func _write_circuit(region: BrainRegion, wanted: Dictionary, is_ports: bo
 	if is_ports:
 		if region == null: # the same step deleted it, and its ports with it
 			return true
-		return _accepted(await FeagiCore.requests.set_region_designated_io(region,
-			wanted.get("designated_inputs", region.designated_inputs), wanted.get("designated_outputs", region.designated_outputs)))
+		var ports := with_ports_in_use(region, wanted.get("designated_inputs", region.designated_inputs), wanted.get("designated_outputs", region.designated_outputs),
+			FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values())
+		return _accepted(await FeagiCore.requests.set_region_designated_io(region, ports["inputs"], ports["outputs"]))
 	if region == null:
 		return false
 	return _accepted(await FeagiCore.requests.edit_region_object(
@@ -124,6 +188,22 @@ static func _write_circuit(region: BrainRegion, wanted: Dictionary, is_ports: bo
 		StringName(wanted.get("description", region.description)),
 		FEAGIUtils.array_to_vector2i(wanted["coordinates_2d"]) if wanted.has("coordinates_2d") else region.coordinates_2D,
 		FEAGIUtils.array_to_vector3i(wanted["coordinates_3d"]) if wanted.has("coordinates_3d") else region.coordinates_3D))
+
+
+## The wanted ports and those that a connection across the edge of [param region] uses now. FEAGI keeps some connections
+## without a port, such as a memory's to its replay twin, but refuses a list that leaves them out once they are made again.
+static func with_ports_in_use(region: BrainRegion, inputs: Array, outputs: Array, areas: Array) -> Dictionary:
+	var ports := {"inputs": inputs.map(func(id: Variant) -> String: return String(id)), "outputs": outputs.map(func(id: Variant) -> String: return String(id))}
+	var outside := func(other: AbstractCorticalArea) -> bool: return region not in FEAGIRequests._circuits_around(other)
+	for area: AbstractCorticalArea in areas:
+		if outside.call(area):
+			continue
+		var id := String(area.cortical_ID)
+		if id not in ports["inputs"] and area.afferent_mappings.keys().any(outside):
+			ports["inputs"].append(id)
+		if id not in ports["outputs"] and area.efferent_mappings.keys().any(outside):
+			ports["outputs"].append(id)
+	return ports
 
 
 ## Creates the circuit empty, under the id it had. Its members are parts of their own.

@@ -104,6 +104,11 @@ static func get_parent_region_of_object(A: GenomeObject) -> BrainRegion:
 	push_error("CORE CACHE: Unable to get parent region of an object of unknown type!")
 	return null
 
+## What people read. FEAGI calls the outermost one "Root Brain Region", which says nothing to a user.
+var shown_name: StringName:
+	get: return &"Main View" if is_root_region() else friendly_name
+
+
 static func object_array_to_ID_array(regions: Array[BrainRegion]) -> Array[StringName]:
 	var output: Array[StringName] = []
 	for region in regions:

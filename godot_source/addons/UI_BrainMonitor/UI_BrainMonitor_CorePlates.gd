@@ -33,6 +33,17 @@ static func add(area: AbstractCorticalArea) -> void:
 	_update_views()
 
 
+## For the file that is saved or opened. The genome has no place for this.
+static func added() -> Array:
+	return _added.keys()
+
+
+static func restore(names: Array) -> void:
+	for shown_name: String in names:
+		_added[shown_name] = true
+	_update_views()
+
+
 ## Another brain is loaded.
 static func forget() -> void:
 	_added.clear()
@@ -186,7 +197,12 @@ func _modulator_row_layout() -> Dictionary:
 	if stored.is_empty():
 		return stored
 	var power: AbstractCorticalArea = _find_power_core_area_in_cache() if _can_apply_core_cluster_layout() else null
-	return AbstractCorticalArea.modulator_row_layout(stored, power.coordinates_3D if power != null else null)
+	var last := "power"
+	for area in _collect_present_core_cluster_areas_ordered():
+		var core := AbstractCorticalArea.get_special_core_area_name(area.cortical_ID)
+		if is_shown(area) and core != "death": # that one stands to the left of the power area
+			last = core
+	return AbstractCorticalArea.modulator_row_layout(stored, power.coordinates_3D if power != null else null, last)
 
 
 func _create_row_plate(plate_name: String) -> MeshInstance3D:

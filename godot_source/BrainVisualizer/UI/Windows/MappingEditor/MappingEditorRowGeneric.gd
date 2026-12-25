@@ -381,6 +381,8 @@ func export_mapping() -> SingleMappingDefinition:
 
 ## Returns a user-facing message when this row cannot be sent to FEAGI, or "" when it is fine.
 func get_validation_error() -> String:
+	if _morphologies.get_selected_morphology_name() == &"": # deleted or undone while this window was open
+		return "Choose a connectivity rule first."
 	if _is_reward_modulator_missing():
 		return "R-STDP needs a reward or a punishment to learn from. Add one under the connection, or switch Plasticity Mode to STDP."
 	return ""

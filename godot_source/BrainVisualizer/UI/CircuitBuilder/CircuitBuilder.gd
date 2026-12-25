@@ -65,6 +65,7 @@ var _suppress_move_buffer: bool = false
 var _cb_setup_in_progress: bool = false
 var _initial_fit_done: bool = false
 var _initial_fit_in_progress: bool = false
+const TAB_STRIP_HEIGHT: float = 40.0
 const INITIAL_FIT_RETRY_MAX: int = 12
 const META_CB_GRAPH_TEARDOWN_SCHEDULED: StringName = &"_cb_graph_teardown_scheduled"
 
@@ -98,10 +99,12 @@ static func _make_line_layer(canvas: Control) -> GraphElement:
 
 
 func _ready():
+	_watch_wires()
 	add_child(_line_layer)
 	move_child(_line_layer, 0)
 	_line_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE # GraphEdit has just turned it on
 	lines.child_order_changed.connect(culling.request)
+	(get_menu_hbox().get_parent() as Control).position.y += TAB_STRIP_HEIGHT # Circuits, Inputs... are above it and got no clicks
 	_move_timer = $Timer
 	_move_timer.wait_time = move_time_delay_before_update_FEAGI
 	_move_timer.one_shot = true
@@ -197,7 +200,7 @@ func setup(region: BrainRegion) -> void:
 		_CACHE_link_parent_output_added(parent_output)
 	
 	
-	name = region.friendly_name
+	_CACHE_this_region_name_update(region.friendly_name)
 	
 	if not region.friendly_name_updated.is_connected(_CACHE_this_region_name_update):
 		region.friendly_name_updated.connect(_CACHE_this_region_name_update)
@@ -277,6 +280,8 @@ func _CACHE_add_one_classifier_twin_visual(classifier: GenomeClassifier, twin: A
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_node.title, PREFAB_NODE_TERMINAL)
 	if source_terminal == null or destination_terminal == null:
 		return
+	source_terminal.follow_name_of(twin)
+	destination_terminal.follow_name_of(classifier)
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
 	lines.add_child(line)
 	line.call_deferred("setup_visual_alias", source_terminal.active_port, destination_terminal.active_port)
@@ -391,7 +396,10 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 
 ## The name of the region this instance of CB has changed. Updating the Node name causes the tab name to update too
 func _CACHE_this_region_name_update(new_name: StringName) -> void:
-	name = new_name
+	name = new_name # Godot adds a number when another tab has the name, so the title is set as well
+	var tabs := get_parent() as TabContainer
+	if tabs != null:
+		tabs.set_tab_title(tabs.get_tab_idx_from_control(self), _representing_region.shown_name)
 
 func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	if link.parent_region != representing_region:
@@ -417,7 +425,9 @@ func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 
 	if source_node == destination_node:
 		#This is a recursive connection
-		source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.RECURSIVE, source_node.title, PREFAB_NODE_TERMINAL)
+		var loop: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.RECURSIVE, source_node.title, PREFAB_NODE_TERMINAL)
+		if loop != null:
+			loop.follow_name_of(_object_of(source_node))
 		return
 	
 	var source_title: StringName
@@ -432,10 +442,20 @@ func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	
 	var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_title, PREFAB_NODE_TERMINAL)
+	source_terminal.follow_name_of(_object_of(destination_node))
+	destination_terminal.follow_name_of(_object_of(source_node))
 	
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
 	lines.add_child(line)
 	line.call_deferred("setup", source_terminal.active_port, destination_terminal.active_port, link)
+
+
+static func _object_of(node: CBNodeConnectableBase) -> GenomeObject:
+	if node is CBNodeRegion:
+		return (node as CBNodeRegion).representing_region
+	if node is CBNodeClassifier:
+		return (node as CBNodeClassifier).representing_classifier
+	return (node as CBNodeCorticalArea).representing_cortical_area if node is CBNodeCorticalArea else null
 
 func _CACHE_link_parent_input_added(link: ConnectionChainLink) -> void:
 	if _representing_region != null and _representing_region.is_root_region():
@@ -469,6 +489,8 @@ func _CACHE_link_parent_input_added(link: ConnectionChainLink) -> void:
 	#var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
 	var source_endpoint: CBLineEndpoint = source_node.add_output_endpoint(PREFAB_ENDPOINT, CBLineEndpoint.PORT_STYLE.FULL)
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_title, PREFAB_NODE_TERMINAL)
+	if source_title != &"":
+		destination_terminal.follow_name_of(link.parent_chain.source)
 	
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
 	lines.add_child(line)
@@ -504,6 +526,8 @@ func _CACHE_link_parent_output_added(link: ConnectionChainLink) -> void:
 		pass
 	
 	var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
+	if destination_title != &"":
+		source_terminal.follow_name_of(link.parent_chain.destination)
 	var destination_endpoint: CBLineEndpoint = destination_node.add_input_endpoint(PREFAB_ENDPOINT, CBLineEndpoint.PORT_STYLE.FULL)
 
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
@@ -532,7 +556,7 @@ func _CACHE_link_region_input_open_added(link: ConnectionChainLink) -> void:
 		CBNodeTerminal.TYPE.INPUT_OPEN,
 		link.parent_chain.partial_mapping_set.internal_target_cortical_area.friendly_name,
 		PREFAB_NODE_TERMINAL
-	)
+	).follow_name_of(link.parent_chain.partial_mapping_set.internal_target_cortical_area)
 	
 # This is called from the Brain Region nodes directly
 func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
@@ -556,7 +580,7 @@ func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
 		CBNodeTerminal.TYPE.OUTPUT_OPEN,
 		link.parent_chain.partial_mapping_set.internal_target_cortical_area.friendly_name,
 		PREFAB_NODE_TERMINAL
-	)
+	).follow_name_of(link.parent_chain.partial_mapping_set.internal_target_cortical_area)
 	
 
 #endregion
@@ -567,6 +591,25 @@ signal user_request_viewing_subregion(region: BrainRegion)
 
 const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
 var _nav: GraphEditNavScript = GraphEditNavScript.new()
+
+var _wire_from: StringName = &"" ## The box a wire is being dragged from
+
+
+func _watch_wires() -> void:
+	connection_drag_started.connect(func(from: StringName, _port: int, _is_output: bool) -> void: _wire_from = from)
+	connection_drag_ended.connect(func() -> void: _wire_from = &"")
+
+
+func _input(event: InputEvent) -> void:
+	if _wire_from != &"" and event.is_action_pressed(&"ui_cancel"):
+		_drop_wire()
+		get_viewport().set_input_as_handled()
+
+
+func _drop_wire() -> void:
+	force_connection_drag_end()
+	_wire_from = &""
+
 
 func _gui_input(event):
 	if _multi_relocate_active:
@@ -731,6 +774,8 @@ func _schedule_graph_node_removal(node: Node) -> void:
 	if node.get_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED, false):
 		return
 	node.set_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED, true)
+	if node.name == _wire_from:
+		_drop_wire()
 	call_deferred("_deferred_remove_graph_child", node)
 
 
@@ -1148,7 +1193,7 @@ func _take_place(box: CBNodeConnectableBase, spot: Vector2) -> void:
 	var shown: GenomeObject = (box as CBNodeClassifier).representing_classifier if box is CBNodeClassifier else _relocate_model_object(box)
 	if shown == null:
 		return
-	shown.FEAGI_change_coordinates_2D(Vector2i(spot))
+	shown.show_in_2D_place(Vector2i(spot))
 	if shown is AbstractCorticalArea or shown is BrainRegion:
 		_unsaved_places[shown] = Vector2i(spot)
 
@@ -1166,6 +1211,8 @@ func _show_layout(positions: Dictionary) -> void:
 ## A box that appears on top of others is shown in the nearest free spot. Nothing else moves and nothing is saved.
 func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 	if _cb_setup_in_progress or not is_inside_tree():
+		return
+	if BV.UI != null and not BV.UI.genome_history.is_accepting(): # undo brought it back: it stands where it stood
 		return
 	for i in LAYOUT_SIZE_WAIT_FRAMES:
 		await get_tree().process_frame

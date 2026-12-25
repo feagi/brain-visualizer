@@ -40,7 +40,6 @@ text = "Title"
 [node name="AmalgamationTitle" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
-max_length = 16
 editable = true
 script = ExtResource("4_1iehj")
 

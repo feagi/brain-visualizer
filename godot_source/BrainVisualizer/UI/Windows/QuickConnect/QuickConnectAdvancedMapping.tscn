@@ -119,6 +119,7 @@ tooltip_text = "Plasticity constant"
 alignment = 1
 script = ExtResource("2_float")
 initial_float = 1.0
+number_decimal_places = 0
 
 [node name="WindowLabel" type="Label" parent="AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows"]
 layout_mode = 2
@@ -148,6 +149,9 @@ tooltip_text = "Long-term potentiation multiplier"
 alignment = 1
 script = ExtResource("2_float")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="LTDLabel" type="Label" parent="AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows"]
 layout_mode = 2
@@ -162,3 +166,6 @@ tooltip_text = "Long-term depression multiplier"
 alignment = 1
 script = ExtResource("2_float")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0

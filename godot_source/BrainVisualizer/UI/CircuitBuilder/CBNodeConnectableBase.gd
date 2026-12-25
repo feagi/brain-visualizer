@@ -41,6 +41,12 @@ func _gui_input(event):
 	if !(event is InputEventMouseButton):
 		return
 	var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+		accept_event() # or the menu for empty space opens
+		if mouse_event.pressed:
+			_dragged = false
+			_on_single_left_click()
+		return
 	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 

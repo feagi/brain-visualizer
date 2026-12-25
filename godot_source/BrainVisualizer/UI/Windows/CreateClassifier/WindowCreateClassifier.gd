@@ -36,13 +36,14 @@ func setup_for_region(context_region: BrainRegion, coordinates_3d: Vector3i = Ve
 func _build_ui() -> void:
 	var internals: VBoxContainer = _window_internals
 	var title := Label.new()
-	title.text = "Create the classifier, then connect sample and class inputs with Quick Connect."
+	title.text = "Create the classifier, then connect sample and class inputs with Quick Connect. A new classifier forgets a pattern after a few bursts unless it sees it again. Initial Neuron Lifespan in its details sets how long it remembers."
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	internals.add_child(title)
 
 	_name_input = LineEdit.new()
 	_name_input.placeholder_text = "Classifier name"
 	_name_input.text_changed.connect(func(_text: String) -> void: _clear_validation())
+	_name_input.text_submitted.connect(func(_text: String) -> void: _on_create_pressed())
 	internals.add_child(_name_input)
 
 	_vector = _VECTOR_FIELD_PREFAB.instantiate() as Vector3iSpinboxField
@@ -155,6 +156,8 @@ func _default_placement_coordinates() -> Vector3i:
 	if BV.UI != null:
 		var last_pos: Vector3i = BV.UI.last_created_cortical_location
 		var last_size: Vector3i = BV.UI.last_created_cortical_size
+		if _context_region != null and not _context_region.is_root_region():
+			return WindowCloneCorticalArea.place_for_new(_stamp_preview_dimensions(), _context_region, last_pos)
 		if last_pos != Vector3i.ZERO:
 			return Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
 	return Vector3i.ZERO
@@ -220,3 +223,7 @@ func _finish_create(result: FeagiRequestOutput, coordinates_3d: Vector3i) -> voi
 	BV.UI.last_created_cortical_size = stamp_size
 	_cleanup_stamp_preview()
 	close_window()
+
+
+func _footer() -> Control:
+	return _create_button

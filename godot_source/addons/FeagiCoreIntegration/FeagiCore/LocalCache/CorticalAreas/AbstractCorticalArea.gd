@@ -202,7 +202,7 @@ var user_can_edit_cortical_synaptic_attractivity: bool:
 	get: return _user_can_edit_cortical_synaptic_attractivity()
 
 var user_can_clone_this_cortical_area: bool:
-	get: return _user_can_clone_this_area()
+	get: return cortical_type != CORTICAL_AREA_TYPE.MODULATOR and _user_can_clone_this_area() # FEAGI copies no modulator area
 
 var can_exist_in_subregion: bool:
 	get: return !(cortical_type in TYPES_NOT_ALLOWED_TO_BE_MOVED_INTO_SUBREGION)
@@ -482,10 +482,10 @@ static func core_cluster_computed_feagi_position(cortical_id: Variant, power_anc
 
 ## Visual layout of the modulator trigger row, id -> FEAGI position, in cortical-ID order.
 ## [param stored_positions] maps each modulator id to its stored FEAGI coordinates. With a [param power_anchor]
-## (Vector3i) the row continues the invariant core row one slot past its last core; with null it starts at the
+## (Vector3i) the row continues the invariant core row one slot past [param last_core], the last one that is shown; with null it starts at the
 ## first modulator's own stored coordinates. Positions are visual only and are never persisted.
-static func modulator_row_layout(stored_positions: Dictionary, power_anchor: Variant = null) -> Dictionary:
-	var first_slot: int = CORE_CLUSTER_ROW_ORDER.size() - CORE_CLUSTER_ROW_ORDER.find("power")
+static func modulator_row_layout(stored_positions: Dictionary, power_anchor: Variant = null, last_core: String = "hope") -> Dictionary:
+	var first_slot: int = CORE_CLUSTER_ROW_ORDER.find(last_core) + 1 - CORE_CLUSTER_ROW_ORDER.find("power")
 	return preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_ModulatorRowLayout.gd").compute(stored_positions, CORE_CLUSTER_FEAGI_SPACING_X, first_slot, power_anchor)
 
 ## True when this area is a classifier class output (shape copied from its class input).

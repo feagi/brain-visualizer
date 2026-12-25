@@ -11,11 +11,33 @@ const GAP: float = 130.0
 const NAME_ROOM: float = 380.0
 ## A row stands back from the one before it by this share of that row's height, so its plates can be seen over it.
 const SIGHT_LINE: float = 2.3
+## The names of a row lie before it, so they need this share of [constant NAME_ROOM] to be seen over the row in front too.
+const NAME_SHARE: float = 0.9
 ## A row may be this much wider than the widest circuit.
 const ROW_STRETCH: float = 1.3
 ## The distances above suit circuits this wide. Smaller ones stand closer together, or they would be specks far apart.
 const FULL_WIDTH: float = 900.0
 const LEAST_SCALE: float = 0.12
+const MOST_COVERED: float = 0.05
+const MOST_HIDDEN: float = 0.5
+
+
+## Whether box number [param index] shares its floor with another one, or stands mostly hidden right behind one, or on the
+## [param name_room] before it.
+static func is_covered(boxes: Array[AABB], index: int, name_room: float = 0.0) -> bool:
+	var own := Rect2(boxes[index].position.x, boxes[index].position.z, boxes[index].size.x, boxes[index].size.z)
+	for other in boxes.size():
+		var ground := Rect2(boxes[other].position.x, boxes[other].position.z, boxes[other].size.x, boxes[other].size.z)
+		if other != index and own.intersection(ground).get_area() > minf(own.get_area(), ground.get_area()) * MOST_COVERED:
+			return true
+		var names := Rect2(ground.position.x, ground.end.y, ground.size.x, name_room)
+		if other != index and own.intersection(names).get_area() > own.get_area() * MOST_HIDDEN:
+			return true
+		var deep: float = boxes[other].size.y * SIGHT_LINE
+		var behind := Rect2(ground.position - Vector2(0.0, deep), Vector2(ground.size.x, deep))
+		if other != index and boxes[other].end.y >= boxes[index].end.y and own.intersection(behind).get_area() > own.get_area() * MOST_HIDDEN:
+			return true
+	return false
 
 
 static func scale_for(boxes: Array[AABB], front: AABB) -> float:
@@ -72,5 +94,5 @@ static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, flo
 			left += box.size.x + gap
 			deepest = maxf(deepest, box.size.z)
 			tallest = maxf(tallest, box.end.y)
-		row_front -= deepest + maxf(name_room, tallest * SIGHT_LINE)
+		row_front -= deepest + maxf(name_room, tallest * SIGHT_LINE + name_room * NAME_SHARE)
 	return places

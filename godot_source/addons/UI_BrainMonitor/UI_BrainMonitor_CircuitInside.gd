@@ -12,6 +12,7 @@ signal genome_changed()
 
 const SceneStyle = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
 
+const SpecialArea = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SpecialArea.gd")
 const CircuitCompact = preload("res://addons/UI_BrainMonitor/CircuitCompact.gd")
 const TidyLayout = preload("res://addons/UI_BrainMonitor/CircuitTidyLayout.gd")
 
@@ -41,6 +42,8 @@ var tidy: bool = false
 var _region: BrainRegion = null
 var _solid: MultiMeshInstance3D
 var _deep: MultiMeshInstance3D
+var _memories: Node3D ## One block with a symbol for each memory area
+var _memory_blocks: Dictionary = {} # index into _areas -> MeshInstance3D
 var _slabs: Node3D
 var _anchors: Node3D
 var _body: StaticBody3D
@@ -63,6 +66,9 @@ func _init() -> void:
 	_solid = _make_mesh("Solid", SceneStyle.make_circuit_inside_material(false))
 	_deep = _make_mesh("Deep", SceneStyle.make_circuit_inside_material(true))
 	_deep.multimesh.mesh = SceneStyle.area_box(true)
+	_memories = Node3D.new()
+	_memories.name = "Memories"
+	add_child(_memories)
 	_slabs = Node3D.new()
 	_slabs.name = "Slabs"
 	add_child(_slabs)
@@ -96,7 +102,7 @@ func refresh(region: BrainRegion, on_plates: Dictionary, plates_width: float, pl
 	var slabs: Array = [] # [box, colour]
 	for area in region.contained_cortical_areas:
 		if not on_plates.has(area.cortical_ID) and not GenomeClassifier.should_hide_area_in_brain_monitor(area):
-			found.append([area, own_box(Vector3(area.coordinates_3D), Vector3(area.dimensions_3D))])
+			found.append([area, _box_of(area, Vector3(area.coordinates_3D))])
 	for nested in region.contained_regions:
 		_collect_nested(nested, found, slabs)
 
@@ -193,6 +199,18 @@ func _tidy(region: BrainRegion, on_plates: Dictionary, found: Array, slabs: Arra
 			member[at] = AABB(member[at].position + by, member[at].size)
 
 
+static func _is_memory_block(area: AbstractCorticalArea) -> bool:
+	return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and not area.is_classifier_sample_memory()
+
+
+## Where [param area] is drawn when its lowest corner is at [param corner]. A memory is a block around its one voxel.
+static func _box_of(area: AbstractCorticalArea, corner: Vector3) -> AABB:
+	var box := own_box(corner, Vector3(area.dimensions_3D))
+	if not _is_memory_block(area):
+		return box
+	return AABB(box.get_center() - Vector3.ONE * SpecialArea.BLOCK_SIZE * 0.5, Vector3.ONE * SpecialArea.BLOCK_SIZE)
+
+
 ## A box in Godot's axes from an area's lowest FEAGI corner. FEAGI depth runs away from the viewer.
 static func own_box(corner: Vector3, size: Vector3) -> AABB:
 	return AABB(Vector3(corner.x, corner.y, -(corner.z + size.z)), size)
@@ -209,7 +227,7 @@ func _collect_nested(region: BrainRegion, found: Array, slabs: Array) -> void:
 			var size := Vector3(area.dimensions_3D)
 			var is_listed: bool = found.any(func(entry: Array) -> bool: return entry[0] == area)
 			if not is_listed: # an area that is both stands on the first plate only
-				found.append([area, own_box(origin + Vector3(x, NESTED_AREA_LIFT, NESTED_MARGIN), size)])
+				found.append([area, _box_of(area, origin + Vector3(x, NESTED_AREA_LIFT, NESTED_MARGIN))])
 			x += size.x + NESTED_GAP
 			depth = maxf(depth, size.z)
 		if (side[0] as Array).is_empty():
@@ -228,6 +246,9 @@ static func _linked_areas(region: BrainRegion, inputs: bool) -> Array[AbstractCo
 	for partial in region.partial_mappings:
 		if partial.is_region_input == inputs and partial.internal_target_cortical_area not in linked:
 			linked.append(partial.internal_target_cortical_area)
+	for area in GenomeClassifier.classifier_plate_input_areas(region) if inputs else GenomeClassifier.classifier_plate_output_areas(region):
+		if area not in linked and area.current_parent_region == region:
+			linked.append(area)
 	return linked.filter(func(area: AbstractCorticalArea) -> bool: return area != null and not GenomeClassifier.should_hide_area_in_brain_monitor(area))
 
 
@@ -260,6 +281,10 @@ func _clear() -> void:
 		_anchors.remove_child(anchor)
 		anchor.queue_free()
 	_firing_anchors.clear()
+	for block in _memories.get_children():
+		_memories.remove_child(block)
+		block.queue_free()
+	_memory_blocks.clear()
 	for slab in _slabs.get_children():
 		_slabs.remove_child(slab)
 		slab.queue_free()
@@ -309,6 +334,14 @@ func _add_areas(found: Array, shift: Vector3) -> void:
 		_anchors.add_child(anchor)
 		anchor.configure(String(area.cortical_ID), area.dimensions_3D, area.visualization_voxel_granularity)
 		_firing_anchors.append(anchor)
+		if _is_memory_block(area):
+			var block := MeshInstance3D.new()
+			block.mesh = BoxMesh.new()
+			block.material_override = SpecialArea.make_block_material(SpecialArea.SYMBOL.MEMORY)
+			block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			block.transform = _box_transform(box)
+			_memories.add_child(block)
+			_memory_blocks[index] = block
 
 		var shape := BoxShape3D.new()
 		shape.size = box.size
@@ -331,10 +364,16 @@ func _draw_area(index: int) -> void:
 	var away: bool = _swapped.has(_areas[index].cortical_ID)
 	var slot: Vector2i = _slots[index]
 	var mesh: MultiMesh = (_deep if slot.x == 1 else _solid).multimesh
-	mesh.set_instance_transform(slot.y, Transform3D(Basis.from_scale(Vector3.ZERO), _boxes[index].get_center()) if away else _box_transform(_boxes[index]))
+	var block: MeshInstance3D = _memory_blocks.get(index, null)
+	if block != null:
+		block.visible = not away
+		var material := block.material_override as ShaderMaterial
+		material.set_shader_parameter("activity", float(_lit[index]))
+		SpecialArea.set_outline(material, _areas[index].UI_is_highlighted, false)
+	mesh.set_instance_transform(slot.y, Transform3D(Basis.from_scale(Vector3.ZERO), _boxes[index].get_center()) if away or block != null else _box_transform(_boxes[index]))
 	var size: Vector3i = _areas[index].dimensions_3D
 	mesh.set_instance_custom_data(slot.y, Color(size.x, size.y, size.z, float(_lit[index]) + (2.0 if _areas[index].UI_is_highlighted else 0.0)))
-	_firing_anchors[index].visible = not away
+	_firing_anchors[index].visible = not away and block == null # a memory lights up as a whole
 	_body.shape_owner_set_disabled(_shape_owners[index], away)
 
 

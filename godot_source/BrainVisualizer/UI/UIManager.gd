@@ -57,7 +57,7 @@ var _root_UI_view: UIView
 var _notification_system: NotificationSystem
 var _version_label: Label
 var _mouse_context_label: Label
-var voxel_capture_wanted: bool = false ## Inspect > Voxel Selection Capture: show the box for every selection
+var voxel_capture_wanted: bool = false ## Inspect > Voxel Selection Capture
 var _active_hover_bm: UI_BrainMonitor_3DScene = null
 
 # CRITICAL: Track whether 3D scene has been successfully instantiated
@@ -69,6 +69,8 @@ var _temp_bm_camera_pos: Vector3 = Vector3(0,0,0)
 var _temp_bm_camera_rot: Vector3
 var _fps_label: Label
 var _loading_status_label: Label
+## What the user fired last with Space: "msec", and "neurons" as cortical id -> coordinates.
+var fired_by_hand: Dictionary = {}
 var _manual_stim_pending_workers: Dictionary = {}
 var _manual_stim_timeouts: Dictionary = {}
 var _genome_confirm_retry_in_flight: bool = false
@@ -100,7 +102,6 @@ var _voxel_capture_preview_text: TextEdit
 var _voxel_capture_copy_button: Button
 var _voxel_capture_close_button: Button
 var _voxel_capture_selected_by_area: Dictionary[StringName, Dictionary] = {}
-var _voxel_capture_dismissed_by_user: bool = false
 const VOXEL_CAPTURE_MIN_VISIBLE_VOXELS: int = 2
 var _area_firing_recorder: AreaFiringVoxelRecorder
 var _area_firing_recorder_layer: CanvasLayer
@@ -109,8 +110,7 @@ var _area_firing_recorder_areas_label: Label
 var _area_firing_recorder_start_button: Button
 var _area_firing_recorder_stop_button: Button
 var _area_firing_recorder_close_button: Button
-var _area_firing_recorder_dismissed_by_user: bool = false
-var _area_firing_recorder_ctrl_selection_active: bool = false
+var area_firing_recorder_wanted: bool = false ## Inspect > Area Firing Recorder
 
 const RESCALE_DEBOUNCE_SEC: float = 0.25
 
@@ -238,6 +238,18 @@ func _on_node_added_apply_visible_caret(node: Node) -> void:
 		var le: LineEdit = (node as SpinBox).get_line_edit()
 		if le != null:
 			VisibleCaretStyle.apply_to_line_edit(le)
+	elif node is Slider:
+		_leave_wheel_to_page(node)
+
+
+## The wheel scrolls the page a slider is on. It must not change the values that pass under the pointer.
+static func _leave_wheel_to_page(slider: Slider) -> void:
+	var parent := slider.get_parent()
+	while parent is Control:
+		if parent is ScrollContainer:
+			slider.scrollable = false
+			return
+		parent = parent.get_parent()
 
 ## Initializes the global mouse hover label shown in the screen corner.
 ## Floating bottom-right control so users can exit connection inspector without reaching the top bar.
@@ -338,8 +350,9 @@ func set_live_inspector_stop_overlay(enabled: bool) -> void:
 func toggle_connection_inspector() -> void:
 	var target := _brain_monitor_for_connection_inspector_shortcut()
 	if target != null:
-		if target.is_connection_inspector_latched():
-			_connections_in_every_view = false
+		if _connections_in_every_view and target.is_connection_inspector_latched(): # the Connections button switched it on everywhere
+			set_connection_inspector(false)
+			return
 		_show_connection_inspector(target, not target.is_connection_inspector_latched())
 
 
@@ -669,7 +682,7 @@ func _setup_camera_presentation_overlay() -> void:
 func _setup_voxel_capture_overlay() -> void:
 	_voxel_capture_layer = CanvasLayer.new()
 	_voxel_capture_layer.name = "VoxelCaptureLayer"
-	_voxel_capture_layer.layer = 26
+	_voxel_capture_layer.layer = 1 # behind the windows
 	_voxel_capture_layer.visible = false
 	var host := Control.new()
 	host.name = "VoxelCaptureHost"
@@ -716,7 +729,7 @@ func _setup_voxel_capture_overlay() -> void:
 	title_row.add_child(_voxel_capture_close_button)
 	_voxel_capture_summary_label = Label.new()
 	_voxel_capture_summary_label.name = "VoxelCaptureSummary"
-	_voxel_capture_summary_label.text = "0 voxels from 0 areas"
+	_voxel_capture_summary_label.text = "0 neurons from 0 areas"
 	_voxel_capture_summary_label.add_theme_color_override(&"font_color", UIColors.TEXT_DIM)
 	_voxel_capture_preview_text = TextEdit.new()
 	_voxel_capture_preview_text.name = "VoxelCapturePreview"
@@ -876,7 +889,6 @@ func _on_voxel_capture_selection_changed(area: AbstractCorticalArea, selected_ne
 		_voxel_capture_selected_by_area.erase(area_id)
 		_refresh_voxel_capture_overlay()
 		return
-	_voxel_capture_dismissed_by_user = false
 	var encoded_voxels: Array[Array] = []
 	for voxel in selected_neuron_coordinates:
 		encoded_voxels.append([voxel.x, voxel.y, voxel.z])
@@ -944,33 +956,25 @@ func _refresh_voxel_capture_overlay() -> void:
 	var payload: Dictionary = _build_voxel_capture_payload()
 	var total_areas: int = int(payload.get("area_count", 0))
 	var total_voxels: int = int(payload.get("total_voxel_count", 0))
+	_voxel_capture_layer.visible = voxel_capture_wanted
 	if total_voxels < VOXEL_CAPTURE_MIN_VISIBLE_VOXELS:
-		_voxel_capture_layer.visible = false
-		if total_voxels == 0:
-			_voxel_capture_dismissed_by_user = false
 		if _voxel_capture_summary_label != null:
-			_voxel_capture_summary_label.text = "%d voxels from %d areas" % [total_voxels, total_areas]
+			_voxel_capture_summary_label.text = "%d neurons from %d areas" % [total_voxels, total_areas]
 		if _voxel_capture_preview_text != null:
 			_voxel_capture_preview_text.text = "Select at least 2 voxels to show capture details."
 		if _voxel_capture_copy_button != null:
 			_voxel_capture_copy_button.disabled = true
 		return
 	if _voxel_capture_summary_label != null:
-		_voxel_capture_summary_label.text = "%d voxels from %d areas" % [total_voxels, total_areas]
+		_voxel_capture_summary_label.text = "%d neurons from %d areas" % [total_voxels, total_areas]
 	if _voxel_capture_preview_text != null:
 		_voxel_capture_preview_text.text = _build_voxel_capture_display_text(payload)
 	if _voxel_capture_copy_button != null:
 		_voxel_capture_copy_button.disabled = false
-	# For neurons of one area, the layer picker in the properties shows the selection.
-	var in_properties: bool = workspace.is_shown(Workspace.SIDE.RIGHT) and total_areas == 1 and not voxel_capture_wanted \
-		and _voxel_capture_selected_by_area.keys().all(func(id: Variant) -> bool:
-			return not FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(str(id))) is MemoryCorticalArea)
-	_voxel_capture_layer.visible = not _voxel_capture_dismissed_by_user and not in_properties
 
 
 func show_voxel_capture(shown: bool) -> void:
 	voxel_capture_wanted = shown
-	_voxel_capture_dismissed_by_user = false
 	_refresh_voxel_capture_overlay()
 
 
@@ -997,7 +1001,7 @@ func _copy_selected_voxels_to_clipboard() -> bool:
 	DisplayServer.clipboard_set(payload_json)
 	if BV != null and BV.NOTIF != null:
 		var area_count: int = int(payload.get("area_count", 0))
-		BV.NOTIF.add_notification("Copied %d voxels from %d areas to clipboard." % [total_count, area_count])
+		BV.NOTIF.add_notification("Copied %d neuron%s from %d area%s." % [total_count, "" if total_count == 1 else "s", area_count, "" if area_count == 1 else "s"])
 	return true
 
 
@@ -1006,19 +1010,17 @@ func _on_voxel_capture_copy_pressed() -> void:
 
 
 func _on_voxel_capture_close_pressed() -> void:
-	_voxel_capture_dismissed_by_user = true
-	if _voxel_capture_layer != null:
-		_voxel_capture_layer.visible = false
+	show_voxel_capture(false)
 
 
-## Floating panel for Ctrl+click cortical area firing capture.
+## Floating panel that records which neurons of the selected areas fire.
 func _setup_area_firing_recorder_overlay() -> void:
 	_area_firing_recorder = AreaFiringVoxelRecorder.new()
 	_area_firing_recorder.recording_state_changed.connect(_on_area_firing_recorder_recording_state_changed)
 	_area_firing_recorder.accumulation_updated.connect(_refresh_area_firing_recorder_overlay)
 	_area_firing_recorder_layer = CanvasLayer.new()
 	_area_firing_recorder_layer.name = "AreaFiringRecorderLayer"
-	_area_firing_recorder_layer.layer = 27
+	_area_firing_recorder_layer.layer = 1
 	_area_firing_recorder_layer.visible = false
 	var host := Control.new()
 	host.name = "AreaFiringRecorderHost"
@@ -1105,68 +1107,36 @@ func _setup_area_firing_recorder_overlay() -> void:
 	_refresh_area_firing_recorder_overlay()
 
 
-func refresh_area_firing_recorder_from_ctrl_selection() -> void:
-	_area_firing_recorder_ctrl_selection_active = true
-	var highlighted_areas: Array[AbstractCorticalArea] = _selection_system.get_highlighted_cortical_areas()
-	if highlighted_areas.is_empty():
-		_dismiss_area_firing_recorder_panel()
-		return
-	if _area_firing_recorder.is_recording():
-		return
-	_area_firing_recorder_dismissed_by_user = false
-	_area_firing_recorder.set_monitored_areas(highlighted_areas)
-	_refresh_area_firing_recorder_overlay()
-
-
-func dismiss_area_firing_recorder_for_normal_selection() -> void:
-	_dismiss_area_firing_recorder_panel()
+## Records what is selected. While it runs, the selection can change.
+func show_area_firing_recorder(shown: bool) -> void:
+	area_firing_recorder_wanted = shown
+	if not shown and _area_firing_recorder != null:
+		_area_firing_recorder.cancel_recording()
+	_on_selection_highlighted_objects_changed([])
 
 
 func _on_selection_highlighted_objects_changed(_objects: Array[GenomeObject]) -> void:
-	if not _area_firing_recorder_ctrl_selection_active:
+	if _area_firing_recorder == null:
 		return
-	var highlighted_areas: Array[AbstractCorticalArea] = _selection_system.get_highlighted_cortical_areas()
-	if highlighted_areas.is_empty():
-		_dismiss_area_firing_recorder_panel()
-		return
-	if _area_firing_recorder != null and not _area_firing_recorder.is_recording():
-		_area_firing_recorder.set_monitored_areas(highlighted_areas)
-		_refresh_area_firing_recorder_overlay()
-
-
-func _dismiss_area_firing_recorder_panel() -> void:
-	_area_firing_recorder_ctrl_selection_active = false
-	_area_firing_recorder_dismissed_by_user = false
-	if _area_firing_recorder != null:
-		_area_firing_recorder.cancel_recording()
-		_area_firing_recorder.set_monitored_areas([])
-	if _area_firing_recorder_layer != null:
-		_area_firing_recorder_layer.visible = false
-
-
-func _hide_area_firing_recorder_panel() -> void:
-	_dismiss_area_firing_recorder_panel()
+	if area_firing_recorder_wanted and not _area_firing_recorder.is_recording():
+		_area_firing_recorder.set_monitored_areas(_selection_system.get_highlighted_cortical_areas())
+	_refresh_area_firing_recorder_overlay()
 
 
 func _refresh_area_firing_recorder_overlay() -> void:
 	if _area_firing_recorder_layer == null or _area_firing_recorder == null:
 		return
-	if not _area_firing_recorder_ctrl_selection_active:
-		_area_firing_recorder_layer.visible = false
-		return
-	var area_count: int = _area_firing_recorder.get_monitored_area_count()
-	if area_count == 0:
-		_area_firing_recorder_layer.visible = false
+	_area_firing_recorder_layer.visible = area_firing_recorder_wanted
+	if not area_firing_recorder_wanted:
 		return
 	if _area_firing_recorder_areas_label != null:
 		_area_firing_recorder_areas_label.text = _area_firing_recorder.get_area_summary_text()
 	if _area_firing_recorder_status_label != null:
 		_area_firing_recorder_status_label.text = _area_firing_recorder.get_status_text()
 	if _area_firing_recorder_start_button != null:
-		_area_firing_recorder_start_button.disabled = _area_firing_recorder.is_recording()
+		_area_firing_recorder_start_button.disabled = _area_firing_recorder.is_recording() or _area_firing_recorder.get_monitored_area_count() == 0
 	if _area_firing_recorder_stop_button != null:
 		_area_firing_recorder_stop_button.disabled = not _area_firing_recorder.is_recording()
-	_area_firing_recorder_layer.visible = not _area_firing_recorder_dismissed_by_user
 
 
 func _on_area_firing_recorder_start_pressed() -> void:
@@ -1174,7 +1144,6 @@ func _on_area_firing_recorder_start_pressed() -> void:
 		return
 	if not _area_firing_recorder.start_recording():
 		return
-	_area_firing_recorder_dismissed_by_user = false
 	_refresh_area_firing_recorder_overlay()
 
 
@@ -1188,17 +1157,13 @@ func _on_area_firing_recorder_stop_pressed() -> void:
 		var area_count: int = int(payload.get("area_count", 0))
 		var total_count: int = int(payload.get("total_voxel_count", 0))
 		BV.NOTIF.add_notification(
-			"Stopped recording. Copied %d fired voxel(s) from %d area(s) to clipboard." % [total_count, area_count]
+			"Stopped recording. Copied %d neurons that fired, from %d areas." % [total_count, area_count]
 		)
 	_refresh_area_firing_recorder_overlay()
 
 
 func _on_area_firing_recorder_close_pressed() -> void:
-	_area_firing_recorder_dismissed_by_user = true
-	if _area_firing_recorder != null and _area_firing_recorder.is_recording():
-		_area_firing_recorder.cancel_recording()
-	if _area_firing_recorder_layer != null:
-		_area_firing_recorder_layer.visible = false
+	show_area_firing_recorder(false)
 
 
 func _on_area_firing_recorder_recording_state_changed(_is_recording: bool) -> void:
@@ -1206,7 +1171,7 @@ func _on_area_firing_recorder_recording_state_changed(_is_recording: bool) -> vo
 
 
 func _reset_area_firing_recorder_state() -> void:
-	_dismiss_area_firing_recorder_panel()
+	show_area_firing_recorder(false)
 
 
 ## Marks which brain monitor currently owns hover updates.
@@ -1861,8 +1826,11 @@ func _on_genome_cache_replaced() -> void:
 ## A brain was opened over the one that ran, or another program loaded one. BV stays up, so the load state does not change.
 func _on_brain_replaced() -> void:
 	genome_saver.forget() # Ctrl+S must not write this brain over the file of the last one
+	_handle_voxel_selection_cleared() # else Ctrl+C copies neurons of the last brain
 	UI_BrainMonitor_CorePlates.forget()
 	genome_saver.brain_is_ready()
+	if (get_node_or_null("CB_Holder") as TempSplit) != null and (get_node("CB_Holder") as TempSplit).current_state == TempSplit.STATES.CB_FULL:
+		top_bar._set_split(TempSplit.STATES.CB_CLOSED) # a brain is first seen in 3D
 	_open_empty_project()
 
 
@@ -1892,6 +1860,10 @@ func _sync_position_history_acceptance(state: FeagiCore.GENOME_LOAD_STATE) -> vo
 	if not ready and state != FeagiCore.GENOME_LOAD_STATE.GENOME_PROCESSING:
 		genome_history.clear()
 		genome_saver.connection_lost()
+		changes_under_way = 0
+		area_news_paused = false
+		if FeagiCore.requests != null:
+			FeagiCore.requests.forget_many()
 		genome_saver.forget()
 		UI_BrainMonitor_CorePlates.forget()
 	_set_history_accepting(ready)
@@ -1901,6 +1873,7 @@ func _sync_position_history_acceptance(state: FeagiCore.GENOME_LOAD_STATE) -> vo
 
 
 func _start_project() -> void:
+	_close_empty_split() # not only after the question below is answered
 	if await genome_saver.offer_lost_project():
 		return
 	if not await genome_saver.replace_untouched_starter(): # when it is replaced, _on_brain_replaced opens the new one
@@ -1921,8 +1894,11 @@ func _open_empty_project() -> void:
 		if temp_root_bm != null and temp_root_bm._has_auto_framed_once:
 			break
 		await get_tree().create_timer(0.25).timeout
-	if is_split_view_open() and not _root_UI_view.is_2d_pane_shown() and not _root_UI_view.has_3d_tabs():
-		close_split_view() # after a restart of FEAGI the circuits that stood there are gone
+	if genome_saver.brings_own_views:
+		_root_UI_view.close_all_non_root_brain_region_views()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_close_empty_split()
 	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
 	var circuits: Array = cache.brain_regions.available_brain_regions.values().filter(func(region: BrainRegion) -> bool: return not region.is_root_region())
 	var only_core: bool = cache.cortical_areas.available_cortical_areas.values().all(func(area: AbstractCorticalArea) -> bool:
@@ -1932,8 +1908,16 @@ func _open_empty_project() -> void:
 		await get_tree().create_timer(0.5).timeout # the main view has become narrower
 		if temp_root_bm != null:
 			temp_root_bm._refit_opening_view()
+	elif await SavedViews.restore(genome_saver.path):
+		pass
 	elif _brains_opened > 1 and temp_root_bm != null: # the camera still stands where the last brain was
 		temp_root_bm.frame_all()
+
+
+## After a restart of FEAGI the circuits that stood there are gone.
+func _close_empty_split() -> void:
+	if is_split_view_open() and not _root_UI_view.is_2d_pane_shown() and not _root_UI_view.has_3d_tabs():
+		close_split_view()
 
 
 func _set_history_accepting(accepting: bool) -> void:
@@ -1951,7 +1935,11 @@ func _on_genome_edited(label: String, parts: Array[Dictionary]) -> void:
 	record_genome_edit(GenomeChangeEdit.new(label, parts))
 	for part in parts:
 		if part["kind"] == GenomeChangeLog.MAPPING and (part["before"] as Array).is_empty() and not (part["after"] as Array).is_empty():
-			_say_when_output_is_split(FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(part["id"]), null))
+			var known: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+			if not known.get(StringName(part["destination"]), null) is MemoryCorticalArea: # a memory watches, it takes no share
+				_say_when_output_is_split(known.get(StringName(part["id"]), null))
+		elif part["kind"] == GenomeChangeLog.MAPPING and (part["after"] as Array).size() > (part["before"] as Array).size():
+			_say_when_rules_share(part)
 
 
 ## One more connection makes all others of the area weaker, and what worked before may fall silent.
@@ -1959,9 +1947,21 @@ func _say_when_output_is_split(area: AbstractCorticalArea) -> void:
 	if area == null or area is MemoryCorticalArea:
 		return
 	await get_tree().create_timer(0.5).timeout # until the new connection is known here
-	var targets: int = area.efferent_mappings.size() + area.recursive_mappings.size()
+	var targets: int = area.efferent_mappings.keys().filter(func(to: AbstractCorticalArea) -> bool: return not to is MemoryCorticalArea).size() + area.recursive_mappings.size()
 	if targets > 1 and not area.post_synaptic_potential_paramamters.neuron_psp_uniform_distribution:
-		_notification_system.add_notification("%s feeds %d areas now, so each gets less. (PSP Uniformity is off)" % [area.friendly_name, targets])
+		_notification_system.add_notification("%s feeds %d areas now. Each of its neurons shares its output among all its synapses, so one that feeds several gives each less. (PSP Uniformity is off)" % [area.friendly_name, targets])
+
+
+## A second rule between the same two areas takes its share of the output as well.
+func _say_when_rules_share(part: Dictionary) -> void:
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var source: AbstractCorticalArea = areas.get(StringName(part["id"]), null)
+	var destination: AbstractCorticalArea = areas.get(StringName(part["destination"]), null)
+	if source == null or destination == null or source is MemoryCorticalArea or source.post_synaptic_potential_paramamters.neuron_psp_uniform_distribution:
+		return
+	_notification_system.add_notification("%s feeds %s through %d rules now, so each synapse may get less. (PSP Uniformity is off)" % [
+			source.friendly_name, destination.friendly_name, (part["after"] as Array).size()])
+
 
 ## Handle websocket health changes to show/hide loading screen
 func _on_websocket_health_changed(_prev_health, _current_health) -> void:
@@ -2022,7 +2022,7 @@ func _update_loading_screen_visibility() -> void:
 		# reports genome_loading (see FEAGILocalCache.genome_loading). Show whenever that flag is true and
 		# HTTP is healthy, even if brain_readiness is still true on the server during a transition.
 		if not websocket_ok:
-			update_loading_status("FEAGI data stream disconnected - reconnecting...")
+			update_loading_status("FEAGI does not answer. BV connects again by itself.%s" % genome_saver.safety_note())
 		elif connection_healthy and FeagiCore.feagi_local_cache.genome_loading:
 			update_loading_status("Genome loading, please wait.")
 		elif not brain_ready and connection_healthy:
@@ -2121,7 +2121,7 @@ func FEAGI_confirmed_genome() -> void:
 	
 	
 	# This is utter cancer
-	set_advanced_mode(FeagiCore._in_use_endpoint_details.is_advanced_mode)
+	set_advanced_mode(UserLayout.read("interface", "advanced_mode", FeagiCore._in_use_endpoint_details.is_advanced_mode))
 	var option_string: String = FeagiCore._in_use_endpoint_details.theme_string
 	if option_string == "":
 		return
@@ -2215,6 +2215,7 @@ func _send_activations_to_FEAGI(area_IDs_and_neuron_coordinates: Dictionary[Stri
 		stimulation_payload[area_id_string] = arr
 	
 	var payload_to_send: Dictionary = {"stimulation_payload": stimulation_payload}
+	fired_by_hand = {"msec": Time.get_ticks_msec(), "neurons": area_IDs_and_neuron_coordinates.duplicate(true)}
 	
 	# Send via HTTP POST to /v1/agent/manual_stimulation
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_agent_manualStimulation, payload_to_send)
@@ -2313,9 +2314,12 @@ func dismiss_scene_selection_on_escape() -> bool:
 	return _apply_escape_selection_action(action, monitors)
 
 
-## Escape during a move, a resize or a box select is about that and nothing else.
+## Escape during a move, a resize or a box select is about that and nothing else. Placing something new belongs to the window
+## that adds it, which may be behind the one that got the key.
 func cancel_drag_on_escape() -> bool:
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if brain_monitor.transforms.is_placing_new():
+			continue
 		if brain_monitor.transforms.is_transform_manipulation_active() or brain_monitor.box_session.is_box_select_active():
 			return dismiss_scene_selection_on_escape()
 	return false
@@ -2410,7 +2414,12 @@ func _input(event):
 					field.release_focus()
 					get_viewport().set_input_as_handled()
 					return
-				if dismiss_scene_selection_on_escape():
+				if (explorer.search.has_focus() and explorer.clear_search()) or dismiss_scene_selection_on_escape() \
+						or (not _window_manager.has_open_popup() and explorer.clear_search()):
+					get_viewport().set_input_as_handled()
+					return
+				if area_firing_recorder_wanted and not _area_firing_recorder.is_recording() and not _window_manager.has_open_popup():
+					show_area_firing_recorder(false)
 					get_viewport().set_input_as_handled()
 					return
 			if keyboard_event.keycode == KEY_ENTER or keyboard_event.keycode == KEY_KP_ENTER:
@@ -2584,6 +2593,8 @@ func focus_searched_object(object: Object) -> void:
 func open_circuit_in_3d(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	if _root_UI_view == null or region == null:
 		return null
+	if not region.is_display_only and not FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.has(region.region_ID): # deleted
+		return null
 	var using_2d: bool = is_split_view_open() and _root_UI_view.is_2d_pane_shown()
 	if _root_UI_view.mode != UIView.MODE.SPLIT:
 		_root_UI_view.setup_as_split()
@@ -2601,6 +2612,18 @@ func open_circuit_in_2d(region: BrainRegion) -> void:
 	_open_split_view()
 
 
+## A 3D view that a tab or the Circuit Builder covers comes into sight, so that what starts there can be seen.
+func bring_to_front(view: UI_BrainMonitor_3DScene) -> void:
+	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
+	if view == null or temp_split == null:
+		return
+	if view != temp_root_bm:
+		if not view.is_visible_in_tree():
+			open_circuit_in_3d(view.representing_region)
+	elif temp_split.current_state == TempSplit.STATES.CB_FULL:
+		show_split(TempSplit.STATES.CB_HORIZONTAL)
+
+
 func _open_split_view() -> void:
 	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
 	if temp_split == null or temp_split.current_state != TempSplit.STATES.CB_CLOSED:
@@ -2608,6 +2631,12 @@ func _open_split_view() -> void:
 	temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
 	if _top_bar != null:
 		_top_bar.show_split_view_state(TempSplit.STATES.CB_HORIZONTAL)
+
+
+func show_split(state: TempSplit.STATES) -> void:
+	(get_node("CB_Holder") as TempSplit).set_view(state)
+	if _top_bar != null:
+		_top_bar.show_split_view_state(state)
 
 
 func close_split_view() -> void:
@@ -2647,7 +2676,7 @@ func _apply_split_layout_digit(digit: int) -> void:
 	if state < 0:
 		return
 	var temp_split: TempSplit = get_node_or_null("CB_Holder") as TempSplit
-	if temp_split == null or int(temp_split.current_state) == state:
+	if temp_split == null or (int(temp_split.current_state) == state and not temp_split.is_dragged_shut()):
 		return
 	temp_split.set_view(state as TempSplit.STATES)
 	if _top_bar != null:
@@ -2693,7 +2722,9 @@ func _any_transform_manipulation_active() -> bool:
 
 ## Pressed again while FEAGI still works on the last one, it waits its turn.
 func undo_or_redo(redo: bool) -> void:
-	if _any_transform_manipulation_active():
+	if _any_transform_manipulation_active(): # the move that waits for its tick is the last thing done
+		if not redo:
+			cancel_drag_on_escape()
 		return
 	if _window_manager.has_open_popup():
 		_notification_system.add_notification("Answer the open question first.")
@@ -2721,11 +2752,12 @@ const CHANGE_ARRIVAL_SEC: float = 15.0
 ## What the user did a moment ago is a step only once FEAGI has answered. Undo is about that step, not about the one before it.
 func _changes_to_arrive() -> void:
 	var until := Time.get_ticks_msec() + int(CHANGE_ARRIVAL_SEC * 1000.0)
-	while (changes_under_way > 0 or FeagiCore.network.http_API.is_changing_the_brain()) and Time.get_ticks_msec() < until:
+	while (changes_under_way > 0 or FeagiCore.requests.changes.is_open() or FeagiCore.network.http_API.is_changing_the_brain()) and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 
 
 var _undo_that_failed: GenomeEdit = null
+var _redo_that_failed: GenomeEdit = null
 
 
 func _run_position_history(forward: bool) -> void:
@@ -2733,7 +2765,7 @@ func _run_position_history(forward: bool) -> void:
 		FeagiCore.requests.changes.close_abandoned()
 	var edit: GenomeEdit = genome_history.peek_redo() if forward else genome_history.peek_undo()
 	if edit == null:
-		_waiting_history.clear() # one answer is enough
+		_waiting_history.assign(_waiting_history.filter(func(waiting: bool) -> bool: return waiting != forward)) # one answer is enough
 		var empty_message: StringName = "Nothing to redo" if forward else "Nothing to undo"
 		_notification_system.add_notification(empty_message)
 		return
@@ -2753,7 +2785,13 @@ func _run_position_history(forward: bool) -> void:
 			genome_history.drop_undo()
 			_notification_system.add_notification("The %s can't be undone. Undo again for the step before it." % edit.label)
 			return
+		if forward and _redo_that_failed == edit: # nothing after it can be redone either
+			_redo_that_failed = null
+			genome_history.drop_redo()
+			_notification_system.add_notification("The %s can't be redone." % edit.label)
+			return
 		_undo_that_failed = null if forward else edit
+		_redo_that_failed = edit if forward else null
 		var failed_message: StringName = "Redo failed" if forward else "Undo failed"
 		_notification_system.add_notification(failed_message, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
@@ -2761,9 +2799,15 @@ func _run_position_history(forward: bool) -> void:
 		genome_history.confirm_redo()
 	else:
 		genome_history.confirm_undo()
+	if not edit is PositionEdit: # an area that came back can be the trigger of a modulator, and stands with the circuit it works for
+		FeagiCore.requests.modulators_changed.emit()
 	genome_saver.unsaved = true
+	var gone: PackedStringArray = outcome.get("gone", PackedStringArray())
+	if not gone.is_empty():
+		_notification_system.add_notification("%s the %s, because the modulator %s no longer exists." % ["Skipped" if outcome["skipped"] else "Only partly " + ("redid" if forward else "undid"), edit.label, " and ".join(gone)])
+		return
 	var verb := "Redid" if forward else "Undid"
-	_notification_system.add_notification("%s %s." % [verb, edit.label.left(1).to_lower() + edit.label.substr(1)])
+	_notification_system.add_notification("%s %s.%s" % [verb, edit.label.left(1).to_lower() + edit.label.substr(1), "" if edit.can_redo() else " It can't be redone."])
 	if bool(outcome.get("save_failed", false)):
 		_notification_system.add_notification(
 			"The change was applied but the genome save failed.",
@@ -3271,6 +3315,7 @@ const NEW_AREA_MS: int = 3000
 
 var _area_news: Dictionary = {} ## What happened -> {area id: name}, until it is shown
 var _area_added_at: Dictionary = {} ## Area id -> msec
+var area_news_paused: bool = false ## While BV tidies up after FEAGI, which is not the user's doing
 var _removed_objects: Array = []
 
 
@@ -3280,7 +3325,7 @@ func _queue_area_news(what: StringName, area: AbstractCorticalArea) -> void:
 		_area_added_at[area.cortical_ID] = Time.get_ticks_msec()
 		if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and area.current_parent_region != null and area.current_parent_region.is_root_region() and not _position_history_busy:
 			_notification_system.add_notification("%s is in the list on the left. The main view does not draw memory areas." % area.friendly_name)
-	if _position_history_busy: # "Undid ..." says it
+	if _position_history_busy or area_news_paused: # "Undid ..." says it
 		return
 	if what == &"update" and _window_manager.has_open_edits_on_the_way(): # the properties panel already shows it
 		return
@@ -3302,7 +3347,19 @@ func _show_area_news() -> void:
 		if names.is_empty():
 			continue
 		var verb: String = {&"addition": "Added", &"update": "Changed", &"removal": "Deleted"}[what]
-		_notification_system.add_notification("%s %s." % [verb, names[0] if names.size() == 1 else "%d areas" % names.size()])
+		var what_it_is: String = names[0] if names.size() == 1 else "%d areas" % names.size()
+		var classifier: String = _classifier_made_of(names)
+		_notification_system.add_notification("%s %s." % [verb, what_it_is if classifier.is_empty() else "classifier " + classifier])
+
+
+## A classifier comes and goes as several areas that all carry its name. Empty if [param names] are not one.
+static func _classifier_made_of(names: Array) -> String:
+	for area_name: Variant in names:
+		if String(area_name).ends_with("_sample_mem"):
+			var title := String(area_name).trim_suffix("_sample_mem")
+			if names.size() > 1 and names.all(func(other: Variant) -> bool: return String(other).begins_with(title)):
+				return title
+	return ""
 
 
 ## Windows, tabs and moves that are about something deleted would otherwise stay open and act on nothing.
@@ -3315,6 +3372,7 @@ func _on_genome_object_removed(object: GenomeObject) -> void:
 func _let_go_of_removed_objects() -> void:
 	var gone := _removed_objects
 	_removed_objects = []
+	_selection_system.drop_removed(gone)
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
 		brain_monitor.transforms.cancel_if_moving_any_of(gone)
 	_window_manager.close_windows_about(gone)
@@ -3684,15 +3742,25 @@ func _can_paste_voxels_to_brain_monitor() -> bool:
 ## Pastes union of all clipboard voxels into the cortical area currently highlighted by mouseover.
 func _try_paste_clipboard_voxels_to_hovered_area() -> bool:
 	if not _can_paste_voxels_to_brain_monitor():
+		if not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
+			_notification_system.add_notification("There are no copied neurons to paste. Copy some with Ctrl+C first." \
+					if VoxelClipboardPayload.parse_from_clipboard_text(DisplayServer.clipboard_get()).is_empty() \
+					else "Point at an area in a 3D view, then press Ctrl+V to paste the neurons there.")
 		return false
 	var bm: UI_BrainMonitor_3DScene = _active_hover_bm
 	var target_area_id: StringName = bm.brain_monitor_mouse_context_cortical_id()
 	var clipboard_payload: Dictionary = VoxelClipboardPayload.parse_from_clipboard_text(DisplayServer.clipboard_get())
 	if clipboard_payload.is_empty():
+		_notification_system.add_notification("There are no copied neurons to paste. Copy some with Ctrl+C first.")
 		return false
 	var union_voxels: Array[Vector3i] = VoxelClipboardPayload.union_all_voxels(clipboard_payload)
 	if union_voxels.is_empty():
 		return false
+	var copied := union_voxels.size()
+	union_voxels = VoxelClipboardPayload.fitting(union_voxels, bm.get_cortical_area_visualization(String(target_area_id)).cortical_area.dimensions_3D)
+	if union_voxels.is_empty():
+		_notification_system.add_notification("None of the copied neurons fit into this area.")
+		return true
 	var apply_result: Dictionary = bm.apply_voxels_to_cortical_area_selection(target_area_id, union_voxels)
 	var added_count: int = int(apply_result.get("added_count", 0))
 	if added_count == 0:
@@ -3701,7 +3769,8 @@ func _try_paste_clipboard_voxels_to_hovered_area() -> bool:
 	var area_label: String = String(target_area.friendly_name) if target_area != null and not String(target_area.friendly_name).is_empty() else String(target_area_id)
 	if BV != null and BV.NOTIF != null:
 		BV.NOTIF.add_notification(
-			"Pasted %d voxel(s) into %s (union from %d source area(s))." % [added_count, area_label, clipboard_payload.size()]
+			"Pasted %d neuron%s into %s." % [added_count, "" if added_count == 1 else "s", area_label] \
+			+ ("" if union_voxels.size() == copied else " %d of %d did not fit." % [copied - union_voxels.size(), copied])
 		)
 	return true
 

@@ -1,157 +1,61 @@
-# Getting Started with Brain Visualizer
+# Getting Started
 
-This guide will help you take your first steps with Brain Visualizer and understand the basic interface.
+## Before You Start
 
-Press **K** anywhere outside a text field to open the keyboard shortcuts. Press **K** or **Escape** to close that window.
+BV needs a running FEAGI. When you open BV from Neurorobotics Studio, FEAGI is already there. The bottom right of the window says **Connected**, **Connecting** or **Disconnected**.
 
-**New to FEAGI terminology?** Check the [Glossary](glossary.md) for definitions of terms like cortical areas, neurons, voxels, and more.
+## The Window
 
-## Connecting to FEAGI
+- **Menu bar** at the top: File, Edit, Add, View, Inspect and Help. Beside it are undo, redo and save buttons and the name of the project
+- **Explorer** on the left (**O**): every circuit and area, with a search field
+- **Views** in the middle: the 3D view of the whole brain, and beside it tabs for single circuits
+- **Properties** on the right (**N**): the settings of the selected area
+- **Status bar** at the bottom: counts, burst rate and switches for what the 3D view shows
 
-Brain Visualizer requires a running FEAGI instance to connect to. When you launch Brain Visualizer:
+Text too small or too large? Use **View > Interface Size**.
 
-1. The application will automatically attempt to connect to FEAGI
-2. You'll see a loading screen while the genome data is being retrieved
-3. Once connected, the interface will activate and display your genome
+## See a Working Brain First
 
-### Connection Status
+Choose **File > Open Example**. It opens a small brain and the page that explains it, [Drive Toward Light](example_drive_toward_light.md).
 
-The right end of the status bar, at the bottom, shows whether FEAGI is connected.
+It replaces the brain that is running in FEAGI. If that brain has unsaved changes, BV asks first.
 
-## Understanding the Interface
+## Your First Brain
 
-### Main Components
+**1. Start a project.** Choose **File > New Project** (**Ctrl+N**). A new project has one empty circuit, which opens by itself.
 
-Brain Visualizer's interface consists of several key areas:
+**2. Add two areas.** Choose **Add > Interconnect Area...**, type a name such as `first`, and click **Add**. Do it again for `second`. Give both the size 5 x 5 x 1.
 
-**Menu bar** (top): everything you can do, in menus, with undo, redo and save next to them
+**3. Connect them.** Right-click `first` and choose **Quick Connect**. Click `second`, pick the rule **block_to_block**, and click **Establish the Connection**. Each neuron of `first` now feeds the neuron at the same place in `second`.
 
-**Explorer** (left): search, and a tree of all circuits and areas
+**4. Make it fire.** Select `first`. In the **Neurons** section on the right, click a cell of the grid. Press **Space**. The neuron fires, and its signal reaches the neuron at the same place in `second` one step later.
 
-**Properties** (right): the settings of the selected area, and a picker for its neurons
+**5. Save.** Press **Ctrl+S** and choose a file.
 
-**Status bar** (bottom): view switches, counts, burst rate and the FEAGI connection
+If nothing fires in `second`, keep `first` firing with **Shift+Space** and rest the pointer on the neuron in `second`. The Neurons section then says why it stayed silent. Usually the signal is too weak. Raise **Post-Synaptic Potential (PSP)** of `first`, or lower **Firing Threshold** of `second`.
 
-**Circuit Builder (2D View)**
-- Node-based graph showing your cortical areas as boxes
-- Lines showing connections between areas
-- Pan and zoom to navigate
-- Double-click regions to explore sub-circuits
+## Saving
 
-**Brain Monitor (3D View)**
-- 3D volumetric representation of your genome
-- Real-time neural activity visualization
-- Interactive camera controls
-- Hover over areas to see connections
+**Ctrl+S** saves to a file. The first time it asks where, and which kind:
 
-### First Look at Your Genome
+- **genome**: the design of the brain
+- **connectome**: the design plus every neuron and what it has learned
 
-When Brain Visualizer loads, you'll see:
+BV does not notice learning as an unsaved change. Save a **connectome** when you want to keep what the brain learned.
 
-1. **Main Circuit**: The root region containing all your cortical areas
-2. **Cortical Areas**: Boxes (2D) or volumes (3D) representing neural processing units
-3. **Connections**: Lines showing how areas are connected
+A `*` beside the project name means there are changes that are not in a file. Click the name to change it. The next save then suggests it as the new file name, and the old file stays.
 
-## Basic Navigation
+BV keeps a copy of unsaved work. If FEAGI restarts, BV offers **Open again**.
 
-### In Circuit Builder (2D)
-- **Pan**: Middle mouse drag or Shift + Left mouse drag
-- **Zoom**: Mouse wheel
-- **Select**: Left-click on cortical areas or regions
-- **Multi-select**: Ctrl + Click to add to selection
+## Connect a Robot or Sensor
 
-### In Brain Monitor (3D)
-- **Pan**: Left mouse drag
-- **Rotate**: Right mouse drag
-- **Orbit around the selection**: Middle mouse drag, or Option/Alt + Left mouse drag
-- **Zoom**: Mouse wheel
-- **Select**: Left-click a cortical area
-- **Multi-select**: Ctrl + Click to add or remove an area, or **Shift + Left Drag** a rectangle around several areas
-- **Front view**: Press F with the pointer over Brain Monitor
-- **Search**: **Ctrl+F** (**Cmd+F** on macOS). Type a name to find a core, input, output, memory area, interconnect, modulator, circuit, or classifier. Choosing an area moves the camera to it. An area inside a sub-circuit opens that circuit first
-- **Area titles**: Each area that has room shows its name; zoom in to see more. Names that don't fit are counted, for example "6 input areas"
-- **Mapping lines**: Hover a cortical area to see its connections. Hold **Shift** to keep those lines, then click the count in the middle of a line to open the mapping editor
+A robot, simulator or sensor program connects to FEAGI, not to BV. Once it is connected, a message names it, and its inputs and outputs stand in the main view on a plate: under its name when the program gives FEAGI a permanent ID, otherwise on **Unused** until something is connected to them. Connect your circuits to them like to any other area.
 
-See [Navigation Basics](navigation.md) for more details.
+In an empty project, **Connect a Robot or Sensor** in the middle of the view explains how to start one. To add an input or output by hand, see [Cortical Areas](cortical_areas.md).
 
-See [UI Controls](ui_controls.md) for each menu and panel.
+## If Something Goes Wrong
 
-## Creating Your First Cortical Area
-
-Let's create a simple input area:
-
-1. Open the **Add** menu
-2. Choose **Input Area...**
-3. Select a template (e.g., "Vision" or "Generic Input")
-4. Set the device count (typically 1 to start)
-5. Open **Advanced** to change per-device width, height, or depth on the axes that template allows
-6. Choose a unit ID (leave default if unsure)
-7. Click **Add**
-
-You should now see a new gray box in the Circuit Builder and a volume in the Brain Monitor!
-
-See [Cortical Areas](cortical_areas.md) for more details.
-
-## Using the Quick Menu
-
-Right-click any cortical area or region to open the **Quick Menu**, which provides context-sensitive operations:
-
-- **Details**: View and edit properties
-- **Quick Connect**: Connect to another area
-- **Clone**: Duplicate the object
-- **Move/Relocate**: Reposition in 2D or 3D
-- **Add to Region**: Move into a different brain circuit
-- **Reset**: Clear neural state
-- **Delete**: Remove the object. A cortical-area delete can be reversed with **Ctrl+Z** (Cmd+Z on macOS) until another genome loads
-- **Arrange**: With 2 or more areas in the same circuit selected, align or distribute them on X, Y, or Z
-
-See [Quick Menu](quick_menu.md) and [Navigation Basics](navigation.md) for complete details.
-
-## Viewing Neural Activity
-
-To see your genome in action:
-
-1. Ensure FEAGI is processing (check the Burst Rate is above 0 Hz)
-2. Open the **Brain Monitor** (3D view)
-3. Neural activity will appear as colored highlights on cortical areas
-4. Hover over areas to see their connections
-
-## Using Split View
-
-For the best workflow, use **Split View** to see both Circuit Builder and Brain Monitor simultaneously:
-
-1. Right-click a brain circuit in Circuit Builder
-2. Select **Open 3D Tab** from the Quick Menu
-3. The interface will split, showing both views side-by-side
-
-Alternatively, press **2** for a vertical split or **3** for a horizontal split. **1** returns to the main 3D scene and keeps the split tabs. The same choices are in the **View** menu.
-
-See [Split View](split_view.md) for more details.
-
-## Next Steps
-
-Now that you understand the basics, explore these topics:
-
-- [Circuit Builder](circuit_builder.md) - Build and organize neural circuits
-- [Brain Monitor](brain_monitor.md) - Visualize in 3D
-- [Cortical Areas](cortical_areas.md) - Create and configure processing units
-- [Mapping Connections](mapping_connections.md) - Connect areas together
-- [Navigation Basics](navigation.md) - Master camera controls
-
-## Common Issues
-
-**"No objects appear in my view"**
-- Check that FEAGI has successfully loaded a genome
-- Try zooming out or using "Fit All" in Circuit Builder
-- Verify the connection status indicator is green
-
-**"Neural activity isn't showing"**
-- Check that Burst Rate is above 0 Hz
-- Ensure your genome has active inputs providing data
-- Verify connections exist between areas
-
-**"Interface is too small/large"**
-- Use the **+/-** buttons in the top-right to adjust UI scale
-- See [UI Controls](ui_controls.md) for more options
-
-[Back to Overview](index.md)
+- **No areas to be seen**: put the pointer over the 3D view and press **Home**
+- **Disconnected**: FEAGI is not running or cannot be reached. **File > Settings...**, tab **Network**, shows the addresses BV uses
+- **A wrong change**: **Ctrl+Z** takes it back
+- **Interconnect Area...** or **Memory Area...** is gray: open a circuit first. These areas go inside one

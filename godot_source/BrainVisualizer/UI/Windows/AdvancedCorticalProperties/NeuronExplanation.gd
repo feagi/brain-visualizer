@@ -118,6 +118,8 @@ static func why(neuron: Dictionary, firing: bool, firing_sources: Array, inhibit
 	if not sees_firing:
 		return "Waiting for live firing from FEAGI."
 	if firing:
+		if neuron.get("by_hand", false):
+			return "Fired: you fired it."
 		if float(neuron.get("fired_with", threshold)) < threshold:
 			return "Fired, though below its threshold of %s: by hand or by a device." % number(threshold)
 		if firing_sources.is_empty():

@@ -44,6 +44,11 @@ func drop_undo() -> void:
 	changed.emit()
 
 
+func drop_redo() -> void:
+	_redo.clear()
+	changed.emit()
+
+
 ## FEAGI gave areas new ids: every step has to name them by those. [param ids]: old id -> new id.
 func remap_areas(ids: Dictionary) -> void:
 	for edit in _undo + _redo:
@@ -81,7 +86,11 @@ func peek_redo() -> GenomeEdit:
 func confirm_undo() -> void:
 	if _undo.is_empty():
 		return
-	_redo.append(_undo.pop_back())
+	var undone: GenomeEdit = _undo.pop_back()
+	if undone.can_redo():
+		_redo.append(undone)
+	else:
+		_redo.clear() # they came after it
 	changed.emit()
 
 

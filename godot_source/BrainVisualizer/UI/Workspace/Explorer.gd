@@ -108,6 +108,7 @@ func _process(_delta: float) -> void:
 
 func focus_search() -> void:
 	search.grab_focus()
+	search.edit() # after Enter the field has the focus but takes no letters
 	search.select_all()
 
 
@@ -365,7 +366,7 @@ func _add_neuron_row(parent: TreeItem, area: AbstractCorticalArea, at: Vector3i)
 static func _select_neuron(area: AbstractCorticalArea, at: Vector3i) -> void:
 	for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
 		if view != null and view.get_cortical_area_visualization(String(area.cortical_ID)) != null:
-			view.set_selected_neurons(area.cortical_ID, [at] as Array[Vector3i])
+			view.select_only_neurons(area.cortical_ID, [at] as Array[Vector3i])
 			return
 
 
@@ -373,14 +374,28 @@ static func _matches(item: TreeItem, needle: String) -> bool:
 	return item.has_meta(&"kind") and Catalog.matches_entry({Catalog.KEY_LABEL: item.get_text(0), Catalog.KEY_KIND: item.get_meta(&"kind")}, needle)
 
 
-func _go_to_first_match() -> void:
+func _first_match() -> TreeItem:
 	var needle := search.text.strip_edges().to_lower()
 	var item := tree.get_root()
 	while item != null and not needle.is_empty():
 		item = item.get_next_visible()
 		if item != null and (item.has_meta(&"neuron") or _matches(item, needle)):
-			_go_to(item)
-			return
+			return item
+	return null
+
+
+func _go_to_first_match() -> void:
+	_go_to(_first_match())
+
+
+## False when nothing was typed.
+func clear_search() -> bool:
+	if search.text.is_empty():
+		return false
+	search.clear()
+	_filter()
+	search.release_focus()
+	return true
 
 
 func _on_search_key(event: InputEvent) -> void:
@@ -388,12 +403,16 @@ func _on_search_key(event: InputEvent) -> void:
 	if key == null or not key.pressed:
 		return
 	if key.keycode == KEY_ESCAPE:
-		search.clear()
-		_filter()
+		clear_search()
 		search.release_focus()
 		search.accept_event()
 	elif key.keycode == KEY_DOWN:
 		tree.grab_focus()
+		var hit := _first_match() # not the circuit around it, or the next command would be about that
+		if hit != null:
+			tree.deselect_all()
+			tree.set_selected(hit, 0)
+			tree.scroll_to_item(hit)
 		search.accept_event()
 
 #endregion
@@ -426,11 +445,16 @@ func _selected_objects() -> Array[GenomeObject]:
 	return out
 
 
+func selected_modulator() -> Modulator:
+	var row := tree.get_next_selected(null)
+	return row.get_metadata(0) as Modulator if row != null and row.get_metadata(0) is Modulator else null
+
+
 func _select_in_scene() -> void:
 	remove_meta(&"selection_queued")
 	var selection: SelectionSystem = BV.UI.selection_system
 	var objects := _selected_objects()
-	if selection.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT):
+	if selection.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) or selection.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
 		if not objects.is_empty():
 			selection.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, objects)
 		return
@@ -465,6 +489,11 @@ func _show_selection(reveal: bool) -> void:
 		item.select(0)
 		if reveal and objects.size() == 1 and item.visible:
 			item.uncollapse_tree()
+			var around := item.get_parent()
+			while around != null: # stays unfolded when the list is made anew, after a rename for example
+				if around.has_meta(&"key"):
+					_open[around.get_meta(&"key")] = true
+				around = around.get_parent()
 			item.collapsed = object is BrainRegion and not _open.has(String((object as BrainRegion).region_ID))
 			tree.scroll_to_item(item)
 	_taking_over = false
@@ -474,6 +503,9 @@ func _on_mouse_selected(_at: Vector2, button: int) -> void:
 	if button == MOUSE_BUTTON_RIGHT:
 		(func() -> void:
 			var objects := _selected_objects()
+			var row := tree.get_next_selected(null)
+			if objects.is_empty() and row != null and row.get_metadata(0) is GenomeClassifier:
+				objects.append(row.get_metadata(0))
 			if not objects.is_empty():
 				BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, objects)).call_deferred()
 
@@ -482,6 +514,8 @@ func _go_to(item: TreeItem) -> void:
 	if item == null:
 		return
 	var object: Variant = item.get_metadata(0)
+	if object is GenomeObject:
+		object = GenomeClassifier.of_circuit(object)
 	if object is Modulator:
 		BV.WM.spawn_edit_modulator(object.id, object.definition)
 	elif object is GenomeClassifier:

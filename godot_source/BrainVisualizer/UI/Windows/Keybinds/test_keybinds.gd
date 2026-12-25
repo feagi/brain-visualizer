@@ -278,6 +278,11 @@ func _test_window_placement() -> int:
 
 
 func _test_resize() -> int:
+	var led_to := [_window.scroll_position(KEY_PAGEDOWN, 100, 300, 1000), _window.scroll_position(KEY_PAGEDOWN, 600, 300, 1000),
+			_window.scroll_position(KEY_PAGEUP, 100, 300, 1000), _window.scroll_position(KEY_END, 0, 300, 1000), _window.scroll_position(KEY_A, 5, 300, 1000)]
+	if led_to != [400, 700, 0, 700, -1]:
+		push_error("Page Up, Page Down and End should scroll the list, got %s" % [led_to])
+		return 1
 	var viewport := Vector2(1440, 900)
 	var start: Vector2 = _window.opening_window_size(viewport)
 	var grown: Vector2 = _window.resized_window_size(start, Vector2(180, 90), "corner", viewport)

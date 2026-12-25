@@ -9,7 +9,9 @@ var _scene: UI_BrainMonitor_3DScene = null
 var _placing: int = 0 # open previews
 var _pending: bool = false
 var _built_from: Array = []
+var _built_with_plates: Vector3 = Vector3.ZERO # size of what stands beside a circuit's own areas
 var _to_packed: Dictionary = {} # cortical id -> from where the area is drawn to where it is with the gaps closed
+var _since_held: Dictionary = {} # id of what the user moved -> how much further its surroundings are moved than they were then
 var _put_all_back: bool = false # a genome change has put areas at their genome position
 
 
@@ -47,17 +49,34 @@ func hold_moves(moves: Dictionary) -> void:
 			held.hold(area.cortical_ID, area.coordinates_3D, moves[area], viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D)
 
 
+## Call before [param moves] (object to position), which are [method shown_positions], go to the genome.
+func settle(moves: Dictionary) -> void:
+	var shown: Array[GenomeObject] = []
+	for viz in free_areas():
+		shown.append(viz.cortical_area)
+	if _places_circuits():
+		for circuit in _scene.circuit_boxes._region_vizs():
+			shown.append(circuit.representing_region)
+	for object in shown: # also what stays where it is: its surroundings move
+		var id: StringName = object.cortical_ID if object is AbstractCorticalArea else object.region_ID
+		var place: Dictionary = held.place_of(id, object.coordinates_3D)
+		if not place.is_empty():
+			held.settle(id, moves.get(object, object.coordinates_3D), place["home"] + _to_feagi(place.get("around", Vector3.ZERO) + _since_held.get(id, Vector3.ZERO)))
+
+
 func request() -> void:
 	if not _pending:
 		_pending = true
 		apply.call_deferred()
 
 
-## Areas that stand at their genome position. The others are placed by a plate or a row.
+## Areas that stand at their genome position. The others are placed by a plate or a row. Brain Power too stays where it is:
+## its plate and the unused inputs and outputs stand beside it, so moving it would move them, and them it, without end.
 func free_areas() -> Array[UI_BrainMonitor_CorticalArea]:
 	var free: Array[UI_BrainMonitor_CorticalArea] = []
 	for viz in _scene._all_cortical_visualizations():
-		if viz != null and is_instance_valid(viz) and not viz.is_output_twin and viz.cortical_area.coordinates_3D_updated.is_connected(viz.set_new_position):
+		if viz != null and is_instance_valid(viz) and not viz.is_output_twin and not AbstractCorticalArea.is_power_area(viz.cortical_area.cortical_ID) \
+				and viz.cortical_area.coordinates_3D_updated.is_connected(viz.set_new_position):
 			free.append(viz)
 	return free
 
@@ -91,19 +110,21 @@ func apply(_what: Variant = null) -> void:
 	var areas := free_areas()
 	var circuits: Array[UI_BrainMonitor_BrainRegion3D] = []
 	var boxes: Array[AABB] = []
-	var stay: Array = [] # the shift of what the user placed, null for the others
+	var stay: Array[Dictionary] = [] # the place of what the user moved, empty for the others
 	for viz in areas:
 		var area: AbstractCorticalArea = viz.cortical_area
 		for changed in [area.coordinates_3D_updated, area.dimensions_3D_updated]:
 			if not changed.is_connected(_on_changed):
 				changed.connect(_on_changed)
 		var place: Dictionary = held.place_of(area.cortical_ID, area.coordinates_3D)
-		stay.append(place.get("shift"))
+		stay.append(place)
 		boxes.append(UI_BrainMonitor_CircuitInside.own_box(Vector3(place.get("home", area.coordinates_3D)), Vector3(area.dimensions_3D)))
 	if _places_circuits():
 		for circuit in _scene.circuit_boxes._region_vizs():
 			if not circuit.circuit_box_changed.is_connected(request): # also when it has no size yet
 				circuit.circuit_box_changed.connect(request)
+			if not circuit.representing_region.coordinates_3D_updated.is_connected(_on_changed): # its box can keep its size
+				circuit.representing_region.coordinates_3D_updated.connect(_on_changed)
 			var box: AABB = circuit.get_circuit_base_world_aabb()
 			if box.size != Vector3.ZERO:
 				var offset: Vector3i = circuit.display_offset()
@@ -112,7 +133,7 @@ func apply(_what: Variant = null) -> void:
 				var place: Dictionary = held.place_of(circuit.representing_region.region_ID, at)
 				var moved: Vector3i = at - place.get("home", at)
 				box.position -= Vector3(moved.x, moved.y, -moved.z)
-				stay.append(place.get("shift"))
+				stay.append(place)
 				circuits.append(circuit)
 				boxes.append(box)
 		if _placing == 0:
@@ -120,16 +141,22 @@ func apply(_what: Variant = null) -> void:
 	var fixed_box: AABB = _scene.fixed_world_aabb()
 	if fixed_box.size != Vector3.ZERO:
 		boxes.append(fixed_box)
-	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay]
+	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay.map(func(place: Dictionary) -> Variant: return place.get("shift"))]
 	if signature == _built_from and not _put_all_back:
 		return
 	_built_from = signature
+	var plates_changed: bool = _built_with_plates != fixed_box.size and _placing == 0
+	_built_with_plates = fixed_box.size
+	var moved_by: Array[Vector3i] = []
 	var by: Array[Vector3] = []
 	by.resize(boxes.size())
 	var packed: Array[Vector3] = CircuitCompact.shifts(boxes, boxes.size() - 1 if fixed_box.size != Vector3.ZERO else -1)
 	for index in stay.size():
-		if stay[index] != null:
-			packed[index] = Vector3(stay[index].x, stay[index].y, -stay[index].z)
+		if not stay[index].is_empty():
+			var around: Vector3 = packed[index]
+			packed[index] = held_shift(stay[index], around)
+			var id: StringName = areas[index].cortical_area.cortical_ID if index < areas.size() else circuits[index - areas.size()].representing_region.region_ID
+			_since_held[id] = around - stay[index]["around"]
 	if _placing == 0 and enabled:
 		by = packed
 	_to_packed.clear()
@@ -137,12 +164,35 @@ func apply(_what: Variant = null) -> void:
 		_to_packed[areas[index].cortical_area.cortical_ID] = (packed[index] - by[index]).round()
 		var to: Vector3i = areas[index].cortical_area.coordinates_3D + _to_feagi(by[index])
 		if _put_all_back or areas[index].get_meta(&"compact_at", areas[index].cortical_area.coordinates_3D) != to:
+			moved_by.append(to - areas[index].get_meta(&"compact_at", areas[index].cortical_area.coordinates_3D))
 			areas[index].set_new_position(to)
 			areas[index].set_meta(&"compact_at", to)
 	_put_all_back = false
 	for index in circuits.size():
 		circuits[index].set_display_offset(_to_feagi(by[areas.size() + index]))
 	_scene.on_view_compacted()
+	if plates_changed and _places_circuits():
+		var by_most: Vector3i = most_common(moved_by) if moved_by.size() * 2 > areas.size() else Vector3i.ZERO
+		_scene.on_plates_changed(Vector3(by_most.x, by_most.y, -by_most.z))
+
+
+## What the user moved keeps its distance to what it stood beside, also when that is drawn elsewhere later: with a plate that came,
+## or areas that went. [param around]: how far its surroundings are moved now.
+static func held_shift(place: Dictionary, around: Vector3) -> Vector3:
+	if not place.has("around"):
+		place["around"] = around
+	var shift: Vector3i = place["shift"]
+	return Vector3(shift.x, shift.y, -shift.z) + around - place["around"]
+
+
+static func most_common(moves: Array[Vector3i]) -> Vector3i:
+	var counts: Dictionary = {}
+	var best := Vector3i.ZERO
+	for move in moves:
+		counts[move] = int(counts.get(move, 0)) + 1
+		if counts[move] > int(counts.get(best, 0)):
+			best = move
+	return best
 
 
 ## From where an area is drawn to where it is with the gaps closed. Circuits on the root view keep to the latter, so that they

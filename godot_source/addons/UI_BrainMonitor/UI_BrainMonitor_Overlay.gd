@@ -111,16 +111,14 @@ func _setup_live_inspector_panel() -> void:
 	_live_inspector_panel.visible = false
 	_live_inspector_panel.z_index = 20
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.1, 0.14, 0.94)
-	style.border_color = Color(0.75, 0.82, 0.9, 0.9)
+	style.bg_color = UIColors.FLOATING
+	style.border_color = UIColors.BORDER_STRONG
 	style.set_border_width_all(1)
-	style.set_content_margin_all(8)
-	style.set_corner_radius_all(4)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(10)
 	_live_inspector_panel.add_theme_stylebox_override(&"panel", style)
 	_live_inspector_label = Label.new()
 	_live_inspector_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_live_inspector_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_live_inspector_label.custom_minimum_size = Vector2(240, 0)
 	_live_inspector_label.add_theme_color_override(&"font_color", Color.WHITE)
 	_live_inspector_panel.add_child(_live_inspector_label)
 	add_child(_live_inspector_panel)
@@ -138,9 +136,14 @@ func show_live_inspector(text: String, mouse_pos: Vector2) -> void:
 		mouse_pos.x - panel_size.x * 0.5,
 		mouse_pos.y - panel_size.y - LIVE_INSPECTOR_CURSOR_GAP_PX
 	)
-	pos.x = clampf(pos.x, 0.0, maxf(0.0, size.x - panel_size.x))
-	pos.y = clampf(pos.y, 0.0, maxf(0.0, size.y - panel_size.y))
-	_live_inspector_panel.position = pos
+	var view: Vector2 = get_viewport_rect().size # this layer itself is only as tall as the line at the bottom
+	if pos.y < 0.0: # no room above: beside the pointer, so that it never covers the neuron
+		pos.x = mouse_pos.x + LIVE_INSPECTOR_CURSOR_GAP_PX
+		if pos.x + panel_size.x > view.x:
+			pos.x = mouse_pos.x - panel_size.x - LIVE_INSPECTOR_CURSOR_GAP_PX
+	pos.x = clampf(pos.x, 0.0, maxf(0.0, view.x - panel_size.x))
+	pos.y = clampf(pos.y, 0.0, maxf(0.0, view.y - panel_size.y))
+	_live_inspector_panel.global_position = pos
 
 
 func hide_live_inspector() -> void:

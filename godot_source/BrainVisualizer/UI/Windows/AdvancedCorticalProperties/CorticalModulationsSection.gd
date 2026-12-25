@@ -19,6 +19,16 @@ const _MODULATOR_FIELD_MIN_SIZE := Vector2(150, 0)
 const _SECTION_APPLY_GAP_PX := 5
 
 
+## Why an area cannot use one of [param ids], or "". [param listing]: FEAGI's modulators by name.
+static func unsuitable(ids: Array, listing: Dictionary) -> String:
+	for id: String in ids:
+		if not listing.has(id):
+			return "There is no modulator called %s." % id
+		if String(listing[id].get("type", "")) not in _NEURO_MODULATOR_TYPES:
+			return "%s works on connections, not on areas. Add it in the Mapping Editor." % id
+	return ""
+
+
 ## Builds the Modulators panel. Caller places it and connects the action buttons.
 static func build() -> VerticalCollapsibleHiding:
 	var section := _COLLAPSIBLE_SECTION_SCENE.instantiate() as VerticalCollapsibleHiding

@@ -19,6 +19,7 @@ var mid_poll_function: Callable = Callable() ## Same as follow_up_function, but 
 var seconds_between_polls: float = DEF_SECONDS_BETWEEN_POLLS ## Time (seconds) to wait between poll attempts
 var content_type: String = "" ## Replaces the usual JSON header, for a body that is a [PackedByteArray]
 var http_timeout: float = 10.0 ## How many seconds to wait before declaring a call as timed out and FEAGI unresponsive
+var only_reads: bool = false ## A POST that changes nothing in FEAGI, so it may be sent again
 var number_of_retries_allowed: int ## How many retryies are allowed before endpoint is considered dead. # NOTE: THis is set on init of this object from the [FeagiGeneralSettings] from FeagiCore
 # Internal
 var call_type: APIRequestWorker.CALL_PROCESS_TYPE ## Enum designating the type of call this is

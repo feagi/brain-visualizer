@@ -133,10 +133,10 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_instance_id.text = instance_id
 	_loaded_magnitude = float(definition.get("magnitude_percent", 0))
 	_set_strength_from_magnitude(_loaded_magnitude)
-	_duration.text = str(definition.get("effect_duration_bursts", 1))
-	_rest.text = str(definition.get("rest_bursts", 0))
+	_duration.text = str(int(definition.get("effect_duration_bursts", 1)))
+	_rest.text = str(int(definition.get("rest_bursts", 0)))
 	if definition.has("recency_window_bursts"):
-		_recency_window.text = str(definition["recency_window_bursts"])
+		_recency_window.text = str(int(definition["recency_window_bursts"]))
 	_recency_row.visible = raw_type == "memory.forget"
 	var graded := bool(definition.get("graded", false))
 	_graded.set_pressed_no_signal(graded)
@@ -145,6 +145,9 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_set_advanced_open(graded)
 	_create_button.text = "Save"
 	_back_button.visible = false
+	var delete_button := _big_button("Delete", func() -> void: BV.WM.ask_to_delete_modulator(instance_id, str(definition.get("driver_cortical_id", ""))); close_window())
+	delete_button.name = "Delete"
+	_back_button.add_sibling(delete_button)
 	_build_trigger_section(str(definition.get("driver_cortical_id", "")))
 	_build_usage_section(instance_id)
 	_refresh_summary()
@@ -351,7 +354,8 @@ func _on_type_selected(raw_type: String) -> void:
 
 func _suggest_name_if_untyped() -> void:
 	if not _edit_mode and not _name_typed:
-		_instance_id.text = _suggest_name(str(_Effect.type_info(_type)["prefix"]))
+		var prefix: String = _Effect.type_info(_type)["prefix"]
+		_instance_id.text = _suggest_name("punishment" if prefix == "reward" and _current_magnitude() < 0.0 else prefix)
 
 
 ## First "prefix_N" (N from 1) that no existing modulator uses.
@@ -619,6 +623,7 @@ func _current_magnitude() -> float:
 
 func _on_strength_edited() -> void:
 	_strength_edited = true
+	_suggest_name_if_untyped() # below zero it is a punishment
 	_refresh_summary()
 
 
@@ -763,7 +768,7 @@ func _load_usage(instance_id: String) -> void:
 	for area_id in usage.get("areas", []):
 		lines.append("Area: %s" % _area_name(str(area_id)))
 	if lines.is_empty():
-		_add_note(_usage_box, "Not used yet \u2014 subscribe it from a mapping's Modulators field or an area's Modulations section.")
+		_add_note(_usage_box, "Not used yet \u2014 subscribe it from a mapping's Modulators field or an area's Modulators section.")
 		return
 	for line in lines:
 		_usage_box.add_child(_note_label(line))
@@ -780,6 +785,8 @@ func _field_error() -> String:
 		return "Strength must be >= -100%"
 	if int(_duration.text) < 1:
 		return "Lasts must be at least 1 burst"
+	if not _rest.text.strip_edges().is_valid_int() or int(_rest.text) < 0:
+		return "Cooldown must be a whole number of bursts, 0 or more"
 	if _graded.button_pressed and float(_full_scale.text) <= 0.0:
 		return "Graded modulators require full-scale charge > 0"
 	if (_type == "memory.forget" or _type == "memory.capture") and (_current_magnitude() < 1.0 or _current_magnitude() > 100.0):
@@ -833,6 +840,11 @@ func _on_create_in_one_step() -> void:
 	if new_id.is_empty():
 		_set_status("Name is required")
 		return
+	if new_id in _existing_ids and not (_edit_mode and new_id == _original_id):
+		_set_status("There is another modulator called %s" % new_id)
+		return
+	if not _edit_mode or new_id != _original_id: # its trigger area gets the same name
+		SelectionActions.say_if_name_is_taken(new_id, SelectionActions.all_areas())
 	var body := _build_body()
 	if body.is_empty():
 		return
@@ -841,6 +853,9 @@ func _on_create_in_one_step() -> void:
 	var result: FeagiRequestOutput
 	if _edit_mode:
 		if new_id != _original_id:
+			var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(await _fetch_driver_id(_original_id)))
+			if trigger != null and trigger.friendly_name == _original_id: # it was named after its modulator
+				await FeagiCore.requests.update_cortical_area(trigger.cortical_ID, {"cortical_name": new_id})
 			result = await FeagiCore.requests.rename_modulator(_original_id, new_id)
 			if result == null or result.has_errored:
 				_report_failure(result, "Rename failed")
@@ -907,7 +922,7 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 		var line := _note_label("1. FEAGI created a trigger area for it. Wire your trigger into it \u2014 the modulator acts when that area fires.")
 		line.modulate = UIColors.MODULATE_NONE
 		_next_steps_box.add_child(line)
-	var subscribe := _note_label("2. Subscribe it: open a mapping's Modulators field (mappings) / an area's Modulations section (areas).")
+	var subscribe := _note_label("2. Subscribe it: open a mapping's Modulators field (mappings) / an area's Modulators section (areas). A reward or punishment goes into the Reward or Punishment field, which a mapping has once its Plasticity is R-STDP.")
 	subscribe.modulate = UIColors.MODULATE_NONE
 	_next_steps_box.add_child(subscribe)
 	_header.text = HEADER_DONE

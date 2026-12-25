@@ -82,6 +82,9 @@ func _test_three_pairs_one_unassigned_dashed_side() -> void:
 	_eq(pairs[1]["title"], "Agent bbbbbbbb", "null label falls back to Agent + 8 chars of uuid")
 	_eq(pairs[2]["title"], "Unused", "Unassigned title")
 	_eq(pairs[2]["label"], "Unused", "Unassigned label")
+	var wired: Dictionary = _fixture()
+	wired["unassigned"]["wired"] = true
+	_eq(IOPlatesLib.parse_response(IOPlatesLib.placed_in_circuits(wired, {}))["pairs"][2]["title"], "Inputs and Outputs", "not called unused when wired straight to an output")
 	_eq(pairs[0]["anchor"], Vector3i(10, 20, 30), "agent plate sits at its anchor")
 	_eq(pairs[2]["input_dashed"], true, "Unassigned with 0 inputs: INPUT side is dashed")
 	_eq(pairs[2]["output_dashed"], false, "Unassigned OUTPUT side holds an area")
@@ -131,7 +134,7 @@ func _test_confirm_and_tooltips() -> void:
 
 func _test_move_button() -> void:
 	var pairs: Array = IOPlatesLib.parse_response(_fixture())["pairs"]
-	_eq(IOPlatesLib.MOVE_TOOLTIP, "Relocate these IO plates (3D gizmo)", "move tooltip wording")
+	_eq(IOPlatesLib.MOVE_TOOLTIP, "Relocate these IO plates", "move tooltip wording")
 	_expect(IOPlatesLib.move_available(pairs[0]), "agent plate offers Move")
 	_expect(not IOPlatesLib.move_available(pairs[2]), "Unassigned pair does not offer Move")
 	var scene: PackedScene = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.tscn")
@@ -142,7 +145,7 @@ func _test_move_button() -> void:
 	if move_btn != null:
 		menu.show_io_plate_move_button(pairs[0], Callable())
 		_expect(move_btn.visible, "Move3D visible on an agent plate")
-		_eq(move_btn.tooltip_text, "Relocate these IO plates (3D gizmo)", "Move3D tooltip on an agent plate")
+		_eq(move_btn.tooltip_text, "Relocate these IO plates", "Move3D tooltip on an agent plate")
 		menu.show_io_plate_move_button(pairs[2], Callable())
 		_expect(not move_btn.visible, "Move3D hidden on the Unassigned pair")
 	_expect(menu.has_method("show_io_plate_move_button"), "quick menu has the plate Move hook")

@@ -42,7 +42,7 @@ texture_disabled = ExtResource("6_hj26w")
 [node name="Brain Monitor" type="TextureButton" parent="ToggleImageDropDown/PanelContainer/BoxContainer" index="1"]
 layout_mode = 2
 theme_type_variation = &"TextureButton_TopBar"
-tooltip_text = "Show Brain Monitor"
+tooltip_text = "Show the 3D view"
 texture_normal = ExtResource("7_7a8kb")
 texture_pressed = ExtResource("8_xcbkx")
 texture_hover = ExtResource("9_hdmos")

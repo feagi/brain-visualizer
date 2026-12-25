@@ -40,6 +40,8 @@ func _ready() -> void:
 	# Allow global ESC handling
 	set_process_unhandled_key_input(true)
 	set_process_input(true)
+	minimum_size_changed.connect(_drop_empty_strip, CONNECT_DEFERRED)
+	resized.connect(_drop_empty_strip, CONNECT_DEFERRED)
 	
 
 func _gui_input(event: InputEvent) -> void:
@@ -50,6 +52,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
 		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
+			if not _is_in_front():
+				return
 			if BV != null and BV.UI != null and BV.UI.stop_visible_inspector_on_escape(key):
 				get_viewport().set_input_as_handled()
 				return
@@ -60,7 +64,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
 		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
-			if _leaves_escape_to_question():
+			if _leaves_escape_to_question() or not _is_in_front():
+				return
+			if SelectionActions.cancel_line_up(): # S or S Z is typed: Escape ends that and leaves the window and the selection
+				accept_event()
 				return
 			# Stop Inspector is showing: Escape uses that button and leaves the window open.
 			if BV != null and BV.UI != null and BV.UI.stop_visible_inspector_on_escape(key):
@@ -87,6 +94,21 @@ func _input(event: InputEvent) -> void:
 ## Escape while typing. Windows whose fields apply by themselves put the old value back and return true.
 func _cancel_typing() -> bool:
 	return false
+
+## Escape is about the window in front. The windows get the key in another order than they are drawn in.
+func _is_in_front() -> bool:
+	if get_parent() == null or _is_question():
+		return true
+	var siblings := get_parent().get_children()
+	siblings.reverse()
+	for other in siblings:
+		if other == self:
+			return true
+		if other is BaseDraggableWindow and (other as BaseDraggableWindow).visible and not other.is_queued_for_deletion() \
+				and not (other is AdvancedCorticalProperties and (other as AdvancedCorticalProperties).docked):
+			return false
+	return true
+
 
 ## An open question is answered first, whatever window gets the key first.
 func _leaves_escape_to_question() -> bool:
@@ -191,6 +213,7 @@ func leave() -> void:
 func export_window_details() -> Dictionary:
 	return {
 		"position": position,
+		"size": _chosen_size,
 	}
 
 ## First time window is spawned, put some default data in [WindowManager]
@@ -202,6 +225,10 @@ func export_default_window_details() -> Dictionary:
 ## Primarily used by Window Manager to load position (plus other details)
 func import_window_details(previous_data: Dictionary) -> void:
 	position = previous_data["position"]
+	var old_size: Vector2 = previous_data.get("size", Vector2.ZERO)
+	if _chosen_size != Vector2.ZERO and old_size != Vector2.ZERO:
+		_chosen_size = old_size
+		size = old_size
 
 ## Called once the first layout is done. A docked window overrides this.
 func fit_into(room: Rect2) -> void:
@@ -229,7 +256,7 @@ func is_fitting() -> bool:
 ## for [param room] scrolls.
 func fit_height(room: float) -> void:
 	_room_height = room
-	size = Vector2(size.x, 0.0)
+	size = Vector2(size.x, minf(_chosen_size.y, room))
 	var scroll := _window_margin.find_child("WindowInternalsScroll", true, false) as ScrollContainer
 	if scroll != null:
 		var hidden_part: float = _window_internals.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
@@ -237,6 +264,7 @@ func fit_height(room: float) -> void:
 		return
 	if get_combined_minimum_size().y <= room:
 		return
+	var typing_in: Control = get_viewport().gui_get_focus_owner() # moving it to another parent takes the keyboard from it
 	scroll = ScrollContainer.new()
 	scroll.name = "WindowInternalsScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -252,6 +280,8 @@ func fit_height(room: float) -> void:
 		box.add_child(scroll)
 		footer.reparent(box)
 	_window_internals.reparent(scroll)
+	if typing_in != null and is_ancestor_of(typing_in):
+		typing_in.grab_focus()
 	_window_internals.minimum_size_changed.connect(_refit, CONNECT_DEFERRED)
 	_window_internals.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_window_internals.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -264,6 +294,8 @@ func _footer() -> Control:
 	return null
 
 
+## The size of a window that the user can drag larger. Zero: as large as its content.
+var _chosen_size: Vector2 = Vector2.ZERO
 var _room_height: float = INF
 var _room: Rect2 = Rect2()
 var _fitting: bool = false
@@ -273,6 +305,17 @@ var _fitting: bool = false
 func _refit() -> void:
 	if is_inside_tree() and not is_queued_for_deletion():
 		fit_height(_room_height)
+
+
+## Content that became shorter leaves a strip below the window where nothing is drawn but that still takes the clicks meant
+## for what is behind it.
+func _drop_empty_strip() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or _fitting:
+		return
+	if _window_panel == null or _window_panel.size_flags_vertical & Control.SIZE_EXPAND:
+		return
+	if size.y > get_combined_minimum_size().y:
+		size = Vector2(size.x, 0)
 
 
 func shrink_window() -> void:

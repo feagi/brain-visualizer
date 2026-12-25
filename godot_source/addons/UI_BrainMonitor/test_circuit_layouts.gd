@@ -12,6 +12,7 @@ var _checks: int = 0
 func _init() -> void:
 	_test_arrangement()
 	_test_compact()
+	_test_held()
 	_test_flow()
 	_test_loops_and_strays()
 	_test_random()
@@ -72,8 +73,25 @@ func _test_arrangement() -> void:
 		_check(box.position.y == -15.0, "all circuits stand on one floor, also when one base is thinner")
 		for b in a:
 			_check(not box.intersects(AABB(boxes[b].position + places[b], boxes[b].size)), "circuits do not overlap")
+	var hidden: Array[AABB] = [AABB(Vector3(10, 0, -60), Vector3(20, 10, 20)), AABB(Vector3.ZERO, Vector3(100, 80, 50))]
+	_check(Arrangement.is_covered(hidden, 0) and not Arrangement.is_covered(hidden, 1), "a small one right behind a wall can't be seen")
+	hidden[0].position.z = -230.0
+	_check(not Arrangement.is_covered(hidden, 0), "farther back it can")
+	hidden[0].position.z = 60.0
+	_check(Arrangement.is_covered(hidden, 0, 40.0) and not Arrangement.is_covered(hidden, 0), "nor may it stand on another's name")
+	var apart: Array[AABB] = [AABB(Vector3.ZERO, Vector3(100, 5, 50)), AABB(Vector3(98, 0, 0), Vector3(100, 5, 50)), AABB(Vector3(150, 0, 10), Vector3(20, 5, 20))]
+	_check(not Arrangement.is_covered(apart, 0), "a circuit that only touches its neighbour keeps the place it was moved to")
+	_check(Arrangement.is_covered(apart, 2) and Arrangement.is_covered(apart, 1), "one that stands on another does not")
 	_check(places[0].z < places[3].z, "the tallest circuit stands behind lower ones")
 	_check(places[3].x < places[2].x, "a row keeps the genome's order from left to right")
+
+
+func _test_held() -> void:
+	var View := load("res://addons/UI_BrainMonitor/UI_BrainMonitor_CompactView.gd")
+	var place := {"home": Vector3i(0, 0, 0), "shift": Vector3i(5, 0, 2), "known": [Vector3i(30, 0, 0)]}
+	_check(View.held_shift(place, Vector3(10, 0, 0)) == Vector3(5, 0, -2), "a moved area stays where it was dropped")
+	_check(View.held_shift(place, Vector3(-30, 0, 0)) == Vector3(-35, 0, -2), "and goes with its surroundings when a plate comes")
+	_check(View.held_shift(place, Vector3(10, 0, 0)) == Vector3(5, 0, -2), "and back when it goes")
 
 
 func _test_flow() -> void:

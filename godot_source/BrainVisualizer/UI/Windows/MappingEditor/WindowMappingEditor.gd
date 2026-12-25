@@ -58,6 +58,26 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	set_ends(source, destination)
 	BV.UI.selection_system.objects_selection_event_called.connect(_on_selected_elsewhere)
 	BV.UI.selection_system.highlighted_object_added.connect(_on_highlighted_elsewhere)
+	var known := FeagiCore.feagi_local_cache.mapping_data
+	known.mapping_created.connect(_on_mapping_changed_elsewhere)
+	known.mapping_updated.connect(_on_mapping_changed_elsewhere)
+	known.mapping_deleted.connect(_on_mapping_changed_elsewhere)
+
+
+## Undo, or another window, changed the connection shown here. Edits that are not set yet stay.
+func _on_mapping_changed_elsewhere(mapping: InterCorticalMappingSet) -> void:
+	if mapping.source_cortical_area != _loaded_source or mapping.destination_cortical_area != _loaded_destination or _setting:
+		return
+	if not has_unsaved_changes():
+		_show_again.call_deferred()
+
+
+func _show_again() -> void:
+	if is_inside_tree() and is_instance_valid(_loaded_source) and is_instance_valid(_loaded_destination):
+		set_ends(_loaded_source, _loaded_destination)
+
+
+var _setting: bool = false ## Set Mapping was pressed and FEAGI has not answered yet
 
 
 func _on_selected_elsewhere(objects: Array[GenomeObject], _context: SelectionSystem.SOURCE_CONTEXT, _usecases: Array[SelectionSystem.OVERRIDE_USECASE]) -> void:
@@ -171,6 +191,8 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 	# The UI will handle null values gracefully
 	
 	var current_mappings: Array[SingleMappingDefinition] = source.get_mapping_array_toward_cortical_area(destination)
+	if _reset_weights_button != null and current_mappings.is_empty():
+		_reset_weights_button.disabled = true # there is nothing learned yet
 	
 	var destination_is_memory: bool = destination is MemoryCorticalArea
 	var source_is_memory: bool = source is MemoryCorticalArea
@@ -234,11 +256,13 @@ func _user_pressed_set_mappings() -> void:
 		mappings = _generic_mapping_settings.export_mappings()
 	else: # assume memory
 		mappings = _memory_mapping_setting.export_mappings()
+	_setting = true
 	var out: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(
 		_source_button.current_selected as AbstractCorticalArea,
 		_destination_button.current_selected as AbstractCorticalArea,
 		mappings,
 	)
+	_setting = false
 	if out.failed_requirement and out.failed_requirement_key in [
 		&"USER_CANCELLED_ALL_TO_ALL",
 	]:

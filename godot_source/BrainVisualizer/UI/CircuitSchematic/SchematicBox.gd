@@ -76,7 +76,7 @@ func setup(index: int, item: Dictionary, box_look: LOOK, hidden_mappings: int) -
 	elif look == LOOK.FRAME and int(item["parent"]) != -1:
 		tip += "\nDouble-click the header to close"
 	if _can_shift_click():
-		tip += "\nShift-click to show it in Brain Monitor"
+		tip += "\nShift-click to show it in the 3D view"
 	tooltip_text = tip
 	if look == LOOK.LEAF and item["object"] is AbstractCorticalArea:
 		mouse_entered.connect(hovered.emit.bind(index))

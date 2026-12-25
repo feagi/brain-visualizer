@@ -591,8 +591,8 @@ func _update_memory_size(neuron_count: int) -> void:
 		_apply_default_memory_size()
 		return
 	
-	# The volume of the block is the number of memory neurons.
-	var half_size: float = SpecialArea.memory_size(neuron_count) * 0.5
+	# The volume of the block is the number of memory neurons. The first few do not make it smaller than an empty one.
+	var half_size: float = maxf(SpecialArea.memory_size(neuron_count), MEMORY_DEFAULT_SIZE) * 0.5
 
 	# Guard against non-finite sizes to prevent invalid transforms.
 	if not is_finite(half_size) or half_size < 0.0:

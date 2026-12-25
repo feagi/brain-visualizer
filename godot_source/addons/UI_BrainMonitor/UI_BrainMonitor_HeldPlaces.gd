@@ -29,7 +29,18 @@ func hold(id: StringName, now: Vector3i, to: Vector3i, shift: Vector3i) -> void:
 	UserLayout.write(SECTION, _view, _held.duplicate(true))
 
 
-## {home, shift} of something that stands where the user put it, else empty.
+## The genome gets the picture as it is: what was moved by hand stands at [param to] from now on, and left its old gap at
+## [param home]. After an undo it is as it was before.
+func settle(id: StringName, to: Vector3i, home: Vector3i) -> void:
+	var before: Dictionary = _held.get(String(id), {})
+	before.erase("before")
+	_held[String(id)] = {"home": home, "shift": Vector3i.ZERO, "around": Vector3.ZERO, "known": [to], "before": before}
+	UserLayout.write(SECTION, _view, _held.duplicate(true))
+
+
+## {home, shift}, and what the view adds, of something that stands where the user put it, else empty.
 func place_of(id: StringName, at: Vector3i) -> Dictionary:
 	var entry: Dictionary = _held.get(String(id), {})
+	if entry.has("before") and at not in entry["known"]:
+		entry = entry["before"]
 	return entry if not entry.is_empty() and at in entry["known"] else {}

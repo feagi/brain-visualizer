@@ -39,8 +39,10 @@ func setup_from_starting_region(settings: SelectGenomeObjectSettings) -> void:
 	if _view_config.starting_region != null and _view_config.starting_region.is_root_region():
 		_user_expanding_region(_view_config.starting_region, scene)
 
-#TODO improve
+var _filter: StringName = &""
+
 func apply_name_filter(filter: StringName) -> void:
+	_filter = filter
 	for view in _views:
 		view.filter_by_name(filter)
 
@@ -54,6 +56,9 @@ func _user_expanding_region(region: BrainRegion, from_view: ScrollRegionInternal
 	_container.add_child(scene)
 	_views.append(scene)
 	scene.setup_rest(region, _view_config, _selected_objects)
+	if _filter != &"" and region.contains_any_object_with_friendly_name_containing_substring_recursive(_filter.to_lower()): # else the circuit itself was looked for
+		scene.filter_by_name(_filter)
+	_scroll_view_into_sight.call_deferred(scene)
 	scene.region_expansion_attempted.connect(_user_expanding_region)
 	scene.genome_object_toggled.connect(_user_selected_object)
 

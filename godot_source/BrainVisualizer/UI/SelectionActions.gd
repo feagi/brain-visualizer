@@ -2,6 +2,7 @@ extends RefCounted
 class_name SelectionActions
 ## What the keyboard does with the selected areas, circuits and classifiers.
 
+static var neurons_cleared_in: int = -10 ## The frame in which Delete cleared neurons. The same key press must not delete their area too
 static var _line_up: String = "" ## What is typed of S, axis, 0
 
 
@@ -20,7 +21,11 @@ static func shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_
 
 ## Returns false when the key is not for the selection, so that others get it.
 static func run(action: StringName) -> bool:
-	if not FeagiCore.can_interact_with_feagi() or _is_working_elsewhere():
+	if not FeagiCore.can_interact_with_feagi():
+		return false
+	if _is_working_elsewhere():
+		if action in [&"delete", &"duplicate", &"rename"]:
+			_say_what_comes_first()
 		return false
 	match action:
 		&"select_all":
@@ -33,9 +38,11 @@ static func run(action: StringName) -> bool:
 			return true
 	var selected := BV.UI.selection_system.get_highlighted()
 	if selected.is_empty():
-		return false
+		return action == &"delete" and _delete_modulator_row()
 	match action:
 		&"delete":
+			if Engine.get_process_frames() - neurons_cleared_in <= 1:
+				return true
 			for monitor in BV.UI._find_all_brain_monitors_in_scene_tree():
 				if monitor.has_selected_neurons(): # then Delete clears those
 					return false
@@ -46,6 +53,27 @@ static func run(action: StringName) -> bool:
 		&"rename":
 			_ask_name(selected)
 	return true
+
+
+## A modulator is not an object of the scene, so it is only ever selected in the Explorer.
+static func _delete_modulator_row() -> bool:
+	if Engine.get_process_frames() - neurons_cleared_in <= 1 \
+			or BV.UI._find_all_brain_monitors_in_scene_tree().any(func(monitor: UI_BrainMonitor_3DScene) -> bool: return monitor.has_selected_neurons()):
+		return false
+	var modulator := BV.UI.explorer.selected_modulator()
+	if modulator == null:
+		return false
+	BV.WM.ask_to_delete_modulator(modulator.id, str(modulator.definition.get("driver_cortical_id", "")))
+	return true
+
+
+## Why a key for the selection does nothing, where nothing else answers to that key.
+static func _say_what_comes_first() -> void:
+	if BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) \
+			or BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
+		BV.NOTIF.add_notification("Finish or close Quick Connect first.")
+	elif BV.UI._any_transform_manipulation_active() and not KeybindCatalog.focus_blocks_keybinds(BV.UI.get_viewport().gui_get_focus_owner()):
+		BV.NOTIF.add_notification("Finish the move first: Enter places it, Esc cancels.")
 
 
 ## Text fields and open editors keep their keys. Picking areas for a connection is not a selection to act on.
@@ -68,11 +96,18 @@ static func _select_all() -> bool:
 	if under is NeuronLayerGrid:
 		under.select_all_asked.emit()
 		return true
+	var over: Node = under
+	while over != null: # not the areas behind the window the user works in
+		if over is BaseDraggableWindow and not over is QuickCorticalMenu and not (over is AdvancedCorticalProperties and over.docked):
+			return true
+		over = over.get_parent()
+	use_view(under)
 	var region := region_in_view()
 	if region == null:
 		return false
 	var all: Array[GenomeObject] = []
-	all.append_array(region.contained_cortical_areas)
+	all.append_array(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: # a hidden one would be edited unseen
+		return not AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) or UI_BrainMonitor_CorePlates.is_shown(area)))
 	all.append_array(region.contained_regions)
 	all.append_array(region.contained_classifiers)
 	var selection := BV.UI.selection_system
@@ -150,10 +185,29 @@ static func _ask_name(selected: Array[GenomeObject]) -> void:
 	line.select_all()
 
 
+## Two things may have one name, but whoever does that should know. [param named] is what has or gets the name, or null while it is being made.
+static func say_if_name_is_taken(new_name: String, among: Array, named: GenomeObject = null) -> void:
+	var wanted := new_name.strip_edges().to_lower()
+	for other: GenomeObject in among:
+		if other != named and String(other.friendly_name).strip_edges().to_lower() == wanted:
+			BV.NOTIF.add_notification("There is another %s called %s." % ["circuit" if other is BrainRegion else "area", other.friendly_name],
+				NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+			return
+
+
+static func all_areas() -> Array:
+	return FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+
+
+static func all_circuits() -> Array:
+	return FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values()
+
+
 static func rename(object: GenomeObject, new_name: String) -> void:
 	new_name = new_name.strip_edges()
 	if new_name == "" or new_name == object.friendly_name or not is_instance_valid(object):
 		return
+	object = GenomeClassifier.of_circuit(object)
 	var requests: FEAGIRequests = FeagiCore.requests
 	var result: FeagiRequestOutput
 	if object is AbstractCorticalArea:
@@ -164,6 +218,8 @@ static func rename(object: GenomeObject, new_name: String) -> void:
 		result = await requests.edit_classifier(object, new_name, object.coordinates_3D, object.current_parent_region.region_ID)
 	if not result.success:
 		BV.NOTIF.add_notification("Could not rename %s." % object.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+	elif object is AbstractCorticalArea or object is BrainRegion:
+		say_if_name_is_taken(new_name, all_areas() if object is AbstractCorticalArea else all_circuits(), object)
 
 
 static func arrange_block_reason(areas: Array[AbstractCorticalArea]) -> String:
@@ -207,6 +263,13 @@ static func line_up_key(event: InputEventKey) -> bool:
 	return step != "" or (started and event.keycode == KEY_ESCAPE)
 
 
+## Escape reaches open windows before [method line_up_key]. Returns true when the sequence had begun.
+static func cancel_line_up() -> bool:
+	var started := _line_up != ""
+	_line_up = ""
+	return started
+
+
 ## [param typed] is "", "S" or "S" and an axis. Returns what is typed now: "SZ0" is complete, "" is no longer the sequence.
 static func next_line_up(typed: String, keycode: Key) -> String:
 	if keycode == KEY_S:
@@ -219,7 +282,8 @@ static func next_line_up(typed: String, keycode: Key) -> String:
 
 
 ## Lays the selected areas, and circuits inside a circuit, out as one even sheet that is level on [param axis]. One undo step.
-## On the main view BV gives circuits a place of its own, and core areas have fixed places, so those stay.
+## On the main view BV gives circuits a place of its own, and core areas have fixed places, so those stay. So does what
+## stands on a plate or is not drawn: its place in the genome would change unseen.
 static func organize(selected: Array[GenomeObject], axis: int) -> void:
 	if _organizing:
 		return
@@ -234,6 +298,14 @@ static func organize(selected: Array[GenomeObject], axis: int) -> void:
 			home = object.current_parent_region
 			movable.append(object)
 	var monitor := BV.UI.get_brain_monitor_for_region(home)
+	if monitor != null:
+		var free: Dictionary = {}
+		for viz in monitor.compact_view.free_areas():
+			free[viz.cortical_area] = true
+		movable = movable.filter(func(object: GenomeObject) -> bool: return not object is AbstractCorticalArea or free.has(object))
+		if movable.is_empty() and not selected.is_empty():
+			BV.NOTIF.add_notification("These have fixed places in this view. Open a circuit to organize its areas.")
+			return
 	var objects: Array[GenomeObject] = []
 	var corners: Array[Vector3i] = []
 	var sizes: Array[Vector3i] = []
@@ -287,6 +359,7 @@ static func apply_compact_layout() -> void:
 	if _organizing or moves.is_empty() or not FeagiCore.can_interact_with_feagi():
 		return
 	_organizing = true
+	BV.UI.get_brain_monitor_for_region(region_in_view()).compact_view.settle(moves)
 	var all_moved := await _move("Apply Compact Layout", moves)
 	_organizing = false
 	if all_moved:

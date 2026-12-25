@@ -63,6 +63,9 @@ func _on_embedded_endpoint_deletion_requested(_ref: CBLineEndpoint) -> void:
 		return
 	if _outside != null and _outside.friendly_name_updated.is_connected(_outside_name_updated):
 		_outside.friendly_name_updated.disconnect(_outside_name_updated)
+	for object: GenomeObject in _path_between_objects:
+		if object.friendly_name_updated.is_connected(_name_on_path_updated):
+			object.friendly_name_updated.disconnect(_name_on_path_updated)
 	if _outside != null and _outside.parent_region_updated.is_connected(_path_updated):
 		_outside.parent_region_updated.disconnect(_path_updated)
 	if _inside != null and _inside.parent_region_updated.is_connected(_path_updated):
@@ -94,6 +97,11 @@ func _on_followed_moved() -> void:
 func _outside_name_updated(_new_name: StringName) -> void:
 	_update_arrow_label()
 
+func _name_on_path_updated(_new_name: StringName) -> void:
+	_toggle_path_button(_path.button_pressed)
+	_update_arrow_label()
+
+
 func _set_direction(is_input: bool) -> void:
 	_is_region_input = is_input
 	if is_input:
@@ -112,6 +120,9 @@ func _path_updated(_irrelevant1 = null, _irrelevant2 = null) -> void:
 		_path_between_objects = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_outside, _inside)
 	else:
 		_path_between_objects = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_inside, _outside)
+	for object: GenomeObject in _path_between_objects:
+		if not object.friendly_name_updated.is_connected(_name_on_path_updated):
+			object.friendly_name_updated.connect(_name_on_path_updated)
 	_toggle_path_button(_path.button_pressed)
 	_update_arrow_label()
 	_set_icon()

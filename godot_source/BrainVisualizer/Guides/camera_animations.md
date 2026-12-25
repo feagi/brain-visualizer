@@ -1,121 +1,33 @@
 # Camera Animations
 
-Camera Animations lets you capture camera checkpoints, auto-generate animation JSON, and run a compact presentation controller in the bottom-right corner of the screen.
+Save camera positions one after another and play them back as one smooth movement. Useful for a demo or a recording.
 
-## What It Does
+## Make an Animation
 
-Use Camera Animations to:
+1. Choose **View > Camera Animations...**
+2. Move the camera to the first position and click **Add Current Position**
+3. Move the camera again and click **Add Current Position** again, as often as you like
+4. Click **Launch Animation Controller**
 
-- Build camera paths from checkpoints
-- Preview timed transitions between checkpoints
-- Step through checkpoints manually during a presentation
-- Return to your original camera pose when exiting presentation mode
-- Keep your animation JSON available when reopening the window in the same session
+- **Transition Time**: seconds from this position to the next. Set it before you add the position
+- **Movement Interp** and **Rotation Interp**: how the camera moves and turns. They go for the whole animation, and count when you launch it
+- **clear** removes all positions
 
-## Open Camera Animations
+**Number Saved Positions** counts what you have.
 
-1. Open **View**, then **Camera Animations...**
-2. In the Camera Animations window, configure transition/interpolation settings and add checkpoints.
+## Play It
 
-![Camera Icon](../UI/GenericResources/ButtonIcons/camera_C.jpg)
+The controller appears at the bottom right, and the window closes. Its buttons, from left to right:
 
-## Current Window Workflow
+- **Reset**: back to where the camera was before you launched
+- **Play / Pause**: runs from the current position to the end. Pause leaves the camera exactly where it is
+- **<** and **>**: one position back or forward, while it is not playing
+- **X**: leave the controller. The camera goes back to where it was before
 
-### Capture Checkpoints
+## Keep an Animation
 
-1. Move the camera to a desired viewpoint.
-2. Click **Add Current Position**.
-3. Repeat for each checkpoint.
+The field **Exported Animation JSON** always holds the current animation. It is remembered until you close BV. To keep it longer, copy the text into a file. To use it again, paste it back into the field. You can also change it by hand: every position has `position`, `rotation` and `time`. If BV cannot read the text, it says "Unable to parse JSON!".
 
-Each checkpoint stores:
+If **Launch Animation Controller** is gray, the field is empty.
 
-- `position` (Vector3)
-- `rotation` (Quaternion)
-- `time` (seconds to transition to the next checkpoint)
-
-### JSON Is Auto-Populated
-
-- The **Exported Animation JSON** field is automatically regenerated when you add or clear checkpoints.
-- There is no separate export button in the current workflow.
-- You can still paste/edit JSON manually if needed.
-
-### Launch Presentation Controller
-
-1. Click **Open Animation Controller**.
-2. The Camera Animations window hides.
-3. A compact controller appears at bottom-right.
-
-## Bottom-Right Presentation Controller
-
-Current button order (left to right):
-
-1. **Reset**
-2. **Play / Pause**
-3. **Previous**
-4. **Next**
-5. **Close (X)**
-
-### Reset
-
-- Returns camera to the original pose captured right before presentation started.
-
-### Play / Pause
-
-- **Play** runs timed animation from the current checkpoint forward.
-- **Pause** stops timed playback and keeps the exact live/interpolated camera pose (no snapping to checkpoint).
-
-### Previous / Next
-
-- Move manually between checkpoints.
-- These controls are for manual stepping mode (non-timed playback).
-
-### Close (X)
-
-- Exits presentation mode.
-- Restores the original camera pose from before you clicked **Open Animation Controller**.
-
-## JSON Persistence
-
-During the current app session:
-
-- The JSON field content is cached.
-- After closing presentation and reopening Camera Animations, the previous JSON is restored.
-
-For long-term storage across app restarts, copy JSON into an external file.
-
-## Suggested Usage Pattern
-
-1. Set **Transition Time** and interpolation options.
-2. Add multiple checkpoints with **Add Current Position**.
-3. Confirm JSON looks correct.
-4. Click **Open Animation Controller**.
-5. Use:
-   - **Play** for timed walkthrough
-   - **Pause** to stop on exact current camera pose
-   - **Previous/Next** for manual checkpoint stepping
-   - **Reset** to return to pre-presentation start pose
-6. Click **Close (X)** when finished to restore initial camera pose.
-
-## Troubleshooting
-
-**Controller does not appear**
-
-- Ensure JSON is valid and non-empty before clicking **Open Animation Controller**.
-
-**Playback is not as expected**
-
-- Check each checkpoint `time` value.
-- Verify movement/rotation interpolation selections.
-
-**Need to continue later**
-
-- Reopen Camera Animations in the same session; JSON should be restored.
-- Save JSON externally for restart-safe persistence.
-
-## Related Topics
-
-- [Camera Controls](camera_controls.md) - Manual camera movement
-- [Navigation Basics](navigation.md) - General interaction patterns
-- [Brain Monitor](brain_monitor.md) - 3D visualization context
-
-[Back to Overview](index.md)
+See also [Camera Controls](camera_controls.md).

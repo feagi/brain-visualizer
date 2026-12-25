@@ -144,6 +144,30 @@ static func make_plate_edge(size: Vector3, color: Color, is_input: bool) -> Mesh
 	return edge
 
 
+## Bars along the twelve edges of a box.
+static func box_outline(box: AABB) -> Mesh:
+	var thick: float = clampf(box.get_longest_axis_size() * 0.006, 0.12, 2.0)
+	var tool := SurfaceTool.new()
+	var bar := BoxMesh.new()
+	for axis in 3:
+		var size := Vector3.ONE * thick
+		size[axis] += box.size[axis]
+		bar.size = size
+		for corner in 4:
+			var at := box.get_center()
+			at[(axis + 1) % 3] += box.size[(axis + 1) % 3] * (0.5 if corner & 1 else -0.5)
+			at[(axis + 2) % 3] += box.size[(axis + 2) % 3] * (0.5 if corner & 2 else -0.5)
+			tool.append_from(bar, 0, Transform3D(Basis.IDENTITY, at))
+	return tool.commit()
+
+
+static func make_outline_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = SELECTED_EDGE_COLOR
+	return material
+
+
 static func make_circuit_wall_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = CIRCUIT_WALL_SHADER

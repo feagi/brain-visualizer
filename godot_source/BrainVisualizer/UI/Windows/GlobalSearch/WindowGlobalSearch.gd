@@ -25,7 +25,6 @@ var _rows: VBoxContainer
 var _visible_entries: Array[Dictionary] = []
 var _selected_index: int = 0
 var _hover_index: int = -1
-var _chosen_size: Vector2 = Vector2.ZERO
 var _opening_applied: bool = false
 var _activated: bool = false
 

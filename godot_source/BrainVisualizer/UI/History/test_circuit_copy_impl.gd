@@ -42,6 +42,33 @@ func run() -> int:
 	var made := CircuitCopy.as_creation(GenomeChangeEdit.new("deletion", parts), "adding")
 	_check(made.parts.map(func(part: Dictionary) -> Array: return [part["kind"], part["before"], part["after"]]) == [[&"y", null, 2], [&"x", null, 1]], "a creation is a deletion turned round")
 
+	# A copy that holds what BV cannot make again: undo takes it away, and there is no redo
+	var added: Array[Dictionary] = [{"kind": GenomeChangeLog.CIRCUIT_ADDED, "id": &"copy", "before": null, "after": {}}]
+	var one_way := GenomeChangeEdit.new("adding", added)
+	_check(one_way.can_undo() and not one_way.can_redo() and made.can_redo(), "such a copy can be undone, not redone")
+	var history := GenomeHistory.new()
+	history.set_accepting(true)
+	history.record(made)
+	history.record(one_way)
+	history.confirm_undo()
+	_check(history.peek_redo() == null and history.peek_undo() == made, "after its undo nothing is offered to redo")
+
+	# Shift and drag
+	var whole: Array[GenomeObject] = [outer]
+	_check(UI_BrainMonitor_BoxSelectSession._is_in_any(b, whole) and not UI_BrainMonitor_BoxSelectSession._is_in_any(eye, whole), "a circuit stands for all in it")
+
+	# What a connection can do
+	_check(is_equal_approx(FEAGIRequests.share(500.0, 1, 40000, 40000), 0.0125), "one neuron shares its output among all")
+	_check(is_equal_approx(FEAGIRequests.share(2.0, 100, 100, 100), 2.0), "one to one, each gets everything")
+	var one_to_all: Array[PatternVector3Pairs] = PatternVector3Pairs.raw_pattern_nested_array_to_array_of_PatternVector3s([[[2, 2, 0], ["*", "*", "*"]], [[2, 2, 0], [1, "*", 0]]])
+	_check(FEAGIRequests.voxels_in_patterns(one_to_all, Vector3i(10, 10, 1), true) == 1 and FEAGIRequests.voxels_in_patterns(one_to_all, Vector3i(5, 5, 1), false) == 25, "a rule from one neuron counts one neuron")
+	var copied := {&"a": [Vector3i(0, 0, 0), Vector3i(9, 9, 0)] as Array[Vector3i]}
+	var into := WindowQuickConnectNeuron.into_chosen_area(copied, b)
+	_check(into.keys() == [b.cortical_ID] and into[b.cortical_ID].size() == 2 and WindowQuickConnectNeuron.into_chosen_area(copied, a) == copied, "copied neurons go into the area that was chosen")
+	_check(VoxelClipboardPayload.fitting(copied[&"a"], Vector3i(5, 5, 1)) == ([Vector3i.ZERO] as Array[Vector3i]), "positions outside the area are left out")
+	_check(StatusBar.is_too_slow(45.0, 100.0) and not StatusBar.is_too_slow(97.0, 100.0), "FEAGI that can't keep up is noticed")
+	_check(not StatusBar.is_too_slow(0.7, 1.0) and not StatusBar.is_too_slow(-1.0, 100.0), "a slow rate or no answer is no alarm")
+
 	# Names and places of copies
 	_check(WindowCloneCorticalArea.free_name("a", ["a"]) == "a_copy", "the first copy")
 	_check(WindowCloneCorticalArea.free_name("a", ["a", "a_copy", "a_copy2"]) == "a_copy3", "a name that is not taken")

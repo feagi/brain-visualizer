@@ -337,6 +337,24 @@ func disconnect_from_FEAGI() -> void:
 	
 func can_interact_with_feagi() -> bool:
 	return _genome_load_state == GENOME_LOAD_STATE.GENOME_READY
+
+
+## [start of FEAGI, number of the brain it loaded] of the brain that is shown.
+func loaded_signature() -> Array:
+	return [_applied_feagi_session, _applied_genome_num]
+
+
+## The same for what FEAGI runs right now. Empty when FEAGI does not answer.
+func running_signature() -> Array:
+	if network == null or network.http_API == null or network.http_API.address_list == null:
+		return []
+	var worker: APIRequestWorker = network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(network.http_API.address_list.GET_system_healthCheck))
+	await worker.worker_done
+	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	if output.has_timed_out or not output.success:
+		return []
+	var health: Dictionary = output.decode_response_as_dict()
+	return [int(health["feagi_session"]) if health.get("feagi_session") != null else 0, int(health["genome_num"]) if health.get("genome_num") != null else 0]
 	
 
 #region Internal
@@ -501,6 +519,8 @@ func _if_brain_readiness_or_genome_availability_changes(available: bool, ready: 
 func feagi_retrieved_burst_rate(delay_bursts_apart: float) -> void:
 	_delay_between_bursts = delay_bursts_apart
 	delay_between_bursts_updated.emit(delay_bursts_apart)
+	if network != null and delay_bursts_apart > 0.0:
+		network.burst_rate_changed(1.0 / delay_bursts_apart)
 
 ## Propagate health-check driven simulation_timestep changes through the same channel
 ## used for explicit burst delay updates so all UI consumers (TopBar refresh-rate field,

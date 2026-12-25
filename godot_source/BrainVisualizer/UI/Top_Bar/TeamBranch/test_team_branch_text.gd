@@ -16,6 +16,7 @@ func _initialize() -> void:
 	failures += _test_message_dispatch()
 	failures += _test_live_health_poll_refreshes_change_chip()
 	failures += _test_layout_moves_fold_into_one_row()
+	failures += _test_one_row_for_one_action()
 	failures += _test_teammate_names()
 	if failures == 0:
 		print("TeamBranchText tests: PASS")
@@ -341,6 +342,33 @@ func _test_layout_moves_fold_into_one_row() -> int:
 	failures += _expect(str(rows[3].get("agent_id", "")) == "NU-2", "another person's move is its own row")
 	failures += _expect(not rows[4].has("group_count"), "a move in the next second is a new row")
 	failures += _expect(not bool(rows[5].get("position_only", true)), "a move with a parameter edit is an edit")
+	return failures
+
+
+## Making an area, and what BV writes to it right after, is one row. A rename says the old name.
+func _test_one_row_for_one_action() -> int:
+	var failures := 0
+	var whole := {}
+	for number in 10:
+		whole["setting_%d" % number] = number
+	var ledger := [
+		{"timestamp_ms": 10_000, "targets": [{"id": "aWQx"}], "after": {"name": "Alpha"}, "operation": {"kind": "create_cortical_areas"}},
+		{"timestamp_ms": 10_300, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"coordinate_2d": [1, 2]}}},
+		{"timestamp_ms": 12_900, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"timestamp_ms": 13_000, "targets": [{"id": "aWQx"}], "before": {"name": "Alpha"}, "after": {"name": "Beta"}, "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "Beta"}}},
+		{"timestamp_ms": 13_100, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"timestamp_ms": 13_200, "targets": [{"id": "aWQx"}], "before": {"firing_threshold": 1.0, "leak_coefficient": 0.0}, "operation": {"kind": "update_cortical_area", "changes": {"neuron_fire_threshold": 5, "neuron_leak_coefficient": 0}}},
+	]
+	var events: Array = TeamBranchTextScript.events_from_ledger(ledger, "")
+	var rows: Array = TeamBranchTextScript.grouped_history(events)
+	failures += _expect(rows.size() == 4, "four actions, four rows: got %d" % rows.size())
+	failures += _expect(rows[1]["target_id"] == "Beta" and rows[1]["detail"] == "renamed from Alpha", "a rename: %s, %s" % [rows[1]["target_id"], rows[1]["detail"]])
+	failures += _expect(str(rows[3]["detail"]).contains("1 → 5") and not str(rows[3]["detail"]).contains(","), "only what changed: %s" % rows[3]["detail"])
+	var store: Node = DesktopTeamEventsScript.new()
+	store.append_ledger_events(events.slice(0, 1), 1)
+	store.append_ledger_events(events.slice(1), 6)
+	failures += _expect(store.unseen_own_count == 4, "the counter counts rows: got %d" % store.unseen_own_count)
+	store.free()
 	return failures
 
 

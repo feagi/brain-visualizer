@@ -84,6 +84,19 @@ func drop_removed_area(area: AbstractCorticalArea) -> void:
 	highlighted_cortical_area_removed.emit(area)
 	highlighted_objects_changed.emit(_highlighted_genome_objects)
 
+## The same for circuits and classifiers.
+func drop_removed(objects: Array) -> void:
+	for object: GenomeObject in objects:
+		var search: int = _highlighted_genome_objects.find(object)
+		if search == -1:
+			continue
+		_highlighted_genome_objects.remove_at(search)
+		highlighted_object_removed.emit(object)
+		if object is BrainRegion:
+			highlighted_region_removed.emit(object as BrainRegion)
+		highlighted_objects_changed.emit(_highlighted_genome_objects)
+
+
 ## Adds a group and tells the listeners of [signal highlighted_objects_changed] once, not once for each object.
 func add_many_to_highlighted(objects: Array) -> void:
 	var known: Dictionary = {}

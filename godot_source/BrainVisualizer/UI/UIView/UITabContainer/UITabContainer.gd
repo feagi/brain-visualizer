@@ -576,14 +576,14 @@ func _get_tooltip_for_tab(control: Control) -> String:
 	if control is CircuitBuilder:
 		var cb = control as CircuitBuilder
 		if cb.representing_region:
-			return "Circuit Builder: " + cb.representing_region.friendly_name
+			return "Circuit Builder: " + cb.representing_region.shown_name
 		return "Circuit Builder"
 	elif control is UI_BrainMonitor_3DScene:
 		var bm = control as UI_BrainMonitor_3DScene
 		if bm.representing_region:
-			return "Brain Monitor: " + bm.representing_region.friendly_name
-		return "Brain Monitor"
-	return "Tab"
+			return bm.representing_region.shown_name
+		return "Main View"
+	return get_tab_title(get_tab_idx_from_control(control))
 
 func get_custom_tooltip_manager() -> Node:
 	return _tooltip_manager

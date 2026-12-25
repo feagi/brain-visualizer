@@ -86,6 +86,13 @@ var _auto_reconnect_enabled: bool = true
 var _ws_recovery_in_progress: bool = false
 var _ws_retry_watchdog_generation: int = 0
 const WS_RETRY_WATCHDOG_SECONDS: float = 6.0
+## More pictures of the firing than a screen can show are of no use.
+const ENOUGH_STREAM_HZ: float = 60.0
+## So that a burst rate that is being typed or stepped renews the stream once.
+const STREAM_RENEWAL_SECONDS: float = 1.0
+## FEAGI streams at most as many bursts a second as it ran when this BV registered.
+var _granted_stream_hz: float = 0.0
+var _stream_renewal: Timer = null
 
 ## Web only: keeps the pagehide JS callback referenced so it is not freed.
 var _pagehide_callback: JavaScriptObject = null
@@ -407,6 +414,7 @@ func _register_agent_via_transport() -> bool:
 	var registered_agent_id := str(registration_output.get("agent_id_b64", "")).strip_edges()
 	if registered_agent_id != "":
 		set_meta("_registered_agent_id_b64", registered_agent_id)
+	_granted_stream_hz = feagi_hz
 	_start_heartbeat_watcher()
 
 	return false  # Return false to continue with WebSocket connection (not using SHM)
@@ -1082,6 +1090,34 @@ func reregister_and_rebind_visualization_stream() -> void:
 	stop_heartbeat()
 	await _register_agent_via_transport()
 	await rebind_visualization_stream()
+
+
+## FEAGI's burst rate is now [param burst_hz], set here or by a robot. A stream granted for a slower rate would leave most bursts out.
+func burst_rate_changed(burst_hz: float) -> void:
+	if not stream_misses_bursts(_granted_stream_hz, burst_hz):
+		if _stream_renewal != null:
+			_stream_renewal.stop()
+		return
+	if _stream_renewal == null:
+		_stream_renewal = Timer.new()
+		_stream_renewal.one_shot = true
+		_stream_renewal.timeout.connect(_renew_stream)
+		add_child(_stream_renewal)
+	_stream_renewal.start(STREAM_RENEWAL_SECONDS)
+
+
+static func stream_misses_bursts(granted_hz: float, burst_hz: float) -> bool:
+	return granted_hz > 0.0 and granted_hz < ENOUGH_STREAM_HZ and burst_hz > granted_hz * 1.02
+
+
+func _renew_stream() -> void:
+	if _agent_client == null or _is_listening or _transport_mode != TRANSPORT_MODE.WEBSOCKET:
+		return
+	if _ws_recovery_in_progress or _reconnect_in_progress or FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+		_stream_renewal.start(STREAM_RENEWAL_SECONDS)
+		return
+	print("[FEAGI] [TRANSPORT] The burst rate rose above the stream's %.1f Hz, renewing it" % _granted_stream_hz)
+	await reregister_and_rebind_visualization_stream()
 
 
 ## Restart the stream so FEAGI binds it to the current registration, avoiding "connected but not

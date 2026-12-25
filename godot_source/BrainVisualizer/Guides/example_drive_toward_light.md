@@ -17,9 +17,14 @@ Each motor has two areas, `FW` and `BW`. **Motor Output** has one column per mot
 
 ## Try it
 
-1. Connect a robot with a camera and four motors. The [MuJoCo rover](https://github.com/feagi/embodiment-controllers/tree/main/simulators/mujoco) fits this brain and drives to a lamp. Without a robot, select **vision_ML** and fire some of its neurons with **Space**.
-2. Watch `turn_left` fire, and then the motor areas.
-3. Select `turn_left` and look at its connections.
+1. Open **Drive Toward Light** in the explorer on the left and click **vision_ML**. Without a robot you have to choose neurons yourself: in the **Neurons** section of the properties panel, drag a rectangle over some cells of the grid.
+2. Press **Space** to fire them once, or **Shift+Space** to fire them every burst until you press **Space** again.
+3. Watch `turn_left` fire, and then the motor areas.
+4. Point at `turn_left` in 3D to see its connections.
+
+Nothing happens if you press **Space** with only the area selected. Neurons must be selected.
+
+With a robot, connect one that has a camera and four motors. The [MuJoCo rover](https://github.com/feagi/embodiment-controllers/tree/main/simulators/mujoco) fits this brain and drives to a lamp.
 
 Motors 1 and 2 are on the left, 3 and 4 on the right. If your robot turns the wrong way, connect **vision_ML** to `turn_right` and **vision_MR** to `turn_left`.
 

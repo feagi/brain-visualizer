@@ -314,6 +314,8 @@ func _refresh_dirty_name_geometry() -> bool:
 	return not _geo_refreshed.is_empty()
 
 
+const FEW_LOOSE_AREAS: int = 3 ## So many are named instead of counted. Without a plate they never are counted.
+
 ## True once for each cortical area added, removed or re-hosted: the cache is rebuilt at the next tick.
 func _mark_name_geometry_membership_changed() -> void:
 	_geo_full_dirty = true
@@ -1138,6 +1140,10 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 		var widest: String = AreaNameLabelLayout.group_text(AreaNameLabelLayout.KIND_OUTPUT, int(group_totals[total_key]))
 		if (group_spans[total_key] as Rect2).size.x >= (measure_group.call(widest) as Vector2).x:
 			counted_groups[total_key] = true
+	for entry in entries: # "1 area" or "2 areas" says less than their names
+		if int(entry["priority"]) == AreaNameLabelLayout.PRIORITY_COUNT_ONLY and int(group_totals.get(AreaNameLabelLayout.group_key(int(entry["kind"]), entry["container"]), 0)) <= FEW_LOOSE_AREAS \
+				and not (meta[entry["key"]]["viz"] as UI_BrainMonitor_CorticalArea)._is_on_brain_region_plate():
+			entry["priority"] = AreaNameLabelLayout.PRIORITY_OTHER
 	_names_crowded = _are_names_crowded(entries, vp_size)
 	if _names_crowded:
 		for entry in entries:

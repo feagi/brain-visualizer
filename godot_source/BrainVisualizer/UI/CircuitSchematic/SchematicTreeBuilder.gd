@@ -49,7 +49,7 @@ static func build_from_cache() -> SchematicModel:
 ## Same order Circuit Builder adds nodes in: areas, then child regions, then classifiers.
 static func _add_region(model: SchematicModel, region: BrainRegion, parent: int, index_of: Dictionary) -> void:
 	var closed_only: bool = parent != -1 and GenomeClassifier.region_hides_interior(region)
-	var index: int = model.add_item(SchematicModel.KIND.REGION, String(region.friendly_name), parent, region,
+	var index: int = model.add_item(SchematicModel.KIND.REGION, String(region.shown_name), parent, region,
 		{"saved_position": Vector2(region.coordinates_2D), "closed_only": closed_only})
 	index_of[region] = index
 	if closed_only:

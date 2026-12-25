@@ -73,7 +73,11 @@ var FPS_sensitivity : float = 3
 var allow_tank_pan: bool = true
 
 func set_tank_pan_enabled(is_enabled: bool) -> void:
+	_drag_belongs_to_other = is_enabled and not allow_tank_pan and _left_is_down
 	allow_tank_pan = is_enabled
+
+var _left_is_down: bool = false
+var _drag_belongs_to_other: bool = false ## Enter or Esc ended a move in the middle of its drag. The rest of that drag is no pan
 
 ## Called when an orbit drag starts. Returns {&"found": bool, &"pivot": Vector3}. The Brain Monitor scene sets this.
 var orbit_pivot_provider: Callable = Callable()
@@ -143,7 +147,15 @@ func _try_emit_standard_view(key_event: InputEventKey) -> bool:
 	return true
 
 
+var pointer := Vector2.INF ## Where the last mouse event over this view was
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		pointer = (event as InputEventMouse).position
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_left_is_down = (event as InputEventMouseButton).pressed
+		_drag_belongs_to_other = false
 	if !current:
 		return
 	
@@ -189,7 +201,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						rotation.y += event.relative.x * -turn_scale
 						return
 					
-					if allow_tank_pan and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
+					if allow_tank_pan and not _drag_belongs_to_other and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
 						if _pan_depth < 0.0:
 							_pan_depth = _pick_pan_depth((event as InputEventMouseMotion).position - (event as InputEventMouseMotion).relative)
 						var units_per_px: float = _world_units_per_pixel(_pan_depth)
@@ -344,6 +356,9 @@ func apply_key_input(event: InputEvent) -> void:
 			var speed: float = TANK_CAMERA_MOVEMENT_SPEED
 			if ModifierKeys.is_key_held(key_tank_fast_camera):
 				speed *= TANK_CAMERA_FAST_MULTIPLIER
+			# Several views can be open. Only the one under the pointer moves, and none while a name or number is being typed.
+			if not _is_mouse_hovering_viewport or KeybindCatalog.focus_blocks_keybinds(get_window().gui_get_focus_owner()):
+				dir = Vector3.ZERO
 			if dir != Vector3.ZERO:
 				speed *= _distance_factor(get_viewport().get_visible_rect().size * 0.5)
 			dir = dir.normalized() * speed
@@ -447,9 +462,21 @@ func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
 	if fast:
 		zoom_step *= TANK_CAMERA_SCROLL_FAST_MULTIPLIER
 	var move_away := button == MOUSE_BUTTON_WHEEL_DOWN or button == MOUSE_BUTTON_WHEEL_RIGHT
-	translate(Vector3(0, 0, zoom_step if move_away else -zoom_step))
+	_zoom(wheel_event.position, zoom_step if move_away else -zoom_step)
 
 
+## Moves back by [param step], or closer when it is negative. What is under the pointer stays under it, so zooming goes to
+## what one points at, and zooming out again goes back the same way. With nothing there it goes straight.
+func _zoom(screen_pos: Vector2, step: float) -> void:
+	_depth_ahead(screen_pos)
+	translate(zoom_offset(project_local_ray_normal(screen_pos), step) if _thing_under_pointer else Vector3(0, 0, step))
+
+
+static func zoom_offset(ray: Vector3, step: float) -> Vector3:
+	return ray * (step / ray.z)
+
+
+var _thing_under_pointer: bool = false
 var _depth_ahead_cache: float = PAN_FALLBACK_DEPTH
 var _depth_ahead_until: int = 0
 var _nearness: float = 1.0 ## share of the usual step, goes with the depth
@@ -460,6 +487,7 @@ func _depth_ahead(screen_pos: Vector2) -> float:
 		_depth_ahead_until = Time.get_ticks_msec() + 100
 		var target: Dictionary = zoom_target_provider.call(screen_pos) if zoom_target_provider.is_valid() else {}
 		_depth_ahead_cache = target[&"distance"] if target.get(&"found", false) else _pick_pan_depth(screen_pos)
+		_thing_under_pointer = target.get(&"under_pointer", false)
 		_nearness = nearness(target[&"distance"], target[&"size"]) if target.get(&"found", false) else 1.0
 	return _depth_ahead_cache
 
@@ -480,15 +508,16 @@ func _apply_trackpad_scroll(pan_event: InputEventPanGesture) -> void:
 	var depth: float = maxf(_depth_ahead(pan_event.position), TRACKPAD_LEAST_DEPTH)
 	share.y *= _nearness
 	if not _scroll_is_fast(pan_event):
-		translate(Vector3(share.x, 0, exp(share.y) - 1.0) * depth)
+		translate(Vector3(share.x * depth, 0, 0))
+		_zoom(pan_event.position, (exp(share.y) - 1.0) * depth)
 		return
 	var along_view: float = share.x if absf(share.x) > absf(share.y) else share.y
-	translate(Vector3(0, 0, exp(along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER) - 1.0) * depth)
+	_zoom(pan_event.position, (exp(along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER) - 1.0) * depth)
 
 
 ## Two fingers apart or together on a trackpad.
 func _apply_pinch(pinch: InputEventMagnifyGesture) -> void:
-	translate(Vector3(0, 0, (1.0 / clampf(pinch.factor, 0.5, 2.0) - 1.0) * maxf(_depth_ahead(pinch.position), TRACKPAD_LEAST_DEPTH)))
+	_zoom(pinch.position, (1.0 / clampf(pinch.factor, 0.5, 2.0) - 1.0) * maxf(_depth_ahead(pinch.position), TRACKPAD_LEAST_DEPTH))
 
 
 func _scroll_is_fast(event: InputEvent) -> bool:

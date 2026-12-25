@@ -13,6 +13,7 @@ func _initialize() -> void:
 func _run_tests() -> void:
 	var failures := 0
 	failures += _test_h2_sections_ignore_h3()
+	failures += _test_search_ranks_sections()
 	failures += _test_preamble_becomes_overview()
 	failures += _test_no_preamble_skips_overview()
 	failures += _test_classifier_heading_stays_addressable()
@@ -266,3 +267,14 @@ func _test_visual_edit_guide_links() -> int:
 			return 0
 	push_error("vector guide must contain the heading the vector editor opens: " + heading)
 	return 1
+
+
+func _test_search_ranks_sections() -> int:
+	var words := WindowGuide.search_words("Connections  color")
+	var in_title := WindowGuide.match_rank(words, "Circuit Builder", "Colors and Lines", "a connection yet")
+	var in_text := WindowGuide.match_rank(words, "Glossary", "Mapping", "the color of a connection")
+	var half := WindowGuide.match_rank(words, "Glossary", "Burst", "no color here")
+	if in_title.x != 2 or in_text.x != 2 or half.x != 1 or not in_title > in_text:
+		push_error("Guide search: %s %s %s" % [in_title, in_text, half])
+		return 1
+	return 0

@@ -23,8 +23,11 @@ var _drivers: Dictionary = {} # driver cortical id, lower case -> {msec, potenti
 var _asking: bool = false
 var _loaded: bool = false
 var _seen_burst: bool = false
+var _neurons_here: int = 1
 var _fired_at: int = -NeuronExplanation.RECENT_MSEC
 var _fired_with: float = 0.0
+var _by_hand: bool = false
+var _by_hand_seen: int = -1
 var _source_fired_at: Dictionary = {} # source cortical id, lower case -> {coordinate -> msec}
 var _why: Label
 var _potential: Label
@@ -220,8 +223,16 @@ func _ask_state() -> void:
 	var wanted := _neuron
 	var answer := await _read(wanted, 0)
 	_asking = false
-	if wanted == _neuron and not answer.is_empty():
-		_state = answer
+	if wanted != _neuron or answer.is_empty():
+		return
+	var total_before := int(_state.get("incoming_synapse_count", 0))
+	_state = answer
+	if int(answer.get("incoming_synapse_count", 0)) != total_before:
+		_load(wanted) # connected or disconnected meanwhile
+		return
+	var page: Array = answer.get("incoming_synapses", []) # learning changes the weights
+	if page.size() <= _synapses.size():
+		_synapses = page + _synapses.slice(page.size())
 
 
 func _read(at: Vector3i, page: int) -> Dictionary:
@@ -229,7 +240,17 @@ func _read(at: Vector3i, page: int) -> Dictionary:
 	if output.has_errored or output.has_timed_out:
 		return {}
 	var neurons: Variant = output.decode_response_as_dict().get("neurons", [])
-	return neurons[0] if neurons is Array and not neurons.is_empty() and neurons[0] is Dictionary else {}
+	_neurons_here = neurons.size() if neurons is Array else 0
+	return best_connected(neurons if neurons is Array else [])
+
+
+## A voxel can hold several neurons, and after a change of the density some have no input. The first with the most inputs says most.
+static func best_connected(neurons: Array) -> Dictionary:
+	var best: Dictionary = {}
+	for neuron: Variant in neurons:
+		if neuron is Dictionary and (best.is_empty() or int(neuron.get("incoming_synapse_count", 0)) > int(best.get("incoming_synapse_count", 0))):
+			best = neuron
+	return best
 
 
 static func _area_of(cortical_id: String) -> AbstractCorticalArea:
@@ -296,6 +317,7 @@ func _on_burst(areas: Dictionary) -> void:
 			if own["found"]:
 				_fired_at = now
 				_fired_with = own["value"]
+				_note_fired_by_hand(now)
 		if not x.is_empty() and _modulators.values().any(func(settings: Dictionary) -> bool: return String(settings.get("driver_cortical_id", "")).to_lower() == id):
 			_drivers[id] = {"msec": now, "potential": data["p_array"][0] if not data.get("p_array", PackedFloat32Array()).is_empty() else 0.0}
 		for source in _sources:
@@ -334,6 +356,15 @@ func _add_fact(into: GridContainer, title: String) -> Label:
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	into.add_child(value)
 	return value
+
+
+## Only the first firing after Space is the user's; what follows comes from the brain.
+func _note_fired_by_hand(now: int) -> void:
+	var by_hand: Dictionary = BV.UI.fired_by_hand
+	var sent: int = by_hand.get("msec", -1)
+	_by_hand = sent > _by_hand_seen and now - sent < 1000 and _neuron in by_hand["neurons"].get(_area.cortical_ID, [])
+	if _by_hand:
+		_by_hand_seen = sent
 
 
 func _is_firing() -> bool:
@@ -395,8 +426,11 @@ func _show() -> void:
 		sends.text = NeuronExplanation.amount_text(_sources[i])
 		sends.tooltip_text = NeuronExplanation.amount_tooltip(_sources[i], _rules.get(_sources[i]["id"], {}))
 	var fires := _is_firing()
-	_why.text = NeuronExplanation.why(_state.merged({"fired_with": _fired_with}) if fires else _state, fires, firing if fires else firing + inhibiting, inhibiting,
+	_why.custom_minimum_size.y = _why.get_line_height() * (3 if _neurons_here > 1 else 2) + _why.get_theme_constant("line_spacing") # so that what is below stays put
+	_why.text = NeuronExplanation.why(_state.merged({"fired_with": _fired_with, "by_hand": _by_hand}) if fires else _state, fires, firing if fires else firing + inhibiting, inhibiting,
 		_area is IPUCorticalArea, _seen_burst)
+	if _neurons_here > 1:
+		_why.text += "\nOne of %d neurons in this voxel." % _neurons_here
 	_show_facts()
 
 

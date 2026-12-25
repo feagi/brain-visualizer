@@ -15,7 +15,9 @@ const AREA_CREATED: StringName = &"area created"
 const BURST_RATE: StringName = &"burst rate" ## before / after: seconds between bursts
 const CIRCUIT: StringName = &"circuit" ## before / after: {field: value}
 const CIRCUIT_CREATED: StringName = &"circuit created"
+const CIRCUIT_ADDED: StringName = &"circuit added" ## With members that BV cannot make again. Undo deletes it, redo is not offered
 const CLASSIFIER: StringName = &"classifier" ## before / after: {field: value}
+const CLASSIFIER_CREATED: StringName = &"classifier created" ## before / after: {name, coordinates_3d, parent_region_id}, or null
 const MAPPING: StringName = &"mapping" ## id: source, destination: id, before / after: the list of rules
 const MEMBERSHIP: StringName = &"membership" ## before / after: {area or circuit id: id of the circuit it is in}
 const MODULATOR: StringName = &"modulator" ## before / after: the definition
@@ -49,6 +51,12 @@ func end(opener: Object = null) -> void:
 			_open_groups.remove_at(i)
 			break
 	_emit_when_closed()
+
+
+## True while an edit is not complete, so that it is no step yet.
+func is_open() -> bool:
+	close_abandoned()
+	return not _open_groups.is_empty()
 
 
 ## Ends the groups of windows that are gone.

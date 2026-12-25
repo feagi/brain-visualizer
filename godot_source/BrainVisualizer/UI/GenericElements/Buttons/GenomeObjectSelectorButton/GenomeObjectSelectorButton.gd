@@ -86,7 +86,7 @@ func _switch_button_visuals(selected: GenomeObject) -> void:
 	if type == GenomeObject.SINGLE_MAKEUP.UNKNOWN:
 		_text.text = "None Selected"
 	else:
-		_text.text = selected.friendly_name
+		_text.text = selected.shown_name if selected is BrainRegion else selected.friendly_name
 	_apply_cortical_name_label_style(type)
 
 

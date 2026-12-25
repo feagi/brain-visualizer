@@ -218,6 +218,19 @@ func spawn_create_modulator(placement_anchor: Control = null, allowed_types: Arr
 	return window
 
 
+func ask_to_delete_modulator(id: String, driver_id: String) -> void:
+	var usage: FeagiRequestOutput = await FeagiCore.requests.get_modulator_usage(id)
+	var used: Dictionary = usage.decode_response_as_dict() if usage != null and usage.success else {}
+	var count: int = used.get("areas", []).size() + used.get("mappings", []).size()
+	var text := "Are you sure you wish to delete modulator %s and its trigger area?" % id
+	if count > 0:
+		text += "\nIt is in use in %d place%s and will be removed there." % [count, "" if count == 1 else "s"]
+	var buttons: Array[ConfigurablePopupButtonDefinition] = [
+		ConfigurablePopupDefinition.create_action_button(func() -> void: pass, "Cancel"),
+		ConfigurablePopupDefinition.create_action_button(func() -> void: FeagiCore.requests.delete_modulator(id, driver_id), "Delete")]
+	spawn_popup(ConfigurablePopupDefinition.new("Delete Modulator", text + "\nThis can't be undone.", buttons))
+
+
 func spawn_edit_modulator(instance_id: String, definition: Dictionary, placement_anchor: Control = null) -> WindowCreateModulator:
 	_close_other_add_flow_windows(WindowCreateModulator.WINDOW_NAME)
 	var window: WindowCreateModulator = _default_spawn_window(_PREFAB_CREATE_MODULATOR, WindowCreateModulator.WINDOW_NAME, true, placement_anchor) as WindowCreateModulator
@@ -248,6 +261,8 @@ func spawn_mapping_editor(source: GenomeObject, destination: GenomeObject, parti
 		return null
 	var mapping_editor: WindowMappingEditor = _default_spawn_window(_PREFAB_MAPPING_EDITOR, WindowMappingEditor.WINDOW_NAME) as WindowMappingEditor
 	mapping_editor.setup(source, destination, partial_mapping)
+	if source == null or destination == null: # the other one is still to be clicked, in the view or in the Explorer
+		_keep_out_of_view_middle.call_deferred(mapping_editor, true)
 	return mapping_editor
 
 func spawn_create_cortical() -> void:
@@ -312,6 +327,10 @@ func spawn_confirm_deletion(objects_to_delete: Array[GenomeObject], is_deleting_
 	return true
 
 func spawn_clone_cortical(cloning_from: AbstractCorticalArea) -> void:
+	if cloning_from.current_parent_region != null and cloning_from.current_parent_region.is_root_region() \
+			and cloning_from.cortical_type in [AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY]:
+		BV.NOTIF.add_notification("%s is in no circuit. Add it to a circuit first, then duplicate it there." % cloning_from.friendly_name) # FEAGI makes none in the root
+		return
 	var clone_cortical: WindowCloneCorticalArea = _default_spawn_window(_PREFAB_CLONE_CORTICAL, WindowCloneCorticalArea.WINDOW_NAME) as WindowCloneCorticalArea
 	clone_cortical.setup(cloning_from)
 
@@ -331,13 +350,14 @@ func spawn_quick_connect(initial_source_area: AbstractCorticalArea = null) -> Wi
 
 
 ## The areas to click are in the middle of the view in use, so [param window] goes to its corner.
-func _keep_out_of_view_middle(window: BaseDraggableWindow) -> void:
+## [param always] also when it is over something else than the view, such as the Explorer.
+func _keep_out_of_view_middle(window: BaseDraggableWindow, always: bool = false) -> void:
 	var view: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
 	if view == null or not is_instance_valid(window):
 		return
 	var room: Rect2 = view.get_global_rect()
 	var middle := Rect2(room.position + room.size * 0.25, room.size * 0.5)
-	if middle.intersects(Rect2(window.global_position, window.size * window.scale)):
+	if always or middle.intersects(Rect2(window.global_position, window.size * window.scale)):
 		window.global_position = room.position + Vector2(12.0, 48.0) * BV.UI.loaded_theme_scale.x
 
 func spawn_quick_connect_neuron(mode: WindowQuickConnectNeuron.MODE, initial_source_area: AbstractCorticalArea = null) -> void:
@@ -445,6 +465,10 @@ func spawn_select_region_template(
 	selector.setup(parent_region, force_main_scene_context)
 
 func spawn_edit_region(editing_region: BrainRegion) -> void:
+	for classifier in GenomeClassifier.classifiers_hosted_by_region(editing_region):
+		if classifier.own_circuit() == editing_region: # the two are one thing to the user
+			spawn_edit_classifier(classifier)
+			return
 	if _hold_for_unsaved_changes(WindowEditRegion.WINDOW_NAME, spawn_edit_region.bind(editing_region)):
 		return
 	var edit_region: WindowEditRegion = _default_spawn_window(_PREFAB_EDIT_REGION, WindowEditRegion.WINDOW_NAME) as WindowEditRegion
@@ -626,6 +650,9 @@ func bring_window_to_top(window: Control) -> void:
 		print("UI: WINDOW: Changing window order...")
 		# Docked properties stay behind every floating window.
 		move_child(window, 0 if window is AdvancedCorticalProperties and window.docked else -1)
+		for open: Variant in loaded_windows.values():
+			if is_instance_valid(open) and open is WindowConfigurablePopup:
+				(open as WindowConfigurablePopup).stay_in_front()
 
 ## Gap between anchor and window when placing dialogs to the right of toolbar buttons.
 const ANCHOR_PLACEMENT_MARGIN_PX: int = 8
@@ -753,6 +780,7 @@ func _default_spawn_window(prefab: PackedScene, window_name: StringName, force_c
 	else:
 		# Anchored placement: start hidden at origin; window sets final position before showing.
 		new_window.position = Vector2i.ZERO
+		_fit_when_shown(new_window)
 	bring_window_to_top(new_window)
 	new_window.bring_window_to_top_request.connect(_bring_window_to_top_str)
 	return new_window
@@ -778,6 +806,16 @@ func _keep_on_screen(window: BaseDraggableWindow) -> void:
 	if is_instance_valid(window):
 		window.fit_into(window_room())
 		_step_aside(window)
+
+
+## A window that opens beside a menu or another window finds its place first and then shows.
+func _fit_when_shown(window: BaseDraggableWindow) -> void:
+	while is_instance_valid(window) and window.is_inside_tree() and not window.visible:
+		await get_tree().process_frame
+	if not is_instance_valid(window) or not window.is_inside_tree():
+		return
+	window.fit_into(window_room())
+	window.resized.connect(_pull_on_screen.bind(window), CONNECT_DEFERRED)
 
 
 const STEP_ASIDE: Vector2 = Vector2(36.0, 44.0)
@@ -831,6 +869,10 @@ func _bring_window_to_top_str(window_name: StringName) -> void:
 ## Calculate default position for cloned region: same Y/Z as source, X = rightmost edge + 10 unit gap
 func _calculate_clone_default_position(source_region: BrainRegion) -> Vector3i:
 	var source_coords = source_region.coordinates_3D
+	var view: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(source_region.current_parent_region) if source_region.current_parent_region != null else null
+	var drawn: AABB = view.genome_box_of_circuit(source_region) if view != null else AABB()
+	if drawn.size.x > 0.0:
+		return Vector3i(ceili(drawn.end.x) + 10, source_coords.y, source_coords.z)
 	
 	# Calculate the rightmost X coordinate of the source region
 	var rightmost_x = _calculate_region_rightmost_x(source_region)
@@ -842,6 +884,11 @@ func _calculate_clone_default_position(source_region: BrainRegion) -> Vector3i:
 	
 	# Default position: same Y and Z, X = rightmost + 10 unit gap
 	return Vector3i(rightmost_x + 10, source_coords.y, source_coords.z)
+
+## The same once the view it stands in is open and has drawn it, which says how wide it really is.
+func place_beside(circuit: BrainRegion) -> Vector3i:
+	return _calculate_clone_default_position(circuit)
+
 
 ## Calculate the rightmost X coordinate of a brain region (including all its plates)
 func _calculate_region_rightmost_x(region: BrainRegion) -> int:

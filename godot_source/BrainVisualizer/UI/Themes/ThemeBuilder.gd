@@ -99,9 +99,9 @@ static func _color_panels(theme: Theme, scale: float) -> void:
 	theme.set_stylebox("panel", "NotificationSystemNotification", _bordered(_flat(UIColors.FLOATING, scale), UIColors.BORDER))
 	theme.set_stylebox("panel", "NotificationSystemNotification_Error", _marked(_flat(UIColors.FLOATING, scale), UIColors.ERROR))
 	theme.set_stylebox("panel", "NotificationSystemNotification_Warning", _marked(_flat(UIColors.FLOATING, scale), UIColors.WARNING))
-	theme.set_stylebox("panel", "PanelContainer_QC_Complete", _marked(_flat(UIColors.RAISED, scale), UIColors.GOOD))
-	theme.set_stylebox("panel", "PanelContainer_QC_waiting", _marked(_flat(UIColors.BUTTON, scale), UIColors.TEXT_STRONG))
-	theme.set_stylebox("panel", "PanelContainer_QC_incomplete", _marked(_flat(UIColors.RAISED, scale), UIColors.BORDER))
+	theme.set_stylebox("panel", "PanelContainer_QC_Complete", _marked(_step(UIColors.RAISED, scale), UIColors.GOOD))
+	theme.set_stylebox("panel", "PanelContainer_QC_waiting", _marked(_step(UIColors.BUTTON, scale), UIColors.TEXT_STRONG))
+	theme.set_stylebox("panel", "PanelContainer_QC_incomplete", _marked(_step(UIColors.RAISED, scale), UIColors.BORDER))
 	theme.set_color("touch_dragger_color", "SplitContainer", UIColors.TEXT_DIM)
 	theme.set_color("touch_dragger_hover_color", "SplitContainer", UIColors.TEXT)
 	theme.set_color("touch_dragger_pressed_color", "SplitContainer", UIColors.TEXT_STRONG)
@@ -159,6 +159,14 @@ static func _flat(color: Color, scale: float, margin_x: float = 0, margin_y: flo
 	box.content_margin_right = margin_x * scale
 	box.content_margin_top = margin_y * scale
 	box.content_margin_bottom = margin_y * scale
+	return box
+
+
+## A step of a Quick Connect window. Its text keeps clear of the mark on the left.
+static func _step(color: Color, scale: float) -> StyleBoxFlat:
+	var box := _flat(color, scale)
+	box.content_margin_left = 10 * scale
+	box.content_margin_top = 4 * scale
 	return box
 
 

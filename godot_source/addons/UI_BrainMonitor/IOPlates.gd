@@ -14,6 +14,7 @@ const KIND_AGENT: StringName = &"agent"
 const KIND_UNASSIGNED: StringName = &"unassigned"
 const KIND_CIRCUIT: StringName = &"circuit" ## No agent owns these. They stand in the circuit they are connected to
 const UNASSIGNED_TITLE: String = "Unused"
+const WIRED_TITLE: String = "Inputs and Outputs" ## When some of them are wired straight to each other, so not all are unused
 const UNASSIGNED_OPEN_TOOLTIP: String = "Open in 3D Tab"
 ## Shown smaller and packed tighter than a circuit.
 const UNASSIGNED_TITLE_SCALE: float = 0.6
@@ -24,7 +25,7 @@ const FORGET_MENU_TEXT: String = "Forget agent"
 const FORGET_CONFIRM_TEXT: String = "Forget"
 const FORGET_TOOLTIP: String = "Forget this agent: move its IO areas to Unused and remove their wiring"
 const CANCEL_BUTTON_TEXT: String = "Cancel"
-const MOVE_TOOLTIP: String = "Relocate these IO plates (3D gizmo)"
+const MOVE_TOOLTIP: String = "Relocate these IO plates"
 ## The contract gives the Unassigned pair no anchor. The scene places it from the core plate
 ## (see [method unassigned_anchor_feagi]). This value is only used until the core plate exists.
 const UNASSIGNED_FALLBACK_ANCHOR_FEAGI: Vector3i = Vector3i(-100, 50, 0)
@@ -101,11 +102,12 @@ static func parse_response(body: Variant) -> Dictionary:
 	var un_outputs: Array = _string_ids(unassigned.get("output_area_ids"))
 	if un_inputs.is_empty() and un_outputs.is_empty():
 		return {"valid": true, "pairs": pairs}
+	var title: String = WIRED_TITLE if bool(unassigned.get("wired", false)) else UNASSIGNED_TITLE
 	pairs.append({
 		"kind": KIND_UNASSIGNED,
 		"uuid": "",
-		"label": UNASSIGNED_TITLE,
-		"title": UNASSIGNED_TITLE,
+		"label": title,
+		"title": title,
 		"anchor": UNASSIGNED_FALLBACK_ANCHOR_FEAGI,
 		"input_ids": un_inputs,
 		"output_ids": un_outputs,
@@ -202,7 +204,7 @@ static func _outermost_circuit(area: AbstractCorticalArea) -> BrainRegion:
 ## A copy of [param body] with the unassigned areas in [param homes] moved to their circuit's own list.
 static func placed_in_circuits(body: Dictionary, homes: Dictionary) -> Dictionary:
 	var circuits: Dictionary = {}
-	var left: Dictionary = {}
+	var left: Dictionary = {"wired": bool(body["unassigned"].get("wired", false))}
 	for side: String in ["input_area_ids", "output_area_ids"]:
 		left[side] = []
 		for id: String in _string_ids(body["unassigned"].get(side)):

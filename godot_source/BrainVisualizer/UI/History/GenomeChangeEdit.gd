@@ -23,6 +23,10 @@ func can_undo() -> bool:
 	return parts.all(func(part: Dictionary) -> bool: return part["kind"] != GenomeChangeLog.PERMANENT)
 
 
+func can_redo() -> bool:
+	return parts.all(func(part: Dictionary) -> bool: return part["kind"] != GenomeChangeLog.CIRCUIT_ADDED)
+
+
 func merge(newer: GenomeEdit) -> bool:
 	var other := newer as GenomeChangeEdit
 	if other == null or other._last_msec - _last_msec > SAME_GESTURE_MSEC or parts.size() != other.parts.size():

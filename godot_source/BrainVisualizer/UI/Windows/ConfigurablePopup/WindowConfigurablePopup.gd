@@ -15,6 +15,26 @@ func _is_question() -> bool:
 	return true
 
 
+var _shield: Control = null ## Behind the question, over everything else, so that a question is answered before anything else is clicked
+
+
+func _shield_the_rest() -> void:
+	_shield = Control.new()
+	_shield.name = "QuestionShield"
+	_shield.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shield.set_anchors_preset(Control.PRESET_FULL_RECT)
+	get_parent().add_child(_shield)
+	stay_in_front()
+	tree_exiting.connect(_shield.queue_free)
+
+
+## The window manager calls this when another window came to the front.
+func stay_in_front() -> void:
+	if _shield != null and get_parent() != null:
+		get_parent().move_child(_shield, -1)
+		get_parent().move_child(self, -1)
+
+
 func setup(popup_definition: ConfigurablePopupDefinition) -> void:
 	_setup_base_window(popup_definition.window_name)
 	_titlebar.title = popup_definition.title
@@ -26,6 +46,8 @@ func setup(popup_definition: ConfigurablePopupDefinition) -> void:
 	if popup_definition.buttons.size() == 1:
 		(_button_container.get_child(-1) as Button).grab_focus.call_deferred() # Enter closes a message
 	custom_minimum_size = popup_definition.minimum_size
+	if popup_definition.buttons.size() > 1:
+		_shield_the_rest()
 
 
 func _apply_message_column_width(message: String) -> void:

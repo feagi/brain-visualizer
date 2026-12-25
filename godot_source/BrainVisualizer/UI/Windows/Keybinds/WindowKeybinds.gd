@@ -19,7 +19,6 @@ const _CONTEXT_COLOR := UIColors.TEXT_DIM
 const _SECTION_COLOR := UIColors.TEXT_STRONG
 const _RESIZE_EDGE: float = 14.0
 
-var _chosen_size: Vector2 = Vector2.ZERO
 var _opening_applied: bool = false
 var _resizing: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
@@ -189,7 +188,29 @@ func _input(event: InputEvent) -> void:
 			_resize_edge = ""
 			accept_event()
 			return
+	var key := event as InputEventKey
+	if key != null and key.pressed and is_visible_in_tree():
+		var scroll := _window_internals.get_node("ShortcutScroll") as ScrollContainer
+		var to: int = scroll_position(key.keycode, scroll.scroll_vertical, int(scroll.size.y), int(scroll.get_v_scroll_bar().max_value))
+		if to >= 0:
+			scroll.scroll_vertical = to
+			accept_event()
+			return
 	super._input(event)
+
+
+## Where Page Up, Page Down, Home and End lead. -1 for every other key.
+static func scroll_position(key: Key, now: int, page: int, length: int) -> int:
+	match key:
+		KEY_PAGEDOWN:
+			return mini(now + page, maxi(length - page, 0))
+		KEY_PAGEUP:
+			return maxi(now - page, 0)
+		KEY_HOME:
+			return 0
+		KEY_END:
+			return maxi(length - page, 0)
+	return -1
 
 
 func _setup_resize_handle() -> void:

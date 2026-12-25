@@ -30,6 +30,7 @@ const _PUT_SKIP: Array[String] = [
 ]
 
 var _areas: Array[Dictionary] = []
+var modulators_gone: PackedStringArray = [] ## Left out of the last undo, because they no longer exist.
 var _twins: Array = [] ## Replay twins that go with these areas. See [method DeleteAreaApplier.twins_between].
 
 

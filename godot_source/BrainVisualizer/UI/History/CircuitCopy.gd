@@ -34,7 +34,7 @@ static func counterparts(original: BrainRegion, copy: BrainRegion) -> Dictionary
 
 
 ## [[source, destination, rules]] that the copy lacks: every connection that crosses the edge of the original, with the
-## inner end replaced by its counterpart.
+## inner end replaced by its counterpart. And those inside that FEAGI leaves out, because their reward was deleted.
 static func outside_connections(pairs: Dictionary) -> Array:
 	var missing: Array = []
 	for area: AbstractCorticalArea in pairs:
@@ -44,6 +44,9 @@ static func outside_connections(pairs: Dictionary) -> Array:
 		for target: AbstractCorticalArea in area.efferent_mappings:
 			if target not in pairs and not other.efferent_mappings.has(target):
 				missing.append([other, target, area.efferent_mappings[target].mappings])
+			elif target in pairs and not other.efferent_mappings.has(pairs[target]) and area.efferent_mappings[target].mappings.any(
+					func(rule: SingleMappingDefinition) -> bool: return rule.plasticity_mode == "rstdp"):
+				missing.append([other, pairs[target], area.efferent_mappings[target].mappings])
 		for source: AbstractCorticalArea in area.afferent_mappings:
 			if source not in pairs and not other.afferent_mappings.has(source):
 				missing.append([source, other, area.afferent_mappings[source].mappings])
@@ -60,7 +63,7 @@ static func remove_double_twins(copy: BrainRegion) -> void:
 	var areas: Array[AbstractCorticalArea] = []
 	for circuit in circuits:
 		areas.append_array(circuit.contained_cortical_areas)
-	var memories: Array = areas.filter(func(area: AbstractCorticalArea) -> bool: return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
+	var memories: Array = cache.cortical_areas.available_cortical_areas.values().filter(func(area: AbstractCorticalArea) -> bool: return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	if memories.is_empty():
 		return
 	for memory in memories:
@@ -74,12 +77,21 @@ static func remove_double_twins(copy: BrainRegion) -> void:
 		var upstream := StringName(str(read.decode_response_as_dict().get("properties", {}).get("memory_twin_of", "")))
 		for memory: AbstractCorticalArea in memories:
 			var twin: AbstractCorticalArea = cache.cortical_areas.available_cortical_areas.get(memory.memory_twin_of(upstream), null)
+			if twin not in areas: # that of the original
+				twin = null
+			if twin == null and upstream != &"": # what it is the twin of was copied too, and has another id now
+				var alike: Array = areas.filter(func(other: AbstractCorticalArea) -> bool: return other != area and other.friendly_name == area.friendly_name \
+						and cache.cortical_areas.find_memory_area_for_twin(other) == memory)
+				twin = alike[0] if not alike.is_empty() else null
 			if twin == null or twin == area:
 				continue
 			for target: AbstractCorticalArea in area.efferent_mappings.keys():
 				if not twin.efferent_mappings.has(target):
 					var rules: Array[SingleMappingDefinition] = area.efferent_mappings[target].mappings
 					await FeagiCore.requests.set_mappings_between_corticals(twin, target, rules)
+			await FeagiCore.requests.update_cortical_area(twin.cortical_ID, {"cortical_name": String(area.friendly_name),
+				"coordinates_3d": [area.coordinates_3D.x, area.coordinates_3D.y, area.coordinates_3D.z],
+				"cortical_dimensions": [area.dimensions_3D.x, area.dimensions_3D.y, area.dimensions_3D.z]}) # the plain one is where the original's twin was
 			doubles.append(area)
 			break
 	for area in doubles:
@@ -98,17 +110,39 @@ static func as_creation(step: GenomeChangeEdit, label: String) -> GenomeChangeEd
 	return GenomeChangeEdit.new(label, parts)
 
 
-## Returns how many connections could not be made.
-static func connect_outside(original: BrainRegion, copy: BrainRegion) -> int:
-	return await connect_missing(counterparts(original, copy))
+## FEAGI adds the place of the new circuit to every area in it, but a place inside a circuit counts from the circuit.
+static func take_off_origin(circuit: BrainRegion, origin: Vector3i) -> void:
+	if origin == Vector3i.ZERO:
+		return
+	var moves: Dictionary = {}
+	var circuits: Array[BrainRegion] = [circuit]
+	circuits.append_array(circuit.get_all_subregions_recursive())
+	for one in circuits:
+		for area in one.contained_cortical_areas:
+			moves[area] = area.coordinates_3D - origin
+	if not moves.is_empty():
+		await FeagiCore.requests.move_cortical_areas_3D(moves)
 
 
-static func connect_missing(pairs: Dictionary) -> int:
+## Returns how many connections could not be made. [param only_system]: only those with inputs, outputs and core areas.
+static func connect_outside(original: BrainRegion, copy: BrainRegion, only_system: bool = false) -> int:
+	return await connect_missing(counterparts(original, copy), only_system)
+
+
+static func is_system(area: AbstractCorticalArea) -> bool:
+	return area.cortical_type in [AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE]
+
+
+static func connect_missing(pairs: Dictionary, only_system: bool = false) -> int:
 	var refused := 0
 	await FeagiCore.requests.learn_memory_twins()
 	var areas: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
+	var twins: Array = pairs.keys().filter(func(area: AbstractCorticalArea) -> bool: return areas.find_memory_area_for_twin(area) != null).map(func(area: AbstractCorticalArea) -> AbstractCorticalArea: return pairs[area])
 	for connection in outside_connections(pairs):
-		if areas.find_memory_area_for_twin(connection[1]) != null:
+		if only_system and connection[0] != connection[1] and not is_system(connection[0]) and not is_system(connection[1]):
+			continue
+		if areas.find_memory_area_for_twin(connection[1]) != null \
+				or (connection[1] in twins and connection[0].cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY):
 			continue # only its memory area leads to a twin, and FEAGI makes that connection
 		var rules: Array[SingleMappingDefinition] = []
 		rules.assign(connection[2])

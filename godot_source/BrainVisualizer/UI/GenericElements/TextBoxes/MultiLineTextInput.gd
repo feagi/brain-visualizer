@@ -45,5 +45,5 @@ func _emit_if_text_changed() -> void:
 	_previous_text = text
 	text_confirmed.emit(text)
 
-func _on_interaction(_irrelevant_text: String) -> void:
+func _on_interaction() -> void:
 	user_interacted.emit()

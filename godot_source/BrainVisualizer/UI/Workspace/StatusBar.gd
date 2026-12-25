@@ -4,12 +4,17 @@ class_name StatusBar
 ## totals, burst rate and the FEAGI connection on the right.
 
 const FloatInputScript = preload("res://BrainVisualizer/UI/GenericElements/TextBoxes/FloatInput.gd")
+const MEASURE_SECONDS: float = 3.0
 const BURST_RATE_TOOLTIP: String = "Bursts per second. Type a number and press Enter to change it."
 
 var context_label: Label ## What the pointer is on
 var fps_label: Label
 var _counts: Label
 var _burst_rate: FloatInput
+var _real_rate: Label
+var _bursts_seen: int = -1
+var _bursts_seen_msec: int = 0
+var _measured_delay: float = -1.0
 var _link: Label
 var _contents: Button
 var _gaps: Button
@@ -49,11 +54,18 @@ func _init() -> void:
 	_burst_rate.tooltip_text = BURST_RATE_TOOLTIP
 	row.add_child(_burst_rate)
 	_add_label(row).text = "Hz"
+	_real_rate = _add_label(row)
+	_real_rate.name = "RealBurstRate"
+	_real_rate.visible = false
+	_real_rate.mouse_filter = Control.MOUSE_FILTER_PASS
+	_real_rate.tooltip_text = "FEAGI can't keep up with the burst rate. This is how many bursts per second it runs."
+	_real_rate.add_theme_color_override("font_color", UIColors.WARNING)
 	row.add_child(VSeparator.new())
 	fps_label = _add_label(row)
 	fps_label.name = "FPS"
 	_link = _add_label(row)
 	_link.name = "Link"
+	_link.mouse_filter = Control.MOUSE_FILTER_PASS # for its tooltip
 
 
 func _ready() -> void:
@@ -67,7 +79,13 @@ func _ready() -> void:
 	poll.autostart = true
 	poll.timeout.connect(_show_switches)
 	poll.timeout.connect(_show_counts)
+	poll.timeout.connect(_show_link)
 	add_child(poll)
+	var measure := Timer.new()
+	measure.wait_time = MEASURE_SECONDS
+	measure.autostart = true
+	measure.timeout.connect(_measure_burst_rate)
+	add_child(measure)
 
 
 func set_enabled(enabled: bool) -> void:
@@ -116,6 +134,7 @@ func _show_switches() -> void:
 	if view == null:
 		return
 	_contents.disabled = view != BV.UI.temp_root_bm # a circuit's own view has nothing folded
+	_contents.tooltip_text = "Show the areas inside each circuit" + (". This is for the main view. Click in it first, or press 1 to show only the main view" if _contents.disabled else "")
 	_contents.set_pressed_no_signal(BV.UI.temp_root_bm.circuit_boxes.enabled)
 	_gaps.set_pressed_no_signal(view.compact_view.enabled)
 	_chain.set_pressed_no_signal(UI_BrainMonitor_LiveConnections.show_chain)
@@ -129,7 +148,26 @@ func _show_counts() -> void:
 
 
 func _show_burst_rate(delay: float) -> void:
+	if delay != _measured_delay: # a measurement across the change would be of neither rate
+		_measured_delay = delay
+		_bursts_seen = -1
+		_real_rate.visible = false
 	_burst_rate.current_float = 1.0 / delay if delay > 0.0 else 0.0
+
+
+func _measure_burst_rate() -> void:
+	var count := await FeagiCore.requests.get_burst_count() if FeagiCore.requests != null else -1
+	var now := Time.get_ticks_msec()
+	var real := (count - _bursts_seen) * 1000.0 / (now - _bursts_seen_msec) if count >= 0 and _bursts_seen >= 0 and count >= _bursts_seen else -1.0
+	_bursts_seen = count
+	_bursts_seen_msec = now
+	_real_rate.visible = is_too_slow(real, 1.0 / FeagiCore.delay_between_bursts if FeagiCore.delay_between_bursts > 0.0 else 0.0)
+	_real_rate.text = "(%d real)" % roundi(real)
+
+
+## [param real] bursts per second, below 0 when unknown. A few bursts more or less in one measurement say nothing.
+static func is_too_slow(real: float, wanted: float) -> bool:
+	return real >= 0.0 and real < wanted * 0.9 and (wanted - real) * MEASURE_SECONDS >= 3.0
 
 
 func _on_burst_rate_entered(hz: float) -> void:
@@ -140,10 +178,15 @@ func _on_burst_rate_entered(hz: float) -> void:
 		FeagiCore.requests.update_burst_delay(1.0 / hz)
 
 
+const SILENT_MSEC: int = 12000 ## BV asks every 5 seconds how FEAGI is
+
 func _show_link() -> void:
 	var state: FEAGINetworking.CONNECTION_STATE = FeagiCore.network.connection_state
 	var connected: bool = state == FEAGINetworking.CONNECTION_STATE.HEALTHY
-	_link.text = "● Connected" if connected else ("● Disconnected" if state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED else "● Connecting")
+	var silent: bool = connected and Time.get_ticks_msec() - APIRequestWorker.last_answer_msec > SILENT_MSEC
+	connected = connected and not silent
+	_link.tooltip_text = "FEAGI has not answered for a while. BV goes on as soon as it does." if silent else ""
+	_link.text = "● No answer" if silent else "● Connected" if connected else ("● Disconnected" if state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED else "● Connecting")
 	_link.add_theme_color_override("font_color", UIColors.GOOD if connected else UIColors.WARNING)
 
 

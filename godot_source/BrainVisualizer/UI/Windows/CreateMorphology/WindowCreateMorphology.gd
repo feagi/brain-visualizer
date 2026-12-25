@@ -51,7 +51,16 @@ func _ready():
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
 	track_unsaved_input()
+	_focus_first_choice.call_deferred()
+
+
+func _focus_first_choice() -> void:
+	(_options.get_child(0) as Control).grab_focus()
 	
+
+func _footer() -> Control:
+	return _bottom_buttons
+
 
 func _step_1_pick_type():
 	_options.visible = true
@@ -64,14 +73,14 @@ func _step_1_pick_type():
 	_bottom_buttons.visible = false
 	
 	_header_label.text = HEADER_CHOOSE_TYPE
+	_focus_first_choice()
 	shrink_window()
 
 func _step_2_input_properties(morphology_type: BaseMorphology.MORPHOLOGY_TYPE):
 	_selected_morphology_type = morphology_type
 	_options.visible = false
 	_name_holder.visible = true
-	_description_label.visible = true
-	_morphology_description.visible = true
+	_morphology_name.grab_focus()
 	_bottom_buttons.visible = true
 	
 	match morphology_type:

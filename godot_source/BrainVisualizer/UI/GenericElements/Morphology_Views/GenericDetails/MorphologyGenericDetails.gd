@@ -26,6 +26,7 @@ func _ready() -> void:
 	_morphology_texture_view = get_node_or_null("UsageAndImage/VBoxContainer2/Current_Morphology_image")
 	_available_morphology_images = DirAccess.get_files_at(MORPHOLOGY_ICON_PATH)
 	_morphology_details_view.editable = editable
+	_show_description()
 
 ## Update details window with the details of the given morphology
 func load_morphology(morphology: BaseMorphology) -> void:
@@ -37,12 +38,19 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	morphology.retrieved_usage.connect(_retrieved_morphology_mappings_from_feagi)
 	FeagiCore.requests.get_morphology_usage(morphology.name)
 	_morphology_details_view.text = morphology.description
+	_show_description()
 
 ## Wipes everything such that it is blank
 func clear_UI() -> void:
 	_shown_morphology = NullMorphology.new()
 	_update_image_with_morphology("")
 	_morphology_details_view.text = ""
+
+## FEAGI sends no descriptions at present. An empty box that nobody can type in says nothing.
+func _show_description() -> void:
+	_morphology_details_view.visible = editable or _morphology_details_view.text != ""
+	$Description_Label.visible = _morphology_details_view.visible
+
 
 ## Updates the image of the description (if no image, just hides the rect)
 func _update_image_with_morphology(morphology_name: StringName) -> void:

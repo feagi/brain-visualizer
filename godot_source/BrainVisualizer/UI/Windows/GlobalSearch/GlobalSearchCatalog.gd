@@ -248,7 +248,7 @@ static func _entry_for_area(area: AbstractCorticalArea) -> Dictionary:
 
 
 static func _entry_for_region(region: BrainRegion) -> Dictionary:
-	var label := String(region.friendly_name).strip_edges()
+	var label := String(region.shown_name).strip_edges()
 	if label.is_empty():
 		return {}
 	return _entry(label, KIND_CIRCUIT, region)

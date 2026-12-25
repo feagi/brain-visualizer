@@ -201,7 +201,7 @@ layout_mode = 2
 size_flags_vertical = 3
 editable = false
 wrap_mode = 1
-placeholder_text = "Paginated memory area response (GET /v1/cortical_area/memory)."
+placeholder_text = "What FEAGI reports about this memory area."
 
 [node name="NeuronSectionLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
@@ -231,4 +231,4 @@ layout_mode = 2
 size_flags_vertical = 3
 editable = false
 wrap_mode = 1
-placeholder_text = "GET /v1/connectome/memory_neuron response for one id."
+placeholder_text = "What FEAGI reports about the memory you pick."
