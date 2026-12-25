@@ -18,7 +18,7 @@
 script = ExtResource("1_evrjv")
 
 [node name="label" type="Label" parent="."]
-custom_minimum_size = Vector2(1520, 0)
+custom_minimum_size = Vector2(0, 0)
 layout_mode = 2
 theme_type_variation = &"Label_Header"
 text = "Established Mappings"
@@ -59,7 +59,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label2" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(210, 48)
+custom_minimum_size = Vector2(168, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 text = "Overwrite Scalar"
@@ -73,7 +73,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label3" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(170, 48)
+custom_minimum_size = Vector2(96, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Post-Synaptic Potential Multiplier"
@@ -89,7 +89,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label_Delay" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(100, 48)
+custom_minimum_size = Vector2(72, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Whole bursts from presynaptic fire until PSP is applied (minimum 1)."
@@ -105,7 +105,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label8" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(168, 48)
+custom_minimum_size = Vector2(88, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 text = "Inhibitory"
@@ -119,7 +119,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label4" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(168, 48)
+custom_minimum_size = Vector2(88, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 text = "Plasticity"
@@ -133,7 +133,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label_Window" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(150, 48)
+custom_minimum_size = Vector2(88, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Plasticity window in bursts. Whole number, minimum 1. This memory mapping does not edit it here."
@@ -149,7 +149,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label5" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(150, 48)
+custom_minimum_size = Vector2(88, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Plasticity Constant"
@@ -165,7 +165,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label6" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(170, 48)
+custom_minimum_size = Vector2(96, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Long-Term Potentiation Multiplier"
@@ -181,7 +181,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Label7" type="Label" parent="HeaderRowWrapper/labels_box"]
-custom_minimum_size = Vector2(170, 48)
+custom_minimum_size = Vector2(96, 48)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Long-Term Depression Multiplier"
@@ -227,7 +227,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Scalar" parent="RowContainer" instance=ExtResource("3_7llad")]
-custom_minimum_size = Vector2(210, 0)
+custom_minimum_size = Vector2(168, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 alignment = 1
@@ -243,7 +243,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="PSP" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(170, 0)
+custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Post-Synaptic Potential"
@@ -262,7 +262,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Synaptic_Delay" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(100, 0)
+custom_minimum_size = Vector2(72, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Synaptic delay in whole bursts (minimum 1)."
@@ -280,7 +280,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Inhibitory" type="TextureButton" parent="RowContainer"]
-custom_minimum_size = Vector2(168, 0)
+custom_minimum_size = Vector2(88, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 theme_type_variation = &"ToggleButton"
@@ -298,7 +298,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Plasticity" type="TextureButton" parent="RowContainer"]
-custom_minimum_size = Vector2(168, 0)
+custom_minimum_size = Vector2(88, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 theme_type_variation = &"ToggleButton"
@@ -317,7 +317,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Plasticity_Window" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(88, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Plasticity window in bursts. Whole number, minimum 1. This memory mapping does not edit it here."
@@ -334,7 +334,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="Plasticity_Constant" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(88, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 tooltip_text = "Plasticity"
@@ -350,7 +350,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="LTP_Multiplier" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(170, 0)
+custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 alignment = 1
@@ -365,7 +365,7 @@ layout_mode = 2
 size_flags_horizontal = 0
 
 [node name="LTD_Multiplier" type="LineEdit" parent="RowContainer"]
-custom_minimum_size = Vector2(170, 0)
+custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 alignment = 1

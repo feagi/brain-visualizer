@@ -76,8 +76,7 @@ func _input(event: InputEvent) -> void:
 				accept_event()
 				request_close_window()
 				return
-			# Newest window receives Escape before the 3D view. Clear voxels and
-			# cortical areas here, then keep the existing close-on-Escape behavior.
+			# Newest window receives Escape before the 3D view.
 			if BV != null and BV.UI != null and _escape_clears_selection():
 				BV.UI.dismiss_scene_selection_on_escape()
 			accept_event()
@@ -91,12 +90,16 @@ func _cancel_typing() -> bool:
 
 ## An open question is answered first, whatever window gets the key first.
 func _leaves_escape_to_question() -> bool:
-	return _escape_clears_selection() and BV != null and BV.WM != null and BV.WM.has_open_popup()
+	return not _is_question() and BV != null and BV.WM != null and BV.WM.has_open_popup()
 
 
-## A question is only answered by Escape. What it was about stays selected.
+func _is_question() -> bool:
+	return false
+
+
+## Escape closes one window at a time. Only windows about the selection itself clear it too.
 func _escape_clears_selection() -> bool:
-	return true
+	return false
 
 
 func bring_window_to_top():
@@ -202,13 +205,24 @@ func import_window_details(previous_data: Dictionary) -> void:
 
 ## Called once the first layout is done. A docked window overrides this.
 func fit_into(room: Rect2) -> void:
+	_fitting = true # each new size reports back to the window manager, which would fit it again
+	_room = room
+	scale = Vector2.ONE
 	if size.x > room.size.x:
 		custom_minimum_size.x = minf(custom_minimum_size.x, room.size.x)
 		size.x = room.size.x
 	if size.y > room.size.y:
 		custom_minimum_size.y = minf(custom_minimum_size.y, room.size.y)
 	fit_height(room.size.y)
-	position = position.clamp(room.position, (room.end - size).max(room.position))
+	if size.x > room.size.x: # a large interface in a small window: drawn smaller, so that every button can be reached
+		scale = Vector2.ONE * (room.size.x / size.x)
+		fit_height(room.size.y / scale.y)
+	position = position.clamp(room.position, (room.end - size * scale).max(room.position))
+	_fitting = false
+
+
+func is_fitting() -> bool:
+	return _fitting
 
 
 ## Text that wraps makes a window grow during its first layout, so it goes back to the size it needs. What is still too tall
@@ -251,6 +265,8 @@ func _footer() -> Control:
 
 
 var _room_height: float = INF
+var _room: Rect2 = Rect2()
+var _fitting: bool = false
 
 
 ## Its content became taller or shorter while the window scrolls.
@@ -287,6 +303,8 @@ func _theme_updated(new_theme: Theme) -> void:
 
 func _delay_shrink_window():
 	size = Vector2i(0,0)
+	if _room.has_area(): # it was placed before, for another interface size
+		fit_into.call_deferred(_room)
 
 
 ## Condensed chrome: no title, no close button, a border drag handle, and dismiss on an outside click.

@@ -104,4 +104,6 @@ static func history_shortcut(keycode: Key, with_command: bool, shift_pressed: bo
 
 
 static func focus_blocks_history_shortcut(focus_owner: Control) -> bool:
-	return focus_owner is LineEdit or focus_owner is TextEdit
+	if focus_owner is LineEdit: # after Enter it keeps the focus, but takes no more text
+		return (focus_owner as LineEdit).is_editing()
+	return focus_owner is TextEdit

@@ -37,8 +37,8 @@ static func twin_block_text(twin: AbstractCorticalArea, memory_area: AbstractCor
 	return "%s is a replay twin. FEAGI creates it for memory area %s. To remove it, delete the connection into %s." % [twin.friendly_name, memory_area.friendly_name, memory_area.friendly_name]
 
 ## Configure confirmation dialog text and targets.
-func _escape_clears_selection() -> bool:
-	return false
+func _is_question() -> bool:
+	return true
 
 
 func setup(selection: Array[GenomeObject], region_deleting_internals: bool = false) -> void:
@@ -111,7 +111,40 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 		_label.text += _undo_line()
 	set_process_unhandled_key_input(true)
 
+## Replay twins outside [param going] that FEAGI deletes with their memory area or with what feeds it.
+static func twins_that_go_along(going: Array[AbstractCorticalArea], cache: CorticalAreasCache) -> Array[AbstractCorticalArea]:
+	var along: Array[AbstractCorticalArea] = []
+	for memory: AbstractCorticalArea in cache.available_cortical_areas.values():
+		if memory.memory_twin_ids().is_empty():
+			continue
+		for source: AbstractCorticalArea in memory.afferent_mappings:
+			if memory not in going and source not in going:
+				continue
+			var twin: AbstractCorticalArea = cache.available_cortical_areas.get(memory.memory_twin_of(source.cortical_ID), null)
+			if twin != null and twin not in going and twin not in along:
+				along.append(twin)
+	return along
+
+
+func _twins_line() -> String:
+	var going: Array[AbstractCorticalArea] = GenomeObject.filter_cortical_areas(_deletion_targets)
+	if _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION or _is_deleting_internals:
+		for circuit in GenomeObject.filter_brain_regions(_deletion_targets):
+			for part: BrainRegion in [circuit] + circuit.get_all_subregions_recursive():
+				going.append_array(part.contained_cortical_areas)
+	var names: PackedStringArray = []
+	for twin in twins_that_go_along(going, FeagiCore.feagi_local_cache.cortical_areas):
+		names.append(twin.friendly_name)
+	if names.is_empty():
+		return ""
+	return "\nThis also deletes %s, the replay twin%s of what feeds the memory area." % [", ".join(names), "" if names.size() == 1 else "s"]
+
+
 func _undo_line() -> String:
+	return _twins_line() + _how_to_undo()
+
+
+func _how_to_undo() -> String:
 	if not _is_undoable():
 		return CANT_UNDO_LINE
 	var shortcut := "Cmd+Z" if OS.get_name() == "macOS" else "Ctrl+Z"

@@ -61,6 +61,8 @@ func setup(amalgamation_ID: StringName, genome_title: StringName, circuit_size: 
 func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, default_position: Vector3i = Vector3i(0, 0, 0)) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_is_pre_submit_clone = true
+	_titlebar.title = "Duplicate Circuit"
+	_import_button.text = "Duplicate"
 	_source_region_for_clone = source_region
 	_amalgamation_ID = &"" # No pending yet
 	_circuit_size = Vector3i(1,1,1) # Unknown until server computes; preview minimal
@@ -278,7 +280,7 @@ func _import_pressed():
 	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s, wiring_mode: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode])
 	print("🚨 WINDOW DEBUG: FeagiCore.requests exists: %s" % (FeagiCore.requests != null))
 	
-	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode)
+	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null)
 	print("🚨 WINDOW DEBUG: request_import_amalgamation call completed: %s" % (result != null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:
@@ -333,7 +335,7 @@ func _start_flashing_preview() -> void:
 		print("❌ FLASH: No brain monitor for parent circuit")
 		_is_flashing = false
 		return
-	_flashing_preview = main_bm.create_brain_region_preview(_source_region_for_clone, target_position)
+	_flashing_preview = main_bm.create_brain_region_preview(_source_region_for_clone, target_position, false, false)
 	if _flashing_preview == null:
 		_is_flashing = false
 		return

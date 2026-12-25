@@ -662,14 +662,16 @@ func _define_pattern_morphology_label() -> void:
 
 
 func _build_unique_morphology_name(base_name: StringName) -> StringName:
-	var output_name: StringName = base_name.left(16)
+	var output_name: StringName = base_name
+	var number := 2
 	while output_name in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
-		output_name += "2"
+		output_name = "%s %d" % [base_name, number]
+		number += 1
 	return output_name
 
 
 func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, source_voxels: Array[Vector3i], destination_voxels: Array[Vector3i]) -> FeagiRequestOutput:
-	var morphology_name: StringName = _build_unique_morphology_name(source_area.cortical_ID + "_" + destination_area.cortical_ID)
+	var morphology_name: StringName = _build_unique_morphology_name("%s to %s" % [source_area.friendly_name, destination_area.friendly_name])
 	var pairs: Array[PatternVector3Pairs] = []
 	match(_mode):
 		MODE.CORTICAL_AREA_TO_NEURONS:

@@ -225,6 +225,8 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 		_focus_and_hook_name_field(_custom_definition.cortical_name)
 	elif cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		_focus_and_hook_name_field(_memory_definition.cortical_name)
+	for part: Node in [_IOPU_definition, _custom_definition, _memory_definition]:
+		_create_on_enter(part)
 	
 
 func _set_header(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
@@ -252,6 +254,16 @@ func _set_header(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void
 			icon.texture = load("res://BrainVisualizer/UI/GenericResources/ButtonIcons/memory-game.png")
 			_header.visible = true
 		
+## Enter in a number box creates the area too, once the box has taken the number.
+func _create_on_enter(part: Node) -> void:
+	var fields: Array[Node] = part.find_children("*", "LineEdit", true, false)
+	for spin in part.find_children("*", "SpinBox", true, false):
+		fields.append((spin as SpinBox).get_line_edit())
+	for field in fields:
+		if not (field as LineEdit).text_submitted.is_connected(_on_name_enter_submit):
+			(field as LineEdit).text_submitted.connect(_on_name_enter_submit, CONNECT_DEFERRED)
+
+
 ## Focus a LineEdit and hook Enter to submit
 func _focus_and_hook_name_field(le: LineEdit) -> void:
 	if le == null:

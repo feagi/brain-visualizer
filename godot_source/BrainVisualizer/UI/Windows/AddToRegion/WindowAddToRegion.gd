@@ -19,7 +19,7 @@ func setup(adding: Array[GenomeObject], current_parent: BrainRegion) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_objects_adding = adding
 	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_selecting_new_parent_region(current_parent, _objects_adding)
-	_region_label.text = "Current Parent is Region " + current_parent.friendly_name
+	_region_label.text = "Not in a circuit now" if current_parent.is_root_region() else "Now in " + current_parent.friendly_name
 	_explorer.setup_from_starting_region(config)
 	
 

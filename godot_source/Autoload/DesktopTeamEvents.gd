@@ -206,6 +206,16 @@ func mark_change_history_seen() -> void:
 	change_history_changed.emit()
 
 
+## Another brain is loaded. The changes so far were made to the last one.
+func start_over() -> void:
+	change_history.clear()
+	unseen_own_count = 0
+	unseen_other_count = 0
+	unseen_by_actor.clear()
+	_sync_unseen_total()
+	change_history_changed.emit()
+
+
 ## The history window just closed. Later ledger rows are what the chips count.
 func mark_history_window_closed() -> void:
 	history_window_open = false

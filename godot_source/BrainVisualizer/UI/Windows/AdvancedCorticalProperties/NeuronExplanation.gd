@@ -118,6 +118,8 @@ static func why(neuron: Dictionary, firing: bool, firing_sources: Array, inhibit
 	if not sees_firing:
 		return "Waiting for live firing from FEAGI."
 	if firing:
+		if float(neuron.get("fired_with", threshold)) < threshold:
+			return "Fired, though below its threshold of %s: by hand or by a device." % number(threshold)
 		if firing_sources.is_empty():
 			return "Fired: it reached its threshold of %s." % number(threshold)
 		return "Fired: %s brought it to its threshold of %s." % [names(firing_sources), number(threshold)]
@@ -131,7 +133,7 @@ static func why(neuron: Dictionary, firing: bool, firing_sources: Array, inhibit
 	if int(neuron.get("incoming_synapse_count", 0)) == 0:
 		return "Silent: no input from the robot." if is_input else "Silent: nothing connects to it."
 	if firing_sources.is_empty():
-		return "Silent: none of its inputs are firing."
+		return "Silent: no firing seen on its inputs."
 	if not inhibiting.is_empty() and potential < threshold:
 		return "Silent: inhibited by %s." % names(inhibiting)
 	if potential >= threshold and float(neuron.get("excitability", 1.0)) < 1.0:

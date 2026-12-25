@@ -18,6 +18,7 @@ enum GENOME_LOAD_STATE {
 
 signal genome_load_state_changed(new_state: GENOME_LOAD_STATE, prev_state: GENOME_LOAD_STATE)
 signal delay_between_bursts_updated(new_delay: float)
+signal burst_rate_changed_elsewhere(delay_before: float, delay_now: float) ## By a robot or another program
 signal skip_rate_updated(new_skip_rate: int)
 signal skip_rate_updated_supression_threshold(new_supression_threshold: int)
 signal about_to_reload_genome()
@@ -228,6 +229,10 @@ func _fetch_change_history() -> void:
 	var changes: Array = page.get("changes", [])
 	var self_agent := JavaScriptIntegrations.get_launch_value("FEAGI_AGENT_ID")
 	var rows := TeamBranchText.events_from_ledger(changes, self_agent)
+	for row in rows: # FEAGI does not say which program asked for a burst rate
+		if row["operation"] == "set_simulation_timestep" and not requests.burst_delays_sent.any(func(sent: float) -> bool: return absf(sent - row["timestep_s"]) < 0.00001):
+			row["mine"] = false
+			row["actor_display_name"] = "Another program"
 	events_node.append_ledger_events(rows, int(page.get("latest_sequence", since)))
 	_change_history_sequence = int(events_node.ledger_cursor)
 	var pending := _change_history_pending_sequence
@@ -503,9 +508,11 @@ func feagi_retrieved_burst_rate(delay_bursts_apart: float) -> void:
 func _on_simulation_timestep_changed_from_health(new_timestep: float) -> void:
 	if new_timestep <= 0.0:
 		return
-	if new_timestep == _delay_between_bursts:
+	if absf(new_timestep - _delay_between_bursts) < new_timestep * 0.001: # FEAGI rounds what it was sent
 		return
+	var before := _delay_between_bursts
 	feagi_retrieved_burst_rate(new_timestep)
+	burst_rate_changed_elsewhere.emit(before, new_timestep)
 
 func feagi_recieved_skip_rate(new_skip_rate: int) -> void:
 	_skip_rate = new_skip_rate
@@ -629,8 +636,10 @@ func _begin_same_session_genome_refresh() -> void:
 	)
 	if network:
 		network._invalidate_ws_retry_watchdog()
+	feagi_local_cache.is_replacing = true
 	feagi_local_cache.clear_whole_genome()
 	var genome_result = await requests.reload_genome()
+	feagi_local_cache.is_replacing = false
 	if generation != _reload_generation:
 		_reload_in_progress = false
 		return

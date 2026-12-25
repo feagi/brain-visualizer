@@ -100,7 +100,6 @@ func apply(_what: Variant = null) -> void:
 		var place: Dictionary = held.place_of(area.cortical_ID, area.coordinates_3D)
 		stay.append(place.get("shift"))
 		boxes.append(UI_BrainMonitor_CircuitInside.own_box(Vector3(place.get("home", area.coordinates_3D)), Vector3(area.dimensions_3D)))
-	var fixed_box: AABB = _scene.fixed_world_aabb()
 	if _places_circuits():
 		for circuit in _scene.circuit_boxes._region_vizs():
 			if not circuit.circuit_box_changed.is_connected(request): # also when it has no size yet
@@ -116,6 +115,9 @@ func apply(_what: Variant = null) -> void:
 				stay.append(place.get("shift"))
 				circuits.append(circuit)
 				boxes.append(box)
+		if _placing == 0:
+			_scene.place_external_plates(boxes)
+	var fixed_box: AABB = _scene.fixed_world_aabb()
 	if fixed_box.size != Vector3.ZERO:
 		boxes.append(fixed_box)
 	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay]

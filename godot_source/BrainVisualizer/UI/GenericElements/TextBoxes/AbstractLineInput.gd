@@ -15,6 +15,7 @@ var previous_text: String
 var _suppress_user_interacted: bool = false
 ## True once the user typed since the last confirm. Only clicking through a field is not an edit.
 var _typed_since_confirm: bool = false
+var _double_clicked: bool = false
 
 func _ready():
 	previous_text = text
@@ -74,6 +75,15 @@ func _reject_text_change(replacing_text: String = previous_text) -> void:
 	_suppress_user_interacted = true
 	text = prefix + replacing_text + suffix
 	_suppress_user_interacted = false
+
+## A double click picks one word, and a number with a point or a minus sign has several.
+func _select_all_on_double_click(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_double_clicked = event.double_click
+		elif _double_clicked: # LineEdit sets its caret on release too
+			select_all.call_deferred()
+
 
 ## Puts back the value from before the typing. False when nothing was typed.
 func cancel_typing() -> bool:

@@ -189,7 +189,9 @@ func _add_submenu(popup: PopupMenu, title: String) -> PopupMenu:
 
 func _fill_menus() -> void:
 	var file := menu("File")
+	_add(file, "New Project", func() -> void: BV.UI.genome_saver.new_project(), COMMAND | KEY_N)
 	_add(file, "Open...", func() -> void: BV.UI.genome_saver.open(), COMMAND | KEY_O)
+	_add(file, "Open Example", func() -> void: BV.UI.genome_saver.open_example())
 	_add(file, "Save", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
 	_add(file, "Save As...", func() -> void: BV.UI.genome_saver.save(true), COMMAND | SHIFT | KEY_S)
 	_add_line(file)
@@ -197,8 +199,8 @@ func _fill_menus() -> void:
 	_add_line(file)
 	_add(file, "Settings...", func() -> void: BV.WM.spawn_options())
 	file.about_to_popup.connect(func() -> void:
-		file.set_item_disabled(1, not _has_brain)
-		file.set_item_disabled(2, not _has_brain))
+		for item: int in [2, 3, 4]: # Open Example, Save, Save As
+			file.set_item_disabled(item, not _has_brain))
 	_fill_edit(menu("Edit"))
 	_fill_add(menu("Add"))
 	_fill_view(menu("View"))
@@ -283,6 +285,8 @@ func _fill_add(add: PopupMenu) -> void:
 		_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
 		_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
 	]
+	var core := _add_submenu(add, "Core Area")
+	core.about_to_popup.connect(_list_core_areas.bind(core))
 	_add(add, "Circuit...", func() -> void: BV.WM.spawn_select_region_template(null, true))
 	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
 	_add_line(add)
@@ -303,6 +307,22 @@ func show_add_menu() -> void:
 	if _has_brain and not add.visible:
 		var pointer := get_global_mouse_position().clamp(BV.UI.workspace.area.position, BV.UI.workspace.area.get_center() + BV.UI.workspace.area.size * 0.25)
 		add.popup(Rect2i(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * pointer)), Vector2i.ZERO))
+
+
+## Every brain has these. Picking one shows it in the main view, from where it can be connected.
+func _list_core_areas(into: PopupMenu) -> void:
+	into.clear()
+	_actions[into] = []
+	for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
+			into.set_item_checked(_add_check(into, String(area.friendly_name), add_core_area.bind(area)), UI_BrainMonitor_CorePlates.is_shown(area))
+
+
+func add_core_area(area: AbstractCorticalArea) -> void:
+	UI_BrainMonitor_CorePlates.add(area)
+	BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [area] as Array[GenomeObject])
+	await get_tree().process_frame # it gets its place in the row
+	BV.UI.focus_searched_object(area)
 
 
 ## New areas go into the circuit the user is looking at.

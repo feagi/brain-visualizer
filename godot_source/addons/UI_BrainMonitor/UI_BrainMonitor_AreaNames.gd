@@ -345,7 +345,7 @@ func _camera_pass_all(title_pixel_size: float, vp_size: Vector2) -> void:
 
 ## Everything drawn on a plate with a large title: circuits, and the input/output plates of the root scene.
 func _titled_plates() -> Array:
-	return _scene._brain_region_visualizations_by_ID.values() + _scene._io_plate_pairs
+	return _scene._brain_region_visualizations_by_ID.values() + _scene._io_plate_pairs.filter(func(pair: Variant) -> bool: return is_instance_valid(pair) and not pair.is_circuit_io())
 
 
 ## Moves circuit titles down the screen just far enough that none covers another. The upper title stays put.
@@ -506,7 +506,7 @@ func _poll_scene_name_inputs(title_pixel_size: float) -> void:
 		if region_viz == null or not is_instance_valid(region_viz):
 			continue
 		var region_label: Variant = region_viz.get("_region_name_label")
-		if region_label is Label3D and is_instance_valid(region_label):
+		if is_instance_valid(region_label) and region_label is Label3D:
 			var rl := region_label as Label3D
 			sig += rl.global_position.dot(Vector3(2.3, 1.1, 5.9)) + float(rl.text.hash() % 997) + (1.0 if rl.visible else 0.0)
 		if region_viz.get("_cortical_area_visualizations") != null:

@@ -128,13 +128,11 @@ func _test_shortcuts() -> int:
 
 
 func _test_text_focus_blocks_shortcut() -> int:
-	var line := LineEdit.new()
 	var text := TextEdit.new()
 	var button := Button.new()
-	var blocked := GenomeHistory.focus_blocks_history_shortcut(line) and GenomeHistory.focus_blocks_history_shortcut(text)
+	var blocked := GenomeHistory.focus_blocks_history_shortcut(text)
 	var button_blocked := GenomeHistory.focus_blocks_history_shortcut(button)
 	var empty_blocked := GenomeHistory.focus_blocks_history_shortcut(null)
-	line.free()
 	text.free()
 	button.free()
 	if not blocked or button_blocked or empty_blocked:

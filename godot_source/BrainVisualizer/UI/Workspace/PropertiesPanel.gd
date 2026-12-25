@@ -17,7 +17,12 @@ func _init() -> void:
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.add_theme_color_override("font_color", UIColors.TEXT_FAINT)
-	add_child(_hint)
+	var margin := MarginContainer.new() # the text wraps before it reaches the edges
+	for side: StringName in [&"margin_left", &"margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(_hint)
+	add_child(margin)
 	_timer = Timer.new()
 	_timer.one_shot = true
 	_timer.wait_time = FOLLOW_DELAY_SEC

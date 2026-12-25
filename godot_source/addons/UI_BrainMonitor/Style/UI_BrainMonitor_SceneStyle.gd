@@ -151,12 +151,13 @@ static func make_circuit_wall_material() -> ShaderMaterial:
 
 
 ## [param base_size]: footprint of the base the shadow surrounds. [param reach]: how far it runs past it.
-static func make_circuit_shadow_material(base_size: Vector2, reach: float) -> ShaderMaterial:
+static func make_circuit_shadow_material(base_size: Vector2, reach: float, strength: float = 0.5) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = CIRCUIT_SHADOW_SHADER
 	material.render_priority = -90 # over the floor, under everything else see-through
 	material.set_shader_parameter("half_size", base_size * 0.5)
 	material.set_shader_parameter("reach", reach)
+	material.set_shader_parameter("strength", strength)
 	return material
 
 

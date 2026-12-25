@@ -108,7 +108,7 @@ The area under the pointer, the area named in the bottom-left line, and selected
 
 Two small teal chevrons point into an input area, and two purple ones point out of an output area. They move along with the area.
 
-The small voxel in the bottom right corner turns with the view and shows where the axes point. Click **X**, **Y** or **Z** to look along that axis.
+The small voxel in the bottom right corner turns with the view and shows where the axes point. Click one of its faces to look straight at that side, or **X**, **Y** or **Z** to look along that axis. Drag it to turn the scene.
 
 ### Connection Lines
 

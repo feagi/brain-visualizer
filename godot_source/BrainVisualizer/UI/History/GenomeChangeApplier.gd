@@ -5,7 +5,13 @@ class_name GenomeChangeApplier
 
 static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 	var written: Array[Dictionary] = []
-	for part in in_writing_order(edit.parts, forward):
+	var ordered := in_writing_order(edit.parts, forward)
+	for part in ordered:
+		if ports_come_last(edit.parts) and _is_ports(part):
+			var same := ordered.filter(func(other: Dictionary) -> bool: return _is_ports(other) and StringName(other["id"]) == StringName(part["id"]))
+			if not is_same(part, same.back()):
+				continue
+			part = final_ports(same, forward) # now, because areas that came back may have new ids
 		if await _write(part, forward):
 			written.append(part)
 			continue
@@ -23,12 +29,25 @@ static func in_writing_order(parts: Array[Dictionary], forward: bool) -> Array[D
 	var ordered: Array[Dictionary] = parts.duplicate()
 	if not forward:
 		ordered.reverse()
-	if parts.all(func(part: Dictionary) -> bool: return part["kind"] not in [GenomeChangeLog.MEMBERSHIP, GenomeChangeLog.CIRCUIT_CREATED]):
+	if not ports_come_last(parts):
 		return ordered
 	var ports := ordered.filter(_is_ports)
 	ordered = ordered.filter(func(part: Dictionary) -> bool: return not _is_ports(part))
 	ordered.append_array(ports)
 	return ordered
+
+
+static func ports_come_last(parts: Array[Dictionary]) -> bool:
+	return parts.any(func(part: Dictionary) -> bool: return part["kind"] in [GenomeChangeLog.MEMBERSHIP, GenomeChangeLog.CIRCUIT_CREATED])
+
+
+## One part out of all port changes of one circuit, in writing order. FEAGI refuses the lists in between once members have moved.
+static func final_ports(changes: Array[Dictionary], forward: bool) -> Dictionary:
+	var merged: Dictionary = changes[0].duplicate(true)
+	for change in changes.slice(1):
+		merged["after" if forward else "before"].merge(change["after" if forward else "before"], true)
+		merged["before" if forward else "after"].merge(change["before" if forward else "after"], false)
+	return merged
 
 
 static func _is_ports(part: Dictionary) -> bool:
@@ -44,9 +63,15 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 	var id := StringName(part["id"])
 	match part["kind"]:
 		GenomeChangeLog.AREA:
-			return _accepted(await requests.update_cortical_area(id, (wanted as Dictionary).duplicate(true)))
+			if not _accepted(await requests.update_cortical_area(id, (wanted as Dictionary).duplicate(true))):
+				return false
+			if (wanted as Dictionary).has("modulators"):
+				requests.modulators_changed.emit()
+			return true
 		GenomeChangeLog.AREA_CREATED:
 			return await _create_areas(part) if wanted != null else await _delete_areas(part, current)
+		GenomeChangeLog.BURST_RATE:
+			return _accepted(await requests.update_burst_delay(wanted))
 		GenomeChangeLog.CIRCUIT:
 			return await _write_circuit(cache.brain_regions.available_brain_regions.get(id, null), wanted, _is_ports(part))
 		GenomeChangeLog.CIRCUIT_CREATED:
@@ -59,7 +84,7 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 			if (wanted as Array).is_empty():
 				await requests._refresh_classifier_after_input_unmap(cache.cortical_areas.available_cortical_areas.get(StringName(part["destination"]), null))
 				return true
-			return await requests.restore_twin_connections(part.get("twin_edges", []))
+			return await DeleteAreaApplier.restore_twins(part.get("twins", []))
 		GenomeChangeLog.RULE:
 			if wanted != null:
 				return _accepted(await requests.write_rule(id, wanted, current == null))
@@ -178,6 +203,7 @@ static func can_restore_circuits(regions: Array[BrainRegion]) -> bool:
 
 ## The step that a delete of [param region] with everything in it will be. Null when an area cannot be read.
 static func capture_circuit_delete(region: BrainRegion) -> GenomeChangeEdit:
+	await FeagiCore.requests.learn_memory_twins()
 	var circuits: Array[BrainRegion] = []
 	FeagiCore.requests._collect_regions_deepest_first(region, circuits)
 	var areas: Array[AbstractCorticalArea] = []
@@ -195,6 +221,7 @@ static func capture_circuit_delete(region: BrainRegion) -> GenomeChangeEdit:
 		parts.append({"kind": GenomeChangeLog.AREA_CREATED, "id": StringName(ids[0]), "before": ids, "after": null, "snapshot": snapshot})
 	for circuit in circuits:
 		parts.append({"kind": GenomeChangeLog.CIRCUIT_CREATED, "id": circuit.region_ID, "before": FEAGIRequests._circuit_definition(circuit), "after": null})
+	circuits.reverse() # undo starts at the end: a circuit can only use a port that the one inside it already has
 	for circuit in circuits:
 		if not circuit.designated_inputs.is_empty() or not circuit.designated_outputs.is_empty():
 			parts.append({"kind": GenomeChangeLog.CIRCUIT, "id": circuit.region_ID,

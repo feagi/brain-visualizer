@@ -26,6 +26,7 @@ const LAYOUT_ROW_GAP: float = 48.0
 const LAYOUT_MIDDLE_LAYER_GAP: float = 480.0
 ## Frames to wait for GraphNode to report a size before placing with the authored cortical box.
 const LAYOUT_SIZE_WAIT_FRAMES: int = 8
+const SETTLE_FRAMES_MAX: int = 10
 ## Duration of the modulate-only focus flash when centering from the combo (no transform; wires stay aligned).
 const FOCUS_FLASH_DURATION_S: float = 1.0
 
@@ -110,6 +111,7 @@ func _ready():
 	connection_request.connect(_on_connection_request)
 	node_selected.connect(_node_select)
 	node_deselected.connect(_node_deselect)
+	zoom_min = 0.04 # Godot stops at 0.23, which cannot show a circuit of a hundred boxes whole
 	visibility_changed.connect(_attempt_initial_fit)
 	resized.connect(func() -> void:
 		if not _nav.was_used:
@@ -222,6 +224,7 @@ func setup(region: BrainRegion) -> void:
 	if not region.output_open_link_added.is_connected(_CACHE_link_region_output_open_added):
 		region.output_open_link_added.connect(_CACHE_link_region_output_open_added)
 	_cb_setup_in_progress = false
+	_boxes_placed = false
 	call_deferred("_attempt_initial_fit")
 	
 
@@ -790,7 +793,12 @@ func _flush_move_buffer() -> void:
 ## [param moves] and [param origins]: genome object -> Vector2i.
 func _send_moves(label: String, moves: Dictionary, origins: Dictionary) -> void:
 	print("Sending change of 2D positions for %d objects(s)" % moves.size())
-	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(moves)
+	var all_moves: Dictionary = moves.duplicate()
+	for placed: GenomeObject in _unsaved_places:
+		if placed.current_parent_region == _representing_region: # it may be gone by now
+			all_moves.get_or_add(placed, _unsaved_places[placed])
+	_unsaved_places.clear()
+	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(all_moves)
 	if result != null and not result.has_errored:
 		_record_position_edit(PositionEdit.from_2d_moves(label, origins, moves))
 		FeagiCore.requests.save_genome_soon()
@@ -921,6 +929,7 @@ func _spawn_and_position_region_IO_node(is_region_input: bool, target_node: CBNo
 		IO_node.position_offset = target_node.position_offset - CBRegionIONode.CONNECTED_NODE_OFFSET + Vector2(0, (y_offset_index * CBRegionIONode.CONNECTED_NODE_OFFSET.y))
 	else:
 		IO_node.position_offset = target_node.position_offset + CBRegionIONode.CONNECTED_NODE_OFFSET - Vector2(0, (y_offset_index * CBRegionIONode.CONNECTED_NODE_OFFSET.y))
+	IO_node.follow(target_node)
 	return IO_node
 
 func _toggle_draggability_based_on_focus() -> void:
@@ -967,7 +976,6 @@ func relayout_nodes() -> void:
 	var moves: Dictionary = {}
 	var origins: Dictionary = {}
 	for node in layout_positions:
-		node.position_offset = layout_positions[node]
 		var genome_object: GenomeObject = null
 		if node is CBNodeCorticalArea:
 			genome_object = (node as CBNodeCorticalArea).representing_cortical_area
@@ -977,6 +985,8 @@ func relayout_nodes() -> void:
 			continue
 		moves[genome_object] = Vector2i(layout_positions[node])
 		origins[genome_object] = genome_object.coordinates_2D
+	_show_layout(layout_positions)
+	request_initial_fit()
 	_log_relayout_debug(layout_positions)
 	if not moves.is_empty():
 		await _send_moves("Arrange", moves, origins)
@@ -1071,6 +1081,88 @@ func _format_relayout_entry(node: GraphElement, layout_positions: Dictionary) ->
 	return "NODE|%s|%s" % [String(node.name), str(pos)]
 
 
+## Boxes at their saved places. Those without one are laid out, and none lies on another. Nothing is saved by this.
+var _unsaved_places: Dictionary[GenomeObject, Vector2i] = {}
+var _boxes_placed: bool = false
+
+func _put_boxes_in_place() -> void:
+	await FeagiCore.requests.learn_2d_places(_representing_region.contained_cortical_areas.duplicate())
+	if not is_inside_tree():
+		return
+	var sizes: Array = []
+	for i in SETTLE_FRAMES_MAX: # the rows of a box come in over a few frames, and it grows with them
+		for frame in 3:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+		var sizes_now: Array = _layout_target_nodes().filter(is_instance_valid).map(_measured_layout_size)
+		if sizes_now == sizes:
+			break
+		sizes = sizes_now
+	var boxes: Array[CBNodeConnectableBase] = []
+	for box in _layout_target_nodes():
+		if box is CBNodeConnectableBase and is_instance_valid(box) and not box.is_queued_for_deletion():
+			boxes.append(box)
+	if boxes.size() < 2:
+		return
+	var taken: Array[Rect2] = []
+	var covering: Array[CBNodeConnectableBase] = []
+	for box in boxes:
+		var place := Rect2(box.position_offset, _measured_layout_size(box))
+		if taken.any(func(other: Rect2) -> bool: return other.intersects(place)):
+			covering.append(box)
+		else:
+			taken.append(place)
+	if covering.size() * 2 >= boxes.size(): # a pile, not an arrangement somebody made
+		var layout: Dictionary = _compute_relayout_positions()
+		for box in boxes:
+			_take_place(box, layout.get(box, box.position_offset))
+		_show_layout(layout)
+	else:
+		for box in covering:
+			var room: Vector2 = _measured_layout_size(box)
+			var spot: Vector2 = FREE_SPOT.find(box.position_offset, room, taken, LAYOUT_ROW_GAP)
+			_take_place(box, spot)
+			taken.append(Rect2(spot, room))
+		_put_arrows_beside(taken)
+
+
+## What comes in stands left of all boxes, what goes out right of them, each level with its own box.
+func _put_arrows_beside(boxes: Array[Rect2]) -> void:
+	var whole: Rect2 = boxes[0]
+	for box in boxes:
+		whole = whole.merge(box)
+	var taken: Array[Rect2] = []
+	for arrow in _collect_region_io_nodes():
+		if not (arrow is CBRegionIONode) or arrow.is_queued_for_deletion():
+			continue
+		var room: Vector2 = _measured_layout_size(arrow)
+		var x: float = whole.position.x - LAYOUT_COLUMN_GAP - room.x if _is_region_io_input(arrow) else whole.end.x + LAYOUT_COLUMN_GAP
+		arrow.position_offset = FREE_SPOT.find(Vector2(x, (arrow as CBRegionIONode).level()), room, taken, LAYOUT_ROW_GAP)
+		taken.append(Rect2(arrow.position_offset, room))
+
+
+## Gives a box a place FEAGI hears of only when the user moves something here.
+func _take_place(box: CBNodeConnectableBase, spot: Vector2) -> void:
+	box.apply_model_position_offset(Vector2i(spot))
+	var shown: GenomeObject = (box as CBNodeClassifier).representing_classifier if box is CBNodeClassifier else _relocate_model_object(box)
+	if shown == null:
+		return
+	shown.FEAGI_change_coordinates_2D(Vector2i(spot))
+	if shown is AbstractCorticalArea or shown is BrainRegion:
+		_unsaved_places[shown] = Vector2i(spot)
+
+
+## The arrow boxes last: they follow the box they belong to.
+func _show_layout(positions: Dictionary) -> void:
+	for box in positions:
+		if box is CBNodeConnectableBase:
+			box.apply_model_position_offset(Vector2i(positions[box]))
+	for box in positions:
+		if not (box is CBNodeConnectableBase):
+			box.position_offset = positions[box]
+
+
 ## A box that appears on top of others is shown in the nearest free spot. Nothing else moves and nothing is saved.
 func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 	if _cb_setup_in_progress or not is_inside_tree():
@@ -1095,6 +1187,7 @@ func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 static func place_new_members(region: BrainRegion, members: Array) -> void:
 	if region == null:
 		return
+	await FeagiCore.requests.learn_2d_places(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return area not in members))
 	var taken: Array[Rect2] = []
 	var column_x: Dictionary = {} # layout column -> x of the boxes already in it
 	var others: Array = [] # untyped: circuits and classifiers go in as well
@@ -1149,7 +1242,15 @@ func _compute_relayout_positions() -> Dictionary:
 	for io_node: CBAbstractNode in _collect_region_io_nodes():
 		var io_column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.INNER_INPUT if _is_region_io_input(io_node) else LayeredGraphLayout.COLUMN.INNER_OUTPUT
 		items.append({"key": io_node, "size": _measured_layout_size(io_node), "position": io_node.position_offset, "column": io_column})
-	return LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
+	var layout: Dictionary = LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
+	var corner_now := Vector2(INF, INF)
+	var corner_then := Vector2(INF, INF)
+	for item in items:
+		corner_now = corner_now.min(item["position"])
+		corner_then = corner_then.min(layout.get(item["key"], item["position"]))
+	for key in layout: # where the boxes are now, or they wander off a little further each time
+		layout[key] = (layout[key] + corner_now - corner_then).round()
+	return layout
 
 
 func _layout_item(node: CBNodeConnectableBase) -> Dictionary:
@@ -1179,7 +1280,8 @@ func _layout_target_nodes() -> Array:
 func _measured_layout_size(node: Control) -> Vector2:
 	if node == null or not is_instance_valid(node):
 		return BOX_SIZE.UNMEASURED
-	return BOX_SIZE.measure(node.size, node.get_combined_minimum_size())
+	var needed: Vector2 = node.get_combined_minimum_size() # grows with new rows before the box itself does
+	return BOX_SIZE.measure(node.size.max(needed), needed)
 
 
 ## Directed bridge edges between this region's graph nodes, in link order (FEAGI direction: source -> destination).
@@ -1328,9 +1430,12 @@ func _update_minimap_size_from_ratio() -> void:
 
 ## Attempts initial layout fit, ignoring optional signal args.
 func _attempt_initial_fit(_node: Node = null) -> void:
-	if _initial_fit_done or _initial_fit_in_progress or !is_visible_in_tree():
-		return
+	if _initial_fit_done or _initial_fit_in_progress or !is_visible_in_tree() or _representing_region == null:
+		return # setup() asks again once it has its circuit
 	_initial_fit_in_progress = true
+	if not _boxes_placed: # not before it is seen: the main one is set up while the connections are still loading
+		_boxes_placed = true
+		await _put_boxes_in_place()
 	await _run_initial_fit_retries()
 	_initial_fit_in_progress = false
 

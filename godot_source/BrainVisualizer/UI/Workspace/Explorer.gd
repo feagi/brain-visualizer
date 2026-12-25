@@ -6,6 +6,7 @@ class_name Explorer
 
 const Catalog = preload("res://BrainVisualizer/UI/Windows/GlobalSearch/GlobalSearchCatalog.gd")
 const ModulatorEffect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 const LOOK_FOR_CHANGES_SEC: float = 0.75
 const ICON_PX: int = 10
 const MAX_NEURON_ROWS: int = 50
@@ -152,9 +153,10 @@ func _rebuild_if_changed() -> void:
 func _describe(region: BrainRegion, into: Array) -> void:
 	into.append(region.region_ID)
 	into.append(region.friendly_name)
-	for area: AbstractCorticalArea in region.contained_cortical_areas:
+	for area: AbstractCorticalArea in _areas_shown_in(region):
 		into.append(area.get_instance_id())
 		into.append(area.friendly_name)
+		into.append(_is_put_away(area))
 	for classifier: GenomeClassifier in region.contained_classifiers:
 		into.append(classifier.get_instance_id())
 		into.append(classifier.friendly_name)
@@ -181,12 +183,22 @@ func _build(root: BrainRegion) -> void:
 				modulator.id = id
 				modulator.definition = _modulators[id]
 				var type := ModulatorEffect.list_type_label(str(modulator.definition.get("type", "")), float(modulator.definition.get("magnitude_percent", 0)))
-				_add_row(modulator, "%s (%s)" % [id, type], Catalog.KIND_MODULATOR, group)
+				var row := _add_row(modulator, "%s (%s)" % [id, type], Catalog.KIND_MODULATOR, group)
+				var trigger: AbstractCorticalArea = _unused_trigger(root, String(modulator.definition.get("driver_cortical_id", "")))
+				if trigger != null:
+					_add_row(trigger, String(trigger.friendly_name), Catalog.kind_for_cortical_type(trigger.cortical_type), row)
 	_taking_over = false
 	_filter()
 	_show_selection(false)
 	if scrolled.y > 0:
 		tree.set_deferred("scroll_vertical", scrolled.y)
+
+
+## An input or output that no agent owns is listed where it stands: in the circuit it is connected to.
+static func _areas_shown_in(region: BrainRegion) -> Array[AbstractCorticalArea]:
+	if region.is_root_region():
+		return region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return IOPlatesLib.circuit_of_area(area.cortical_ID) == &"")
+	return region.contained_cortical_areas + IOPlatesLib.areas_standing_in(region.region_ID)
 
 
 ## Circuits first, then areas. In the root the areas are the robot's inputs and outputs and the core areas, each in a group.
@@ -199,7 +211,10 @@ func _add_contents(region: BrainRegion, parent: TreeItem) -> void:
 	classifiers.sort_custom(_by_name)
 	for classifier: GenomeClassifier in classifiers:
 		_add_row(classifier, String(classifier.friendly_name), Catalog.KIND_CLASSIFIER, parent)
-	var areas := region.contained_cortical_areas.duplicate()
+	var areas := _areas_shown_in(region)
+	if region.is_root_region(): # a trigger area that no circuit uses is listed under its modulator
+		var triggers: Array = _modulators.values().map(func(definition: Variant) -> String: return String(definition.get("driver_cortical_id", "")) if definition is Dictionary else "")
+		areas = areas.filter(func(area: AbstractCorticalArea) -> bool: return String(area.cortical_ID) not in triggers)
 	areas.sort_custom(_by_name)
 	var groups := {}
 	if region.is_root_region():
@@ -209,6 +224,13 @@ func _add_contents(region: BrainRegion, parent: TreeItem) -> void:
 	for area: AbstractCorticalArea in areas:
 		var kind := Catalog.kind_for_cortical_type(area.cortical_type)
 		_add_row(area, String(area.friendly_name), kind, groups.get(kind, parent))
+
+
+func _unused_trigger(root: BrainRegion, cortical_id: String) -> AbstractCorticalArea:
+	for area: AbstractCorticalArea in _areas_shown_in(root):
+		if String(area.cortical_ID) == cortical_id:
+			return area
+	return null
 
 
 func _add_group(title: String, parent: TreeItem) -> TreeItem:
@@ -291,6 +313,11 @@ func _filter(live: bool = false) -> void:
 	_taking_over = false
 
 
+## A core area nothing uses. Search finds it.
+static func _is_put_away(area: AbstractCorticalArea) -> bool:
+	return area != null and AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) and not UI_BrainMonitor_CorePlates.is_shown(area)
+
+
 ## True when the row or anything in it matches.
 func _filter_row(item: TreeItem, typed: String, neuron: Dictionary, live: bool) -> bool:
 	var inside := false
@@ -304,6 +331,8 @@ func _filter_row(item: TreeItem, typed: String, neuron: Dictionary, live: bool) 
 		if own and _neuron_rows.size() < MAX_NEURON_ROWS and (all or _areas.passes(area, show_only.selected)):
 			_add_neuron_row(item, area, neuron["at"])
 			inside = true
+	if typed.is_empty() and _is_put_away(area):
+		own = false
 	if not all:
 		own = own and area != null and _areas.passes(area, show_only.selected)
 	var was_shown := item.visible

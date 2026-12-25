@@ -9,10 +9,11 @@ static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 	var edit := DeleteAreaEdit.new()
 	if FeagiCore.feagi_local_cache.IPU_templates.is_empty() or FeagiCore.feagi_local_cache.OPU_templates.is_empty():
 		await FeagiCore.requests.get_cortical_templates()
+	await FeagiCore.requests.learn_memory_twins()
 	for area in areas:
 		if not DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
 			continue
-		var properties_result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID)
+		var properties_result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID, false)
 		if not _accepted(properties_result):
 			return null
 		var properties: Dictionary = properties_result.decode_response_as_dict().duplicate(true)
@@ -40,9 +41,94 @@ static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 			"template_id": template_id,
 			"properties": properties,
 			"incoming": _incoming_mappings(area),
-			"twin_edges": _twin_edges(area),
+			"ports": _ports_of(area),
 		})
+		for memory in area.efferent_mappings:
+			for twin in await twins_between(area, memory):
+				edit.add_twin(twin)
+		for source in area.afferent_mappings:
+			for twin in await twins_between(source, area):
+				edit.add_twin(twin)
 	return edit
+
+
+## The replay twin that FEAGI keeps for [param source] in [param memory], as a list of one or none. FEAGI removes it with
+## the connection between them, and makes it anew with default settings, without ports and without connections.
+static func twins_between(source: AbstractCorticalArea, memory: AbstractCorticalArea) -> Array:
+	if not memory is MemoryCorticalArea:
+		return []
+	var twin := _cortical_area(memory.memory_twin_of(source.cortical_ID))
+	if twin == null: # BV may not have been told yet
+		await FeagiCore.requests.learn_memory_twins()
+		twin = _cortical_area(memory.memory_twin_of(source.cortical_ID))
+	if twin == null:
+		return []
+	var one: Array[AbstractCorticalArea] = [twin]
+	var read: FeagiRequestOutput = await FeagiCore.requests.get_cortical_areas(one, false)
+	var properties: Dictionary = read.decode_response_as_dict().get(String(twin.cortical_ID), {}) if read.success else {}
+	var outgoing: Dictionary = {}
+	for destination in twin.efferent_mappings:
+		outgoing[String(destination.cortical_ID)] = SingleMappingDefinition.to_FEAGI_JSON_array(twin.efferent_mappings[destination].mappings)
+	return [{
+		"memory": String(memory.cortical_ID),
+		"upstream": String(source.cortical_ID),
+		"twin": String(twin.cortical_ID),
+		"parent_region_id": String(twin.current_parent_region.region_ID) if twin.current_parent_region != null else "",
+		"properties": properties,
+		"ports": _ports_of(twin),
+		"incoming": _incoming_mappings(twin).filter(func(edge: Dictionary) -> bool: return edge["source_id"] != String(memory.cortical_ID)),
+		"outgoing": outgoing,
+	}]
+
+
+## Gives the twins FEAGI made anew what the ones before them had. The connection into the memory must be there.
+static func restore_twins(twins: Array) -> bool:
+	if twins.is_empty():
+		return true
+	var requests: FEAGIRequests = FeagiCore.requests
+	await requests.learn_memory_twins()
+	for old in twins:
+		var memory := _cortical_area(StringName(old["memory"]))
+		var upstream := _cortical_area(StringName(old["upstream"]))
+		if memory == null or upstream == null:
+			return false
+		if _cortical_area(memory.memory_twin_of(upstream.cortical_ID)) == null and upstream.efferent_mappings.has(memory):
+			# FEAGI makes a twin only for a new connection
+			var rules: Array = GenomeChangeLog.whole_numbers(SingleMappingDefinition.to_FEAGI_JSON_array(upstream.efferent_mappings[memory].mappings))
+			if not _accepted(await requests.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, [])) \
+					or not _accepted(await requests.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, rules)):
+				return false
+			await requests.learn_memory_twins()
+		var twin := _cortical_area(memory.memory_twin_of(upstream.cortical_ID))
+		if twin == null:
+			push_error("Undo: FEAGI made no replay twin of %s for %s" % [upstream.friendly_name, memory.friendly_name])
+			return false
+		var id := twin.cortical_ID
+		if String(id) != old["twin"]:
+			requests.changes.area_ids_changed.emit({old["twin"]: String(id)})
+		var properties: Dictionary = old["properties"]
+		var payload: Dictionary = GenomeChangeLog.whole_numbers(DeleteAreaEdit.update_payload(properties))
+		for key in ["cortical_name", "coordinates_3d"]:
+			if properties.has(key):
+				payload[key] = GenomeChangeLog.whole_numbers(properties[key])
+		for key in ["memory_twin_of", "memory_twin_for", "upstream_cortical_areas"]:
+			payload.erase(key)
+		if not payload.is_empty() and not _accepted(await requests.update_cortical_area(id, payload)):
+			return false
+		var parent := _brain_region(StringName(old["parent_region_id"]))
+		if parent != null and twin.current_parent_region != parent:
+			var moving: Array[GenomeObject] = [twin]
+			if not _accepted(await requests.move_objects_to_region(parent, moving)):
+				return false
+		if not await _open_ports(id, old["ports"]):
+			return false
+		for edge in old["incoming"]:
+			if not _accepted(await requests.restore_mapping_rules(StringName(edge["source_id"]), id, GenomeChangeLog.whole_numbers(edge["rules"]))):
+				return false
+		for destination in old["outgoing"]:
+			if not _accepted(await requests.restore_mapping_rules(id, StringName(destination), GenomeChangeLog.whole_numbers(old["outgoing"][destination]))):
+				return false
+	return true
 
 
 ## forward deletes the restored areas again. Backward creates them and writes mappings.
@@ -69,6 +155,8 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 	for index in edit.area_count():
 		if not await _restore_properties(edit, index):
 			return false
+	if not await _restore_ports(edit):
+		return false
 	for write in edit.mapping_writes():
 		var rules: Array = write["rules"]
 		if rules.is_empty():
@@ -80,16 +168,42 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 		)
 		if not _accepted(mapping_result):
 			return false
-	return await FeagiCore.requests.restore_twin_connections(edit.twin_edges())
+	return await restore_twins(edit.twins())
 
 
-static func _twin_edges(area: AbstractCorticalArea) -> Array:
-	var edges: Array = []
-	for memory in area.efferent_mappings:
-		edges.append_array(FEAGIRequests.twin_connections(area, memory))
-	for source in area.afferent_mappings:
-		edges.append_array(FEAGIRequests.twin_connections(source, area))
-	return edges
+## The circuits this area is a port of, the innermost first.
+static func _ports_of(area: AbstractCorticalArea) -> Array:
+	var ports: Array = []
+	for region in FEAGIRequests._circuits_around(area):
+		var is_input := area.cortical_ID in region.designated_inputs
+		var is_output := area.cortical_ID in region.designated_outputs
+		if is_input or is_output:
+			ports.append({"region_id": String(region.region_ID), "input": is_input, "output": is_output})
+	return ports
+
+
+## FEAGI takes an area it deletes off the ports of its circuits, and refuses connections across an edge without them.
+static func _restore_ports(edit: DeleteAreaEdit) -> bool:
+	for index in edit.area_count():
+		if not await _open_ports(StringName(edit.restored_id_at(index)), edit.snapshot_at(index).get("ports", [])):
+			return false
+	return true
+
+
+static func _open_ports(id: StringName, ports: Array) -> bool:
+	for port in ports:
+		var region: BrainRegion = _brain_region(StringName(String(port["region_id"])))
+		if region == null:
+			return false
+		var inputs: Array = region.designated_inputs.filter(func(each: StringName) -> bool: return each != id)
+		var outputs: Array = region.designated_outputs.filter(func(each: StringName) -> bool: return each != id)
+		if port["input"]:
+			inputs.append(id)
+		if port["output"]:
+			outputs.append(id)
+		if not _accepted(await FeagiCore.requests.set_region_designated_io(region, inputs, outputs)):
+			return false
+	return true
 
 
 static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:

@@ -7,6 +7,7 @@ signal region_double_clicked(brain_region: BrainRegion)
 signal region_hover_changed(brain_region: BrainRegion, is_hovered: bool)
 ## The space the circuit takes up in the scene has a new size.
 signal circuit_box_changed()
+signal moved() ## The circuit stands somewhere else now
 
 const SceneLabel3D = preload("res://addons/UI_BrainMonitor/UI_BrainMonitor_SceneLabel3D.gd")
 const ExternalRegionIOLib = preload("res://addons/UI_BrainMonitor/ExternalRegionIO.gd")
@@ -17,8 +18,10 @@ const FRAME_PADDING: Vector3 = Vector3(1.0, 1.0, 0.5)
 const SceneStyle = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
 ## The base each circuit stands on: how far it reaches past the plates, and how thick it is.
 const CIRCUIT_BASE_MARGIN: float = 8.0
-const CIRCUIT_BASE_HEIGHT: float = 14.0
+const CIRCUIT_BASE_HEIGHT: float = 8.0
 const CIRCUIT_SHADOW_REACH: float = 45.0
+const FULL_BASE_SIDE: float = 200.0 ## A circuit with a footprint this wide has the base and the shadow above. Smaller ones have less.
+const IO_BASE_HEIGHT: float = 4.0 ## Devices and Unused: their plates are at one height, so their bases are as thick as each other
 const INPUT_OUTPUT_SPACING: float = 2.0
 const CORTICAL_AREA_SPACING: float = 1.5
 
@@ -255,7 +258,7 @@ func generate_io_coordinates_for_brain_region(brain_region: BrainRegion) -> Dict
 	var output_start_y = AREA_ABOVE_PLATE_GAP
 	var output_start_z = PLATE_FRONT_BACK_MARGIN  # Start just behind the front edge
 	
-	if not _io_pair_spec.is_empty():
+	if _uses_blocks():
 		_append_io_block_positions(result.inputs, input_areas, region_origin, 0.0)
 		_append_io_block_positions(result.outputs, output_areas, region_origin, output_plate_x)
 		return result
@@ -321,7 +324,12 @@ func generate_io_coordinates_for_brain_region(brain_region: BrainRegion) -> Dict
 	
 	return result
 
-## IO plate pairs: fills [param out] with center coordinates from the cortical-group block layout.
+## Plates with inputs and outputs of the brain keep the areas of one unit together, in the shape of its template.
+func _uses_blocks() -> bool:
+	return _external_io_anchor or not _io_pair_spec.is_empty()
+
+
+## Fills [param out] with center coordinates from the cortical-group block layout.
 ## [param plate_x] is the plate's left edge relative to the pair anchor.
 func _append_io_block_positions(out: Array, areas: Array, region_origin: Vector3, plate_x: float) -> void:
 	var block: Dictionary = _io_block_layout(areas)
@@ -456,7 +464,7 @@ func setup_io_pair(host_region: BrainRegion, spec: Dictionary) -> void:
 	_io_pair_spec = spec
 	_external_io_anchor = true
 	_representing_region = host_region
-	var suffix: String = String(spec.get("uuid", "")) if spec.get("kind") == IOPlatesLib.KIND_AGENT else "Unassigned"
+	var suffix: String = String(spec.get("uuid", "")) if spec.get("kind") == IOPlatesLib.KIND_AGENT else String(spec.get("circuit", "Unassigned"))
 	name = "IOPlates_" + suffix
 	_generated_io_coordinates = generate_io_coordinates_for_brain_region(host_region)
 	_create_3d_plate()
@@ -476,6 +484,20 @@ func move_io_pair_anchor(new_anchor: Vector3i) -> void:
 	_update_position(new_anchor)
 
 
+## Moves the External Connections plates of a circuit's own view. Display only.
+func move_external_anchor(anchor: Vector3i) -> void:
+	if anchor != _external_anchor and _io_pair_spec.is_empty():
+		_external_anchor = anchor
+		_update_position(anchor)
+
+
+func external_anchor() -> Vector3i:
+	return _external_anchor
+
+
+var _external_anchor: Vector3i = ExternalRegionIOLib.ANCHOR_FEAGI
+
+
 ## Total width of this pair's input plate, gap and output plate (placeholder width for an empty side).
 func io_pair_total_width() -> float:
 	var input_areas: Array[AbstractCorticalArea] = _get_input_cortical_areas()
@@ -487,6 +509,52 @@ func io_pair_total_width() -> float:
 
 func has_io_pair_spec() -> bool:
 	return not _io_pair_spec.is_empty()
+
+
+func is_agent_io() -> bool:
+	return _io_pair_spec.get("kind") == IOPlatesLib.KIND_AGENT
+
+
+## Inputs and outputs on the base of the circuit they are connected to. They have no base and no name of their own.
+func is_circuit_io() -> bool:
+	return _io_pair_spec.get("kind") == IOPlatesLib.KIND_CIRCUIT
+
+
+## The space the areas of this pair take up on a base, from its front left corner. An empty side takes none.
+func io_extent() -> AABB:
+	var inputs := _get_input_cortical_areas()
+	var outputs := _get_output_cortical_areas()
+	var in_size: Vector3 = _calculate_plate_size_for_areas(inputs, "INPUT")
+	var out_size: Vector3 = _calculate_plate_size_for_areas(outputs, "OUTPUT")
+	var extent := AABB()
+	for side: Array in [[inputs, in_size, 0.0], [outputs, out_size, in_size.x + PLATE_GAP]]:
+		if side[0].is_empty():
+			continue
+		var corners: Dictionary = _io_block_layout(side[0])["corners"]
+		var height: float = PLATE_HEIGHT
+		for area: AbstractCorticalArea in side[0]:
+			height = maxf(height, corners[String(area.cortical_ID)].y + _plate_area_drawn_size(area).y)
+		var box := AABB(Vector3(side[2], 0.0, -side[1].z), Vector3(side[1].x, height, side[1].z))
+		extent = box if extent.size == Vector3.ZERO else extent.merge(box)
+	return extent
+
+
+## Room on this circuit's base, left of its own plates, for inputs and outputs that belong here. Zero for none.
+func set_io_room(size: Vector3) -> void:
+	if size.is_equal_approx(_io_room) or _external_io_anchor:
+		return
+	_io_room = size
+	_box_with_inside = AABB()
+	_fit_circuit_base(_plates_size("INPUT"), _plates_size("OUTPUT"))
+
+
+## Front left corner of that room, in the world.
+func io_room_corner() -> Vector3:
+	return global_position + Vector3(_io_room_x, 0.0, 0.0)
+
+
+var _io_room: Vector3 = Vector3.ZERO
+var _io_room_x: float = 0.0
 
 
 func is_unused_io() -> bool:
@@ -568,7 +636,7 @@ func _plate_anchor_feagi() -> Vector3i:
 	if not _io_pair_spec.is_empty():
 		return _io_pair_spec["anchor"]
 	if _external_io_anchor:
-		return ExternalRegionIOLib.ANCHOR_FEAGI
+		return _external_anchor
 	if _representing_region == null:
 		return Vector3i.ZERO
 	return _representing_region.coordinates_3D + _display_offset
@@ -661,6 +729,17 @@ func _classify_external_partners() -> Dictionary:
 		afferent[area.cortical_ID] = _mapping_partner_ids(area.afferent_mappings, by_id)
 		efferent[area.cortical_ID] = _mapping_partner_ids(area.efferent_mappings, by_id)
 	var partitioned: Dictionary = ExternalRegionIOLib.partition_partner_ids(inside_ids, afferent, efferent)
+	for side: String in ["inputs", "outputs"]: # segmented vision keeps its shape, also when only some of its nine areas are connected
+		var partners: Array[AbstractCorticalArea] = _areas_for_ids(partitioned[side], by_id)
+		for area: AbstractCorticalArea in IOPlatesLib.rest_of_units(partners, FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()):
+			if area.cortical_ID not in partitioned["inputs"] and area.cortical_ID not in partitioned["outputs"]:
+				by_id[area.cortical_ID] = area
+				partitioned[side].append(area.cortical_ID)
+	for area in IOPlatesLib.areas_standing_in(_representing_region.region_ID):
+		var side: Array = partitioned["outputs" if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU else "inputs"]
+		if area.cortical_ID not in partitioned["inputs"] and area.cortical_ID not in partitioned["outputs"]:
+			by_id[area.cortical_ID] = area
+			side.append(area.cortical_ID)
 	return {
 		"inputs": _areas_for_ids(partitioned["inputs"], by_id),
 		"outputs": _areas_for_ids(partitioned["outputs"], by_id),
@@ -850,7 +929,7 @@ func _hosted_io_visualization(cortical_id: StringName) -> UI_BrainMonitor_Cortic
 		if container == null or not is_instance_valid(container):
 			continue
 		var node: Node = container.get_node_or_null(node_name)
-		if node is UI_BrainMonitor_CorticalArea and is_instance_valid(node):
+		if is_instance_valid(node) and node is UI_BrainMonitor_CorticalArea:
 			var hosted := node as UI_BrainMonitor_CorticalArea
 			_cortical_area_visualizations[cortical_id] = hosted
 			return hosted
@@ -936,7 +1015,11 @@ func _recalculate_plates_and_positioning_after_dimension_change() -> void:
 	for direct_child in get_children():
 		if direct_child is Node3D and direct_child.name == "RegionAssembly":
 			direct_child.queue_free()
+	_plates_build += 1
+	var build: int = _plates_build
 	await get_tree().process_frame
+	if build != _plates_build: # a newer call builds them; both would leave two walls
+		return
 	if is_queued_for_deletion() or not is_inside_tree() or not _representing_region:
 		return
 
@@ -1115,6 +1198,7 @@ func _get_plate_global_z(is_input: bool) -> float:
 
 ## Creates the 3D plate structure underneath I/O cortical areas
 func _create_3d_plate() -> void:
+	_plates_build += 1
 	# Get input/output areas for sizing
 	var input_areas = _get_input_cortical_areas()
 	var output_areas = _get_output_cortical_areas()
@@ -1231,6 +1315,11 @@ func _create_region_base_and_title(input_plate_size: Vector3, output_plate_size:
 	_region_name_label.visible = true
 
 
+## How much of the full base and shadow suits this [param footprint]: 1 for a big circuit, next to nothing for a single voxel.
+static func base_share(footprint: Vector2) -> float:
+	return clampf(sqrt(footprint.x * footprint.y) / FULL_BASE_SIDE, 0.04, 1.0)
+
+
 ## The box a circuit stands in: a base under its plates and its insides, a wall behind them and a soft shadow on the floor.
 func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) -> void:
 	if _frame_container == null:
@@ -1238,12 +1327,23 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	var width: float = input_plate_size.x + PLATE_GAP + output_plate_size.x
 	var depth: float = maxf(input_plate_size.z, output_plate_size.z)
 	_refresh_inside(width, depth)
-	var margin := CIRCUIT_BASE_MARGIN
-	var box := AABB(Vector3(-margin, -CIRCUIT_BASE_HEIGHT, -depth - margin), Vector3(width + margin * 2.0, CIRCUIT_BASE_HEIGHT, depth + margin * 2.0))
 	var case: AABB = _inside.bounds if inside() != null else AABB()
+	var footprint := AABB(Vector3(0.0, 0.0, -depth), Vector3(width, 0.0, depth))
+	if case.size != Vector3.ZERO:
+		footprint = footprint.merge(AABB(Vector3(case.position.x, 0.0, case.position.z), Vector3(case.size.x, 0.0, 0.0)))
+	footprint.size += Vector3(_io_room.x, 0.0, maxf(_io_room.z - footprint.size.z, 0.0))
+	var share: float = base_share(Vector2(footprint.size.x, footprint.size.z))
+	var margin: float = maxf(CIRCUIT_BASE_MARGIN * share, 1.5)
+	var thickness: float = IO_BASE_HEIGHT if is_agent_io() or is_unused_io() else maxf(roundf(CIRCUIT_BASE_HEIGHT * share), 2.0)
+	var box := AABB(Vector3(-margin, -thickness, -depth - margin), Vector3(width + margin * 2.0, thickness, depth + margin * 2.0))
 	var has_wall: bool = case.size != Vector3.ZERO
 	if has_wall:
-		box = box.merge(AABB(Vector3(case.position.x - margin, box.position.y, case.position.z - margin), Vector3(case.size.x + margin * 2.0, CIRCUIT_BASE_HEIGHT, 1.0)))
+		box = box.merge(AABB(Vector3(case.position.x - margin, box.position.y, case.position.z - margin), Vector3(case.size.x + margin * 2.0, thickness, 1.0)))
+	var room := AABB()
+	if _io_room != Vector3.ZERO:
+		_io_room_x = floorf(box.position.x - _io_room.x)
+		room = AABB(Vector3(_io_room_x, 0.0, -_io_room.z), _io_room)
+		box = box.merge(AABB(Vector3(_io_room_x - margin, box.position.y, -_io_room.z - margin), Vector3(_io_room.x, thickness, _io_room.z + margin * 2.0)))
 
 	var base := _base_part("CircuitBase", func() -> Mesh: return BoxMesh.new())
 	(base.mesh as BoxMesh).size = box.size
@@ -1260,8 +1360,9 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 			wall.material_override = SceneStyle.make_circuit_wall_material()
 
 	var shadow := _base_part("CircuitShadow", func() -> Mesh: return PlaneMesh.new())
-	(shadow.mesh as PlaneMesh).size = Vector2(box.size.x, box.size.z) + Vector2.ONE * CIRCUIT_SHADOW_REACH * 2.0
-	shadow.material_override = SceneStyle.make_circuit_shadow_material(Vector2(box.size.x, box.size.z), CIRCUIT_SHADOW_REACH)
+	var reach: float = CIRCUIT_SHADOW_REACH * share
+	(shadow.mesh as PlaneMesh).size = Vector2(box.size.x, box.size.z) + Vector2.ONE * reach * 2.0
+	shadow.material_override = SceneStyle.make_circuit_shadow_material(Vector2(box.size.x, box.size.z), reach, lerpf(0.2, 0.5, share))
 	shadow.position = Vector3(box.get_center().x, box.position.y + 0.1, box.get_center().z)
 	shadow.set_meta("bv_exclude_from_scene_aabb", true)
 
@@ -1270,7 +1371,18 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
 	if brain_monitor != null:
 		brain_monitor.refresh_connection_lines() # areas on the plates have moved
+	if is_circuit_io():
+		for part: MeshInstance3D in [base, wall, shadow]:
+			part.visible = false
+		for side: Array in [["InputPlate", _get_input_cortical_areas(), _input_plate_click_area], ["OutputPlate", _get_output_cortical_areas(), _output_plate_click_area]]:
+			var plate := _frame_container.get_node_or_null(side[0]) as Node3D
+			if plate != null:
+				plate.visible = not side[1].is_empty()
+			if is_instance_valid(side[2]):
+				side[2].collision_layer = 0 if side[1].is_empty() else 1
 	var new_box: AABB = box.merge(case) if has_wall else box
+	if room.size != Vector3.ZERO:
+		new_box = new_box.merge(room)
 	if new_box != _circuit_box:
 		_circuit_box = new_box
 		circuit_box_changed.emit()
@@ -2210,8 +2322,7 @@ func _calculate_plate_size_for_areas(areas: Array[AbstractCorticalArea], plate_t
 	# print("🧪 PLATE SIZE [%s]: 0 areas -> placeholder=%s" % [plate_type, PLACEHOLDER_PLATE_SIZE])
 		return PLACEHOLDER_PLATE_SIZE
 	
-	# IO plate pairs lay areas out as cortical-group blocks.
-	if not _io_pair_spec.is_empty():
+	if _uses_blocks():
 		var block: Dictionary = _io_block_layout(areas)
 		return Vector3(block["plate_width"], PLATE_HEIGHT, block["plate_depth"])
 	
@@ -2833,6 +2944,7 @@ func _update_position(new_coordinates: Vector3i) -> void:
 	
 	# Update I/O cortical area positions to maintain relative positioning
 	_update_io_area_global_positions()
+	moved.emit()
 
 ## Logs the current positions of all I/O cortical areas
 func _log_io_area_current_positions() -> void:
@@ -2887,6 +2999,8 @@ func _update_io_area_global_positions() -> void:
 	# Update each cortical area to its new position
 	for cortical_id in _cortical_area_visualizations.keys():
 		var cortical_viz = _cortical_area_visualizations[cortical_id]
+		if not is_instance_valid(cortical_viz): # deleted a moment ago
+			continue
 		
 		# Find the NEW absolute coordinates for this cortical area
 		var found_coords = false
@@ -3040,7 +3154,8 @@ func _refresh_queued_frame() -> void:
 
 ## Forces a complete refresh of the brain region (public method for external calls)
 func force_refresh() -> void:
-	_refresh_frame_contents()
+	if is_inside_tree():
+		_refresh_frame_contents()
 
 ## Starts monitoring connections for changes that could affect I/O status
 func _start_connection_monitoring() -> void:
@@ -3407,7 +3522,7 @@ func _place_external_io_label() -> void:
 		_frame_container.add_child(_region_name_label)
 	_region_name_label.text = String(_io_pair_spec["title"]) if not _io_pair_spec.is_empty() else EXTERNAL_IO_LABEL_TEXT
 	_place_title()
-	_region_name_label.visible = true
+	_region_name_label.visible = not is_circuit_io()
 
 
 ## Updates the region label position to center it between the new plates after refresh
@@ -3597,6 +3712,7 @@ var _last_rendered_io_signature: Array = []
 ## Number of plate rebuilds, printed under BV_REGION_RELOAD_DEBUG.
 var _plate_rebuild_count: int = 0
 var _dimension_recalc_pending: bool = false
+var _plates_build: int = 0 # counts up with every build of the plates, base and wall
 ## Drawn size per plate area, as last used to place it.
 var _plate_drawn_sizes: Dictionary = {}
 

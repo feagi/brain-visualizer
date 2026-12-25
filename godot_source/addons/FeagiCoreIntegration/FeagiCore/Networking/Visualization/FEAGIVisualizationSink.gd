@@ -475,7 +475,7 @@ func _fetch_missing_cortical_area_async(cortical_id: StringName) -> void:
 		_missing_cortical_areas.erase(clean_id)
 		return
 
-	var result = await FeagiCore.requests.get_cortical_area(clean_id)
+	var result = await FeagiCore.requests.get_cortical_area(clean_id, false)
 	if not result.has_errored:
 		print("   ✅ Successfully fetched missing cortical area '", clean_id, "' from FEAGI")
 		# Verify it's actually in the cache now

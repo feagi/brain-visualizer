@@ -266,6 +266,7 @@ func _refresh() -> void:
 			cells.append(to_cell(neuron, axis, dimensions))
 	var axes := grid_axes(axis, dimensions)
 	grid.show_layer(Vector2i(dimensions[axes.x], dimensions[axes.y]), cells)
+	grid.firing.show_layer(_area, axis, layer)
 	_all_layers.visible = _in_use and dimensions[axis] > 1
 	_show_info(neurons.size())
 	_details.show_neuron(neurons[0] if neurons.size() == 1 else null)

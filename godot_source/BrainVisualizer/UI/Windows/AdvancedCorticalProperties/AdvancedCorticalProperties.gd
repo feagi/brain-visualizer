@@ -261,10 +261,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	# Request the newest state from feagi, and dont continue until then
 	# Only if FeagiCore is ready and network components are initialized
 	if FeagiCore and FeagiCore.requests and FeagiCore.can_interact_with_feagi() and FeagiCore.network and FeagiCore.network.http_API and FeagiCore.network.http_API.address_list:
-		var previous_suppress_state = FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = true
-		await FeagiCore.requests.get_cortical_areas(_cortical_area_refs)
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = previous_suppress_state
+		await FeagiCore.requests.get_cortical_areas(_cortical_area_refs, true, false)
 	else:
 		print("UI: Advanced Cortical Properties - Skipping FEAGI update request as network is not ready")
 	
@@ -289,10 +286,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 			
 			# Fetch details for all vision segments
 			if FeagiCore and FeagiCore.requests and FeagiCore.can_interact_with_feagi():
-				var previous_suppress_state = FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications
-				FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = true
-				await FeagiCore.requests.get_cortical_areas(all_vision_segments)
-				FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = previous_suppress_state
+				await FeagiCore.requests.get_cortical_areas(all_vision_segments, true, false)
 				
 				# Now re-detect with all the fresh data
 				_detect_and_setup_isvi_segment()
@@ -312,9 +306,51 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 		for changed: Signal in [area.coordinates_3D_updated, area.dimensions_3D_updated, area.friendly_name_updated]:
 			if not changed.is_connected(refresh_soon):
 				changed.connect(refresh_soon)
+		for wired: Signal in [area.afferent_input_cortical_area_added, area.afferent_input_cortical_area_removed, area.efferent_input_cortical_area_added,
+				area.efferent_input_cortical_area_removed, area.recursive_cortical_area_added, area.recursive_cortical_area_removed]:
+			if not wired.is_connected(_on_connection_changed):
+				wired.connect(_on_connection_changed)
+	var rules_changed := FeagiCore.feagi_local_cache.mapping_data.mapping_updated
+	if not rules_changed.is_connected(_on_rules_changed):
+		rules_changed.connect(_on_rules_changed)
 	var updated := FeagiCore.feagi_local_cache.cortical_areas.cortical_area_mass_updated
 	if not updated.is_connected(_on_any_area_updated):
 		updated.connect(_on_any_area_updated)
+
+
+func _on_rules_changed(mapping: InterCorticalMappingSet) -> void:
+	if mapping.source_cortical_area in _cortical_area_refs or mapping.destination_cortical_area in _cortical_area_refs:
+		_on_connection_changed(null, mapping)
+
+
+var _counting_synapses: bool = false
+var _changed_while_counting: bool = false
+
+## FEAGI reports the synapse counts with the area, not with the connection. A large connection takes it a while.
+func _on_connection_changed(_other: AbstractCorticalArea, _mapping: InterCorticalMappingSet) -> void:
+	if _leaving:
+		return
+	if _counting_synapses:
+		_changed_while_counting = true
+		return
+	_counting_synapses = true
+	for wait: float in [0.5, 2.5]:
+		await get_tree().create_timer(wait).timeout
+		if not is_instance_valid(self) or _leaving:
+			return
+		if not _areas_still_exist() or not FeagiCore.can_interact_with_feagi():
+			break
+		get_tree().call_group(NeuronDetails.GROUP, "read_again")
+		var answer: FeagiRequestOutput = await FeagiCore.requests.get_cortical_areas(_cortical_area_refs, false)
+		if answer.success and _areas_still_exist():
+			var told: Dictionary = answer.decode_response_as_dict()
+			for area in _cortical_area_refs:
+				area.take_synapse_counts(told.get(String(area.cortical_ID), {}))
+			refresh_soon()
+	_counting_synapses = false
+	if _changed_while_counting:
+		_changed_while_counting = false
+		_on_connection_changed(null, null)
 
 
 func _on_any_area_updated(area: AbstractCorticalArea) -> void:
@@ -348,7 +384,15 @@ func _start_at_usual_size() -> void:
 		return
 	_sized_for = ids
 	NeuronLayerGrid.forget_height()
-	BV.UI.workspace.reset_width(Workspace.SIDE.RIGHT)
+	_take_usual_width.call_deferred() # when the sections for these areas are in place
+
+
+## Wide enough for every value, button and list.
+func _take_usual_width() -> void:
+	if not is_inside_tree() or _content_scroll == null:
+		return
+	var around: float = maxf(size.x - _content_scroll.size.x, 0.0) + _content_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	BV.UI.workspace.reset_width(Workspace.SIDE.RIGHT, ceilf((_window_internals.get_combined_minimum_size().x + around) / BV.UI.loaded_theme_scale.x))
 
 
 func _setup_applying() -> void:
@@ -374,22 +418,34 @@ func _leave_on_enter(field: LineEdit) -> void:
 
 ## OVERRIDDEN: Escape in a field puts back what it said and leaves the window open.
 func _cancel_typing() -> bool:
+	return _put_back_typing()
+
+
+## A click anywhere outside the field applies what was typed, also on the parts of this panel that take no keyboard focus.
+func _input(event: InputEvent) -> void:
+	super(event)
+	var click := event as InputEventMouseButton
+	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var field := get_viewport().gui_get_focus_owner() as LineEdit
+	if field == null or not is_ancestor_of(field):
+		return
+	var box: Control = field.get_parent() if field.get_parent() is SpinBox else field
+	if not box.get_global_rect().has_point(get_global_mouse_position()):
+		field.release_focus()
+
+
+func _put_back_typing() -> bool:
 	var field := get_viewport().gui_get_focus_owner() as LineEdit
 	if field == null or not is_ancestor_of(field):
 		return false
 	if field is AbstractLineInput:
-		if not (field as AbstractLineInput).cancel_typing():
-			return false
+		(field as AbstractLineInput).cancel_typing()
 	elif field.get_parent() is SpinBox:
-		var spin := field.get_parent() as SpinBox
-		if field.text.to_float() == spin.value:
-			return false
-		field.text = str(spin.value)
+		field.text = str((field.get_parent() as SpinBox).value)
 	elif field.name == &"ModulatorIds" and _has_unsent_modulator_text():
 		field.text = _sent_modulator_text
-	else:
-		return false
-	field.release_focus()
+	field.release_focus() # Escape first leaves the field, and only then the area
 	return true
 
 
@@ -424,6 +480,8 @@ func _apply_edits() -> void:
 		var send_button: Button = _to_apply.pop_front()
 		await _send(send_button)
 		send_button.visible = send_button not in _to_apply and _has_unsent_edits(send_button)
+		if send_button == _button_summary_send and send_button not in _to_apply and not _has_unsent_edits(send_button):
+			_close_previews() # the area itself shows it now
 	_applying = false
 	edits_applied.emit()
 
@@ -638,6 +696,10 @@ func _ensure_modulations_section() -> void:
 	_connect_modulator_button("ApplySubscriptions", _on_modulator_subscriptions_apply)
 	(_modulations_node("ModulatorIds") as LineEdit).text_changed.connect(_on_modulator_text_changed)
 	_on_modulator_text_changed()
+	FeagiCore.requests.modulators_changed.connect(_show_modulator_subscriptions)
+	(_modulations_node("ModulatorType") as OptionButton).item_selected.connect(func(_index: int) -> void: _on_modulator_instances_refresh())
+	_show_modulator_subscriptions()
+	_on_modulator_instances_refresh()
 
 
 ## Theme scaler runs before this panel exists, so the arrow must copy a sibling's scaled size.
@@ -672,17 +734,52 @@ func _modulations_node(node_name: String) -> Node:
 	return section.find_child(node_name, true, false)
 
 
-func _append_modulator_subscription(instance_id: String) -> void:
+## What each area subscribes to in FEAGI now. Null when FEAGI does not answer.
+func _read_modulator_subscriptions() -> Variant:
+	var by_area: Array[PackedStringArray] = []
+	for area in _cortical_area_refs.duplicate():
+		var output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID, false)
+		if output == null or output.has_errored or not output.success:
+			return null
+		var record: Dictionary = output.decode_response_as_dict()
+		var ids: Variant = record.get("modulators", null)
+		if ids == null and record.get("properties", null) is Dictionary:
+			ids = record["properties"].get("modulators", null)
+		by_area.append(PackedStringArray(ids if ids is Array else []))
+	return by_area
+
+
+## Shows the subscriptions, unless something is being typed there. With several areas only when they all have the same.
+func _show_modulator_subscriptions() -> void:
+	if not FeagiCore.can_interact_with_feagi():
+		return
+	var by_area: Variant = await _read_modulator_subscriptions()
+	if by_area == null or not is_inside_tree() or _has_unsent_modulator_text():
+		return
 	var field := _modulations_node("ModulatorIds") as LineEdit
-	if field == null:
+	if field == null or by_area.is_empty():
 		return
-	var trimmed := instance_id.strip_edges()
-	if trimmed.is_empty():
+	var same: bool = by_area.all(func(ids: PackedStringArray) -> bool: return ids == by_area[0])
+	field.text = ",".join(by_area[0]) if same else ""
+	field.placeholder_text = "" if same else "different for each area"
+	_sent_modulator_text = field.text
+	_on_modulator_text_changed()
+
+
+## Adds one instance to what each area already subscribes to.
+func _subscribe_to_modulator(instance_id: String) -> void:
+	var areas := _cortical_area_refs.duplicate()
+	var by_area: Variant = await _read_modulator_subscriptions()
+	if by_area == null:
+		BV.NOTIF.add_notification("FEAGI did not answer. Nothing was subscribed.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
-	var ids: PackedStringArray = _modulator_ids_from_field(field)
-	if trimmed not in ids:
-		ids.append(trimmed)
-	field.text = ",".join(ids)
+	FeagiCore.requests.changes.begin("subscription to %s" % instance_id)
+	for i in areas.size():
+		if instance_id not in by_area[i]:
+			var ids: Array = Array(by_area[i]) + [instance_id]
+			await FeagiCore.requests.update_cortical_area(areas[i].cortical_ID, {"modulators": ids})
+	FeagiCore.requests.changes.end()
+	FeagiCore.requests.modulators_changed.emit()
 
 
 func _modulator_ids_from_field(field: LineEdit) -> PackedStringArray:
@@ -720,7 +817,8 @@ func _on_modulator_subscriptions_apply() -> void:
 	var ids: Array = []
 	for instance_id in _modulator_ids_from_field(field):
 		ids.append(instance_id)
-	FeagiCore.requests.update_cortical_areas(_cortical_area_refs, {"modulators": ids})
+	await FeagiCore.requests.update_cortical_areas(_cortical_area_refs, {"modulators": ids})
+	FeagiCore.requests.modulators_changed.emit()
 	_sent_modulator_text = field.text
 	_on_modulator_text_changed()
 
@@ -733,8 +831,7 @@ func _on_modulator_subscribe_existing() -> void:
 	if instance_id.begins_with("("):
 		BV.NOTIF.add_notification("Pick an instance first. Refresh instances lists them.")
 		return
-	_append_modulator_subscription(instance_id)
-	_on_modulator_subscriptions_apply()
+	await _subscribe_to_modulator(instance_id)
 
 
 func _on_modulator_instances_refresh() -> void:
@@ -784,8 +881,9 @@ func _on_modulator_create_and_subscribe() -> void:
 	if created == null or created.has_errored:
 		BV.NOTIF.add_notification("FEAGI could not create %s." % instance_id, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
-	_append_modulator_subscription(instance_id)
-	_on_modulator_subscriptions_apply()
+	await _subscribe_to_modulator(instance_id)
+	if is_inside_tree():
+		_on_modulator_instances_refresh()
 
 
 func _apply_modulator_driver_locks() -> void:
@@ -1315,6 +1413,11 @@ func _should_confirm_unit_id_update(update_data: Dictionary) -> bool:
 
 func _show_unit_id_update_confirmation(update_data: Dictionary, send_button: Button) -> void:
 	var area = _cortical_area_refs[0]
+	var taken_by := _area_with_unit_index(area, int(update_data.get("unit_id", area.unit_id)))
+	if taken_by != null:
+		BV.NOTIF.add_notification("Unit Index %d belongs to %s." % [int(update_data["unit_id"]), taken_by.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+		_on_unit_id_answered(send_button)
+		return
 	var member_names = _get_unit_group_member_names(area)
 	var members_text = ""
 	if member_names.is_empty():
@@ -1338,6 +1441,16 @@ func _show_unit_id_update_confirmation(update_data: Dictionary, send_button: But
 		return
 	_unit_id_question = BV.WM.spawn_popup(popup)
 	_unit_id_question.tree_exited.connect(_on_unit_id_answered.bind(send_button), CONNECT_DEFERRED)
+
+
+## An area outside the unit of [param area] that already has the id this unit would get, or null.
+func _area_with_unit_index(area: AbstractCorticalArea, unit_index: int) -> AbstractCorticalArea:
+	var members := _get_unit_group_members(area)
+	for member in members:
+		var taken: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(_compute_unit_index_cortical_id(member.cortical_ID, unit_index)), null)
+		if taken != null and taken not in members:
+			return taken
+	return null
 
 
 ## Anything but Apply leaves the Unit Index as it was.
@@ -1408,10 +1521,7 @@ func _refresh_unit_group_after_unit_id_update(area: AbstractCorticalArea, new_un
 		if updated != null:
 			updated_areas.append(updated)
 	if not updated_areas.is_empty():
-		var previous_suppress_state = FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = true
-		await FeagiCore.requests.get_cortical_areas(updated_areas)
-		FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications = previous_suppress_state
+		await FeagiCore.requests.get_cortical_areas(updated_areas, true, false)
 		var selected_area = null
 		for updated in updated_areas:
 			if updated.subunit_id == selected_subunit_id:
@@ -1559,6 +1669,22 @@ func _setup_bm_prevew() -> void:
 			_preview.set_new_position(host_preview_position)
 			_preview.set_new_dimensions(_vector_dimensions_spin.current_vector)
 	_sync_aux_plate_previews(existing_area, cortical_type)
+
+## A new size shows on the area itself at once. Only the nine areas of segmented vision change together, so they are previewed.
+func _on_size_edited() -> void:
+	if _is_isvi_segment or _preview != null:
+		_setup_bm_prevew()
+
+
+func _close_previews() -> void:
+	if is_instance_valid(_preview):
+		_preview.queue_free()
+	_clear_aux_previews()
+	for preview: Variant in _isvi_segment_previews.values():
+		if is_instance_valid(preview):
+			preview.queue_free()
+	_isvi_segment_previews.clear()
+
 
 func _clear_aux_previews() -> void:
 	for aux in _aux_previews:
@@ -1738,9 +1864,35 @@ func _on_coding_option_changed(_index: int) -> void:
 	var update_data = _build_neuron_coding_update()
 	if update_data.is_empty():
 		return
+	var area: AbstractCorticalArea = _cortical_area_refs[0]
+	if update_data == {"coding_signage": area.coding_signage, "coding_behavior": area.coding_behavior, "coding_type": area.coding_type}:
+		return
+	await FeagiCore.requests.ensure_agent_capabilities_cached_for_delete_guard([area])
+	if _cortical_area_refs != [area]:
+		return
+	var device: String = FeagiCore.feagi_local_cache.device_that_uses(area.cortical_ID)
+	if device != "":
+		_ask_before_cutting_off(area, device, update_data)
+		return
+	_send_coding(update_data)
+
+
+func _send_coding(update_data: Dictionary) -> void:
 	_growing_cortical_update[_button_coding_send.name] = update_data
 	_button_coding_send.disabled = false
 	_apply_soon(_button_coding_send)
+
+
+## FEAGI makes the coding part of an area's id. A connected device keeps using the old id, for which FEAGI makes a new area.
+func _ask_before_cutting_off(area: AbstractCorticalArea, device: String, update_data: Dictionary) -> void:
+	var change := func() -> void:
+		if _cortical_area_refs == [area]:
+			_send_coding(update_data)
+	var question: Control = BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup("Change Coding",
+		"%s uses %s. With another coding it is cut off from this area and gets a new, unconnected one.\n\nTo keep it working, change the coding in the device's own settings instead." % [device, area.friendly_name], change, "Change Anyway"))
+	question.tree_exited.connect(func() -> void:
+		if is_instance_valid(self) and is_inside_tree() and not _growing_cortical_update.has(_button_coding_send.name):
+			_refresh_from_cache_neuron_coding(), CONNECT_DEFERRED)
 
 func _build_neuron_coding_update() -> Dictionary:
 	if len(_cortical_area_refs) != 1:
@@ -1838,6 +1990,9 @@ func _init_summary() -> void:
 	if not is_all_io:
 		_line_voxel_neuron_density.min_value = 1
 		_connect_control_to_update_button(_line_voxel_neuron_density, "cortical_neuron_per_vox_count", _button_summary_send)
+	_line_Snooze_Period.min_value = 0
+	_line_Snooze_Period.max_value = 65535 # FEAGI has 16 bits for it: larger numbers wrap round
+	_line_Fire_Threshold.max_value = 255 # FEAGI keeps it in 8 bits: a neuron never gets a higher one
 	_line_synaptic_attractivity.min_value = 0 # percent
 	_line_synaptic_attractivity.max_value = 100
 	_connect_control_to_update_button(_line_synaptic_attractivity, "cortical_synaptic_attractivity", _button_summary_send)
@@ -1884,7 +2039,7 @@ func _init_summary() -> void:
 
 		# Always drive live 3D preview from details-panel edits in single-select mode.
 		_vector_position.user_updated_vector.connect(_setup_bm_prevew.unbind(1))
-		_vector_dimensions_spin.user_updated_vector.connect(_setup_bm_prevew.unbind(1))
+		_vector_dimensions_spin.user_updated_vector.connect(_on_size_edited.unbind(1))
 
 		# Connect isvi layout handler for real-time updates
 		if _is_isvi_segment:
@@ -1990,7 +2145,7 @@ func _refresh_from_cache_summary() -> void:
 		_line_neuron_count.suffix = ""
 		_line_neuron_count.tooltip_text = ""
 	_update_control_with_value_from_areas(_line_neuron_count, "", "reported_neuron_count")
-	if _line_neuron_count != null:
+	if _line_neuron_count != null and not _cortical_area_refs.is_empty() and _cortical_area_refs.all(func(area: AbstractCorticalArea) -> bool: return area.reported_neuron_count == _cortical_area_refs[0].reported_neuron_count):
 		_apply_neuron_count_display(_line_neuron_count.current_int)
 	_update_control_with_value_from_areas(_line_incoming_synapse_count, "", "incoming_synapse_count")
 	_update_control_with_value_from_areas(_line_outgoing_synapse_count, "", "outgoing_synapse_count")
@@ -3077,9 +3232,7 @@ func _clear_flat_rows(container: VBoxContainer, rows_lookup: Dictionary) -> void
 func _user_pressed_delete_button() -> void:
 	var genome_objects: Array[GenomeObject] = []
 	genome_objects.assign(_cortical_area_refs)
-	if not await BV.WM.spawn_confirm_deletion(genome_objects):
-		return
-	close_window()
+	await BV.WM.spawn_confirm_deletion(genome_objects) # the panel empties when the areas are gone
 
 func _user_pressed_reset_button() -> void:
 	# Check if FeagiCore and requests are available
@@ -3095,8 +3248,6 @@ func _reset_shown_areas() -> void:
 		BV.NOTIF.add_notification("Cortical reset failed")
 	else:
 		BV.NOTIF.add_notification("Cortical areas reset")
-	if is_instance_valid(self) and not has_unsaved_changes():
-		close_window()
 
 ## Danger-zone row "Reset learned weights" under the neuron Reset row (built in code to keep the scene untouched).
 func _ensure_reset_weights_row() -> void:
@@ -3843,3 +3994,7 @@ func _update_isvi_visual_previews(layout: Dictionary, center_dims: Vector3i, per
 			new_preview.tree_exiting.connect(func(): _isvi_segment_previews.erase(subunit_id_copy))
 
 #endregion
+
+
+func _escape_clears_selection() -> bool:
+	return true

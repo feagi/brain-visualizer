@@ -25,6 +25,8 @@ static var _wanted_height: float = 0.0 ## Unscaled. 0 is automatic
 
 var cells: Vector2i = Vector2i.ONE
 
+var firing := NeuronGridFiring.new()
+
 var _own_scroll_until: int = 0
 
 var _selected: ImageTexture
@@ -45,6 +47,7 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_NONE # Space fires the selected neurons
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(firing)
 	for axis in 2:
 		_bars[axis].name = ["ScrollX", "ScrollY"][axis]
 		_bars[axis].focus_mode = Control.FOCUS_NONE
@@ -255,6 +258,7 @@ static func _span(a: Vector2i, b: Vector2i) -> Rect2i:
 
 func _draw() -> void:
 	var cell := cell_size()
+	firing.follow(_room(), _offset, cell)
 	var layer := Rect2(_offset, Vector2(cells) * cell)
 	draw_rect(layer, UIColors.FIELD)
 	if _selected != null:

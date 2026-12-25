@@ -15,6 +15,8 @@ var _icon: TextureRect
 var _path: Button
 var _arrow: Button
 var _endpoint: CBLineEndpoint
+var _followed: GraphElement
+var _followed_at: Vector2
 
 
 
@@ -70,6 +72,24 @@ func _on_embedded_endpoint_deletion_requested(_ref: CBLineEndpoint) -> void:
 		(p as CircuitBuilder).schedule_graph_element_removal(self)
 		return
 	queue_free()
+
+## Keeps its distance to the box it feeds or is fed by, wherever that goes.
+func follow(box: GraphElement) -> void:
+	_followed = box
+	_followed_at = box.position_offset
+	box.position_offset_changed.connect(_on_followed_moved)
+
+
+func level() -> float:
+	return _followed.position_offset.y
+
+
+func _on_followed_moved() -> void:
+	var step: Vector2 = _followed.position_offset - _followed_at
+	_followed_at = _followed.position_offset
+	if not selected: # else it is dragged along already
+		position_offset += step
+
 
 func _outside_name_updated(_new_name: StringName) -> void:
 	_update_arrow_label()

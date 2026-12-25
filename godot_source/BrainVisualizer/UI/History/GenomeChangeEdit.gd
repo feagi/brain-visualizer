@@ -51,7 +51,7 @@ func remap_areas(ids: Dictionary) -> void:
 			part[field] = remapped(values, ids)
 			if coded_id != null: # the id this very edit asks FEAGI for, not a reference to an area
 				part[field]["new_cortical_id"] = coded_id
-		if part.has("twin_edges"):
-			part["twin_edges"] = remapped(part["twin_edges"], ids)
+		if part.has("twins"):
+			part["twins"] = remapped(part["twins"], ids)
 		if part.get("snapshot") != null:
 			(part["snapshot"] as GenomeEdit).remap_areas(ids)

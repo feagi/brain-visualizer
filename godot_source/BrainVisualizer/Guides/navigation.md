@@ -82,9 +82,31 @@ Order is kept: what was left stays left, and what was above stays above. Areas t
 
 This moves the areas in the genome. Each time is one **Ctrl+Z** step. In the view of the whole brain, circuits and core areas stay where they are.
 
+### New Projects
+
+Start one with **File > New Project**. When Neurorobotics Studio has just started FEAGI with its own demo brain, and nothing has changed in it or connected to it, BV starts with a new project by itself.
+
+A new project has one empty circuit, which opens by itself. While it is empty, its view offers three choices:
+
+- **Add an Area**, also on **Ctrl+Shift+A**
+- **Connect a Robot or Sensor**: how to get the inputs and outputs of a device
+- **Open an Example**: a small finished brain with a page that explains it. It is also under **File > Open Example**
+
+The main view shows your circuits next to the inputs and outputs of each connected robot or program.
+
+### Core Areas
+
+Every brain has seven core areas: Brain Power, Death, Pain, Pleasure, Fear, Hope and Fatigue. Brain Power is always in the main view. The others stay out of the way until you use them.
+
+- **Add > Core Area** puts one in the main view and in the explorer. BV shows it until you open another brain
+- A core area with a connection shows by itself
+- Searching by name finds the others too
+
 ### Unused Inputs and Outputs
 
-Inputs and outputs that no connected robot or program uses stand together under the small name **Unused**. Click the name and choose **Open in 3D Tab** to see just those. The strip is not shown when everything is in use.
+An input or output that belongs to no robot or program stands on the base of the circuit it is connected to, and is listed under that circuit in the tree on the left. Areas of one unit stay together, so all nine areas of segmented vision stand in the circuit even when it uses only two of them. If several circuits use the same input, it stands in the one with the most connections to it, and every circuit still shows it under **External Connections** in its own tab.
+
+Inputs and outputs that belong to nothing and are connected to no circuit stand together under the small name **Unused**. Click the name and choose **Open in 3D Tab** to see just those. The strip is not shown when everything is in use.
 
 ## Search
 
@@ -412,6 +434,7 @@ See [Split View](split_view.md) for more details.
 - **Escape**: Deselect voxels and cortical areas. Cancels an in-progress move, resize, or box select first. Also stops continuous voxel fire and closes the quick menu. With nothing selected, closes the front window. In the search field, Escape clears the search
 - **Ctrl+S** (Cmd+S on macOS): Save the brain to a file. The first time asks where. Pick **genome** for the design, or **connectome** for the design and what it learned
 - **Shift+Ctrl+S** (Shift+Cmd+S): Save to another file
+- **Ctrl+N** (Cmd+N): Start a new, empty project. BV asks first, because it replaces the brain running in FEAGI
 - **Ctrl+O** (Cmd+O): Open a genome or connectome. It replaces the brain running in FEAGI, so BV asks first
 - BV asks before it closes when the brain has changes that are not in a file. It does not know about new learning, so save a **connectome** to keep that
 - **Ctrl+Z** (Cmd+Z on macOS): Undo the last change

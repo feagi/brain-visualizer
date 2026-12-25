@@ -555,7 +555,11 @@ func _classifier_stamp_visual_dimensions() -> Vector3i:
 func _refresh_classifier_stamp_size() -> void:
 	if not _is_classifier_stamp:
 		return
-	update_dimensions(_classifier_stamp_visual_dimensions())
+	var size := _classifier_stamp_visual_dimensions()
+	if size == _dimensions: # statistics arrive all the time. Redrawing would put the block back where it stood before its circuit moved
+		_apply_stamp_class_count(_classifier_stamp_depth())
+		return
+	update_dimensions(size)
 
 
 func _on_memory_area_stats_updated(stats: Dictionary) -> void:

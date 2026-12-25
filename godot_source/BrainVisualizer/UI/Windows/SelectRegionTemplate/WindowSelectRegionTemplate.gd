@@ -90,12 +90,18 @@ func _populate_grid() -> void:
 	for child in _icon_grid.get_children():
 		child.queue_free()
 	_icon_grid.add_theme_constant_override("v_separation", 40)
-	var scroll: ScrollContainer = _window_internals.get_node("Scroll")
-	if scroll:
-		scroll.custom_minimum_size.y = 720.0
 	_add_locked_create_region_tile()
 	_add_manifest_tiles()
 	_add_classifier_tile()
+	_fit_height.call_deferred() # the tiles of the last time are gone by then
+
+
+## As high as its rows, and never higher than BV's window: then the list scrolls and Cancel stays in view.
+func _fit_height() -> void:
+	var rows: float = _icon_grid.get_combined_minimum_size().y + 8.0
+	var room: float = get_viewport_rect().size.y / maxf(get_global_transform().get_scale().y, 0.01) - 260.0
+	(_window_internals.get_node("Scroll") as ScrollContainer).custom_minimum_size.y = clampf(rows, 120.0, maxf(room, 120.0))
+	reset_size()
 
 
 ## Add the first tile that opens the Create Brain Region window.
@@ -407,8 +413,7 @@ func _forget_packaged_circuit_placement_region() -> void:
 func _load_manifest() -> Dictionary:
 	var manifest_path := _resolve_circuits_path(MANIFEST_FILENAME)
 	if not FileAccess.file_exists(manifest_path):
-		BV.NOTIF.add_notification("Circuits manifest not found: %s" % manifest_path.get_file(), NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
-		return {}
+		return {} # this BV came without ready-made circuits
 	var file := FileAccess.open(manifest_path, FileAccess.READ)
 	if file == null:
 		BV.NOTIF.add_notification("Unable to read circuits manifest", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)

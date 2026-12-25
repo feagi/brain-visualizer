@@ -396,5 +396,5 @@ func _cached_name(element_id: String) -> String:
 			var region_name := str(region_table[element_id].get("friendly_name")).strip_edges()
 			if region_name != "" and region_name != "<null>":
 				return region_name
-	return ""
+	return TeamBranchText.past_name(element_id)
 

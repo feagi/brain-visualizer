@@ -164,7 +164,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			var is_ipu_opu := area is IPUCorticalArea or area is OPUCorticalArea
 			iopu_config_button.visible = true
 			iopu_config_button.disabled = not is_ipu_opu
-			iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if is_ipu_opu else "IPU/OPU configuration only."
+			iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if is_ipu_opu else "Only inputs and outputs have this."
 			if _btn_move_3d != null:
 				_btn_move_3d.visible = not is_circuit_builder_context
 				if _btn_move_3d.visible:
@@ -305,7 +305,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 					all_ipu_opu = false
 					break
 			iopu_config_button.disabled = not all_ipu_opu
-			iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "IPU/OPU configuration only."
+			iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "Only inputs and outputs have this."
 			if _btn_relocate_2d != null:
 				_btn_relocate_2d.visible = true
 				_btn_relocate_2d.disabled = false
@@ -485,7 +485,7 @@ func _button_delete() -> void:
 ## Opens a placeholder IPU/OPU configuration popup.
 func _button_ipu_opu_config() -> void:
 	if _selection.size() == 0:
-		BV.NOTIF.add_notification("No cortical area selected for IPU/OPU configuration.")
+		BV.NOTIF.add_notification("Select an input or output first.")
 		close_window()
 		return
 	var areas: Array[AbstractCorticalArea] = AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
@@ -495,7 +495,7 @@ func _button_ipu_opu_config() -> void:
 			all_ipu_opu = false
 			break
 	if not all_ipu_opu:
-		BV.NOTIF.add_notification("IPU/OPU configuration only.")
+		BV.NOTIF.add_notification("Only inputs and outputs have this.")
 		close_window()
 		return
 	var focus_area: AbstractCorticalArea = _selection[0] as AbstractCorticalArea
@@ -545,7 +545,7 @@ static func _reset_areas(areas: Array[AbstractCorticalArea], resetting_classifie
 ## Offered for cortical area selections only (not classifiers or circuits).
 func _sync_reset_weights_button(reset_button: TextureButton) -> void:
 	if _btn_reset_weights == null:
-		_btn_reset_weights = reset_button.duplicate() as TextureButton
+		_btn_reset_weights = reset_button.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as TextureButton # not its signals: it would reset the neurons too
 		_btn_reset_weights.name = "ResetWeights"
 		_btn_reset_weights.modulate = UIColors.WARNING
 		reset_button.get_parent().add_child(_btn_reset_weights)
@@ -708,11 +708,11 @@ func _button_move_3d() -> void:
 			BV.NOTIF.add_notification("Cannot relocate root circuit.")
 			close_window()
 			return
-		var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(region.current_parent_region)
+		var bm: UI_BrainMonitor_3DScene = await _view_of(region.current_parent_region)
 		if bm == null:
 			BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 				"Move (3D) Unavailable",
-				"No active 3D Brain Monitor found for this circuit's parent.\n\nOpen a 3D tab for the parent circuit, then try again."
+				"The circuit could not be opened."
 			))
 			close_window()
 			return
@@ -732,11 +732,11 @@ func _button_move_3d() -> void:
 			))
 			close_window()
 			return
-		var bm_multi: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(anchor.current_parent_region)
+		var bm_multi: UI_BrainMonitor_3DScene = await _view_of(anchor.current_parent_region)
 		if bm_multi == null:
 			BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 				"Move (3D) Unavailable",
-				"No active 3D Brain Monitor found for selected areas' parent circuit.\n\nOpen a 3D tab for that circuit, then try again."
+				"The circuit could not be opened."
 			))
 			close_window()
 			return
@@ -764,7 +764,7 @@ func _button_move_3d() -> void:
 		if bm_classifier == null:
 			BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 				"Move (3D) Unavailable",
-				"No active 3D Brain Monitor shows this classifier.\n\nOpen a 3D tab for the circuit that contains it (or one of its parent circuits), then try again."
+				"The circuit could not be opened."
 			))
 			close_window()
 			return
@@ -785,19 +785,34 @@ func _button_move_3d() -> void:
 		))
 		close_window()
 		return
-	var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(area.current_parent_region)
+	var bm: UI_BrainMonitor_3DScene = await _view_of(area.current_parent_region)
 	if bm == null:
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 			"Move (3D) Unavailable",
-			"No active 3D Brain Monitor found for this area's parent circuit.\n\nOpen a 3D tab for that circuit, then try again."
+			"The circuit could not be opened."
 		))
 		close_window()
 		return
-	if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) or area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
+	if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) or (area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR \
+			and preload("res://addons/UI_BrainMonitor/IOPlates.gd").circuit_of_area(area.cortical_ID) == &""):
 		bm.transforms.start_core_cluster_cortical_manipulation(area)
 	else:
 		bm.transforms.start_cortical_area_manipulation(area, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
 	close_window(false)
+
+## The 3D view that shows what is in [param region]. A circuit that is not open is opened for it.
+func _view_of(region: BrainRegion) -> UI_BrainMonitor_3DScene:
+	var view: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(region)
+	if view != null or region == null:
+		return view
+	BV.UI.open_circuit_in_3d(region)
+	for wait in 90: # its areas are drawn over the next frames
+		await get_tree().process_frame
+		view = BV.UI.get_brain_monitor_for_region(region)
+		if view != null and wait > 20:
+			return view
+	return view
+
 
 func _button_resize_3d() -> void:
 	if _selection.size() == 0:
@@ -825,11 +840,11 @@ func _button_resize_3d() -> void:
 		))
 		close_window()
 		return
-	var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(area.current_parent_region)
+	var bm: UI_BrainMonitor_3DScene = await _view_of(area.current_parent_region)
 	if bm == null:
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 			"Resize (3D) Unavailable",
-			"No active 3D Brain Monitor found for this area's parent circuit.\n\nOpen a 3D tab for that circuit, then try again."
+			"The circuit could not be opened."
 		))
 		close_window()
 		return
@@ -868,7 +883,7 @@ func _button_relocate_2d() -> void:
 				BV.NOTIF.add_notification("3D multi-relocate requires all selected areas to be in the same circuit.")
 				close_window()
 				return
-		var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(parent_region)
+		var bm: UI_BrainMonitor_3DScene = await _view_of(parent_region)
 		if bm == null:
 			BV.NOTIF.add_notification("No active Brain Monitor tab found for selected areas.")
 			close_window()
@@ -1053,7 +1068,7 @@ func _refresh_multi_cortical_controls() -> void:
 			break
 	iopu_config_button.visible = true
 	iopu_config_button.disabled = not all_ipu_opu
-	iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "IPU/OPU configuration only."
+	iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "Only inputs and outputs have this."
 	var is_circuit_builder_context := _selection_context in [
 		SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK,
 		SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG
@@ -1190,3 +1205,7 @@ func _top_bar_icon_size() -> Vector2:
 		return Vector2(strip_theme.get_constant("size_x", element), strip_theme.get_constant("size_y", element))
 	push_error("Quick menu could not load the top-bar icon size at scale %s" % strip_scale)
 	return Vector2(BV.UI.get_minimum_size_from_loaded_theme(element))
+
+
+func _escape_clears_selection() -> bool:
+	return true

@@ -251,7 +251,7 @@ func _reload_from_feagi() -> void:
 		return
 	var generation := _focus_generation
 	var area_id: StringName = _area.cortical_ID
-	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id)
+	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id, false)
 	if generation != _focus_generation or _area == null:
 		return
 	if result == null or not result.success:

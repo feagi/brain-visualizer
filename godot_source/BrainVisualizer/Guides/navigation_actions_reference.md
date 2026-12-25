@@ -78,6 +78,7 @@ Use this quick lookup for navigation and camera actions currently implemented in
 - **Align selected areas on X, Y, or Z** -> Multi-select 2 or more areas in one circuit -> Quick Menu -> Arrange -> Align
 - **Distribute selected areas on X, Y, or Z** -> Multi-select 3 or more areas in one circuit -> Quick Menu -> Arrange -> Distribute
 - **Save the brain to a file** -> Ctrl+S (Cmd+S on macOS). Shift+Ctrl+S saves to another file
+- **Start a new project** -> Ctrl+N (Cmd+N on macOS)
 - **Open a genome or connectome** -> Ctrl+O (Cmd+O on macOS)
 - **Undo the last change** -> Ctrl+Z (Cmd+Z on macOS)
 - **Redo that step** -> Ctrl+Y or Shift+Ctrl+Z (Cmd+Y or Shift+Cmd+Z)

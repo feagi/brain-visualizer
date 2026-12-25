@@ -11,12 +11,13 @@ const SIDE_NONE: int = -1
 const LEFT_WIDTH: float = 300.0
 const RIGHT_WIDTH: float = 455.0
 const MIN_WIDTH: float = 220.0
+const MOST_WIDTH: float = 640.0 ## A panel does not get wider than this by itself
 const GRIP_WIDTH: float = 7.0
 const ARROW_SIDE: float = 26.0
 ## Dragged narrower than this share of the least width, a panel closes.
 const CLOSE_SHARE: float = 0.5
 ## The views keep at least this share of the window. The panels give way, and hide when they would get too narrow.
-const MIN_VIEW_SHARE: float = 0.4
+const MIN_VIEW_SHARE: float = 0.3
 
 var area: Rect2:
 	get: return _area
@@ -87,9 +88,9 @@ func toggle(side: SIDE) -> void:
 	set_shown(side, not is_shown(side))
 
 
-## Back to the usual width. Not in the middle of a drag.
-func reset_width(side: SIDE) -> void:
-	var usual := LEFT_WIDTH if side == SIDE.LEFT else RIGHT_WIDTH
+## Back to the usual width, or to [param needed] when what the panel shows is wider. Not in the middle of a drag.
+func reset_width(side: SIDE, needed: float = 0.0) -> void:
+	var usual := clampf(needed, LEFT_WIDTH if side == SIDE.LEFT else RIGHT_WIDTH, MOST_WIDTH)
 	if _dragged == side or is_equal_approx(_widths[side], usual):
 		return
 	_widths[side] = usual
@@ -121,13 +122,13 @@ func refresh() -> void:
 	(func() -> void: _queued = false; _place()).call_deferred()
 
 
-## Widths of the two panels that leave the views enough room. 0 hides a panel. The right one gives way first.
+## Widths of the two panels that leave the views enough room. 0 hides a panel. The left one gives way first.
 static func fit_widths(window: float, left: float, right: float, least: float) -> Vector2:
 	var room: float = window * (1.0 - MIN_VIEW_SHARE)
+	if left + right > room: # names can be cut, values cannot
+		left = maxf(room - right, minf(left, least))
 	if left + right > room:
 		right = maxf(room - left, minf(right, least))
-	if left + right > room:
-		left = maxf(room - right, minf(left, least))
 	if left + right > room:
 		right = 0.0
 	if left + right > room:

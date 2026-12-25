@@ -321,7 +321,7 @@ func spawn_clone_region(source_region: BrainRegion) -> void:
 	# Calculate default position: same Y and Z as source, X = rightmost edge + 10 unit gap
 	var default_position = _calculate_clone_default_position(source_region)
 	
-	import_amalgamation.setup_for_clone(source_region, source_region.friendly_name + &"_clone", default_position)
+	import_amalgamation.setup_for_clone(source_region, WindowCloneCorticalArea.free_name(source_region.friendly_name, FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values().map(func(region: BrainRegion) -> String: return region.friendly_name)), default_position)
 
 func spawn_quick_connect(initial_source_area: AbstractCorticalArea = null) -> WindowQuickConnect:
 	var quick_connect: WindowQuickConnect = _default_spawn_window(_PREFAB_QUICK_CONNECT, WindowQuickConnect.WINDOW_NAME) as WindowQuickConnect
@@ -376,6 +376,11 @@ func spawn_select_genome_object(view_config: SelectGenomeObjectSettings) -> Wind
 ## A question waits for its answer.
 func has_open_popup() -> bool:
 	return loaded_windows.values().any(func(window: Variant) -> bool: return is_instance_valid(window) and (window is WindowConfigurablePopup or (window is WindowConfirmDeletion and not (window as WindowConfirmDeletion).is_deleting())))
+
+## Keys then belong to that window, and none of them may act on the brain behind it.
+func has_window_that_takes_keys() -> bool:
+	return has_open_popup() or WindowCloneCorticalArea.WINDOW_NAME in loaded_windows
+
 
 func spawn_popup(popup_definition: ConfigurablePopupDefinition) -> WindowConfigurablePopup:
 	for open: Variant in loaded_windows.values(): # pressed twice, asked once
@@ -790,7 +795,7 @@ func _step_aside(window: BaseDraggableWindow) -> void:
 		if not in_the_way:
 			return
 		var room := window_room()
-		window.position = (window.position + STEP_ASIDE * BV.UI.loaded_theme_scale).clamp(room.position, (room.end - window.size).max(room.position))
+		window.position = (window.position + STEP_ASIDE * BV.UI.loaded_theme_scale).clamp(room.position, (room.end - window.size * window.scale).max(room.position))
 
 
 ## The main window changed its size: what is open must still fit, with its X in reach.
@@ -805,9 +810,10 @@ func _pull_on_screen(window: BaseDraggableWindow) -> void:
 	if not is_instance_valid(window) or (window is AdvancedCorticalProperties and window.docked):
 		return
 	var room := window_room()
-	if window.size.y > room.size.y + 1.0:
+	var drawn: Vector2 = window.size * window.scale
+	if (drawn.y > room.size.y + 1.0 or drawn.x > room.size.x + 1.0) and not window.is_fitting():
 		window.fit_into(room)
-	window.position = window.position.clamp(room.position, (room.end - window.size).max(room.position))
+	window.position = window.position.clamp(room.position, (room.end - window.size * window.scale).max(room.position))
 
 
 ## Where floating windows may stand: below the menus.

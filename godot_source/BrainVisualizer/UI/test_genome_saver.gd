@@ -14,6 +14,18 @@ func _initialize() -> void:
 		and saver.with_extension("C:/a/b.genome") == "C:/a/b.genome" \
 		and saver.with_extension("C:/a/b.CONNECTOME") == "C:/a/b.CONNECTOME" \
 		and saver.with_extension("C:/a/v1.2") == "C:/a/v1.2.genome"
+	ok = ok and saver.file_shortcut(KEY_N, true, false, false) == &"new" and saver.file_shortcut(KEY_N, false, false, false) == &""
+	var loaded := {"operation": {"kind": "genome_loaded", "genome_title": "The Essential Genome"}}
+	ok = ok and saver.is_untouched_starter({"changes": [loaded], "latest_sequence": 1})
+	ok = ok and not saver.is_untouched_starter({"changes": [loaded, {"operation": {"kind": "update_cortical_area"}}], "latest_sequence": 2})
+	ok = ok and not saver.is_untouched_starter({"changes": [loaded], "latest_sequence": 5}) # older entries were dropped
+	ok = ok and not saver.is_untouched_starter({"changes": [{"operation": {"kind": "genome_loaded", "genome_title": "My robot"}}], "latest_sequence": 1})
+	ok = ok and not saver.is_untouched_starter({}) and not saver.is_untouched_starter({"changes": [null], "latest_sequence": 1})
+	var viewer := {"agent_name": "brain-visualizer", "capabilities": {"receive_neuron_visualizations": true, "visualization": {"rate_hz": 0.0}}}
+	ok = ok and saver.only_viewers_connected({}) and saver.only_viewers_connected({"me": viewer, "closed": viewer})
+	ok = ok and not saver.only_viewers_connected({"me": viewer, "robot": {"capabilities": {"motor": {}, "sensory": {}}}})
+	ok = ok and not saver.only_viewers_connected({"me": viewer, "unknown": {"capabilities": null}}) and not saver.only_viewers_connected({"x": {"capabilities": {}}})
+	ok = ok and not saver.only_viewers_connected(null) and not saver.only_viewers_connected([])
 	ok = ok and saver.file_shortcut(KEY_O, true, false, false) == &"open"
 	var keys: GDScript = load("res://BrainVisualizer/UI/SelectionActions.gd")
 	ok = ok and keys.shortcut(KEY_DELETE, false, false, false) == &"delete" \

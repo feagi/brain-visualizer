@@ -35,6 +35,7 @@ See [Connectivity Rules](connectivity_rules.md) for details.
 - **Plasticity mode**: Off, STDP or R-STDP
 - **Window / Constant / LTP x / LTD x**: Learning parameters (see below)
 - **Eligibility Decay**: Trace decay in bursts (R-STDP only)
+- **Reward** and **Punishment**: the modulators that teach this connection (R-STDP only). Each field lists the reward modulators you have, and **New...** makes one. R-STDP needs at least one of the two
 
 ## How learning and PSP interact
 

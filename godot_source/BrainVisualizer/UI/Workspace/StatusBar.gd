@@ -45,6 +45,7 @@ func _init() -> void:
 	_burst_rate = FloatInputScript.new()
 	_burst_rate.name = "BurstRate"
 	_burst_rate.number_decimal_places = 2
+	_burst_rate.max_value = 10000.0 # FEAGI takes any number, but no computer keeps up with 99999 Hz
 	_burst_rate.tooltip_text = BURST_RATE_TOOLTIP
 	row.add_child(_burst_rate)
 	_add_label(row).text = "Hz"
@@ -134,6 +135,7 @@ func _show_burst_rate(delay: float) -> void:
 func _on_burst_rate_entered(hz: float) -> void:
 	if hz <= 0.0:
 		_show_burst_rate(FeagiCore.delay_between_bursts)
+		BV.NOTIF.add_notification("The burst rate has to be above 0 Hz. The old value stays.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	elif FeagiCore.requests != null:
 		FeagiCore.requests.update_burst_delay(1.0 / hz)
 

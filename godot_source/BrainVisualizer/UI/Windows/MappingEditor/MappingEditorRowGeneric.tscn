@@ -75,7 +75,7 @@ tooltip_text = "PSP multiplier: becomes the initial WEIGHT of each synapse this 
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
-min_value = 0.0
+min_value = -9999999999.0
 max_value = 9999999999.0
 number_decimal_places = 4
 

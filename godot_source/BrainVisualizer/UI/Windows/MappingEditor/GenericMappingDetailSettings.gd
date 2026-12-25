@@ -81,6 +81,7 @@ func _apply_header_column_layout() -> void:
 	var cells: Array[Node] = header_root.get_children()
 	for i in mini(cells.size(), COLUMN_WIDTHS.size()):
 		var cell: Control = cells[i] as Control
+		cell.set_meta(&"skip_scale_applier", true) # already scaled here, like the row cells
 		cell.custom_minimum_size = Vector2(scaled_px(COLUMN_WIDTHS[i]), 0)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL if i == COLUMN_EXPANDING_INDEX else Control.SIZE_SHRINK_BEGIN
 		var lab := cell as Label

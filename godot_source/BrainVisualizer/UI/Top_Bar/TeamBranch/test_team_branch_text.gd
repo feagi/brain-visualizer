@@ -124,6 +124,10 @@ func _test_history_line() -> int:
 	failures += _expect(str(ledger[0].get("actor_display_name")) == "You", "local ledger row is you")
 	failures += _expect(str(ledger[0].get("target_id")) == "Analog GPIO Sensor Unit 0", "created input name")
 	failures += _expect(str(ledger[1].get("actor_display_name")) == "bob-nuid", "replayed author kept")
+	var device := TeamBranchTextScript.events_from_ledger([
+		{"replayable": true, "origin": "local", "source": "device_registration", "operation": {"kind": "create_cortical_areas", "params": []}, "targets": [{"id": "aWFncAEAAAA="}]},
+	], "")
+	failures += _expect(TeamBranchTextScript.actor_name(device[0], {}) == "A device", "a robot's own areas are not yours")
 	var named := TeamBranchTextScript.events_from_ledger([
 		{
 			"replayable": true,
@@ -150,6 +154,21 @@ func _test_history_line() -> int:
 	failures += _expect(not str(named[0].get("target_id")).contains("="), "update does not show the cortical id")
 	failures += _expect(str(named[1].get("target_id")) == "Motor", "delete uses the area name")
 	failures += _expect(str(named[2].get("target_id")) == "a cortical area", "an id alone is not shown")
+	var wire := func(before: Array, rules: Array) -> Dictionary:
+		var entry := {"replayable": true, "origin": "local", "operation": {"kind": "update_cortical_mapping", "mapping_data": rules}, "targets": []}
+		if not before.is_empty():
+			entry["before"] = before
+		return entry
+	var wired := TeamBranchTextScript.events_from_ledger([wire.call([], [{}]), wire.call([{}], [{}]), wire.call([{}], [])], "")
+	failures += _expect(wired.map(func(event: Dictionary) -> String: return event["detail"]) == ["connected", "connection changed", "disconnected"], "a connection says what happened to it")
+	var ruled := TeamBranchTextScript.events_from_ledger([
+		{"replayable": true, "origin": "local", "operation": {"kind": "create_morphology", "morphology_id": "to_reverse", "morphology": {}}, "targets": []},
+		{"replayable": true, "origin": "local", "operation": {"kind": "update_brain_region", "properties": {"designated_outputs": ["Y0NydWlzZXI="]}}, "targets": []},
+		{"replayable": true, "origin": "local", "operation": {"kind": "delete_cortical_area"}, "before": {"area": {"cortical_id": "Y0JyYWtlX7w=", "name": "Brake"}}, "targets": []},
+	], "")
+	failures += _expect(str(ruled[0]["target_id"]) == "Rule to_reverse", "a new rule is not an area")
+	failures += _expect(str(ruled[1]["detail"]) == "Outputs changed", "no ids in a list of outputs")
+	failures += _expect(TeamBranchTextScript.past_name("Y0JyYWtlX7w=") == "Brake", "a deleted area keeps its name in the history")
 	var columns := TeamBranchTextScript.history_columns(named[0])
 	failures += _expect(str(columns["who"]) == "You", "table who column")
 	failures += _expect(str(columns["action"]) == "Name Image Vision IPU", "a rename says the new name")
@@ -256,6 +275,10 @@ func _test_message_dispatch() -> int:
 		TeamBranchTextScript.change_breakdown_tooltip(events.unseen_by_actor) == "You made 1 change",
 		"tooltip follows the unseen people"
 	)
+	events.start_over()
+	failures += _expect(events.change_history.is_empty() and events.unseen_own_count == 0, "another brain starts with an empty history")
+	events.append_ledger_events([{"kind": "genome_change", "mine": true, "actor_display_name": "You", "target_id": "vision"}], 8)
+	failures += _expect(events.unseen_own_count == 1, "changes to the new brain are counted")
 	events.free()
 	return failures
 

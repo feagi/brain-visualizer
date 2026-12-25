@@ -107,11 +107,14 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 		var operation: Dictionary = entry.get("operation", {})
 		if typeof(operation) != TYPE_DICTIONARY:
 			operation = {}
+		_remember_names(entry.get("before"))
+		_remember_names(entry.get("after"))
 		var agent := str(entry.get("agent_id", ""))
 		if agent == "<null>":
 			agent = ""
-		var mine := str(entry.get("origin", "")) == "local" or agent == "" or (self_agent_id != "" and agent == self_agent_id)
-		var actor := "You" if mine else agent
+		var by_device := str(entry.get("source", "")) == "device_registration" # a robot or camera makes its own areas when it connects
+		var mine := not by_device and (str(entry.get("origin", "")) == "local" or agent == "" or (self_agent_id != "" and agent == self_agent_id))
+		var actor := "You" if mine else "A device" if by_device else agent
 		events.append({
 			"kind": "genome_change",
 			"actor_display_name": actor,
@@ -122,9 +125,30 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 			"detail": _change_detail(entry),
 			"timestamp_ms": entry.get("timestamp_ms"),
 			"mine": mine,
+			"timestep_s": float(operation.get("timestep_s", 0.0)),
 			"position_only": _is_position_only(entry),
 		})
 	return events
+
+
+static var _past_names: Dictionary = {} # id -> name, also of what was deleted since
+
+
+## The last name the history has for [param element_id], or "".
+static func past_name(element_id: String) -> String:
+	return _past_names.get(element_id, "")
+
+
+static func _remember_names(snapshot: Variant) -> void:
+	if typeof(snapshot) != TYPE_DICTIONARY:
+		return
+	for id_key in ["cortical_id", "region_id"]:
+		var called := _first_name(snapshot)
+		if snapshot.has(id_key) and called != "":
+			_past_names[str(snapshot[id_key])] = called
+	for key in snapshot:
+		if typeof(snapshot[key]) == TYPE_DICTIONARY and (key == "area" or looks_like_cortical_id(str(key))): # one area, or several by id
+			_remember_names(snapshot[key])
 
 
 ## History rows, oldest first, with each burst of layout moves folded into one row.
@@ -330,6 +354,10 @@ static func _ledger_target_label(change: Dictionary) -> String:
 		return ", ".join(names)
 	if kind == "update_cortical_mapping" or kind == "rekey_memory_twin_source":
 		return "a connection"
+	if kind == "set_simulation_timestep":
+		return "Burst Rate"
+	if kind.ends_with("_morphology") and typeof(operation.get("morphology_id")) == TYPE_STRING:
+		return "Rule %s" % operation["morphology_id"]
 	if kind == "":
 		return "the genome"
 	return "a cortical area"
@@ -439,6 +467,13 @@ static func _change_detail(change: Dictionary) -> String:
 	if typeof(operation) != TYPE_DICTIONARY:
 		return ""
 	var kind := str(operation.get("kind", ""))
+	if kind == "set_simulation_timestep" and float(operation.get("timestep_s", 0.0)) > 0.0:
+		return "set to %s Hz" % String.num(1.0 / float(operation["timestep_s"]), 1).trim_suffix(".0")
+	if kind == "update_cortical_mapping":
+		var had: bool = typeof(change.get("before")) == TYPE_ARRAY and not (change["before"] as Array).is_empty()
+		var rules: Variant = operation.get("mapping_data")
+		var has: bool = typeof(rules) == TYPE_ARRAY and not (rules as Array).is_empty()
+		return "connection changed" if had and has else "disconnected" if had else "connected" if has else ""
 	if kind != "update_cortical_area" and kind != "update_brain_region" and kind != "update_morphology":
 		return ""
 	var patch = operation.get("changes", null)
@@ -453,6 +488,9 @@ static func _change_detail(change: Dictionary) -> String:
 	for key in keys:
 		var field := str(key)
 		if field in _HIDDEN_CHANGE_KEYS:
+			continue
+		if field == "designated_inputs" or field == "designated_outputs": # lists of ids
+			lines.append("%s changed" % ("Inputs" if field == "designated_inputs" else "Outputs"))
 			continue
 		var new_text := _format_change_value(patch[key])
 		if new_text == "" or looks_like_cortical_id(new_text):
@@ -627,7 +665,9 @@ static func _verb(operation: String) -> String:
 		"rename_morphology":
 			return "renamed"
 		"update_cortical_mapping", "rekey_memory_twin_source":
-			return "rewired"
+			return "connection changed"
+		"delete_brain_region_raise_members":
+			return "deleted, its areas kept"
 		"upsert_classifier":
 			return "updated classifier"
 		_:

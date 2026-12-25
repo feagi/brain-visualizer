@@ -24,6 +24,7 @@ var current_int: int:
 func _ready():
 	super()
 	set_value_from_text(str(initial_int))
+	gui_input.connect(_select_all_on_double_click)
 
 func set_int(val: int) -> void: # used for signals
 	current_int = val

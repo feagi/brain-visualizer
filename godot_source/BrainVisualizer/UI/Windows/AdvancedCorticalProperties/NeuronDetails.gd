@@ -7,6 +7,7 @@ const ASK_SEC: float = 1.5
 const MAX_PAGES: int = 10 ## of 50 synapses
 const PARALLEL: int = 4 ## requests at a time
 const DECODE_SOURCE: StringName = &"neuron_details"
+const GROUP: StringName = &"neuron_details"
 
 var _area: AbstractCorticalArea
 var _neuron: Vector3i = Vector3i(-1, -1, -1)
@@ -67,8 +68,23 @@ func _ready() -> void:
 	FeagiCore.network.visualization_sink.decoded_areas.connect(_on_burst)
 
 
+	add_to_group(GROUP)
+
+
 func _exit_tree() -> void:
 	_listen([])
+
+
+## After a change to the connections: what it read of them no longer holds.
+func read_again() -> void:
+	if not visible or not _loaded:
+		return
+	_loaded = false
+	_rules = {}
+	_source_neurons = {}
+	_to_read = []
+	_modulators = {}
+	_load(_neuron)
 
 
 ## Null, or no single neuron, hides it.
@@ -379,7 +395,7 @@ func _show() -> void:
 		sends.text = NeuronExplanation.amount_text(_sources[i])
 		sends.tooltip_text = NeuronExplanation.amount_tooltip(_sources[i], _rules.get(_sources[i]["id"], {}))
 	var fires := _is_firing()
-	_why.text = NeuronExplanation.why(_state, fires, firing if fires else firing + inhibiting, inhibiting,
+	_why.text = NeuronExplanation.why(_state.merged({"fired_with": _fired_with}) if fires else _state, fires, firing if fires else firing + inhibiting, inhibiting,
 		_area is IPUCorticalArea, _seen_burst)
 	_show_facts()
 

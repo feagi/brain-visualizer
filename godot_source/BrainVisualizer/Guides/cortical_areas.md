@@ -297,6 +297,8 @@ The type list in **Add modulator** uses these ids:
 
 Choosing one in **Edit**, **Modulators** moves the current view to its driver area.
 
+The main view shows a driver area with the circuit that uses its modulator. A driver area that nothing uses stands beside Brain Power, and the explorer lists it under its modulator.
+
 ## Creating Cortical Areas
 
 ### Method 1: Quick Access (IPU/OPU)

@@ -311,6 +311,9 @@ func apply_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
+	var bv: Node = get_node_or_null(^"/root/BV")
+	if bv != null and bv.WM != null and bv.WM.has_window_that_takes_keys():
+		return
 	match(movement_mode):
 		MODE.ANIMATION:
 			return
@@ -570,6 +573,16 @@ func _end_orbit() -> void:
 	_orbit_active = false
 	_roll_active = false
 	_orbit_button = MOUSE_BUTTON_NONE
+
+
+## Turning the scene with the voxel in the corner of the view: call the first when the drag starts, the second as it goes on.
+func begin_turn() -> void:
+	_capture_orbit_pivot()
+
+
+## [param by]: radians to the right and down.
+func turn_by(by: Vector2) -> void:
+	orbit_by_mouse_delta(by / _angle_per_pixel(ORBIT_ANGLE_PER_VIEW_HEIGHT))
 
 
 func is_orbiting() -> bool:

@@ -12,6 +12,7 @@ extends RefCounted
 
 const KIND_AGENT: StringName = &"agent"
 const KIND_UNASSIGNED: StringName = &"unassigned"
+const KIND_CIRCUIT: StringName = &"circuit" ## No agent owns these. They stand in the circuit they are connected to
 const UNASSIGNED_TITLE: String = "Unused"
 const UNASSIGNED_OPEN_TOOLTIP: String = "Open in 3D Tab"
 ## Shown smaller and packed tighter than a circuit.
@@ -35,6 +36,8 @@ const UNASSIGNED_CORE_GAP: float = 20.0
 static var _owner_label_by_area: Dictionary = {}
 ## cortical id -> the robot's own index, only for areas whose assigned unit index differs.
 static var _local_index_by_area: Dictionary = {}
+## cortical id -> id of the circuit it stands in, for areas without an agent. FEAGI itself keeps them in the root.
+static var _circuit_by_area: Dictionary = {}
 
 
 ## `label`, or `Agent ` + the first 8 characters of the uuid when the label is null or empty.
@@ -79,6 +82,20 @@ static func parse_response(body: Variant) -> Dictionary:
 			"input_dashed": inputs.is_empty(),
 			"output_dashed": outputs.is_empty(),
 		})
+	for entry: Dictionary in root.get("circuits", []):
+		pairs.append({
+			"kind": KIND_CIRCUIT,
+			"uuid": "",
+			"circuit": StringName(entry["region_id"]),
+			"label": "",
+			"title": "",
+			"anchor": UNASSIGNED_FALLBACK_ANCHOR_FEAGI,
+			"input_ids": _string_ids(entry["input_area_ids"]),
+			"output_ids": _string_ids(entry["output_area_ids"]),
+			"connected": true,
+			"input_dashed": false,
+			"output_dashed": false,
+		})
 	var unassigned: Dictionary = root["unassigned"]
 	var un_inputs: Array = _string_ids(unassigned.get("input_area_ids"))
 	var un_outputs: Array = _string_ids(unassigned.get("output_area_ids"))
@@ -97,6 +114,162 @@ static func parse_response(body: Variant) -> Dictionary:
 		"output_dashed": un_outputs.is_empty(),
 	})
 	return {"valid": true, "pairs": pairs}
+
+
+## What to show when FEAGI is too old to say which agent owns what: every input and output is unused. Same form as a response body.
+static func all_unused(areas: Array) -> Dictionary:
+	return with_unlisted({"plates": [], "unassigned": {"input_area_ids": [], "output_area_ids": []}}, areas)
+
+
+## A copy of [param body] in which every input and output that FEAGI does not mention has no agent.
+static func with_unlisted(body: Dictionary, areas: Array) -> Dictionary:
+	var listed: Dictionary = {}
+	for group: Variant in body["plates"] + [body["unassigned"]]:
+		if group is Dictionary:
+			for id in _string_ids(group.get("input_area_ids")) + _string_ids(group.get("output_area_ids")):
+				listed[id] = true
+	var inputs: Array = _string_ids(body["unassigned"].get("input_area_ids"))
+	var outputs: Array = _string_ids(body["unassigned"].get("output_area_ids"))
+	for area: AbstractCorticalArea in areas:
+		if listed.has(String(area.cortical_ID)):
+			continue
+		if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
+			inputs.append(String(area.cortical_ID))
+		elif area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
+			outputs.append(String(area.cortical_ID))
+	inputs.sort()
+	outputs.sort()
+	return {"plates": body["plates"], "unassigned": {"input_area_ids": inputs, "output_area_ids": outputs}}
+
+
+## The circuit each of these areas is connected to most: cortical id -> region id. [param also] has more areas they work with,
+## by cortical id. Areas of one unit, such as the
+## nine of segmented vision, stay together, also when only some of them are connected. Without connections there is no entry.
+static func circuits_of(areas: Array, also: Dictionary = {}) -> Dictionary:
+	var votes: Dictionary = {} # unit -> {region id -> number of connected areas}
+	var unit_of: Dictionary = {}
+	for area: AbstractCorticalArea in areas:
+		var unit: String = _unit_of(area)
+		unit_of[String(area.cortical_ID)] = unit
+		var count: Dictionary = votes.get_or_add(unit, {})
+		for partner: Variant in area.afferent_mappings.keys() + area.efferent_mappings.keys() + also.get(area.cortical_ID, []):
+			var circuit: BrainRegion = _outermost_circuit(partner as AbstractCorticalArea)
+			if circuit != null:
+				count[circuit.region_ID] = int(count.get(circuit.region_ID, 0)) + 1
+	var found: Dictionary = {}
+	for id: String in unit_of:
+		var best: StringName = &""
+		var most: int = 0
+		var regions: Array = votes[unit_of[id]].keys()
+		regions.sort_custom(func(a: StringName, b: StringName) -> bool: return String(a) < String(b)) # equal counts: always the same one
+		for region_id: StringName in regions:
+			if votes[unit_of[id]][region_id] > most:
+				most = votes[unit_of[id]][region_id]
+				best = region_id
+		if most > 0:
+			found[id] = best
+	return found
+
+
+## Areas of one unit, such as the nine of segmented vision, have the same key.
+static func _unit_of(area: AbstractCorticalArea) -> String:
+	area.ensure_unit_subunit_ids_from_cortical_id()
+	return String(area.cortical_ID) if area.unit_id < 0 else "%s|%s|%d" % [area.cortical_type, area.normalized_subtype(), area.unit_id]
+
+
+## The areas in [param all] that belong to a unit of an input or output in [param some], but are not in it.
+static func rest_of_units(some: Array, all: Array) -> Array[AbstractCorticalArea]:
+	var kinds: Array = [AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU]
+	var units: Dictionary = {}
+	for area: AbstractCorticalArea in some:
+		if area.cortical_type in kinds:
+			units[_unit_of(area)] = true
+	var rest: Array[AbstractCorticalArea] = []
+	if not units.is_empty():
+		for area: AbstractCorticalArea in all:
+			if area.cortical_type in kinds and area not in some and units.has(_unit_of(area)):
+				rest.append(area)
+	return rest
+
+
+static func _outermost_circuit(area: AbstractCorticalArea) -> BrainRegion:
+	var region: BrainRegion = area.current_parent_region if area != null else null
+	while region != null and region.current_parent_region != null and not region.current_parent_region.is_root_region():
+		region = region.current_parent_region
+	return null if region == null or region.is_root_region() else region
+
+
+## A copy of [param body] with the unassigned areas in [param homes] moved to their circuit's own list.
+static func placed_in_circuits(body: Dictionary, homes: Dictionary) -> Dictionary:
+	var circuits: Dictionary = {}
+	var left: Dictionary = {}
+	for side: String in ["input_area_ids", "output_area_ids"]:
+		left[side] = []
+		for id: String in _string_ids(body["unassigned"].get(side)):
+			if homes.has(id):
+				var entry: Dictionary = circuits.get_or_add(homes[id], {"region_id": String(homes[id]), "input_area_ids": [], "output_area_ids": []})
+				entry[side].append(id)
+			else:
+				left[side].append(id)
+	return {"plates": body["plates"], "circuits": circuits.values(), "unassigned": left}
+
+
+static var _drivers: Dictionary = {} ## modulator id -> cortical id of the area that triggers it
+static var _modulated_areas: Dictionary = {} ## modulator id -> cortical ids of the areas it acts on as a whole
+
+
+## [param listing] is FEAGI's list of modulators, [param modulated] their area subscriptions.
+static func register_modulators(listing: Dictionary, modulated: Dictionary) -> void:
+	_drivers.clear()
+	_modulated_areas = modulated
+	for id: Variant in listing:
+		if listing[id] is Dictionary and String(listing[id].get("driver_cortical_id", "")) != "":
+			_drivers[String(id)] = StringName(String(listing[id]["driver_cortical_id"]))
+
+
+## Cortical id of a trigger area -> the areas its modulators act on, and both ends of the connections they act on.
+static func users_of_modulators(areas: Array) -> Dictionary:
+	var users: Dictionary = {}
+	if _drivers.is_empty():
+		return users
+	for area: AbstractCorticalArea in areas:
+		for set_of_rules: InterCorticalMappingSet in area.efferent_mappings.values():
+			for rule: SingleMappingDefinition in set_of_rules.mappings:
+				for id: String in rule.modulator_ids:
+					if _drivers.has(id):
+						users.get_or_add(_drivers[id], []).append_array([set_of_rules.source_cortical_area, set_of_rules.destination_cortical_area])
+		for id: String in _drivers:
+			if String(area.cortical_ID) in _modulated_areas.get(id, []):
+				users.get_or_add(_drivers[id], []).append(area)
+	return users
+
+
+## A copy of [param body] with trigger areas added to the inputs of the circuit in [param homes].
+static func with_modulators(body: Dictionary, homes: Dictionary) -> Dictionary:
+	var circuits: Dictionary = {}
+	for entry: Dictionary in body.get("circuits", []):
+		circuits[StringName(entry["region_id"])] = entry.duplicate(true)
+	var ids: Array = homes.keys()
+	ids.sort()
+	for id: String in ids:
+		circuits.get_or_add(homes[id], {"region_id": String(homes[id]), "input_area_ids": [], "output_area_ids": []})["input_area_ids"].append(id)
+	return {"plates": body["plates"], "circuits": circuits.values(), "unassigned": body["unassigned"]}
+
+
+## The circuit an input or output without an agent, or the trigger area of a modulator, stands in, or "".
+static func circuit_of_area(cortical_id: StringName) -> StringName:
+	return _circuit_by_area.get(String(cortical_id), &"")
+
+
+## Areas that stand in this circuit though FEAGI keeps them in the root.
+static func areas_standing_in(region_id: StringName) -> Array[AbstractCorticalArea]:
+	var found: Array[AbstractCorticalArea] = []
+	for id: String in _circuit_by_area:
+		if _circuit_by_area[id] == region_id:
+			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(id))
+			if area != null:
+				found.append(area)
+	return found
 
 
 static func _string_ids(value: Variant) -> Array:
@@ -163,9 +336,13 @@ static func delete_blocked_tooltip(label: String) -> String:
 static func register_owners(parsed: Dictionary) -> void:
 	_owner_label_by_area.clear()
 	_local_index_by_area.clear()
+	_circuit_by_area.clear()
 	if not bool(parsed.get("valid", false)):
 		return
 	for spec in parsed["pairs"]:
+		if spec["kind"] == KIND_CIRCUIT:
+			for cortical_id in spec["input_ids"] + spec["output_ids"]:
+				_circuit_by_area[cortical_id] = spec["circuit"]
 		if spec["kind"] != KIND_AGENT:
 			continue
 		for cortical_id in spec["input_ids"]:

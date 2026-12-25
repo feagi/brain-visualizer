@@ -433,6 +433,7 @@ func set_entries(entries: Array) -> void:
 ## Marks the collected mappings stale (an area moved or a mapping changed). At most one rebuild per frame.
 func request_refresh() -> void:
 	_entries_dirty = true
+	_settled_at = 0 # something moved: its lines go with it at once
 	_request_rebuild()
 
 
@@ -444,7 +445,7 @@ func request_area(requester: Object, area_id: StringName) -> void:
 	release_area(requester)
 	_requests[rid] = area_id
 	_area_refcount[area_id] = int(_area_refcount.get(area_id, 0)) + 1
-	_request_rebuild()
+	_request_rebuild_when_settled()
 
 
 ## The area no longer wants its lines drawn.
@@ -461,6 +462,16 @@ func release_area(requester: Object) -> void:
 		_area_refcount.erase(area_id)
 	else:
 		_area_refcount[area_id] = left
+	_request_rebuild_when_settled()
+
+
+## The pointer passes over many areas on its way. The lines on screen only make way for those of an area it stays on.
+const SETTLE_MSEC: int = 100
+var _settled_at: int = 0
+
+func _request_rebuild_when_settled() -> void:
+	if show_all or not _live_keys.is_empty():
+		_settled_at = Time.get_ticks_msec() + SETTLE_MSEC
 	_request_rebuild()
 
 
@@ -471,6 +482,8 @@ func _request_rebuild() -> void:
 
 
 func _process(_delta: float) -> void:
+	if Time.get_ticks_msec() < _settled_at:
+		return
 	set_process(false)
 	if _rebuild_dirty:
 		rebuild_now()

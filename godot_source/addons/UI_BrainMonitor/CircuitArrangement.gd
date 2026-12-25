@@ -13,13 +13,25 @@ const NAME_ROOM: float = 380.0
 const SIGHT_LINE: float = 2.3
 ## A row may be this much wider than the widest circuit.
 const ROW_STRETCH: float = 1.3
+## The distances above suit circuits this wide. Smaller ones stand closer together, or they would be specks far apart.
+const FULL_WIDTH: float = 900.0
+const LEAST_SCALE: float = 0.12
+
+
+static func scale_for(boxes: Array[AABB], front: AABB) -> float:
+	var widest: float = front.size.x
+	for box in boxes:
+		widest = maxf(widest, box.size.x)
+	return clampf(widest / FULL_WIDTH, LEAST_SCALE, 1.0)
 
 
 ## [param boxes]: per circuit, the space it takes up relative to its front left plate corner (Array[AABB]).
 ## [param genome_x]: per circuit, its left edge in the genome (Array[float]); it sets the order within a row.
-## [param front]: the space of the brain's own inputs and outputs. [param plate_y]: height of its plates.
+## [param front]: the space of the brain's own inputs and outputs. [param floor_y]: height of the floor everything stands on.
 ## Returns one position per circuit, for its front left plate corner.
-static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, plate_y: float) -> Array[Vector3]:
+static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, floor_y: float, scale: float = 1.0) -> Array[Vector3]:
+	var gap: float = GAP * scale
+	var name_room: float = NAME_ROOM * scale
 	var places: Array[Vector3] = []
 	places.resize(boxes.size())
 	if boxes.is_empty():
@@ -36,17 +48,17 @@ static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, pla
 	for index: int in tall_first:
 		var row: Dictionary = {}
 		for candidate: Dictionary in rows:
-			if candidate["width"] + GAP + boxes[index].size.x <= row_width:
+			if candidate["width"] + gap + boxes[index].size.x <= row_width:
 				row = candidate
 				break
 		if row.is_empty():
-			row = {"members": [], "width": -GAP}
+			row = {"members": [], "width": -gap}
 			rows.append(row)
 		row["members"].append(index)
-		row["width"] += GAP + boxes[index].size.x
+		row["width"] += gap + boxes[index].size.x
 
 	rows.reverse()
-	var row_front: float = front.position.z - maxf(NAME_ROOM, front.end.y * SIGHT_LINE)
+	var row_front: float = front.position.z - maxf(name_room, front.end.y * SIGHT_LINE)
 	for row: Dictionary in rows:
 		var members: Array = row["members"]
 		members.sort_custom(func(a: int, b: int) -> bool:
@@ -56,9 +68,9 @@ static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, pla
 		var tallest: float = 0.0
 		for index: int in members:
 			var box: AABB = boxes[index]
-			places[index] = Vector3(roundf(left - box.position.x), plate_y, roundf(row_front - box.end.z))
-			left += box.size.x + GAP
+			places[index] = Vector3(roundf(left - box.position.x), floor_y - box.position.y, roundf(row_front - box.end.z))
+			left += box.size.x + gap
 			deepest = maxf(deepest, box.size.z)
 			tallest = maxf(tallest, box.end.y)
-		row_front -= deepest + maxf(NAME_ROOM, tallest * SIGHT_LINE)
+		row_front -= deepest + maxf(name_room, tallest * SIGHT_LINE)
 	return places

@@ -12,6 +12,7 @@ signal area_ids_changed(ids: Dictionary)
 
 const AREA: StringName = &"area" ## before / after: {setting: value}
 const AREA_CREATED: StringName = &"area created"
+const BURST_RATE: StringName = &"burst rate" ## before / after: seconds between bursts
 const CIRCUIT: StringName = &"circuit" ## before / after: {field: value}
 const CIRCUIT_CREATED: StringName = &"circuit created"
 const CLASSIFIER: StringName = &"classifier" ## before / after: {field: value}

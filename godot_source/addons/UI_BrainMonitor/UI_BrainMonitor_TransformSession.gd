@@ -106,6 +106,11 @@ func is_transform_manipulation_active() -> bool:
 	return _manipulation_active
 
 
+## True while the gizmo moves the preview of an area or circuit that is about to be created.
+func is_placing_new() -> bool:
+	return _manipulation_active and _manipulation_external_accept.is_valid()
+
+
 ## Enter and Escape for a move or resize arrive through UIManager: this container gets no unhandled keys
 ## while the 3D view is focused.
 func confirm_transform_manipulation() -> void:

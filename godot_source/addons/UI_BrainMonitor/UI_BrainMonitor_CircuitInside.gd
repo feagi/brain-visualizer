@@ -21,6 +21,8 @@ const BEHIND_PLATES: float = 50.0
 const ABOVE_PLATES: float = 24.0
 ## Room left around the areas.
 const PADDING: float = 12.0
+## Contents this wide or tall get the room above. Smaller ones get less, or a single voxel would stand on a stage.
+const FULL_ROOM_SIZE: float = 100.0
 ## Spacing on the plates of a circuit inside this one. Same as on any circuit's plates.
 const NESTED_GAP: float = 8.0
 const NESTED_MARGIN: float = 2.0
@@ -132,11 +134,12 @@ func refresh(region: BrainRegion, on_plates: Dictionary, plates_width: float, pl
 		extent = extent.merge(entry[1])
 	for slab in slabs:
 		extent = extent.merge(slab[0])
+	var room: float = clampf(maxf(plates_width, extent.get_longest_axis_size()) / FULL_ROOM_SIZE, 0.12, 1.0)
 	var shift := Vector3(
 		plates_width * 0.5 - extent.get_center().x,
-		ABOVE_PLATES - extent.position.y,
-		-(plates_depth + BEHIND_PLATES) - extent.end.z)
-	bounds = AABB(extent.position + shift, extent.size).grow(PADDING)
+		roundf(ABOVE_PLATES * room) - extent.position.y,
+		-(plates_depth + roundf(BEHIND_PLATES * room)) - extent.end.z)
+	bounds = AABB(extent.position + shift, extent.size).grow(maxf(PADDING * room, 2.0))
 
 	for slab in slabs:
 		_add_slab(AABB(slab[0].position + shift, slab[0].size), slab[1])

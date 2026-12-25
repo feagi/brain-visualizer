@@ -56,6 +56,15 @@ func get_genome_changes(since_sequence: int) -> FeagiRequestOutput:
 	return worker.retrieve_output_and_close()
 
 
+## What each program and robot connected to FEAGI can do, by ID.
+func get_agent_capabilities() -> FeagiRequestOutput:
+	if not FeagiCore.network or not FeagiCore.network.http_API or not FeagiCore.network.http_API.address_list:
+		return FeagiRequestOutput.requirement_fail("ADDRESS_LIST_NULL")
+	var worker := FeagiCore.network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_agent_capabilities_all))
+	await worker.worker_done
+	return worker.retrieve_output_and_close()
+
+
 ## FAST initial health check for startup - bypasses global timeout/retry settings for instant response
 func fast_initial_health_check() -> FeagiRequestOutput:
 	# Check if network components are properly initialized
@@ -267,6 +276,11 @@ func reload_genome() -> FeagiRequestOutput:
 	var ipu_types_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalAreas_ipu_types)
 	var opu_types_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalAreas_opu_types)
 	
+	# What FEAGI's brain is like before it is read. A robot that connects meanwhile adds areas that are missing in what was read.
+	var health_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_healthCheck))
+	await health_worker.worker_done
+	var health_before: FeagiRequestOutput = health_worker.retrieve_output_and_close()
+
 	# Get Cortical Area Data
 	var cortical_data: FeagiRequestOutput = await _request_with_retry_for_reload_step1(cortical_area_request)
 	if _return_if_HTTP_failed_and_automatically_handle(cortical_data):
@@ -307,6 +321,8 @@ func reload_genome() -> FeagiRequestOutput:
 		mapping_data.decode_response_as_dict(),
 		region_data.decode_response_as_dict()
 	)
+	if health_before.success:
+		FeagiCore.feagi_local_cache._remember_hashes(health_before.decode_response_as_dict())
 	
 	# Get Template Data from dedicated IPU/OPU endpoints
 	var ipu_types_data: FeagiRequestOutput = await _request_with_retry_for_reload_stage(ipu_types_request, "Step 6a IPU types")
@@ -673,8 +689,12 @@ func import_device_registrations(agent_id: StringName, device_registrations: Dic
 	return FEAGI_response_data
 
 
+var burst_delays_sent: Array[float] = [] ## To tell a change made here from one by another program
+
 ## Set the burst rate
 func update_burst_delay(new_delay_between_bursts: float) -> FeagiRequestOutput:
+	if not burst_delays_sent.has(new_delay_between_bursts):
+		burst_delays_sent.append(new_delay_between_bursts)
 	print("🔥 FEAGI REQUEST: update_burst_delay called with %s seconds" % new_delay_between_bursts)
 	
 	# Requirement checking
@@ -712,8 +732,11 @@ func update_burst_delay(new_delay_between_bursts: float) -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update FEAGI burst rate delay!")
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated delay between bursts to %d" % new_delay_between_bursts)
+	print("FEAGI REQUEST: Successfully updated delay between bursts to %s" % new_delay_between_bursts)
+	var delay_before := FeagiCore.delay_between_bursts
 	FeagiCore.feagi_retrieved_burst_rate(new_delay_between_bursts)
+	if delay_before > 0.0 and not is_equal_approx(delay_before, new_delay_between_bursts):
+		changes.report("burst rate change", {"kind": GenomeChangeLog.BURST_RATE, "id": &"", "before": delay_before, "after": new_delay_between_bursts})
 	return FEAGI_response_data
 
 ## Retrieves plasticity queue depth
@@ -1309,6 +1332,17 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 		}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_region_relocateMembers, dict_to_send)
 	
+	changes.begin("move into circuit %s" % target_region.friendly_name)
+	var opened: Array[Dictionary] = []
+	for port in ports_to_leave(objects_to_move, target_region):
+		opened.append({"region": port["region"], "inputs": port["region"].designated_inputs.duplicate(), "outputs": port["region"].designated_outputs.duplicate()})
+		var port_output: FeagiRequestOutput = await set_region_designated_io(port["region"], port["inputs"], port["outputs"])
+		if not port_output.success:
+			opened.pop_back()
+			await _close_ports(opened)
+			_say_not_moved(target_region, port_output)
+			changes.end()
+			return port_output
 	var members_before: Dictionary = _parents_of(objects_to_move)
 	var ports_before: Dictionary = await _read_ports()
 	# Send request and await results
@@ -1316,8 +1350,9 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 	await HTTP_FEAGI_request_worker.worker_done
 	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
-		var error_msg = "Unable to move objects to region '%s'. Server error: %s" % [target_region.friendly_name, FEAGI_response_data.failure_reason]
-		BV.NOTIF.add_notification(error_msg, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		await _close_ports(opened)
+		_say_not_moved(target_region, FEAGI_response_data)
+		changes.end()
 		return FEAGI_response_data
 	
 	# Parse the response to get updated region data
@@ -1340,9 +1375,9 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 	for region_id in left_behind:
 		call_deferred("_force_io_refresh", region_id)
 	
-	var success_msg = "Successfully moved %d object(s) to region '%s'" % [objects_to_move.size(), target_region.friendly_name]
-	BV.NOTIF.add_notification(success_msg, NotificationSystemNotification.NOTIFICATION_TYPE.INFO)
-	changes.begin("move into circuit %s" % target_region.friendly_name)
+	if changes.active: # undo and redo have a message of their own
+		var what: String = String(objects_to_move[0].friendly_name) if objects_to_move.size() == 1 else "%d items" % objects_to_move.size()
+		BV.NOTIF.add_notification("Moved %s out of its circuit." % what if target_region.is_root_region() else "Moved %s into %s." % [what, target_region.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.INFO)
 	_report_membership(members_before, target_region)
 	await _report_port_changes(ports_before)
 	changes.end()
@@ -1598,7 +1633,7 @@ func _flatten_cortical_area_response_dict(raw: Dictionary) -> Dictionary:
 
 
 ## Requests an update of a cortical area's properties a single time
-func get_cortical_area(checking_cortical_ID: StringName) -> FeagiRequestOutput:
+func get_cortical_area(checking_cortical_ID: StringName, is_news: bool = true) -> FeagiRequestOutput:
 	# Fetching cortical area details
 	# Requirement checking
 	if !FeagiCore.can_interact_with_feagi():
@@ -1654,7 +1689,11 @@ func get_cortical_area(checking_cortical_ID: StringName) -> FeagiRequestOutput:
 			var current_parent: StringName = existing_area.current_parent_region.region_ID if existing_area != null and existing_area.current_parent_region != null else BrainRegion.ROOT_REGION_ID
 			if reported_parent == BrainRegion.ROOT_REGION_ID and current_parent != BrainRegion.ROOT_REGION_ID:
 				properties_dict["parent_region_id"] = current_parent
-		FeagiCore.feagi_local_cache.cortical_areas.FEAGI_update_cortical_area_from_dict(properties_dict, asked_at)
+		var areas_cache: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
+		var were_suppressed: bool = areas_cache.suppress_update_notifications
+		areas_cache.suppress_update_notifications = were_suppressed or not is_news
+		areas_cache.FEAGI_update_cortical_area_from_dict(properties_dict, asked_at)
+		areas_cache.suppress_update_notifications = were_suppressed
 	else:
 		# Need to create the cortical area - find the parent region first.
 		# Missing parents join root only for core, IPU, and OPU.
@@ -1699,7 +1738,8 @@ func get_cortical_area(checking_cortical_ID: StringName) -> FeagiRequestOutput:
 
 ### Requests information on multiple cortical areas
 ## With [param update_cache] off, only returns the answer: updating the cache redraws the areas and tells the user.
-func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cache: bool = true) -> FeagiRequestOutput:
+## [param is_news]: false when BV only reads them again, so that nobody is told they changed.
+func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cache: bool = true, is_news: bool = true) -> FeagiRequestOutput:
 	# Basic FeagiCore checks first
 	if !FeagiCore:
 		push_error("FEAGI Requests: FeagiCore is null!")
@@ -1735,6 +1775,9 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 	var responses_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	# print("FEAGI REQUEST: Successfully retrieved details of %d cortical areas!" % len(responses_dict.keys()))
 	
+	var areas_cache: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
+	var were_suppressed: bool = areas_cache.suppress_update_notifications
+	areas_cache.suppress_update_notifications = were_suppressed or not is_news
 	for cortical_id in responses_dict.keys():
 		var area_data_raw: Dictionary = responses_dict[cortical_id]
 		# Log visualization_voxel_granularity if present (suppressed)
@@ -1753,7 +1796,8 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 		else:
 			pass
 		# print("🔵 FEAGI REQUEST: [MULTI] Updating cache for %s with visualization_voxel_granularity: %s" % [cortical_id, area_data.get("visualization_voxel_granularity", "NOT PRESENT")])
-		FeagiCore.feagi_local_cache.cortical_areas.FEAGI_update_cortical_area_from_dict(area_data, asked_at)
+		areas_cache.FEAGI_update_cortical_area_from_dict(area_data, asked_at)
+	areas_cache.suppress_update_notifications = were_suppressed
 	
 	return FEAGI_response_data
 	
@@ -2324,7 +2368,7 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 	var dict_to_send: Dictionary = {
 		"source_area_id": cloning_area.cortical_ID,
 		"new_name": String(new_name),
-		"clone_cortical_mapping": clone_cortical_mapping,
+		"clone_cortical_mapping": false, # FEAGI stops half way where a circuit needs a port. _connect_like does it
 		"coordinates_3d": FEAGIUtils.vector3i_to_array(new_position_3D),
 		"coordinates_2d": FEAGIUtils.vector2i_to_array(new_position_2D),
 		"parent_region_id": parent_region.region_ID
@@ -2475,8 +2519,22 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 		_clone_operation_in_progress = false
 	
 	if new_id != "":
+		if clone_cortical_mapping:
+			await _connect_like(cloning_area, FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(new_id))
 		_report_areas_created(new_name, [new_id])
 	return FEAGI_response_data
+
+
+## Gives [param copy] the connections of [param original]. Part of making the copy, so not an undo step of its own.
+func _connect_like(original: AbstractCorticalArea, copy: AbstractCorticalArea) -> void:
+	if copy == null:
+		return
+	var was_active := changes.active
+	changes.active = false
+	var refused: int = await CircuitCopy.connect_missing({original: copy})
+	changes.active = was_active
+	if refused > 0:
+		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, original.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
 ## Initiate region clone as pending amalgamation (no finalize). Returns amalgamation_id and circuit_size.
 func clone_brain_region_pending(source_region: BrainRegion, region_name: StringName, prefill_position_3D: Vector3i = Vector3i(0, 0, 0), prefill_position_2D: Vector2i = Vector2i(0, 0)) -> FeagiRequestOutput:
@@ -2526,6 +2584,13 @@ func clone_brain_region_pending(source_region: BrainRegion, region_name: StringN
 	return output
 
 
+## FEAGI answers "updated" to the name cortical_neuron_per_vox_count and leaves the density as it was.
+static func _use_feagis_names(properties: Dictionary) -> void:
+	if properties.has("cortical_neuron_per_vox_count"):
+		properties["neurons_per_voxel"] = properties["cortical_neuron_per_vox_count"]
+		properties.erase("cortical_neuron_per_vox_count")
+
+
 ## Attempts to update the property of a cortical area. Ensure your properties dict is properly formatted for FEAGI!
 ## When [param refresh_cache_from_server] is false, the caller applies the sent values locally and refetches once the gesture ends.
 func update_cortical_area(editing_ID: StringName, properties: Dictionary, refresh_cache_from_server: bool = true) -> FeagiRequestOutput:
@@ -2537,6 +2602,7 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 		push_error("FEAGI Requests: Unable to clone cortical area %s that is not found in cache!!" % editing_ID)
 		return FeagiRequestOutput.requirement_fail("ID_NOT_FOUND")
 	
+	_use_feagis_names(properties)
 	# Define Request
 	properties["cortical_id"] = editing_ID  # ensure
 	
@@ -2676,6 +2742,7 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 	if "visualization_voxel_granularity" in properties:
 		print("🔵 FEAGI REQUEST: visualization_voxel_granularity value: %s (type: %s)" % [properties["visualization_voxel_granularity"], typeof(properties["visualization_voxel_granularity"])])
 	
+	_use_feagis_names(properties)
 	# Define Request
 	properties["cortical_id_list"] = cortical_ids
 	var records: Dictionary = await _read_area_records(cortical_ids)
@@ -2735,6 +2802,7 @@ func delete_cortical_area(deleting_area: AbstractCorticalArea) -> FeagiRequestOu
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	print("FEAGI REQUEST: Successfully removed cortical area %s" % deleting_area.cortical_ID)
+	FeagiCore.feagi_local_cache.expect_gone([deleting_area])
 	FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(deleting_area)
 	await _synchronize_cache_after_cortical_delete()
 	return FEAGI_response_data
@@ -2762,6 +2830,7 @@ func mass_delete_cortical_areas(deleting_areas: Array[AbstractCorticalArea]) -> 
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	print("FEAGI REQUEST: Successfully removed %s cortical areas" % len(deleting_areas))
+	FeagiCore.feagi_local_cache.expect_gone(deleting_areas)
 	for deleting in deleting_areas:
 		FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(deleting)
 	await _synchronize_cache_after_cortical_delete()
@@ -3496,41 +3565,74 @@ func delete_morphology(morphology: BaseMorphology) -> FeagiRequestOutput:
 
 #region Connections
 
-func _cortical_id_in_stringname_list(cortical_id: StringName, ids: Array[StringName]) -> bool:
-	for x in ids:
-		if x == cortical_id:
-			return true
-	return false
+## The ports a connection needs: FEAGI refuses one that crosses a circuit's edge anywhere else. The source has to be an
+## output of every circuit it leaves, the destination an input of every circuit it enters. Inner circuits come first,
+## because a circuit can only have a port of its own or of a circuit directly inside it.
+## [{region, inputs, outputs}], with both complete lists of each circuit that lacks the port.
+static func ports_needed(src: AbstractCorticalArea, dst: AbstractCorticalArea) -> Array[Dictionary]:
+	var source_circuits := _circuits_around(src)
+	var destination_circuits := _circuits_around(dst)
+	var needed: Array[Dictionary] = []
+	for region in source_circuits:
+		if region not in destination_circuits and src.cortical_ID not in region.designated_outputs:
+			needed.append({"region": region, "inputs": region.designated_inputs.duplicate(), "outputs": region.designated_outputs + [src.cortical_ID]})
+	for region in destination_circuits:
+		if region not in source_circuits and dst.cortical_ID not in region.designated_inputs:
+			needed.append({"region": region, "inputs": region.designated_inputs + [dst.cortical_ID], "outputs": region.designated_outputs.duplicate()})
+	return needed
 
 
-## When mapping crosses regions, designated IO can differ from topology (e.g. Output + external afferent).
-## Returns empty dict if the designation already fits, else keys: kind, region, cortical_id, new_preset.
-## The new preset is Input & output, so the area keeps its current side and gains the other.
-func _detect_designation_change_for_new_mapping(
-	src: AbstractCorticalArea,
-	dst: AbstractCorticalArea,
-) -> Dictionary:
-	var sr: BrainRegion = src.current_parent_region
-	var dr: BrainRegion = dst.current_parent_region
-	if sr == null or dr == null:
-		return {}
-	if sr.region_ID == dr.region_ID:
-		return {}
-	if _cortical_id_in_stringname_list(dst.cortical_ID, dr.designated_outputs):
-		return {
-			"kind": "output_to_input",
-			"region": dr,
-			"cortical_id": dst.cortical_ID,
-			"new_preset": IO_PRESET_INPUT_AND_OUTPUT,
-		}
-	if _cortical_id_in_stringname_list(src.cortical_ID, sr.designated_inputs):
-		return {
-			"kind": "input_to_output",
-			"region": sr,
-			"cortical_id": src.cortical_ID,
-			"new_preset": IO_PRESET_INPUT_AND_OUTPUT,
-		}
-	return {}
+## What must become an input or output before [param objects] move to [param target]: areas that stay behind and are
+## connected to a moving one need a port of every circuit the move leaves. FEAGI opens those of the circuits it enters.
+## Same result as [method ports_needed].
+static func ports_to_leave(objects: Array[GenomeObject], target: BrainRegion) -> Array[Dictionary]:
+	var stays_inside: Array[BrainRegion] = [] # circuits that hold the new place too
+	var region := target
+	while region != null and region not in stays_inside:
+		stays_inside.append(region)
+		region = region.current_parent_region
+	var moves := func(area: AbstractCorticalArea) -> bool:
+		return area in objects or _circuits_around(area).any(func(circuit: BrainRegion) -> bool: return circuit in objects)
+	var needed: Array[Dictionary] = []
+	for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+		if moves.call(area):
+			continue
+		var as_output: bool = area.efferent_mappings.keys().any(moves)
+		var as_input: bool = area.afferent_mappings.keys().any(moves)
+		if not as_output and not as_input:
+			continue
+		for circuit in _circuits_around(area):
+			if circuit in stays_inside:
+				break
+			var at: int = needed.find_custom(func(entry: Dictionary) -> bool: return entry["region"] == circuit)
+			var entry: Dictionary = needed[at] if at >= 0 else {"region": circuit, "inputs": Array(circuit.designated_inputs), "outputs": Array(circuit.designated_outputs)}
+			var changed := false
+			if as_output and area.cortical_ID not in entry["outputs"]:
+				entry["outputs"] = entry["outputs"] + [area.cortical_ID]
+				changed = true
+			if as_input and area.cortical_ID not in entry["inputs"]:
+				entry["inputs"] = entry["inputs"] + [area.cortical_ID]
+				changed = true
+			if changed and at < 0:
+				needed.append(entry)
+	var depth := func(circuit: BrainRegion) -> int:
+		var steps := 0
+		while circuit != null:
+			steps += 1
+			circuit = circuit.current_parent_region
+		return steps
+	needed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return depth.call(a["region"]) > depth.call(b["region"]))
+	return needed
+
+
+## The circuits an area is in, the innermost first.
+static func _circuits_around(area: AbstractCorticalArea) -> Array[BrainRegion]:
+	var circuits: Array[BrainRegion] = []
+	var region: BrainRegion = area.current_parent_region
+	while region != null and region not in circuits:
+		circuits.append(region)
+		region = region.current_parent_region
+	return circuits
 
 
 ## Morphology id for dense cartesian connectivity (every source neuron to every destination neuron).
@@ -3640,44 +3742,26 @@ func _await_all_to_all_mapping_confirmation(
 	return state["accepted"]
 
 
-## When the server rejects a cross-region mapping (cache missed pre-check or other client), show a clear popup.
-func _show_region_io_policy_mapping_failure_popup_if_needed(
-	output: FeagiRequestOutput,
-	source_area: AbstractCorticalArea,
-	destination_area: AbstractCorticalArea,
-) -> void:
-	if not output.has_errored:
-		return
-	var parts: PackedStringArray = output.decode_response_as_generic_error_code()
-	var msg: String = parts[1] if parts.size() > 1 else ""
-	if msg == "" or msg == "UNDECODABLE":
-		msg = output.decode_response_as_string()
-	var mlow: String = msg.to_lower()
-	if "destination area is designated as a region output" in mlow:
-		var body: String = (
-			"Cannot create this mapping: \"%s\" is designated as a region output, so it cannot receive connections from outside its brain region. "
-			+ "Change its IO preset to Input or Input & output, or remove it from designated outputs, before adding an external input."
-		) % destination_area.friendly_name
-		BV.WM.spawn_popup(
-			ConfigurablePopupDefinition.create_single_button_close_popup(
-				&"Mapping blocked",
-				StringName(body),
-				&"OK",
-			)
-		)
-		return
-	if "source area is designated as a region input" in mlow:
-		var body_in: String = (
-			"Cannot create this mapping: \"%s\" is designated as a region input, so it cannot send connections outside its brain region. "
-			+ "Change its IO preset to Output or Input & output, or remove it from designated inputs, before adding an external output."
-		) % source_area.friendly_name
-		BV.WM.spawn_popup(
-			ConfigurablePopupDefinition.create_single_button_close_popup(
-				&"Mapping blocked",
-				StringName(body_in),
-				&"OK",
-			)
-		)
+## A connection that FEAGI refused leaves no ports behind.
+func _close_ports(opened: Array[Dictionary]) -> void:
+	opened.reverse()
+	for port in opened:
+		await set_region_designated_io(port["region"], port["inputs"], port["outputs"])
+
+
+func _say_not_connected(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, output: FeagiRequestOutput) -> void:
+	BV.NOTIF.add_notification("%s is not connected to %s. %s" % [source_area.friendly_name, destination_area.friendly_name, _why_refused(output)], NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+
+
+func _say_not_moved(target_region: BrainRegion, output: FeagiRequestOutput) -> void:
+	BV.NOTIF.add_notification("Nothing was moved to %s. %s" % [target_region.friendly_name, _why_refused(output)], NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+
+
+func _why_refused(output: FeagiRequestOutput) -> String:
+	if output.has_timed_out:
+		return "FEAGI didn't answer."
+	var reason: String = output.decode_response_as_generic_error_code()[1]
+	return "FEAGI gave no reason." if reason == "" or reason == "UNDECODABLE" else reason
 
 
 ## Get mappings between 2 cortical areas. Can also be used to get mappings froma  cortical area to itself
@@ -3824,6 +3908,8 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 		FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, rules)
 		await _refresh_regions_containing_areas([source_area, destination_area])
 	if destination_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and source_area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY: # its replay twin comes or goes with the rules
+		if rules.is_empty():
+			FeagiCore.feagi_local_cache.expect_gone([destination_area])
 		await FeagiCore.feagi_local_cache.refresh_morphologies_from_feagi()
 		await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
 		await FeagiCore.feagi_local_cache.refresh_mappings_from_feagi()
@@ -3868,24 +3954,18 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	# The port change below belongs to the same edit as the connection.
 	changes.begin("connection change from %s to %s" % [source_area.friendly_name, destination_area.friendly_name])
 	var rules_before: Variant = await _read_mapping_rules(source_cortical_ID, destination_cortical_ID)
-	var twin_edges: Array = twin_connections(source_area, destination_area) if changes.active and mappings.is_empty() else []
-	# Cross-region mapping vs declared IO: make the area an Input & output port first, then tell the user.
-	# Skip when removing all mappings.
-	if mappings.size() > 0:
-		var designation_change: Dictionary = _detect_designation_change_for_new_mapping(source_area, destination_area)
-		if designation_change.has("kind") and String(designation_change["kind"]) != "":
-			var region: BrainRegion = designation_change["region"]
-			var cid: StringName = designation_change["cortical_id"]
-			var new_preset: StringName = designation_change["new_preset"]
-			var io_out: FeagiRequestOutput = await update_region_designated_io(region, cid, new_preset)
-			if io_out.has_errored or not io_out.success or io_out.failed_requirement:
-				changes.end()
-				return io_out
-			var switched_area: AbstractCorticalArea = destination_area if String(designation_change["kind"]) == "output_to_input" else source_area
-			BV.NOTIF.add_notification(
-				"%s is now an Input & output port of \"%s\"." % [String(switched_area.friendly_name), String(region.friendly_name)],
-				NotificationSystemNotification.NOTIFICATION_TYPE.INFO,
-			)
+	var twins: Array = await DeleteAreaApplier.twins_between(source_area, destination_area) if changes.active and mappings.is_empty() else []
+	var opened: Array[Dictionary] = []
+	for port in (ports_needed(source_area, destination_area) if mappings.size() > 0 else ([] as Array[Dictionary])):
+		var region: BrainRegion = port["region"]
+		opened.append({"region": region, "inputs": region.designated_inputs.duplicate(), "outputs": region.designated_outputs.duplicate()})
+		var io_out: FeagiRequestOutput = await set_region_designated_io(region, port["inputs"], port["outputs"])
+		if io_out.has_errored or not io_out.success or io_out.failed_requirement:
+			opened.pop_back()
+			await _close_ports(opened)
+			_say_not_connected(source_area, destination_area, io_out)
+			changes.end()
+			return io_out
 	
 	# Define Request
 	var mapping_payload: Array[Dictionary] = SingleMappingDefinition.to_FEAGI_JSON_array(mappings)
@@ -3916,11 +3996,8 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	await HTTP_FEAGI_request_worker.worker_done
 	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
-		_show_region_io_policy_mapping_failure_popup_if_needed(
-			FEAGI_response_data,
-			source_area,
-			destination_area,
-		)
+		await _close_ports(opened)
+		_say_not_connected(source_area, destination_area, FEAGI_response_data)
 		push_error("FEAGI Requests: Unable to set mappings of %s toward %s" % [source_cortical_ID, destination_cortical_ID])
 		changes.end()
 		return FEAGI_response_data
@@ -3929,7 +4006,7 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 		push_error("FEAGI Requests: Retrieved cortical mapping refers to a cortical area no longer in the cache!")
 		changes.end()
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
-	_report_mapping(source_area, destination_area, rules_before, mapping_payload, twin_edges)
+	_report_mapping(source_area, destination_area, rules_before, mapping_payload, twins)
 	changes.end()
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	print("FEAGI REQUEST: Successfully set the mappings of %s toward %s with %d mappings!" % [source_cortical_ID, destination_cortical_ID, len(mappings)])
@@ -3968,6 +4045,9 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 			var mappings_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_mappings_from_feagi()
 			if mappings_refresh == null or mappings_refresh.has_errored or not mappings_refresh.success:
 				push_warning("FEAGI REQUEST: Memory twin was synchronized, but BV could not synchronize its replay mapping.")
+	elif mappings.is_empty() and destination_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY: # FEAGI removed the replay twin along with the connection
+		FeagiCore.feagi_local_cache.expect_gone([destination_area])
+		await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
 
 	#var mapping_set: InterCorticalMappingSet = FeagiCore.feagi_local_cache.mapping_data.established_mappings[source_area.cortical_ID][destination_area.cortical_ID]
 	#mapping_set.mappings_changed.emit(mapping_set)
@@ -4352,7 +4432,7 @@ func _refresh_classifier_after_input_unmap(destination_area: AbstractCorticalAre
 #region Amalgamation
 #TODO move wiring mode to enum!
 ## Confirm the import of a pending amalgamation at a specific coordinate
-func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName) -> FeagiRequestOutput:
+func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName, copy_of: BrainRegion = null) -> FeagiRequestOutput:
 	print("🚨 CRITICAL DEBUG: request_import_amalgamation() ENTRY - amalgamation_ID: %s" % amalgamation_ID)
 	print("🚨 CRITICAL DEBUG: Parameters - position: %s, parent_region_ID: %s, wiring_mode: %s" % [position, parent_region_ID, wiring_mode])
 	
@@ -4360,6 +4440,7 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	print("FEAGI REQUEST: Request confirming amalgamation of ID %s" % amalgamation_ID)
+	var known_circuits: Array = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.keys()
 	# Map UI wiring_mode to server enum values
 	var rewire_mode_param: String = "rewire_all"
 	var wm: String = str(wiring_mode).to_lower()
@@ -4493,10 +4574,12 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 			
 			# Update the cortical areas cache using the same method as normal genome loading
 			print("FEAGI REQUEST: 🔄 Updating cortical areas cache...")
+			FeagiCore.feagi_local_cache.is_replacing = true # all areas are read again, most of them are not new
 			FeagiCore.feagi_local_cache.cortical_areas.FEAGI_load_all_cortical_areas(
 				cortical_areas_response.decode_response_as_dict(), 
 				cortical_area_IDs_mapped_to_parent_regions_IDs
 			)
+			FeagiCore.feagi_local_cache.is_replacing = false
 			print("FEAGI REQUEST: ✅ Cortical areas cache updated successfully")
 			
 			# CRITICAL: Process inputs/outputs arrays from the response to create partial_mappings
@@ -4608,8 +4691,35 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 	_stop_all_flashing_previews()
 	print("FEAGI REQUEST: ✅ _stop_all_flashing_previews() completed")
 	
-	changes.report_permanent("import of a circuit")
+	await _finish_import(known_circuits, copy_of, wm == "all")
 	return FEAGI_response_data
+
+
+## Undo takes the circuit away again. FEAGI's own copy has none of the connections to what is outside the original.
+func _finish_import(known_circuits: Array, copy_of: BrainRegion, connect_outside: bool) -> void:
+	var added: BrainRegion = CircuitCopy.new_circuit(known_circuits)
+	if added == null:
+		changes.report_permanent("import of a circuit")
+		return
+	var refused := 0
+	var was_active := changes.active
+	changes.active = false # all of it is one step
+	await CircuitCopy.remove_double_twins(added)
+	if copy_of != null and connect_outside:
+		copy_of = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(copy_of.region_ID, null)
+		if copy_of != null:
+			refused = await CircuitCopy.connect_outside(copy_of, added)
+	var step: GenomeChangeEdit = await GenomeChangeApplier.capture_circuit_delete(added) if GenomeChangeApplier.can_restore_circuits([added]) else null
+	changes.active = was_active
+	if step == null:
+		changes.report_permanent("import of a circuit")
+	else:
+		step = CircuitCopy.as_creation(step, "adding of circuit %s" % added.friendly_name)
+		changes.edited.emit(step.label, step.parts)
+	if refused > 0:
+		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, copy_of.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+	else:
+		BV.NOTIF.add_notification("Added the circuit %s." % added.friendly_name)
 	
 
 ## Cancel the import of a specific amalgamation
@@ -4884,7 +4994,7 @@ func _read_mapping_rules(source_id: StringName, destination_id: StringName) -> V
 	return output.decode_response_as_array() if output.success else null
 
 
-func _report_mapping(source: AbstractCorticalArea, destination: AbstractCorticalArea, before: Variant, after: Array, twin_edges: Array) -> void:
+func _report_mapping(source: AbstractCorticalArea, destination: AbstractCorticalArea, before: Variant, after: Array, twins: Array) -> void:
 	var label := "connection change from %s to %s" % [source.friendly_name, destination.friendly_name]
 	if before == null:
 		changes.report_permanent(label)
@@ -4893,43 +5003,44 @@ func _report_mapping(source: AbstractCorticalArea, destination: AbstractCortical
 		"kind": GenomeChangeLog.MAPPING, "id": source.cortical_ID, "destination": destination.cortical_ID,
 		"before": GenomeChangeLog.whole_numbers(before), "after": GenomeChangeLog.whole_numbers(after),
 	}
-	if not twin_edges.is_empty():
-		part["twin_edges"] = twin_edges
+	if not twins.is_empty():
+		part["twins"] = twins
 	if not GenomeChangeLog.same_value(part["before"], part["after"]):
 		changes.report(label, part)
 
 
-## FEAGI removes a memory's replay twin with the connection it replays, and with it every connection the user drew from the twin.
-## [{memory, upstream, twin, destination, rules}] for the connection from [param source] into [param memory].
-static func twin_connections(source: AbstractCorticalArea, memory: AbstractCorticalArea) -> Array:
-	var edges: Array = []
-	var twin: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(memory.memory_twin_of(source.cortical_ID), null)
-	if twin == null:
-		return edges
-	for destination in twin.efferent_mappings:
-		edges.append({
-			"memory": String(memory.cortical_ID),
-			"upstream": String(source.cortical_ID),
-			"twin": String(twin.cortical_ID),
-			"destination": String(destination.cortical_ID),
-			"rules": SingleMappingDefinition.to_FEAGI_JSON_array(twin.efferent_mappings[destination].mappings),
-		})
-	return edges
+## FEAGI lists the areas of a brain without saying which are replay twins of which memory. Only the memory area itself says so.
+func learn_memory_twins() -> void:
+	var memories: Array[AbstractCorticalArea] = []
+	memories.assign(FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values().filter(func(area: AbstractCorticalArea) -> bool: return area is MemoryCorticalArea))
+	if memories.is_empty() or not FeagiCore.can_interact_with_feagi():
+		return
+	var answer: FeagiRequestOutput = await get_cortical_areas(memories, false)
+	if not answer.success:
+		return
+	var told: Dictionary = answer.decode_response_as_dict()
+	for memory in memories:
+		if is_instance_valid(memory) and told.has(String(memory.cortical_ID)):
+			memory.take_memory_twins(_flatten_cortical_area_response_dict(told[String(memory.cortical_ID)]).get("memory_twin_areas"))
 
 
-## Draws them again from the twin FEAGI made anew.
-func restore_twin_connections(edges: Array) -> bool:
-	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
-	for edge in edges:
-		var memory: AbstractCorticalArea = areas.get(StringName(edge["memory"]), null)
-		if memory == null:
-			return false
-		if memory.memory_twin_of(edge["upstream"]) not in areas:
-			await get_cortical_area(memory.cortical_ID)
-		var result: FeagiRequestOutput = await restore_mapping_rules(memory.memory_twin_of(edge["upstream"]), StringName(edge["destination"]), GenomeChangeLog.whole_numbers(edge["rules"]))
-		if not result.success:
-			return false
-	return true
+## After opening a genome FEAGI's area list says 0, 0 for every place in the 2D view. The saved places are in the properties.
+func learn_2d_places(areas: Array) -> void:
+	var unplaced: Array[AbstractCorticalArea] = []
+	unplaced.assign(areas.filter(func(area: AbstractCorticalArea) -> bool: return area.coordinates_2D == Vector2i.ZERO))
+	if unplaced.is_empty() or not FeagiCore.can_interact_with_feagi():
+		return
+	var answer: FeagiRequestOutput = await get_cortical_areas(unplaced, false)
+	if not answer.success:
+		return
+	var told: Dictionary = answer.decode_response_as_dict()
+	for area in unplaced:
+		if not is_instance_valid(area) or area.coordinates_2D != Vector2i.ZERO or not told.has(String(area.cortical_ID)):
+			continue
+		var details: Dictionary = _flatten_cortical_area_response_dict(told[String(area.cortical_ID)])
+		var place: Variant = details.get("coordinate_2d", details.get("2d_coordinate")) # the first is there once it was moved
+		if place is Array and place.size() == 2 and place[0] != null and place[1] != null:
+			area.FEAGI_change_coordinates_2D(Vector2i(int(place[0]), int(place[1])))
 
 
 static func _rule_as_sent(request: Dictionary) -> Dictionary:

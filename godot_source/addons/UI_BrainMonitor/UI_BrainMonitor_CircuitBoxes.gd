@@ -70,10 +70,22 @@ func update() -> void:
 var held := UI_BrainMonitor_HeldPlaces.new("rows")
 
 
+var _scale: float = 1.0
+
+
+## Between two circuits that stand next to each other.
+func gap() -> float:
+	return Arrangement.GAP * _scale
+
+
 func request_arrange() -> void:
 	if not _arrange_pending:
 		_arrange_pending = true
 		_arrange.call_deferred()
+
+
+var _view_before: Transform3D ## the camera before circuits went to their true positions
+var _view_during: Transform3D
 
 
 func _region_vizs() -> Array[UI_BrainMonitor_BrainRegion3D]:
@@ -101,15 +113,18 @@ func _arrange() -> void:
 		boxes.append(circuit.circuit_box())
 		var at: Vector3i = circuit.representing_region.coordinates_3D
 		genome_x.append(float(held.place_of(circuit.representing_region.region_ID, at).get("home", at).x)) # a moved circuit leaves its place open
-	var front: AABB = _scene.root_io_world_aabb(true)
-	var plate_y: float = roundf(front.position.y + UI_BrainMonitor_BrainRegion3D.CIRCUIT_BASE_HEIGHT) if front.size != Vector3.ZERO else 0.0
-	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, plate_y)
+	var front: AABB = _scene.root_io_world_aabb(true, not _scene.unused_io_stands_beside_circuits())
+	var floor_y: float = roundf(front.position.y)
+	_scale = Arrangement.scale_for(boxes, front)
+	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, floor_y, _scale)
 	for index in circuits.size():
 		var home: Vector3i = circuits[index].representing_region.coordinates_3D
 		var place: Vector3 = places[index]
 		var in_row: Vector3i = Vector3i(roundi(place.x), roundi(place.y), roundi(-place.z)) - home
 		circuits[index].set_display_offset(held.place_of(circuits[index].representing_region.region_ID, home).get("shift", in_row))
 	_place_swapped()
+	if _scene.unused_io_stands_beside_circuits():
+		_scene._place_unassigned_pair_by_core_plate()
 	_scene.on_circuits_arranged()
 
 
@@ -119,12 +134,19 @@ func show_true_positions_during(preview: Node, circuit: UI_BrainMonitor_BrainReg
 	if not _scene._monitor_is_root_scene() or not _enabled:
 		return
 	_placing += 1
+	var camera: Camera3D = _scene.get_pancake_camera()
 	if _placing == 1:
+		_view_before = camera.global_transform
 		_move_camera_with(circuit)
+		_view_during = camera.global_transform
 	preview.tree_exited.connect(func() -> void:
 		_placing -= 1
 		if _placing == 0 and is_instance_valid(_scene) and _scene.is_inside_tree():
-			_move_camera_with(circuit), CONNECT_ONE_SHOT)
+			var untouched: bool = camera.global_transform.is_equal_approx(_view_during)
+			_move_camera_with(circuit)
+			if untouched: # everything is back in its row, so the view from before fits again
+				camera.global_transform = _view_before
+			_scene.keep_in_frame(), CONNECT_ONE_SHOT)
 
 
 func _move_camera_with(circuit: UI_BrainMonitor_BrainRegion3D) -> void:

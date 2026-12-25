@@ -4,7 +4,7 @@ extends RefCounted
 
 const MIN_COUNT_FIELD_WIDTH_PX: float = 190.0
 ## Floor for "total (ST: … | LT: …)" so the memory readout stays visible at larger UI scales.
-const MEMORY_COUNT_FIELD_WIDTH_PX: float = 420.0
+const MEMORY_COUNT_FIELD_WIDTH_PX: float = 200.0
 ## Extra pixels beyond measured text and style margins so the readout is not clipped.
 const COUNT_FIELD_TEXT_PADDING_PX: float = 16.0
 

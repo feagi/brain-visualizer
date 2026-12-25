@@ -5,9 +5,8 @@ const WINDOW_NAME: StringName = "clone_cortical"
 
 signal null_dimensions_signal(vector: Vector3i) #not utilized but required as an empty input for a func
 
-const NAME_APPEND: StringName = &"_copy"
+const GAP: int = 10
 const NAME_MAX_LENGTH: int = 32 # TODO this should go to a better spot
-const OFFSET_3D: Vector3i = Vector3i(10,0,0)
 const OFFSET_2D: Vector2i = Vector2i(10,10)
 
 var _field_cortical_name: TextInput
@@ -43,12 +42,12 @@ func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
 	get_viewport().gui_release_focus() # Enter is for this window, not for the explorer
 	_cloning_cortical_area = cloning_cortical_area
-	var new_name: StringName = cloning_cortical_area.friendly_name + NAME_APPEND
-	if new_name.length() > NAME_MAX_LENGTH:
-		new_name = cloning_cortical_area.friendly_name.left(NAME_MAX_LENGTH - NAME_APPEND.length()) + NAME_APPEND
-	_field_cortical_name.text = new_name
+	var areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+	_field_cortical_name.text = free_name(cloning_cortical_area.friendly_name, areas.map(func(area: AbstractCorticalArea) -> String: return area.friendly_name), NAME_MAX_LENGTH)
+	_field_cortical_name.grab_focus()
+	_field_cortical_name.select_all()
 	
-	_field_3d_location.current_vector = cloning_cortical_area.coordinates_3D + OFFSET_3D
+	_field_3d_location.current_vector = free_place(cloning_cortical_area, cloning_cortical_area.current_parent_region)
 	_field_2d_location.current_vector = cloning_cortical_area.coordinates_2D + OFFSET_2D
 	
 	var closing_signals: Array[Signal] = []  # No close signals needed - we handle cleanup explicitly
@@ -81,6 +80,32 @@ func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 		)
 
 
+## "Side_copy", or "Side_copy2" and so on when that is taken.
+static func free_name(original: String, taken: Array, longest: int = 1000) -> String:
+	var number := 1
+	while true:
+		var ending: String = "_copy" if number == 1 else "_copy%d" % number
+		var wanted: String = original.left(longest - ending.length()) + ending
+		if wanted not in taken:
+			return wanted
+		number += 1
+	return ""
+
+
+## The first place to the right of [param area] where a copy covers no other area of [param circuit].
+static func free_place(area: AbstractCorticalArea, circuit: BrainRegion) -> Vector3i:
+	var place := AABB(Vector3(area.coordinates_3D) + Vector3(area.dimensions_3D.x + GAP, 0, 0), Vector3(area.dimensions_3D))
+	var others: Array = circuit.contained_cortical_areas if circuit != null else []
+	var moved := true
+	while moved:
+		moved = false
+		for other: AbstractCorticalArea in others:
+			if place.intersects(AABB(Vector3(other.coordinates_3D), Vector3(other.dimensions_3D))):
+				place.position.x = other.coordinates_3D.x + other.dimensions_3D.x + GAP
+				moved = true
+	return Vector3i(place.position)
+
+
 var _cloning: bool = false
 
 func _clone_pressed():
@@ -102,7 +127,7 @@ func _clone_pressed():
 	)
 	_cloning = false
 	if result == null or not result.success: # keep what was filled in, for another try
-		BV.NOTIF.add_notification("FEAGI could not clone %s." % _cloning_cortical_area.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		BV.NOTIF.add_notification("FEAGI could not duplicate %s." % _cloning_cortical_area.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
 	# Explicitly clean up preview before closing window
 	_cleanup_preview()

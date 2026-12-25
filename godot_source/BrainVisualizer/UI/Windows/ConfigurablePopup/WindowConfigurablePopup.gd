@@ -11,8 +11,8 @@ func _ready() -> void:
 	_message_box = _window_internals.get_node("Message")
 	_button_container = _window_internals.get_node("HBoxContainer")
 
-func _escape_clears_selection() -> bool:
-	return false
+func _is_question() -> bool:
+	return true
 
 
 func setup(popup_definition: ConfigurablePopupDefinition) -> void:
@@ -23,6 +23,8 @@ func setup(popup_definition: ConfigurablePopupDefinition) -> void:
 	_message_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_apply_message_column_width(String(popup_definition.message))
 	_generate_buttons(popup_definition.buttons)
+	if popup_definition.buttons.size() == 1:
+		(_button_container.get_child(-1) as Button).grab_focus.call_deferred() # Enter closes a message
 	custom_minimum_size = popup_definition.minimum_size
 
 

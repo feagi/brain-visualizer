@@ -15,7 +15,7 @@ script = ExtResource("1_mvyuv")
 
 [node name="TitleBar" parent="." instance=ExtResource("2_qajk0")]
 layout_mode = 2
-title = "Select Target Neural Circuit"
+title = "Add to a Circuit"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2

@@ -737,8 +737,8 @@ func _refresh_memory_tunables_from_server() -> void:
 		return
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id)
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id)
+	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id, false)
+	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id, false)
 	if not is_instance_valid(self) or _editing_classifier == null:
 		return
 	_fill_memory_fields(_editing_classifier.sample_memory_id, _kernel_memory_fields, _Tunables.SECTION_KERNEL_MEMORY)

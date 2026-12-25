@@ -223,6 +223,12 @@ var _cortical_neuron_per_vox_count: int = 1
 var _cortical_synaptic_attractivity: int = 100
 var _reported_neuron_count: int = 0
 var _incoming_synapse_count: int = 0
+
+## A new connection changes only these. Taking all properties again would count as an edit of the area.
+func take_synapse_counts(properties: Dictionary) -> void:
+	_incoming_synapse_count = int(properties.get("incoming_synapse_count", _incoming_synapse_count))
+	_outgoing_synapse_count = int(properties.get("outgoing_synapse_count", _outgoing_synapse_count))
+
 var _outgoing_synapse_count: int = 0
 var _coordinates_2D_available: bool = false  # if coordinates_2D are available from FEAGI
 var _coordinates_3D_available: bool = false  # if coordinates_3D are available from FEAGI
@@ -506,6 +512,11 @@ func is_classifier_internal_memory() -> bool:
 	return is_classifier_sample_memory() or is_classifier_class_memory()
 
 
+## What FEAGI says are this memory area's replay twins: {upstream id: twin id}.
+func take_memory_twins(twins: Variant) -> void:
+	_memory_twin_areas = (twins as Dictionary).duplicate() if twins is Dictionary else {}
+
+
 ## The replay twin of [param upstream_id] in this memory area, or "".
 func memory_twin_of(upstream_id: StringName) -> StringName:
 	return StringName(str(_memory_twin_areas.get(String(upstream_id), "")))
@@ -674,7 +685,7 @@ func FEAGI_apply_full_dictionary(data: Dictionary) -> void:
 		if coords_2d_data is Array:
 			if coords_2d_data[0] == null:
 				_coordinates_2D_available = false
-			else:
+			elif _safe_convert_to_vector2i(coords_2d_data, "coordinates_2d") != Vector2i.ZERO: # 0, 0 also stands for "not known", see learn_2d_places
 				FEAGI_change_coordinates_2D(_safe_convert_to_vector2i(coords_2d_data, "coordinates_2d"))
 		elif coords_2d_data is Dictionary:
 			# If it's a dictionary, assume coordinates are defined unless explicitly null

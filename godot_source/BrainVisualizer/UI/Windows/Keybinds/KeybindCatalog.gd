@@ -116,7 +116,7 @@ static func _is_digit_key(keycode: Key, physical_keycode: Key, top_row: Key, key
 
 ## A focused text field should receive K as a character.
 static func focus_blocks_keybinds(focus_owner: Control) -> bool:
-	return focus_owner is LineEdit or focus_owner is TextEdit
+	return GenomeHistory.focus_blocks_history_shortcut(focus_owner)
 
 
 ## Rows in display order. Each row is one shortcut.

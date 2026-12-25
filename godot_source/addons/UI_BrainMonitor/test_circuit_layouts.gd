@@ -55,16 +55,21 @@ func _test_compact() -> void:
 
 func _test_arrangement() -> void:
 	var boxes: Array[AABB] = [
-		AABB(Vector3(-70, -14, -270), Vector3(1900, 800, 280)), AABB(Vector3(-8, -14, -90), Vector3(280, 215, 98)),
+		AABB(Vector3(-70, -14, -270), Vector3(1900, 800, 280)), AABB(Vector3(-8, -3, -90), Vector3(280, 215, 98)),
 		AABB(Vector3(-8, -14, -86), Vector3(590, 346, 94)), AABB(Vector3(-8, -14, -355), Vector3(1190, 431, 363))]
 	var genome_x: Array[float] = [124.0, 680.0, 0.0, -196.0]
 	var front := AABB(Vector3(-120, -15, -170), Vector3(468, 15, 190))
-	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, -1.0)
-	_check(places == Arrangement.arrange(boxes, genome_x, front, -1.0), "same input, same places")
+	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, -15.0)
+	_check(places == Arrangement.arrange(boxes, genome_x, front, -15.0), "same input, same places")
+	var small: Array[AABB] = [AABB(Vector3.ZERO, Vector3(27, 14, 21))]
+	_check(is_equal_approx(Arrangement.scale_for(small, AABB()), Arrangement.LEAST_SCALE), "a small circuit stands close by")
+	var near: Vector3 = Arrangement.arrange(small, [0.0] as Array[float], AABB(), 0.0, Arrangement.scale_for(small, AABB()))[0]
+	_check(near.z > -100.0, "and not far back (%s)" % near)
+	_check(Arrangement.scale_for([AABB(Vector3.ZERO, Vector3(2000, 14, 21))] as Array[AABB], AABB()) == 1.0, "large ones keep their distances")
 	for a in boxes.size():
 		var box := AABB(boxes[a].position + places[a], boxes[a].size)
 		_check(box.end.z < front.position.z, "circuits stand behind the brain's own inputs and outputs")
-		_check(places[a].y == -1.0, "all circuits stand on one floor")
+		_check(box.position.y == -15.0, "all circuits stand on one floor, also when one base is thinner")
 		for b in a:
 			_check(not box.intersects(AABB(boxes[b].position + places[b], boxes[b].size)), "circuits do not overlap")
 	_check(places[0].z < places[3].z, "the tallest circuit stands behind lower ones")

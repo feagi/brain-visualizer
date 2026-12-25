@@ -205,6 +205,11 @@ func _ready():
 	FeagiCore.network.visualization_link_health_changed.connect(_on_websocket_health_changed)
 	FeagiCore.genome_load_state_changed.connect(_on_genome_load_state_changed)
 	add_child(genome_saver)
+	FeagiCore.feagi_local_cache.brain_differs.connect(genome_saver._on_brain_differs)
+	device_messages = DeviceMessages.new()
+	add_child(device_messages)
+	FeagiCore.feagi_local_cache.devices_read.connect(device_messages.on_devices_read)
+	FeagiCore.burst_rate_changed_elsewhere.connect(device_messages.on_rate_changed_elsewhere)
 	_sync_position_history_acceptance(FeagiCore.genome_load_state)
 	BV.UI.selection_system.objects_selection_event_called.connect(_selection_processing)
 
@@ -333,14 +338,26 @@ func set_live_inspector_stop_overlay(enabled: bool) -> void:
 func toggle_connection_inspector() -> void:
 	var target := _brain_monitor_for_connection_inspector_shortcut()
 	if target != null:
+		if target.is_connection_inspector_latched():
+			_connections_in_every_view = false
 		_show_connection_inspector(target, not target.is_connection_inspector_latched())
 
 
 ## Draws every connection in all views on screen, or stops doing so.
 func set_connection_inspector(enable: bool) -> void:
+	_connections_in_every_view = enable
 	for view in _find_all_brain_monitors_in_scene_tree():
-		if view.is_visible_in_tree() and view.is_connection_inspector_latched() != enable:
+		if (view.is_visible_in_tree() or not enable) and view.is_connection_inspector_latched() != enable:
 			_show_connection_inspector(view, enable)
+
+
+var _connections_in_every_view: bool = false
+
+
+## A tab that comes to the front draws the connections too, when the switch is on.
+func on_view_shown(view: UI_BrainMonitor_3DScene) -> void:
+	if _connections_in_every_view and view.is_visible_in_tree() and not view.is_connection_inspector_latched():
+		_show_connection_inspector(view, true)
 
 
 func _show_connection_inspector(target: UI_BrainMonitor_3DScene, enable: bool) -> void:
@@ -522,6 +539,7 @@ func _root_scene_covered_at_pointer(brain_monitor: UI_BrainMonitor_3DScene) -> b
 ## Hard-stops Connection inspector regardless of which toolbar instance enabled it.
 ## This is used by the floating stop button to reliably clear inspector arcs in the active monitor tab.
 func stop_connection_inspector() -> void:
+	_connections_in_every_view = false
 	clear_live_voxel_inspector()
 	brain_monitor_activity_mode = BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
 	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
@@ -963,7 +981,7 @@ func _get_voxel_capture_total_selected_count() -> int:
 
 func _can_copy_voxels_from_selection() -> bool:
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
-	if focus_owner is LineEdit or focus_owner is TextEdit:
+	if KeybindCatalog.focus_blocks_keybinds(focus_owner):
 		return false
 	return _get_voxel_capture_total_selected_count() > 0
 
@@ -1777,7 +1795,7 @@ func _memory_neuron_query_async(neuron_id: int, gen: int) -> void:
 func FEAGI_about_to_reset_genome() -> void:
 	if _camera_shot != null:
 		_camera_shot.on_brain_replaced()
-	_notification_system.add_notification("Reloading Genome...", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+	_notification_system.add_notification("Reloading Genome...")
 	_window_manager.force_close_all_windows()
 	if _selection_system:
 		_selection_system.clear_all_highlighted()
@@ -1827,6 +1845,7 @@ func _on_genome_cache_replaced() -> void:
 	# can leave previous-genome region tabs visible.
 	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
 		return
+	_on_brain_replaced.call_deferred()
 	if _root_UI_view != null:
 		var root: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
 		var tabs := _root_UI_view._get_primary_child() as UITabContainer
@@ -1837,6 +1856,14 @@ func _on_genome_cache_replaced() -> void:
 		for container in _root_UI_view.get_recursive_UITabContainer_children():
 			container.renew_outdated_CBs(FeagiCore.feagi_local_cache.brain_regions.available_brain_regions)
 		_collapse_split_if_region_tabs_empty()
+
+
+## A brain was opened over the one that ran, or another program loaded one. BV stays up, so the load state does not change.
+func _on_brain_replaced() -> void:
+	genome_saver.forget() # Ctrl+S must not write this brain over the file of the last one
+	UI_BrainMonitor_CorePlates.forget()
+	genome_saver.brain_is_ready()
+	_open_empty_project()
 
 
 ## Hide the region split when a genome replace removed every Brain Monitor tab.
@@ -1864,10 +1891,49 @@ func _sync_position_history_acceptance(state: FeagiCore.GENOME_LOAD_STATE) -> vo
 	var ready := state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY
 	if not ready and state != FeagiCore.GENOME_LOAD_STATE.GENOME_PROCESSING:
 		genome_history.clear()
+		genome_saver.connection_lost()
 		genome_saver.forget()
+		UI_BrainMonitor_CorePlates.forget()
 	_set_history_accepting(ready)
 	if ready:
 		genome_saver.brain_is_ready()
+		_start_project.call_deferred()
+
+
+func _start_project() -> void:
+	if await genome_saver.offer_lost_project():
+		return
+	if not await genome_saver.replace_untouched_starter(): # when it is replaced, _on_brain_replaced opens the new one
+		_open_empty_project()
+
+
+var device_messages: DeviceMessages
+var _brains_opened: int = 0
+
+## A new project has one circuit with nothing in it. That is where the work starts, so it opens by itself.
+func _open_empty_project() -> void:
+	_brains_opened += 1
+	FeagiCore.requests.learn_memory_twins()
+	if _brains_opened > 1:
+		device_messages.opened_at = Time.get_ticks_msec()
+		get_node("/root/DesktopTeamEvents").start_over()
+	for attempt in 40: # the main view comes a little after the genome
+		if temp_root_bm != null and temp_root_bm._has_auto_framed_once:
+			break
+		await get_tree().create_timer(0.25).timeout
+	if is_split_view_open() and not _root_UI_view.is_2d_pane_shown() and not _root_UI_view.has_3d_tabs():
+		close_split_view() # after a restart of FEAGI the circuits that stood there are gone
+	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
+	var circuits: Array = cache.brain_regions.available_brain_regions.values().filter(func(region: BrainRegion) -> bool: return not region.is_root_region())
+	var only_core: bool = cache.cortical_areas.available_cortical_areas.values().all(func(area: AbstractCorticalArea) -> bool:
+		return AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID))
+	if circuits.size() == 1 and only_core and temp_root_bm != null and not is_split_view_open():
+		open_circuit_in_3d(circuits[0])
+		await get_tree().create_timer(0.5).timeout # the main view has become narrower
+		if temp_root_bm != null:
+			temp_root_bm._refit_opening_view()
+	elif _brains_opened > 1 and temp_root_bm != null: # the camera still stands where the last brain was
+		temp_root_bm.frame_all()
 
 
 func _set_history_accepting(accepting: bool) -> void:
@@ -1883,6 +1949,19 @@ func _set_history_accepting(accepting: bool) -> void:
 
 func _on_genome_edited(label: String, parts: Array[Dictionary]) -> void:
 	record_genome_edit(GenomeChangeEdit.new(label, parts))
+	for part in parts:
+		if part["kind"] == GenomeChangeLog.MAPPING and (part["before"] as Array).is_empty() and not (part["after"] as Array).is_empty():
+			_say_when_output_is_split(FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(part["id"]), null))
+
+
+## One more connection makes all others of the area weaker, and what worked before may fall silent.
+func _say_when_output_is_split(area: AbstractCorticalArea) -> void:
+	if area == null or area is MemoryCorticalArea:
+		return
+	await get_tree().create_timer(0.5).timeout # until the new connection is known here
+	var targets: int = area.efferent_mappings.size() + area.recursive_mappings.size()
+	if targets > 1 and not area.post_synaptic_potential_paramamters.neuron_psp_uniform_distribution:
+		_notification_system.add_notification("%s feeds %d areas now, so each gets less. (PSP Uniformity is off)" % [area.friendly_name, targets])
 
 ## Handle websocket health changes to show/hide loading screen
 func _on_websocket_health_changed(_prev_health, _current_health) -> void:
@@ -2254,6 +2333,17 @@ func _confirm_manipulation_on_enter() -> bool:
 	return confirmed
 
 
+## Space fires the selected neurons. Without this it would also press the button or list entry that was clicked last.
+func _give_space_to_neurons() -> void:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	if not (focused is BaseButton or focused is Tree or focused is ItemList) or _window_manager.has_open_popup():
+		return
+	for brain_monitor in _find_all_brain_monitors_in_scene_tree():
+		if not brain_monitor.repeated_firing._collect_selected_neuron_coordinates_by_area().is_empty():
+			focused.release_focus()
+			return
+
+
 func _apply_escape_selection_action(action: int, monitors: Array[UI_BrainMonitor_3DScene]) -> bool:
 	if action == EscapeSelectionDismissLib.ACTION.CANCEL_MANIPULATION:
 		for brain_monitor in monitors:
@@ -2277,7 +2367,16 @@ func _apply_escape_selection_action(action: int, monitors: Array[UI_BrainMonitor
 	return true
 
 
+const QUESTION_KEYS: Array[Key] = [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_TAB, KEY_SHIFT, KEY_CTRL, KEY_META, KEY_ALT, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 var last_user_action_msec: int = -1 ## Last click, scroll or key
+
+
+## A button or switch clicked with the mouse would keep the keyboard: Enter and Space press it again, and F2, Delete and
+## the like no longer reach the selection. Buttons reached with Tab keep it.
+func _leave_clicked_button() -> void:
+	var clicked := get_viewport().gui_get_focus_owner() as BaseButton
+	if clicked != null and clicked.get_global_rect().has_point(clicked.get_global_mouse_position()):
+		clicked.release_focus()
 
 
 func _input(event):
@@ -2285,18 +2384,30 @@ func _input(event):
 		last_user_action_msec = Time.get_ticks_msec()
 		if event is InputEventMouseButton:
 			SelectionActions.use_view(get_viewport().gui_get_hovered_control())
+	if event is InputEventMouseButton and not event.is_pressed():
+		_leave_clicked_button.call_deferred()
 	ModifierKeys.update_from_event(event) # source of truth for modifier state; never consumes the event
 	if FeagiCore.feagi_settings == null:
 		return
 	
 	if event is InputEventKey:
 		var keyboard_event: InputEventKey = event as InputEventKey
+		if keyboard_event.pressed and _window_manager.has_window_that_takes_keys() and keyboard_event.keycode not in QUESTION_KEYS:
+			if not (get_viewport().gui_get_focus_owner() is LineEdit):
+				get_viewport().set_input_as_handled()
+			return
 		if keyboard_event.pressed and SelectionActions.line_up_key(keyboard_event):
 			get_viewport().set_input_as_handled()
 			return
 		if keyboard_event.pressed and not keyboard_event.echo:
 			if keyboard_event.keycode == KEY_ESCAPE or keyboard_event.physical_keycode == KEY_ESCAPE:
 				if stop_visible_inspector_on_escape(keyboard_event):
+					get_viewport().set_input_as_handled()
+					return
+				var field := get_viewport().gui_get_focus_owner() as AbstractLineInput
+				if field != null: # it only leaves the field
+					field.cancel_typing()
+					field.release_focus()
 					get_viewport().set_input_as_handled()
 					return
 				if dismiss_scene_selection_on_escape():
@@ -2306,10 +2417,14 @@ func _input(event):
 				if _confirm_manipulation_on_enter():
 					get_viewport().set_input_as_handled()
 					return
+			if keyboard_event.keycode == KEY_SPACE:
+				_give_space_to_neurons()
 			if keyboard_event.keycode == KEY_C and (keyboard_event.ctrl_pressed or keyboard_event.meta_pressed):
 				if _can_copy_voxels_from_selection() and _copy_selected_voxels_to_clipboard():
 					get_viewport().set_input_as_handled()
 					return
+				if not keyboard_event.echo and selection_system.has_highlighted_objects() and not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
+					_notification_system.add_notification("Ctrl+C copies selected neurons. Ctrl+D duplicates an area or circuit.")
 			if keyboard_event.keycode == KEY_V and (keyboard_event.ctrl_pressed or keyboard_event.meta_pressed):
 				if _try_paste_clipboard_voxels_to_hovered_area():
 					get_viewport().set_input_as_handled()
@@ -3186,10 +3301,8 @@ func _show_area_news() -> void:
 		var names: Array = (news[what] as Dictionary).values()
 		if names.is_empty():
 			continue
-		if names.size() == 1:
-			_notification_system.add_notification("Confirmed %s of cortical area %s!" % [what, names[0]])
-		else:
-			_notification_system.add_notification("Confirmed %s of %d cortical areas!" % [what, names.size()])
+		var verb: String = {&"addition": "Added", &"update": "Changed", &"removal": "Deleted"}[what]
+		_notification_system.add_notification("%s %s." % [verb, names[0] if names.size() == 1 else "%d areas" % names.size()])
 
 
 ## Windows, tabs and moves that are about something deleted would otherwise stay open and act on nothing.
@@ -3233,9 +3346,15 @@ func show_new_areas(ids: Array) -> void:
 ## To prevent spam, some signals are first validated to ensure they aren't being spammed
 #region Notification Filtering Proxies
 
+## Not while a brain is being opened, and not during undo, which has a message of its own.
+func _tells_about_changes() -> bool:
+	return FeagiCore.genome_load_state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY and genome_history.is_accepting() \
+		and not FeagiCore.feagi_local_cache.is_replacing and not FeagiCore.feagi_local_cache.is_clearing
+
+
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_cortical_area_added(cortical_area: AbstractCorticalArea) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if not _tells_about_changes():
 		return
 	_queue_area_news(&"addition", cortical_area)
 	
@@ -3267,42 +3386,42 @@ func _proxy_notification_cortical_area_updated(cortical_area: AbstractCorticalAr
 	cortical_area.BV_refresh_renderer_visuals()
 	# print("  ✅ Visualization refresh complete for %s" % cortical_area.cortical_ID)
 	
-	# Show notification
-	_queue_area_news(&"update", cortical_area)
+	if _tells_about_changes():
+		_queue_area_news(&"update", cortical_area)
 	
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_cortical_area_removed(cortical_area: AbstractCorticalArea) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY or FeagiCore.feagi_local_cache.is_clearing:
+	if not _tells_about_changes():
 		return
 	_queue_area_news(&"removal", cortical_area)
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_mappings_updated(source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if not _tells_about_changes():
 		return
-	_notification_system.add_notification("Confirmed updated mapping information from %s to %s!" % [source.friendly_name, destination.friendly_name])
+	_notification_system.add_notification(("Changed the connection from %s to %s." if source.efferent_mappings.has(destination) else "Removed the connection from %s to %s.") % [source.friendly_name, destination.friendly_name])
 
 
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_morphology_added(morphology: BaseMorphology) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if not _tells_about_changes():
 		return
-	_notification_system.add_notification("Confirmed addition of connectivity rule %s!" % morphology.name)
+	_notification_system.add_notification("Added the rule %s." % morphology.name)
 
 
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_morphology_updated(morphology: BaseMorphology) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if not _tells_about_changes():
 		return
-	_notification_system.add_notification("Confirmed update of connectivity rule %s!" % morphology.name)
+	_notification_system.add_notification("Changed the rule %s." % morphology.name)
 
 
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_morphology_removed(morphology: BaseMorphology) -> void:
-	if FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+	if not _tells_about_changes():
 		return
-	_notification_system.add_notification("Confirmed removal of connectivity rule %s!" % morphology.name)
+	_notification_system.add_notification("Removed the rule %s." % morphology.name)
 
 #endregion
 
@@ -3555,7 +3674,7 @@ func is_mouse_over_tab_brain_monitor() -> bool:
 
 func _can_paste_voxels_to_brain_monitor() -> bool:
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
-	if focus_owner is LineEdit or focus_owner is TextEdit:
+	if KeybindCatalog.focus_blocks_keybinds(focus_owner):
 		return false
 	if _active_hover_bm == null or not is_instance_valid(_active_hover_bm):
 		return false

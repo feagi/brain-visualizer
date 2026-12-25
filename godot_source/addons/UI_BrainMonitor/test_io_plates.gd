@@ -26,6 +26,8 @@ func _initialize() -> void:
 	_test_template_topology_in_cache()
 	_test_scene_404_has_zero_pairs()
 	_test_rebuild_check_is_safe_without_pairs()
+	_test_trigger_areas_join_circuits()
+	_test_base_share()
 	print("IO plates tests: %d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -181,6 +183,7 @@ func _test_local_indexes() -> void:
 
 
 func _test_404_leaves_no_plates() -> void:
+	_eq(IOPlatesLib.parse_response(IOPlatesLib.all_unused([]))["pairs"].size(), 0, "without inputs and outputs there is no Unused pair")
 	for body in [null, {}, {"detail": "Not Found"}, "oops", {"plates": 3, "unassigned": {}}]:
 		var parsed: Dictionary = IOPlatesLib.parse_response(body)
 		_eq(bool(parsed["valid"]), false, "non-contract body %s is feature absent" % str(body))
@@ -208,6 +211,25 @@ func _test_rebuild_check_is_safe_without_pairs() -> void:
 	var pair: Node = region_script.new()
 	_expect(pair.io_pair_volume(&"iarm001") == null, "pair with no hosted volume reports null")
 	pair.free()
+
+
+func _test_trigger_areas_join_circuits() -> void:
+	var body: Dictionary = {"plates": [], "circuits": [{"region_id": "r1", "input_area_ids": ["i1"], "output_area_ids": []}], "unassigned": {}}
+	var out: Dictionary = IOPlatesLib.with_modulators(body, {"m2": &"r1", "m1": &"r1", "m3": &"r2"})
+	_eq(out["circuits"][0]["input_area_ids"], ["i1", "m1", "m2"], "Trigger areas join the inputs of their circuit, in a fixed order")
+	_eq(out["circuits"][1]["region_id"], "r2", "A circuit without inputs of its own gets a plate for them")
+	_eq(body["circuits"][0]["input_area_ids"], ["i1"], "FEAGI's answer is not changed")
+	IOPlatesLib.register_modulators({"a": {"driver_cortical_id": "x"}, "b": {}, "c": null}, {})
+	_eq(IOPlatesLib._drivers, {"a": &"x"}, "Modulators without a trigger area are left out")
+	IOPlatesLib.register_modulators({}, {})
+	_expect(IOPlatesLib.users_of_modulators([]).is_empty(), "No modulators, no users")
+
+
+func _test_base_share() -> void:
+	var share := func(x: float, z: float) -> float: return load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd").base_share(Vector2(x, z))
+	_eq(share.call(1900.0, 280.0), 1.0, "A big circuit has the full base")
+	_expect(share.call(11.0, 5.0) < 0.05, "An empty one has almost none")
+	_expect(share.call(0.0, 0.0) > 0.0, "But never nothing")
 
 
 func _entry(id: String, subtype: String, unit: int, subunit: int, size: Vector3, rel: Variant) -> Dictionary:

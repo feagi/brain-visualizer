@@ -219,9 +219,9 @@ func attempt_connection(feagi_endpoint_details: FeagiEndpointDetails) -> bool:
 		_connection_state = CONNECTION_STATE.DISCONNECTED
 		connection_state_changed.emit(CONNECTION_STATE.INITIAL_HTTP_PROBING, CONNECTION_STATE.DISCONNECTED)
 		push_error("FEAGI NETWORK: Transport registration failed; refusing direct WebSocket fallback. Ensure WS registration endpoint is reachable.")
-		# Avoid a rapid reconnect storm when registration endpoint is unhealthy.
-		# Keep UI stable in DISCONNECTED so user can intervene/debug.
-		_stop_reconnect_loop()
+		# A FEAGI that is still starting answers HTTP before it accepts registrations. One attempt every few seconds is no storm.
+		if _feagi_protocol != FEAGI_PROTOCOL.ZENOH:
+			_start_reconnect_loop()
 		return false
 	
 	# No SHM available or not recommended - proceed with WebSocket connection

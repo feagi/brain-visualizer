@@ -3,6 +3,7 @@ class_name UI_BrainMonitor_CorePlates
 ## The core areas and the modulators in their rows, with the plates under them. Only on the view of the whole brain.
 
 const SceneStyle = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
+const IOPlatesLib = preload("res://addons/UI_BrainMonitor/IOPlates.gd")
 
 var _core_cluster_plate: MeshInstance3D = null
 var _core_cluster_layout_refresh_pending: bool = false
@@ -15,6 +16,65 @@ var _scene: UI_BrainMonitor_3DScene = null
 func _init(scene: UI_BrainMonitor_3DScene) -> void:
 	name = "CorePlates"
 	_scene = scene
+
+
+static var _added: Dictionary = {} ## Names of the core areas the user added to this brain
+
+
+## FEAGI gives every brain all seven core areas. Brain Power always shows. The others show once they are connected or the user
+## added them with Add > Core Area. Until then only the Explorer's search finds them.
+static func is_shown(area: AbstractCorticalArea) -> bool:
+	return AbstractCorticalArea.is_power_area(area.cortical_ID) or _added.has(AbstractCorticalArea.get_special_core_area_name(area.cortical_ID)) \
+		or not area.afferent_mappings.is_empty() or not area.efferent_mappings.is_empty()
+
+
+static func add(area: AbstractCorticalArea) -> void:
+	_added[AbstractCorticalArea.get_special_core_area_name(area.cortical_ID)] = true
+	_update_views()
+
+
+## Another brain is loaded.
+static func forget() -> void:
+	_added.clear()
+	_update_views()
+
+
+static func _update_views() -> void:
+	for view: UI_BrainMonitor_3DScene in Engine.get_main_loop().get_nodes_in_group(UI_BrainMonitor_3DScene.GROUP):
+		view.core_plates.show_or_hide()
+
+
+var _show_or_hide_queued: bool = false
+
+
+## Connections changed: a core area may be in use now, or not any more.
+func queue_show_or_hide(_changed: Variant = null) -> void:
+	if not _show_or_hide_queued:
+		_show_or_hide_queued = true
+		show_or_hide.call_deferred()
+
+
+func show_or_hide() -> void:
+	_show_or_hide_queued = false
+	if not is_inside_tree() or not _can_apply_core_cluster_layout():
+		return
+	var changed := false
+	for area: AbstractCorticalArea in _collect_present_core_cluster_areas_ordered():
+		if is_shown(area) == _scene.has_cortical_area_visualization(area.cortical_ID):
+			continue
+		changed = true
+		if is_shown(area):
+			_scene._add_cortical_area(area)
+		else:
+			_scene._remove_cortical_area(area)
+	if changed:
+		_schedule_core_cluster_layout_refresh()
+		_scene.keep_in_frame()
+		_scene.circuit_boxes.request_arrange()
+
+
+func is_core_plate_shown() -> bool:
+	return _core_cluster_plate != null and is_instance_valid(_core_cluster_plate) and _core_cluster_plate.visible
 
 
 func _can_apply_core_cluster_layout() -> bool:
@@ -105,14 +165,15 @@ func _refresh_core_cluster_layout() -> void:
 	call_deferred("_update_core_cluster_plate_transform")
 
 
-## MODULATOR areas that are direct children of the region this monitor represents.
+## MODULATOR areas that are direct children of the region this monitor represents, without those that stand in a circuit.
 func _collect_modulator_row_areas() -> Array[AbstractCorticalArea]:
 	var out: Array[AbstractCorticalArea] = []
 	if _scene._representing_region == null or FeagiCore == null or FeagiCore.feagi_local_cache == null:
 		return out
 	for ca in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
 		var a := ca as AbstractCorticalArea
-		if a != null and a.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _scene._is_area_direct_child_of_representing_region(a):
+		if a != null and a.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _scene._is_area_direct_child_of_representing_region(a) \
+				and IOPlatesLib.circuit_of_area(a.cortical_ID) == &"":
 			out.append(a)
 	return out
 
@@ -206,7 +267,7 @@ func _update_core_cluster_plate_transform_inner() -> void:
 		_ensure_core_cluster_plate()
 		var members: Array = _collect_present_core_cluster_areas_ordered()
 		members.append_array(modulators)
-		_fit_row_plate(_core_cluster_plate, members, 2)
+		_fit_row_plate(_core_cluster_plate, members, 1)
 		return
 	if _core_cluster_plate != null and is_instance_valid(_core_cluster_plate):
 		_core_cluster_plate.visible = false

@@ -249,8 +249,8 @@ func _refresh_io_direction_indicator(_unused = null) -> void:
 		_clear_io_direction_indicator()
 		return
 
-	# If mode changed, rebuild geometry.
-	if mode != _io_direction_indicator_mode:
+	# Also when the body it hung on was replaced, which happens when the area moves to another circuit.
+	if mode != _io_direction_indicator_mode or not is_instance_valid(_io_direction_indicator):
 		_clear_io_direction_indicator()
 		_io_direction_indicator_mode = mode
 		_create_io_direction_indicator(mode)

@@ -56,7 +56,31 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	_source_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	_destination_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	set_ends(source, destination)
-	return
+	BV.UI.selection_system.objects_selection_event_called.connect(_on_selected_elsewhere)
+	BV.UI.selection_system.highlighted_object_added.connect(_on_highlighted_elsewhere)
+
+
+func _on_selected_elsewhere(objects: Array[GenomeObject], _context: SelectionSystem.SOURCE_CONTEXT, _usecases: Array[SelectionSystem.OVERRIDE_USECASE]) -> void:
+	if objects.size() == 1:
+		_fill_missing_end(objects[0])
+
+
+## The list only highlights what is clicked in it.
+func _on_highlighted_elsewhere(object: GenomeObject) -> void:
+	if object != _loaded_source and object != _loaded_destination:
+		_fill_missing_end(object)
+
+
+## While one end is missing, the area that is clicked in a view or in the list becomes it.
+func _fill_missing_end(object: GenomeObject) -> void:
+	if (_loaded_source == null) == (_loaded_destination == null) or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
+		return
+	if not object is AbstractCorticalArea:
+		return
+	if _loaded_source == null:
+		_change_ends(object, _loaded_destination)
+	else:
+		_change_ends(_loaded_source, object)
 
 
 func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> void:
@@ -77,6 +101,8 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 	
 	if source == null or destination == null:
 		_invalid_message.visible = true
+		(_invalid_message.get_child(0) as Label).text = "Choose an area for both ends of the connection." if source == destination else \
+			"Click the area to connect %s, in a view or in the list." % ("from" if source == null else "to")
 		_set_mapping_button.disabled = true
 		_arrow.texture = TEXTURE_ARROW_INVALID
 		_arrow.tooltip_text = "Only connections between 2 cortical areas is possible."
@@ -158,6 +184,10 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 		_memory_mapping_setting.visible = false
 		_generic_mapping_settings.set_learning_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		_generic_mapping_settings.load_mappings(current_mappings, restrictions, defaults)
+
+
+func _footer() -> Control:
+	return _reset_weights_button.get_parent()
 
 
 func _user_pressed_reset_weights() -> void:

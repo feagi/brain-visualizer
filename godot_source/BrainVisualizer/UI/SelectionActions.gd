@@ -54,7 +54,7 @@ static func _is_working_elsewhere() -> bool:
 		if BV.UI.selection_system.has_override_usecase(usecase):
 			return true
 	var node: Node = BV.UI.get_viewport().gui_get_focus_owner()
-	if node is LineEdit or node is TextEdit:
+	if KeybindCatalog.focus_blocks_keybinds(node):
 		return true
 	while node != null:
 		if node is BaseDraggableWindow:

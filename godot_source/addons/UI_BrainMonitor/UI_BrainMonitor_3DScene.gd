@@ -183,6 +183,8 @@ func _ready() -> void:
 	# Area names are laid out in _process from the drawn camera. The camera moves in its own _process (and the renderers lerp),
 	# so run after every default-priority node: the name's world point then matches the camera that is drawn this frame.
 	process_priority = AreaNameEntryMath.LAYOUT_PROCESS_PRIORITY
+	visibility_changed.connect(_tell_shown, CONNECT_DEFERRED)
+	_tell_shown.call_deferred()
 	_node_3D_root = $SubViewport/Center
 	_node_3D_root.add_child(SceneStyle.make_light())
 	_node_3D_root.add_child(firing_field)
@@ -221,6 +223,7 @@ func _ready() -> void:
 		FeagiCore.feagi_local_cache.cortical_areas.cortical_area_added.connect(_on_area_added_to_brain)
 		($SubViewport/Center/Arrows as Node3D).visible = false # the axes are in the corner of the view instead
 		add_child(UI_BrainMonitor_AxisCorner.new(self))
+		add_child(UI_BrainMonitor_EmptyHint.new(self))
 		if BV.UI != null:
 			BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _refit_opening_view.call_deferred())
 		_pancake_cam.BM_input_events.connect(_process_user_input)
@@ -457,6 +460,8 @@ func focus_on_cortical_area(area: AbstractCorticalArea) -> void:
 			return
 		_frame_camera_to_aabb(_aabb_for_cortical_focus(viz))
 		return
+	if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) and not UI_BrainMonitor_CorePlates.is_shown(area):
+		return # not in the main view, so there is nothing to go to
 	var coords := Vector3(area.coordinates_3D)
 	var dims := Vector3(area.dimensions_3D)
 	var center_pos := Vector3(coords.x + dims.x * 0.5, coords.y + dims.y * 0.5, -(coords.z + dims.z * 0.5))
@@ -559,8 +564,9 @@ func get_region_frame_world_aabb(region: BrainRegion) -> AABB:
 
 
 ## Applies one of the T, B, F, L, R standard views (see CameraStandardView.gd) to the whole scene.
-func apply_standard_view(view_id: int) -> void:
-	_on_camera_standard_view_requested(view_id)
+## [param exact]: straight at that side, also where the front view would look down on rows of circuits.
+func apply_standard_view(view_id: int, exact: bool = false) -> void:
+	_on_camera_standard_view_requested(view_id, exact)
 
 
 ## Show a temporary focus indicator above a cortical area visualization.
@@ -694,6 +700,15 @@ func setup(region: BrainRegion, show_combo_buttons: bool = true) -> void:
 			cache.genome_cache_replaced.connect(_on_cache_replaced_refresh_all_connections)
 		if not cache.mappings_reloaded.is_connected(_on_mappings_reloaded_refresh_connections):
 			cache.mappings_reloaded.connect(_on_mappings_reloaded_refresh_connections)
+			cache.mappings_reloaded.connect(_queue_io_homes)
+			cache.templates_updated.connect(_on_templates_updated)
+			cache.mapping_data.mapping_created.connect(_queue_io_homes)
+			cache.mapping_data.mapping_updated.connect(_queue_io_homes)
+			cache.mapping_data.mapping_deleted.connect(_queue_io_homes)
+			for changed: Signal in [cache.mappings_reloaded, cache.mapping_data.mapping_created, cache.mapping_data.mapping_updated, cache.mapping_data.mapping_deleted]:
+				changed.connect(core_plates.queue_show_or_hide)
+			if _monitor_is_root_scene():
+				FeagiCore.requests.modulators_changed.connect(_read_modulator_drivers)
 		if not cache.cortical_id_remapped.is_connected(_on_cortical_id_remapped):
 			cache.cortical_id_remapped.connect(_on_cortical_id_remapped)
 		if not cache.cortical_areas_reloaded.is_connected(_on_cortical_areas_reloaded):
@@ -704,7 +719,7 @@ func setup(region: BrainRegion, show_combo_buttons: bool = true) -> void:
 			cache.classifiers_reloaded.connect(_on_cortical_areas_reloaded)
 
 	# Position camera to frame all 3D objects in this scene
-	if _pancake_cam and region.contained_cortical_areas.size() > 0:
+	if _pancake_cam and not (region.contained_cortical_areas.is_empty() and region.contained_regions.is_empty()):
 		await _auto_frame_camera_to_objects()
 		# Optionally play startup intro (drop from sky + gentle zoom) on first setup
 		if enable_startup_camera_intro:
@@ -849,11 +864,28 @@ func _push_io_indicator_suspend() -> void:
 	_refresh_all_io_direction_indicators()
 
 func _release_io_indicator_suspend_after_settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for frame in 2:
+		if is_inside_tree(): # its tab may close meanwhile
+			await get_tree().process_frame
 	_io_indicator_suspend_depth = maxi(0, _io_indicator_suspend_depth - 1)
 	if _io_indicator_suspend_depth == 0:
 		_refresh_all_io_direction_indicators()
+
+var _arrows_due: bool = false
+
+
+## An area changed circuits: whether it and those it is connected to lead outside may be different now.
+func _on_area_changed_circuit(_from: BrainRegion, _to: BrainRegion) -> void:
+	if _arrows_due or not is_inside_tree():
+		return
+	_arrows_due = true
+	for frame in 3: # the rest of the move, and circuits that go with it
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_arrows_due = false
+	_refresh_all_io_direction_indicators()
+
 
 func _refresh_all_io_direction_indicators() -> void:
 	for cortical_viz in _all_cortical_visualizations():
@@ -989,7 +1021,7 @@ func _release_focus_title_for_indicator(indicator: Node3D) -> void:
 		return
 	var viz: Variant = indicator.get_meta(_FOCUS_TITLE_META)
 	indicator.remove_meta(_FOCUS_TITLE_META)
-	if viz is UI_BrainMonitor_CorticalArea and is_instance_valid(viz):
+	if is_instance_valid(viz) and viz is UI_BrainMonitor_CorticalArea:
 		(viz as UI_BrainMonitor_CorticalArea).release_focus_indicator_title()
 
 
@@ -1825,7 +1857,7 @@ func shows_area(viz: UI_BrainMonitor_CorticalArea) -> bool:
 
 
 ## T, B, F, L, and R frame the brain from a fixed side. Home remains the front reset.
-func _on_camera_standard_view_requested(view_id: int) -> void:
+func _on_camera_standard_view_requested(view_id: int, exact: bool = false) -> void:
 	if _pancake_cam == null:
 		return
 	if transforms._manipulation_dragging or box_session._box_select.is_active():
@@ -1841,7 +1873,7 @@ func _on_camera_standard_view_requested(view_id: int) -> void:
 		return
 	_drop_quick_menu()
 	var basis := Basis.looking_at(-(orient[&"view_dir"] as Vector3), orient[&"up"])
-	if view_id == CameraStandardViewLib.VIEW.FRONT:
+	if view_id == CameraStandardViewLib.VIEW.FRONT and not exact:
 		var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
 		if whole.size.z > whole.size.y: # rows behind one another: look down on them, or the first hides the rest
 			basis = Basis.from_euler(Vector3(BOXED_VIEW_ANGLES.x, 0.0, 0.0))
@@ -1934,6 +1966,11 @@ func is_pointer_over_view() -> bool:
 
 
 ## True while this scene is drawing every mapping, not only the area under the pointer.
+func _tell_shown() -> void:
+	if BV.UI != null and is_visible_in_tree():
+		BV.UI.on_view_shown(self)
+
+
 func is_connection_inspector_latched() -> bool:
 	return _connection_inspector_latched
 
@@ -2355,7 +2392,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 					BV.UI.qc_last_source_start = quick_connect._qc_guide_start
 					BV.UI.qc_last_source_end = end_point
 					quick_connect.update_quick_connect_guide(end_point, anchor_on_classifier)
-				elif source_bm != null and source_bm != self and _is_mouse_hovering_viewport and GenomeClassifier.quick_connect_should_draw_cross_scene_bridge(source_bm._qc_guide_end_locked):
+				elif source_bm != null and source_bm != self and _is_mouse_hovering_viewport and GenomeClassifier.quick_connect_should_draw_cross_scene_bridge(source_bm.quick_connect._qc_guide_end_locked):
 					# We are a non-source BM: draw/update the bridge segment using the SAME curve logic.
 					# Skip when this viewport is not under the cursor, and once the destination end is stuck,
 					# so moving into the root scene does not grow a second line.
@@ -2589,7 +2626,8 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 							continue
 				# Gizmo not hit: click outside, save.
 				if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and bm_input_event.button_pressed:
-					transforms._finish_manipulation_drag_and_confirm()
+					if not transforms.is_placing_new(): # what does not exist yet needs its Add button, the check mark or Enter
+						transforms._finish_manipulation_drag_and_confirm()
 					continue
 			if box_session._try_handle_box_select_click(bm_input_event, currently_moused_over_volumes):
 				continue
@@ -2916,172 +2954,55 @@ func _screen_point_occluded_in_root_viewport(p: Vector2, rects: Array[Rect2]) ->
 			return true
 	return false
 
-## Helper for new-circuit placement: sample visible viewport points and pick the world hit with the highest
-## clearance to existing cortical/region occupancy AABBs ("most empty" location).
-func _find_most_empty_visible_hit_on_plane(
-	vp: Vector2,
-	bm_rect: Rect2,
-	plane_point: Vector3,
-	plane_normal: Vector3,
-	occupancy: Array[AABB],
-	occlusion_rects: Array[Rect2],
-	grid_n: int,
-	viewport_margin: float,
-	apply_occlusion: bool
-) -> Dictionary:
-	var best_score: float = -1.0
-	var best_clearance: float = -1.0
-	var best_center_bias: float = 1e20
-	var best_pocket_radius_px: float = -1.0
-	var best_hit: Vector3 = Vector3.ZERO
-	var u0: float = viewport_margin
-	var u1: float = 1.0 - viewport_margin
-	# If two candidates are similarly empty, prefer the one closer to viewport center.
-	const CLEARANCE_TIE_SLACK: float = 6.0
-	# Prioritize the largest visible screen-space pocket first (radius in pixels).
-	const POCKET_TIE_SLACK_PX: float = 20.0
-	for ix in grid_n:
-		for iy in grid_n:
-			var u: float = lerpf(u0, u1, (float(ix) + 0.5) / float(grid_n))
-			var v: float = lerpf(u0, u1, (float(iy) + 0.5) / float(grid_n))
-			var px: Vector2 = Vector2(u * vp.x, v * vp.y)
-			var global_sample: Vector2 = px + bm_rect.position if bm_rect.has_area() else px
-			if apply_occlusion and bm_rect.has_area():
-				if _screen_point_occluded_in_root_viewport(global_sample, occlusion_rects):
-					continue
-			# Screen-space pocket radius: how far this sample is from viewport edges and occlusion blocks.
-			var edge_dist_px: float = minf(minf(px.x, vp.x - px.x), minf(px.y, vp.y - px.y))
-			var occ_dist_px: float = 1e20
-			if bm_rect.has_area():
-				for r in occlusion_rects:
-					var clamped: Vector2 = Vector2(
-						clampf(global_sample.x, r.position.x, r.position.x + r.size.x),
-						clampf(global_sample.y, r.position.y, r.position.y + r.size.y)
-					)
-					var dpx: float = global_sample.distance_to(clamped)
-					if dpx < occ_dist_px:
-						occ_dist_px = dpx
-			var pocket_radius_px: float = minf(edge_dist_px, occ_dist_px)
-			var ro: Vector3 = _pancake_cam.project_ray_origin(px)
-			var rd: Vector3 = _pancake_cam.project_ray_normal(px)
-			var t: float = transforms._intersect_ray_plane_param(ro, rd, plane_point, plane_normal)
-			if t <= 0.0:
-				continue
-			var hit: Vector3 = ro + rd * t
-			var clearance: float
-			if occupancy.is_empty():
-				clearance = 1.0
-			else:
-				clearance = 1e20
-				for box in occupancy:
-					var d: float = _distance_point_to_aabb(hit, box)
-					if d < clearance:
-						clearance = d
-			# Prefer the center once emptiness is "good enough" to avoid edge hugging.
-			var center_bias: float = absf(u - 0.5) + absf(v - 0.5)
-			var adjusted: float = clearance - center_bias * 0.01
-			if pocket_radius_px > best_pocket_radius_px + POCKET_TIE_SLACK_PX:
-				best_pocket_radius_px = pocket_radius_px
-				best_clearance = clearance
-				best_center_bias = center_bias
-				best_score = adjusted
-				best_hit = hit
-			elif pocket_radius_px >= best_pocket_radius_px - POCKET_TIE_SLACK_PX:
-				if clearance > best_clearance + CLEARANCE_TIE_SLACK:
-					best_pocket_radius_px = pocket_radius_px
-					best_clearance = clearance
-					best_center_bias = center_bias
-					best_score = adjusted
-					best_hit = hit
-				elif clearance >= best_clearance - CLEARANCE_TIE_SLACK:
-				# Similar emptiness: strongly prefer closer-to-middle candidate.
-					if center_bias < best_center_bias or (
-						is_equal_approx(center_bias, best_center_bias) and adjusted > best_score
-					):
-						best_pocket_radius_px = pocket_radius_px
-						best_clearance = clearance
-						best_center_bias = center_bias
-						best_score = adjusted
-						best_hit = hit
-	return {
-		"found": best_score >= 0.0,
-		"score": best_score,
-		"hit": best_hit,
-		"pocket_radius_px": best_pocket_radius_px,
-		"clearance": best_clearance,
-		"center_bias": best_center_bias,
-	}
-
-## Suggests FEAGI 3D coordinates for a new circuit: samples the visible viewport on a plane facing the camera through the scene center and picks the point with the most clearance from existing geometry.
-## Skips screen pixels covered by floating windows or other 2D UI when possible; samples only this widget's on-screen rect (split-view safe).
+## Suggests FEAGI 3D coordinates for a new circuit: a free place on the floor that is in view, close to what is there.
+## Without one, for example when the camera looks along the floor, the place to the right of everything.
 func suggest_feagi_position_for_new_circuit_visible_open_space() -> Vector3i:
-	const GRID_N: int = 7
-	const VIEWPORT_MARGIN: float = 0.08
-	const OCC_PAD: float = 6.0
-	const MIN_FEAGI_Y: int = 1
-	const FALLBACK: Vector3i = Vector3i(0, 10, 0)
-	if _pancake_cam == null:
-		return FALLBACK
-	var sv: SubViewport = $SubViewport as SubViewport
-	if sv == null:
-		return FALLBACK
-	var vp: Vector2 = Vector2(sv.size)
-	if vp.x < 1.0 or vp.y < 1.0:
-		return FALLBACK
-	var merged_scene: AABB = _compute_scene_aabb()
-	var plane_point: Vector3
-	if merged_scene.size != Vector3.ZERO and (merged_scene.size.x + merged_scene.size.y + merged_scene.size.z) >= 0.01:
-		plane_point = merged_scene.get_center()
-	else:
-		plane_point = Vector3(0.0, 10.0, 0.0)
-	var forward: Vector3 = (-_pancake_cam.global_transform.basis.z).normalized()
-	var plane_normal: Vector3 = forward
-	var occupancy: Array[AABB] = _collect_individual_occupancy_aabbs_for_placement(OCC_PAD)
-	var occlusion_rects: Array[Rect2] = _collect_screen_occlusion_rects_for_brain_monitor()
-	var bm_rect: Rect2 = Rect2()
-	if BV != null and BV.WM != null:
-		# WindowManager expects a Control anchor; this SubViewport is rendered by this
-		# SubViewportContainer, so use self (Control) for root-viewport rect mapping.
-		bm_rect = BV.WM.get_anchor_rect_for_placement(self)
-	var split_open: bool = BV != null and BV.UI != null and BV.UI.has_method("is_split_view_open") and BV.UI.is_split_view_open()
-	var hosted_in_split: bool = BV != null and BV.UI != null and BV.UI.has_method("_is_brain_monitor_under_cb_holder") and BV.UI._is_brain_monitor_under_cb_holder(self)
-	var grid_n: int = GRID_N
-	var viewport_margin: float = VIEWPORT_MARGIN
-	# If this monitor is behind split UI, visible area can be a very thin edge strip.
-	# Sample edges too (no inset) and denser grid so we can still find a valid visible point.
-	if split_open and not hosted_in_split:
-		grid_n = 11
-		viewport_margin = 0.0
-	var allow_occlusion_bypass: bool = true
-	if BV != null and BV.UI != null and BV.UI.has_method("is_split_view_open"):
-		# In split mode the divider lane is a hard non-visible strip: never bypass occlusion filtering.
-		allow_occlusion_bypass = not BV.UI.is_split_view_open()
-	var pass_list: Array[bool] = [true]
-	if allow_occlusion_bypass:
-		pass_list.append(false)
-	var best_score: float = -1.0
-	var best_hit: Vector3 = Vector3.ZERO
-	for pass_use_occlusion in pass_list:
-		var scan: Dictionary = _find_most_empty_visible_hit_on_plane(
-			vp,
-			bm_rect,
-			plane_point,
-			plane_normal,
-			occupancy,
-			occlusion_rects,
-			grid_n,
-			viewport_margin,
-			pass_use_occlusion
-		)
-		if bool(scan.get("found", false)):
-			best_score = float(scan.get("score", -1.0))
-			best_hit = scan.get("hit", Vector3.ZERO)
-			break
-	if best_score < 0.0:
-		return FALLBACK
-	var best_feagi: Vector3i = _feagi_vector3i_from_godot_world(best_hit)
-	best_feagi.y = maxi(MIN_FEAGI_Y, best_feagi.y)
-	return best_feagi
+	const GRID_N: int = 11
+	const ROOM: float = 12.0 ## a small circuit fits in this
+	const NEAR: float = 40.0 ## how far outside of what is there it may stand
+	var there: AABB = _compute_scene_aabb()
+	if there.size == Vector3.ZERO:
+		return Vector3i.ZERO
+	var taken: Array[AABB] = _collect_individual_occupancy_aabbs_for_placement(0.0)
+	var level: float = floor_level(there)
+	var around: AABB = there.grow(NEAR)
+	var view: Vector2 = Vector2(($SubViewport as SubViewport).size)
+	var covered: Array[Rect2] = _collect_screen_occlusion_rects_for_brain_monitor()
+	var on_screen: Rect2 = BV.WM.get_anchor_rect_for_placement(self) if BV.WM != null else Rect2()
+	var best: Vector3 = Vector3(there.end.x + ROOM, level, there.end.z)
+	var best_off_center: float = INF
+	for ix in GRID_N:
+		for iy in GRID_N:
+			var at := Vector2((ix + 0.5) / GRID_N, (iy + 0.5) / GRID_N)
+			var pixel: Vector2 = at * view
+			if on_screen.has_area() and _screen_point_occluded_in_root_viewport(pixel + on_screen.position, covered):
+				continue
+			var ray: Vector3 = _pancake_cam.project_ray_normal(pixel)
+			if ray.y > -0.15: # it runs along the floor, a small step on the screen would be a long way there
+				continue
+			var from: Vector3 = _pancake_cam.project_ray_origin(pixel)
+			var hit: Vector3 = from + ray * ((level - from.y) / ray.y)
+			if from.y <= level or hit.x < around.position.x or hit.x > around.end.x or hit.z < around.position.z or hit.z > around.end.z:
+				continue
+			if is_free_spot(hit, taken, ROOM) and at.distance_to(Vector2(0.5, 0.5)) < best_off_center:
+				best_off_center = at.distance_to(Vector2(0.5, 0.5))
+				best = hit
+	return _feagi_vector3i_from_godot_world(best)
+
+
+## The height circuits stand on: 0, or the lowest point when everything is above or below that.
+static func floor_level(there: AABB) -> float:
+	return 0.0 if there.position.y <= 0.0 and there.end.y >= 0.0 else there.position.y
+
+
+## Whether nothing stands within [param room] of [param spot], seen from above.
+static func is_free_spot(spot: Vector3, taken: Array[AABB], room: float) -> bool:
+	for box in taken:
+		var flat := Rect2(box.position.x, box.position.z, box.size.x, box.size.z).grow(room)
+		if flat.has_point(Vector2(spot.x, spot.z)):
+			return false
+	return true
+
 
 ## Allows external elements to create a brain region preview showing dual plates.
 ## [param auto_frame_on_create]: frame camera once after preview is added (e.g. edit/create region dialogs).
@@ -3260,6 +3181,9 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	var isolated_target: bool = _is_isolated_target_area(area)
 	if _isolated_cortical_area != null and not isolated_target:
 		return null
+	if not isolated_target and not allow_external and not inside_circuit and _monitor_is_root_scene() \
+			and AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) and not UI_BrainMonitor_CorePlates.is_shown(area):
+		return null
 	# No sweep over every existing area here: that made loading N areas quadratic. This area is checked just below, and an
 	# area that turns into a hidden classifier internal later is caught by [method _on_area_classifier_hide_inputs_changed].
 	if not isolated_target and not inside_circuit and _area_hidden_as_memory_in_this_monitor(area):
@@ -3340,6 +3264,8 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 		pass
 	else:
 		area.coordinates_3D_updated.connect(rendering_area.set_new_position)
+	if not area.parent_region_updated.is_connected(_on_area_changed_circuit):
+		area.parent_region_updated.connect(_on_area_changed_circuit)
 	if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
 		var parent_cb := Callable(core_plates, "_on_modulator_parent_region_updated")
 		if not area.parent_region_updated.is_connected(parent_cb):
@@ -3352,6 +3278,8 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	if not inside_circuit:
 		compact_view.request()
 		keep_in_frame()
+		if is_root_io_volume and bool(_io_plates_parsed.get("valid", false)): # new, and on no plate yet
+			_request_io_plates_refresh.call_deferred()
 	
 	# If this area is I/O of a child region, it will be moved later by the brain region component
 	# For now, position it normally - it will be repositioned when brain regions populate
@@ -3392,10 +3320,10 @@ func is_area_in_use(viz: UI_BrainMonitor_CorticalArea) -> bool:
 
 
 ## The space of the brain's own inputs, outputs, core areas and loose areas. [param packed]: as if the compact view were on.
-func root_io_world_aabb(packed: bool = false) -> AABB:
+func root_io_world_aabb(packed: bool = false, with_unused: bool = true) -> AABB:
 	var bounds := AABB()
 	for pair in _io_plate_pairs:
-		if pair != null and is_instance_valid(pair):
+		if pair != null and is_instance_valid(pair) and not pair.is_circuit_io() and (with_unused or not pair.is_unused_io()):
 			var box: AABB = pair.circuit_box()
 			box.position += pair.global_position
 			bounds = box if bounds.size == Vector3.ZERO else bounds.merge(box)
@@ -3417,6 +3345,12 @@ func root_io_world_aabb(packed: bool = false) -> AABB:
 func _scene_boxes() -> Array[AABB]:
 	var boxes: Array[AABB] = []
 	var own: AABB = root_io_world_aabb()
+	for pair in _io_plate_pairs: # what stands on the plates can be much taller than they are
+		if pair != null and is_instance_valid(pair) and not pair.is_circuit_io():
+			for area: AbstractCorticalArea in pair.all_io_pair_areas():
+				var viz: Variant = pair.io_pair_volume(area.cortical_ID)
+				if is_instance_valid(viz) and viz.is_inside_tree():
+					own = viz.get_volume_world_aabb() if own.size == Vector3.ZERO else own.merge(viz.get_volume_world_aabb())
 	if own.size != Vector3.ZERO:
 		boxes.append(own)
 	for region_viz in _brain_region_visualizations_by_ID.values():
@@ -3568,6 +3502,8 @@ func _fit_clip_planes() -> void:
 
 
 func on_circuits_arranged() -> void:
+	place_circuit_io()
+	_queue_io_homes() # an area may have moved to another circuit
 	drop_moved_out()
 	_refit_opening_view()
 	if Time.get_ticks_msec() < _settles_until: # not after a drag: the view would jump under the user's hand
@@ -4054,11 +3990,12 @@ func _ensure_external_io_plates() -> void:
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	_external_io_plates = region_script.new()
 	_node_3D_root.add_child(_external_io_plates)
+	_external_io_plates.circuit_box_changed.connect(compact_view.request)
 	_external_io_plates.setup_external_io(_representing_region)
 
 
 ## Asks FEAGI for the per-agent IO plate layout. An error or 404 means the feature is absent:
-## the root scene then keeps today's free IPU and OPU volumes.
+## all inputs and outputs then stand on the "Unused" plates, so that none lie about in the root view.
 func _request_io_plates_refresh() -> void:
 	if not _monitor_is_root_scene():
 		return
@@ -4079,10 +4016,130 @@ func _request_io_plates_refresh() -> void:
 			var json := JSON.new()
 			if json.parse(text) == OK:
 				body = json.data
-	apply_io_plates_response(body)
+	if body == null and _io_plate_pairs.any(func(pair: Variant) -> bool: return is_instance_valid(pair) and pair.is_agent_io()):
+		pass # one failed answer: the agents' plates stay
+	else:
+		if not bool(IOPlatesLib.parse_response(body)["valid"]): # an older FEAGI does not know about agents' plates
+			body = IOPlatesLib.all_unused([])
+		var first: bool = _io_plates_body.is_empty()
+		_io_plates_body = body
+		if first:
+			_read_modulator_drivers()
+		_apply_io_homes()
 	if _io_plates_request_again:
 		_io_plates_request_again = false
 		_request_io_plates_refresh()
+
+
+## The shape of a unit, such as segmented vision, comes with the templates. After a load they arrive when the areas are already drawn.
+func _on_templates_updated() -> void:
+	if FeagiCore.feagi_local_cache.IPU_templates.is_empty() or not is_inside_tree():
+		return
+	if not _io_plate_pairs.is_empty():
+		_clear_io_plate_pairs()
+		_io_plates_signature = ""
+		_queue_io_homes()
+	for region_viz: Variant in _brain_region_visualizations_by_ID.values() + [_external_io_plates]:
+		if is_instance_valid(region_viz):
+			region_viz.force_refresh()
+
+
+## Which area triggers which modulator. FEAGI wants those areas in the root, BV shows them with the circuit they work for.
+func _read_modulator_drivers() -> void:
+	if not FeagiCore.can_interact_with_feagi():
+		return
+	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	if not is_instance_valid(self) or not is_inside_tree() or response == null or not response.success:
+		return
+	var listing: Dictionary = response.decode_response_as_dict()
+	var modulated: Dictionary = {}
+	for id: String in listing:
+		if listing[id] is Dictionary and String(listing[id].get("driver_cortical_id", "")) != "":
+			var usage: FeagiRequestOutput = await FeagiCore.requests.get_modulator_usage(id)
+			if not is_instance_valid(self) or not is_inside_tree():
+				return
+			if usage != null and usage.success:
+				modulated[id] = usage.decode_response_as_dict().get("areas", [])
+	IOPlatesLib.register_modulators(listing, modulated)
+	_queue_io_homes()
+
+
+var _io_plates_body: Dictionary = {} ## FEAGI's last answer
+var _io_homes_queued: bool = false
+var io_plates_built: int = 0 ## For tests: they are only built again when something changed
+
+
+## Connections changed: an input or output may belong to another circuit now, or to none.
+func _queue_io_homes(_changed: Variant = null) -> void:
+	if not _io_homes_queued and not _io_plates_body.is_empty() and _monitor_is_root_scene():
+		_io_homes_queued = true
+		_apply_io_homes.call_deferred()
+
+
+func _apply_io_homes() -> void:
+	_io_homes_queued = false
+	if _io_plates_body.is_empty() or not is_inside_tree() or FeagiCore.feagi_local_cache == null:
+		return
+	var available: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var body: Dictionary = IOPlatesLib.with_unlisted(_io_plates_body, available.values())
+	var free: Array = []
+	for id: String in body["unassigned"]["input_area_ids"] + body["unassigned"]["output_area_ids"]:
+		if available.has(StringName(id)):
+			free.append(available[StringName(id)])
+	var before: String = _io_plates_signature
+	var drivers: Array = available.values().filter(func(area: AbstractCorticalArea) -> bool:
+		return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _is_area_direct_child_of_representing_region(area))
+	apply_io_plates_response(IOPlatesLib.with_modulators(IOPlatesLib.placed_in_circuits(body, IOPlatesLib.circuits_of(free)), IOPlatesLib.circuits_of(drivers, IOPlatesLib.users_of_modulators(available.values()))))
+	for area: AbstractCorticalArea in drivers: # one that left its circuit is back in the row beside Brain Power
+		if IOPlatesLib.circuit_of_area(area.cortical_ID) == &"" and not has_cortical_area_visualization(area.cortical_ID):
+			_add_cortical_area(area)
+	if before != _io_plates_signature:
+		core_plates._schedule_core_cluster_layout_refresh()
+		keep_in_frame()
+		for view: UI_BrainMonitor_3DScene in BV.UI.get_all_visible_brain_monitors():
+			if view != self and is_instance_valid(view._external_io_plates):
+				view._external_io_plates.force_refresh()
+
+
+const HIDDEN_BY_PLATES: float = 0.25 ## A circuit narrower than this part of the plates is lost in front of them
+
+## In a circuit's own view: plates far wider than everything in the circuit would hide it. They then stand left of it, and stay
+## there as long as they are not in the way: Apply Compact Layout must not move anything on screen.
+## [param contents] are the boxes of what is in the circuit, at its genome position.
+func place_external_plates(contents: Array[AABB]) -> void:
+	if not is_instance_valid(_external_io_plates) or not _external_io_plates.visible:
+		return
+	var anchor: Vector3i = _external_io_plates.external_anchor()
+	var plates: AABB = _external_io_plates.circuit_box()
+	if not contents.is_empty():
+		var all: AABB = contents.reduce(func(sum: AABB, box: AABB) -> AABB: return sum.merge(box))
+		var left: float = anchor.x + plates.position.x
+		if all.size.x < plates.size.x * HIDDEN_BY_PLATES and all.position.x < left + plates.size.x and all.end.x > left:
+			anchor.x = floori(all.position.x - UI_BrainMonitor_CircuitBoxes.Arrangement.GAP - plates.end.x)
+	_external_io_plates.move_external_anchor(anchor)
+
+
+## Puts the inputs and outputs that belong to a circuit on its base, and makes room for them there.
+func place_circuit_io() -> void:
+	var used: Dictionary = {}
+	for pair in _io_plate_pairs:
+		if pair == null or not is_instance_valid(pair) or not pair.is_circuit_io():
+			continue
+		var circuit: UI_BrainMonitor_BrainRegion3D = _brain_region_visualizations_by_ID.get(pair.io_pair_spec()["circuit"])
+		if circuit == null or not is_instance_valid(circuit) or not circuit.is_inside_tree():
+			continue
+		used[circuit] = true
+		if not circuit.moved.is_connected(place_circuit_io):
+			circuit.moved.connect(place_circuit_io)
+		var extent: AABB = pair.io_extent()
+		circuit.set_io_room(extent.size)
+		var corner: Vector3 = circuit.io_room_corner() - Vector3(extent.position.x, 0.0, 0.0)
+		var anchor := Vector3i(roundi(corner.x), roundi(corner.y), roundi(-corner.z))
+		if anchor != pair.io_pair_spec()["anchor"]:
+			pair.move_io_pair_anchor(anchor)
+	for circuit: Variant in _brain_region_visualizations_by_ID.values():
+		if is_instance_valid(circuit) and not used.has(circuit):
+			circuit.set_io_room(Vector3.ZERO)
 
 
 ## Builds one plate pair per agent plus the single Unassigned pair from a response body.
@@ -4099,9 +4156,10 @@ func apply_io_plates_response(body: Variant) -> void:
 		if was_active and _node_3D_root != null:
 			_add_root_io_volumes_from_cache()
 		return
-	if signature == _io_plates_signature and not _io_plate_pairs.is_empty():
+	if signature == _io_plates_signature and _io_plate_pairs.size() == parsed["pairs"].size(): # also when there are none
 		return
 	_clear_io_plate_pairs()
+	io_plates_built += 1
 	_io_plates_parsed = parsed
 	_io_plates_signature = signature
 	_build_io_plate_pairs(parsed)
@@ -4116,16 +4174,27 @@ func _build_io_plate_pairs(parsed: Dictionary) -> void:
 		var pair: UI_BrainMonitor_BrainRegion3D = region_script.new()
 		_node_3D_root.add_child(pair)
 		pair.circuit_box_changed.connect(circuit_boxes.request_arrange)
-		pair.setup_io_pair(_representing_region, spec)
+		pair.setup_io_pair(_representing_region, spec.duplicate()) # its anchor changes
 		_io_plate_pairs.append(pair)
+	place_circuit_io()
 	_place_unassigned_pair_by_core_plate()
 	circuit_boxes.request_arrange()
 	compact_view.request()
 	BV.UI.update_unused_io()
 
 
+const TALL_UNUSED: int = 12 ## A camera's picture this high would hide the circuits behind it
+
+## Without agents and without the core plate, nothing stands in front of the circuits. The unused plates then go beside them.
+## So do unused plates with something tall on them, such as the first camera of a new project.
+func unused_io_stands_beside_circuits() -> bool:
+	if core_plates.is_core_plate_shown() and not unused_io_areas().any(func(area: AbstractCorticalArea) -> bool: return area.dimensions_3D.y > TALL_UNUSED):
+		return false
+	return not _io_plate_pairs.any(func(pair: Variant) -> bool: return is_instance_valid(pair) and pair.is_agent_io())
+
+
 ## FEAGI gives the unused inputs and outputs no place. They stand in line with the agents' plates, to the right of them and of
-## the core plate. Without agents they stand left of the core plate, and until that exists they keep their fallback anchor.
+## the core plate. Without agents they stand left of the core plate, and without that to the right of the circuits.
 func _place_unassigned_pair_by_core_plate() -> void:
 	var core := AABB()
 	if core_plates._core_cluster_plate != null and is_instance_valid(core_plates._core_cluster_plate) and core_plates._core_cluster_plate.visible and core_plates._core_cluster_plate.mesh is BoxMesh:
@@ -4135,7 +4204,7 @@ func _place_unassigned_pair_by_core_plate() -> void:
 	var last: UI_BrainMonitor_BrainRegion3D = null
 	var right: float = core.end.x if core.size != Vector3.ZERO else -INF
 	for pair in _io_plate_pairs:
-		if pair == null or not is_instance_valid(pair) or not pair.has_io_pair_spec():
+		if pair == null or not is_instance_valid(pair) or not pair.has_io_pair_spec() or pair.is_circuit_io():
 			continue
 		if pair.is_unused_io():
 			unused = pair
@@ -4150,8 +4219,17 @@ func _place_unassigned_pair_by_core_plate() -> void:
 	if last != null:
 		anchor = last.io_pair_spec()["anchor"]
 		anchor.x = roundi(right + UI_BrainMonitor_CircuitBoxes.Arrangement.GAP)
-	elif core.size != Vector3.ZERO:
+	elif core.size != Vector3.ZERO and not unused_io_stands_beside_circuits():
 		anchor = IOPlatesLib.unassigned_anchor_feagi(core.get_center(), core.size, unused.io_pair_total_width())
+	else:
+		var circuits := AABB()
+		for circuit in circuit_boxes._region_vizs():
+			var box: AABB = circuit.circuit_box()
+			box.position += circuit.global_position
+			circuits = box if circuits.size == Vector3.ZERO else circuits.merge(box)
+		if circuits.size != Vector3.ZERO:
+			var floor_y: float = circuits.position.y + UI_BrainMonitor_BrainRegion3D.IO_BASE_HEIGHT
+			anchor = Vector3i(roundi(circuits.end.x + circuit_boxes.gap()), roundi(floor_y), roundi(-circuits.end.z))
 	if anchor != unused.io_pair_spec()["anchor"]:
 		unused.move_io_pair_anchor(anchor)
 		circuit_boxes.request_arrange()
@@ -4232,6 +4310,9 @@ func _io_plate_pair_holds_area(area: AbstractCorticalArea) -> bool:
 
 ## Click on an agent plate: quick menu with Forget agent. On the unused inputs and outputs: a menu to open them.
 func _on_io_plate_clicked(pair: UI_BrainMonitor_BrainRegion3D, bm_input_event: UI_BrainMonitor_InputEvent_Click) -> void:
+	if pair.is_circuit_io(): # part of the circuit's base
+		_activate_region_frame_click(_brain_region_visualizations_by_ID.get(pair.io_pair_spec()["circuit"]), bm_input_event)
+		return
 	if not bm_input_event.button_pressed:
 		return
 	if bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and bm_input_event.button != UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY:
@@ -4257,7 +4338,10 @@ func _unlock_io_plates(owner_agent_uuid: String) -> void:
 func _show_plate_frame_hover(region_frame: Node, plate_kind: String, fallback_name: String) -> void:
 	if _UI_layer_for_BM == null:
 		return
-	if region_frame != null and region_frame.has_method("has_io_pair_spec") and region_frame.has_io_pair_spec():
+	if region_frame is UI_BrainMonitor_BrainRegion3D and region_frame.is_circuit_io():
+		var circuit: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(region_frame.io_pair_spec()["circuit"])
+		fallback_name = String(circuit.friendly_name) if circuit != null else fallback_name
+	elif region_frame != null and region_frame.has_method("has_io_pair_spec") and region_frame.has_io_pair_spec():
 		var io_text: String = region_frame.io_pair_hover_text(plate_kind)
 		if io_text != "":
 			_UI_layer_for_BM.show_io_plate_hover(io_text)
@@ -4306,6 +4390,25 @@ func _add_brain_region_frame(brain_region: BrainRegion):  # -> UI_BrainMonitor_B
 	
 	return region_frame
 
+## False for an area that has no place here any more: its circuit left, or moved into another one.
+func _belongs_in_this_view(area: AbstractCorticalArea) -> bool:
+	return (_is_area_direct_child_of_representing_region(area) and not _area_hidden_as_memory_in_this_monitor(area)) \
+		or _is_area_input_output_of_child_region(area) or _is_area_input_output_of_region(area) \
+		or _should_show_feagi_invariant_core_in_this_monitor(area) or _should_show_root_io_volume(area) \
+		or (_external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)) \
+		or _io_plate_pair_holds_area(area)
+
+
+## A circuit's frame hands its areas back to the view when it goes. Those that went with the circuit would stay on the floor.
+func _drop_areas_of_gone_circuit() -> void:
+	if _representing_region == null or _isolated_cortical_area != null:
+		return
+	for area_id in _cortical_visualizations_by_ID.keys():
+		var viz: Variant = _cortical_visualizations_by_ID.get(area_id)
+		if is_instance_valid(viz) and viz.cortical_area != null and not _belongs_in_this_view(viz.cortical_area):
+			_remove_cortical_area(viz.cortical_area)
+
+
 func _remove_brain_region_frame(brain_region: BrainRegion) -> void:
 	if brain_region.region_ID not in _brain_region_visualizations_by_ID:
 		push_warning("Unable to remove from BM nonexistant brain region of ID %s!" % brain_region.region_ID)
@@ -4320,6 +4423,7 @@ func _remove_brain_region_frame(brain_region: BrainRegion) -> void:
 	if brain_region.about_to_be_deleted.is_connected(on_deleted): # it may get a new frame later
 		brain_region.about_to_be_deleted.disconnect(on_deleted)
 	circuit_boxes.request_arrange()
+	_drop_areas_of_gone_circuit.call_deferred()
 
 func _on_brain_region_double_clicked(brain_region: BrainRegion) -> void:
 	BV.WM.spawn_3d_brain_monitor_tab.call_deferred(brain_region)
@@ -4755,15 +4859,7 @@ func _add_missing_cortical_area_visualizations() -> void:
 			if not FeagiCore.feagi_local_cache.cortical_areas.has_live_instance(area):
 				_remove_cortical_area(area)
 				continue
-		var is_direct_member = _is_area_direct_child_of_representing_region(area)
-		var memory_hide_at_root = _area_hidden_as_memory_in_this_monitor(area)
-		var subtree_keeps_viz = is_direct_member and not memory_hide_at_root
-		var is_io_child = _is_area_input_output_of_child_region(area)
-		var is_io_self = _is_area_input_output_of_region(area)
-		var is_reserved_core: bool = _should_show_feagi_invariant_core_in_this_monitor(area)
-		var is_root_io_volume: bool = _should_show_root_io_volume(area)
-		var kept_on_external_plates: bool = (_external_io_plates != null and is_instance_valid(_external_io_plates) and _external_io_plates.holds_external_area(area)) or _io_plate_pair_holds_area(area)
-		if not subtree_keeps_viz and not is_io_child and not is_io_self and not is_reserved_core and not is_root_io_volume and not kept_on_external_plates:
+		if not _belongs_in_this_view(area):
 			_remove_cortical_area(area)
 
 	# Add areas directly in this region

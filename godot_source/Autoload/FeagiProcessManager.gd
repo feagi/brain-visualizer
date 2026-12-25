@@ -76,14 +76,14 @@ func start_feagi() -> bool:
 	print("   ✅ Config file found")
 	
 	# Find genome file
-	StatusReporter.report_status("Loading essential genome...")
+	StatusReporter.report_status("Loading the new project...")
 	var _genome_path = _get_default_genome_path()
 	if _genome_path != "" and FileAccess.file_exists(_genome_path):
 		print("   ✅ Genome file found: ", _genome_path)
 	else:
 		_genome_path = ""
 		StatusReporter.report_status("⚠️  No genome - limited functionality")
-		print("   ⚠️  Essential genome not found - FEAGI will start without genome (WebSocket disabled)")
+		print("   ⚠️  Starting genome not found - FEAGI will start without genome (WebSocket disabled)")
 	
 	print("   📁 Executable: ", _feagi_path)
 	print("   📁 Config: ", _config_path)
@@ -320,18 +320,23 @@ func _load_default_genome() -> bool:
 
 ## Get path to default genome file
 func _get_default_genome_path() -> String:
+	return genome_file("new_project.genome")
+
+
+## Path of a genome that comes with BV
+func genome_file(file_name: String) -> String:
 	if OS.has_feature("editor"):
 		# Development mode
-		return ProjectSettings.globalize_path("res://Resources/genomes/essential_genome.genome")
+		return ProjectSettings.globalize_path("res://Resources/genomes/" + file_name)
 	else:
 		# Packaged mode
 		var os_name = OS.get_name()
 		if os_name == "macOS":
-			return OS.get_executable_path().get_base_dir() + "/../Resources/genomes/essential_genome.genome"
+			return OS.get_executable_path().get_base_dir() + "/../Resources/genomes/" + file_name
 		elif os_name == "Windows":
-			return OS.get_executable_path().get_base_dir() + "/genomes/essential_genome.genome"
+			return OS.get_executable_path().get_base_dir() + "/genomes/" + file_name
 		elif os_name in ["Linux", "LinuxBSD"]:
-			return OS.get_executable_path().get_base_dir() + "/genomes/essential_genome.genome"
+			return OS.get_executable_path().get_base_dir() + "/genomes/" + file_name
 	
 	return ""
 

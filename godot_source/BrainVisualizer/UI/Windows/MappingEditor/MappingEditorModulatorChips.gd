@@ -36,6 +36,16 @@ const _DOT_COLOR_UNKNOWN: Color = UIColors.GAIN
 var allowed_types: Array[String] = []
 ## 1 offers only positive magnitudes, -1 only negative ones, 0 any. "+ New..." starts at that sign.
 var magnitude_sign: int = 0
+## Shown in the empty field
+var placeholder_text: String = _PLACEHOLDER_TEXT
+## Rewards have fields of their own: they stay subscribed but are not listed in this one.
+var rewards_elsewhere: bool = false:
+	set(value):
+		if rewards_elsewhere != value:
+			rewards_elsewhere = value
+			if _chips != null:
+				_rebuild_chips()
+				_rebuild_menu()
 var _ids: Array[String] = []
 ## modulator instance id -> {"type": String, "magnitude_percent": float}. Only synaptic instances.
 var _known: Dictionary = {}
@@ -177,6 +187,37 @@ func set_ids(ids: Array[String]) -> void:
 		_rebuild_chips()
 		_rebuild_menu()
 
+## The subscribed rewards (1) or punishments (-1). One whose type is not known yet is in neither.
+func reward_ids(sign_of_magnitude: int) -> Array[String]:
+	var found: Array[String] = []
+	for id in _ids:
+		if _is_reward(id) and (float(_known[id].get("magnitude_percent", 0.0)) < 0.0) == (sign_of_magnitude < 0):
+			found.append(id)
+	return found
+
+
+func _is_reward(id: String) -> bool:
+	return _known.has(id) and str(_known[id].get("type", "")) == TYPE_REWARD
+
+
+## Takes over what [param other] shows for rewards or punishments, the ones it offers.
+func take_rewards_from(other: MappingEditorModulatorChips) -> void:
+	_known.merge(other._known, true)
+	var wanted := other.get_ids()
+	var kept := reward_ids(other.magnitude_sign)
+	if wanted == kept:
+		return
+	for id in kept:
+		if id not in wanted:
+			_ids.erase(id)
+	for id in wanted:
+		if id not in _ids:
+			_ids.append(id)
+	_rebuild_chips()
+	_rebuild_menu()
+	subscriptions_changed.emit()
+
+
 func get_ids() -> Array[String]:
 	return _ids.duplicate()
 
@@ -271,9 +312,10 @@ func _rebuild_chips() -> void:
 		_chips.remove_child(child)
 		child.queue_free()
 	_chip_labels.clear()
-	if _ids.is_empty():
+	var listed: Array[String] = _ids.filter(func(id: String) -> bool: return not (rewards_elsewhere and _is_reward(id)))
+	if listed.is_empty():
 		var placeholder := Label.new()
-		placeholder.text = _PLACEHOLDER_TEXT
+		placeholder.text = placeholder_text
 		placeholder.modulate = UIColors.MODULATE_OFF
 		placeholder.size_flags_vertical = Control.SIZE_FILL
 		placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -289,7 +331,7 @@ func _rebuild_chips() -> void:
 	chip_style.content_margin_bottom = 0
 	var font: Font = get_theme_font(&"font", &"Label")
 	var font_size: int = get_theme_font_size(&"font_size", &"Label")
-	for id in _ids:
+	for id in listed:
 		# Each flow item is one full line tall; the chip is centred inside it like the old single line.
 		var chip_h: float = minf(_CHIP_HEIGHT, maxf(_line_h - 8.0, 12.0))
 		var slot := MarginContainer.new()
@@ -366,7 +408,7 @@ func _rebuild_menu() -> void:
 	popup.clear()
 	var index: int = 0
 	for id in _known.keys():
-		if id in _ids or not _type_allowed(str(_known[id].get("type", ""))) or not _sign_allowed(float(_known[id].get("magnitude_percent", 0.0))):
+		if id in _ids or (rewards_elsewhere and _is_reward(id)) or not _type_allowed(str(_known[id].get("type", ""))) or not _sign_allowed(float(_known[id].get("magnitude_percent", 0.0))):
 			continue
 		popup.add_item(describe_id(id), index)
 		popup.set_item_metadata(popup.get_item_index(index), id)
@@ -397,6 +439,8 @@ func _on_menu_id_pressed(menu_id: int) -> void:
 
 func _open_create_window() -> void:
 	var types: Array[String] = SYNAPTIC_TYPES if allowed_types.is_empty() else allowed_types
+	if rewards_elsewhere:
+		types = types.filter(func(type: String) -> bool: return type != TYPE_REWARD)
 	var preset: float = NAN if magnitude_sign == 0 else 100.0 * magnitude_sign
 	var window: WindowCreateModulator = BV.WM.spawn_create_modulator(_field, types, TYPE_REWARD if TYPE_REWARD in types else types[0], preset)
 	if window != null:

@@ -103,6 +103,8 @@ func _load_mapping_restrictions_async() -> void:
 		push_warning("FEAGI CACHE: Failed to load mapping restrictions from server")
 
 ## Deletes the genome from cache (safely). Emits cache_cleared when done.
+signal brain_differs() ## FEAGI has other areas, circuits or connections than BV read last, through BV or through something else
+var is_replacing: bool = false ## Another brain is being read in while BV stays open. What arrives is not new, only newly opened.
 var is_clearing: bool = false ## The old brain is being dropped for another one
 
 func clear_whole_genome() -> void:
@@ -394,10 +396,10 @@ var _genome_change_cooldown_ms: int = 10000  # 10 second cooldown
 var _last_seen_feagi_session: int = 0
 
 # Hash change detection tracking (event-driven hashes from health_check)
-var _previous_structure_hash: int = 0
-var _previous_morphologies_hash: int = 0
-var _previous_cortical_mappings_hash: int = 0
-var _previous_classifiers_hash: int = 0
+var _previous_structure_hash: int = -1
+var _previous_morphologies_hash: int = -1
+var _previous_cortical_mappings_hash: int = -1
+var _previous_classifiers_hash: int = -1
 var _previous_agent_data_hash: int = 0
 var _hash_refresh_in_flight: Dictionary = {}
 var _pending_hash_values: Dictionary = {}
@@ -524,6 +526,7 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 
 				var emit_time: int = Time.get_ticks_msec()
 				_last_genome_change_time = emit_time
+				_remember_hashes(health)
 				genome_refresh_needed.emit(effective_feagi_session, current_genome_num, reason)
 
 		if current_session_from_health > 0:
@@ -712,6 +715,7 @@ func set_health_dead() -> void:
 #region Other
 signal plasticity_queue_depth_changed(new_val: int)
 signal agent_capabilities_updated()
+signal devices_read(names: Array) ## The connected robots, cameras and so on, each time they were read from FEAGI
 
 
 
@@ -787,6 +791,7 @@ func clear_configuration_jsons() -> void:
 ## Overwrites cached agent capability data (capabilities + device registrations).
 func set_agent_capabilities_map(new_map: Dictionary) -> void:
 	_agent_capabilities_map = new_map
+	devices_read.emit(device_names(new_map))
 	_bv_feagi_data_deserializer = null
 	agent_capabilities_updated.emit()
 
@@ -819,12 +824,27 @@ func _bv_get_feagi_data_deserializer() -> Object:
 ## True when [param cortical_id] appears in any non-BV agent's cached [code]device_registrations[/code]
 ## as a declared IPU/OPU channel (same derivation FEAGI uses for auto-provisioned IO areas).
 func is_cortical_id_required_by_connected_agent_device_registration(cortical_id: StringName) -> bool:
+	return device_that_uses(cortical_id) != ""
+
+
+## Names of all agents in [param agents] but Brain Visualizers.
+static func device_names(agents: Dictionary) -> Array:
+	var names: Array = []
+	for id in agents:
+		var called: String = str(agents[id].get("agent_name", "")) if agents[id] is Dictionary else ""
+		if called != "" and not called.begins_with("brain-visualizer"):
+			names.append(called)
+	return names
+
+
+## Name of the connected device that registered [param cortical_id], or "".
+func device_that_uses(cortical_id: StringName) -> String:
 	var id_norm := str(cortical_id).strip_edges()
 	if id_norm.is_empty():
-		return false
+		return ""
 	var resolver := _bv_get_feagi_data_deserializer()
 	if resolver == null or not resolver.has_method("derive_io_cortical_ids_from_device_registrations_json"):
-		return false
+		return ""
 	for agent_key in _agent_capabilities_map.keys():
 		if str(agent_key).begins_with("bv_"):
 			continue
@@ -841,8 +861,9 @@ func is_cortical_id_required_by_connected_agent_device_registration(cortical_id:
 		var ids: PackedStringArray = out.get("cortical_ids", PackedStringArray()) as PackedStringArray
 		for i in range(ids.size()):
 			if str(ids[i]).strip_edges() == id_norm:
-				return true
-	return false
+				var called := str((entry as Dictionary).get("agent_name", "")).strip_edges()
+				return called if called != "" else "A connected device"
+	return ""
 
 ## Store raw agent capability JSON for schema validation.
 func set_agent_capabilities_raw_json(raw_json: String) -> void:
@@ -1114,13 +1135,26 @@ func _process_hash_change_detection(health: Dictionary) -> void:
 		_previous_agent_data_hash
 	)
 
+## The brain is about to be read in full. What changes after this health report, for example the areas of a robot
+## that joins while the brain loads, has to be read as well, so this is what later reports are compared with.
+func _remember_hashes(health: Dictionary) -> void:
+	_previous_structure_hash = _hash_or(_structure_hash_from(health), _previous_structure_hash)
+	_previous_morphologies_hash = _hash_or(health.get("morphologies_hash"), _previous_morphologies_hash)
+	_previous_cortical_mappings_hash = _hash_or(health.get("cortical_mappings_hash"), _previous_cortical_mappings_hash)
+	_previous_classifiers_hash = _hash_or(health.get("classifiers_hash"), _previous_classifiers_hash)
+
+
+static func _hash_or(value: Variant, otherwise: int) -> int:
+	return otherwise if value == null else int(value)
+
+
 ## Circuits, areas and their geometry are read with the same two calls, so a change to any of them is one refresh.
 ## Null while FEAGI reports none of them.
 static func _structure_hash_from(health: Dictionary) -> Variant:
 	var parts: Array = [health.get("brain_regions_hash"), health.get("cortical_areas_hash"), health.get("brain_geometry_hash")]
 	if parts.all(func(part: Variant) -> bool: return part == null):
 		return null
-	return maxi(1, hash(parts)) # 0 means "nothing seen yet"
+	return hash(parts)
 
 ## Determines if hash-driven refreshes should run
 func _should_process_hash_refreshes() -> bool:
@@ -1157,10 +1191,12 @@ func _check_hash_and_queue(hash_key: StringName, current_value: Variant, previou
 		return previous_value
 	
 	var current_hash: int = int(current_value)
-	if previous_value == 0:
+	if previous_value < 0: # nothing seen yet. 0 is a brain with none of them, such as one without connections
 		return current_hash
 	
 	if current_hash != previous_value:
+		if hash_key == &"structure_hash" or hash_key == &"cortical_mappings_hash":
+			brain_differs.emit()
 		_queue_hash_refresh(hash_key, current_hash, refresh_method)
 	
 	return previous_value
@@ -1437,7 +1473,7 @@ func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_regi
 		# Require repeated absence before deleting local areas to avoid dropping valid
 		# areas (e.g., auto-created IPU/OPU or core areas) on a transient snapshot.
 		if miss_count >= HASH_REFRESH_ABSENCE_REMOVAL_THRESHOLD:
-			cortical_areas.remove_cortical_area(existing_id)
+			FEAGI_delete_all_mappings_involving_area_and_area(cortical_areas.available_cortical_areas[existing_id]) # its connections too, or the areas at their other ends keep listing them
 			_cortical_absence_streaks.erase(existing_id)
 			any_change = true
 	
@@ -1469,6 +1505,24 @@ func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_regi
 			any_change = true
 	cortical_areas.suppress_update_notifications = previous_suppress_state
 	return any_change
+
+## The user deleted [param areas], and FEAGI deletes their memory twins with them: the next reading without them counts.
+func expect_gone(areas: Array[AbstractCorticalArea]) -> void:
+	for id in FEAGI_may_delete_with(areas):
+		if cortical_areas.available_cortical_areas.has(id):
+			_cortical_absence_streaks[id] = HASH_REFRESH_ABSENCE_REMOVAL_THRESHOLD
+
+
+## [param areas] and all that a memory area among them, or after them, leads to. Its twins are there.
+static func FEAGI_may_delete_with(areas: Array[AbstractCorticalArea]) -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for area in areas:
+		ids.append(area.cortical_ID)
+		for memory: AbstractCorticalArea in [area] + area.efferent_mappings.keys():
+			if memory.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
+				ids.append_array(memory.efferent_mappings.keys().map(func(target: AbstractCorticalArea) -> StringName: return target.cortical_ID))
+	return ids
+
 
 ## What a view draws of an area. Everything else about it reaches listeners through the area's own signals.
 func _area_fingerprint(area: AbstractCorticalArea) -> Array:

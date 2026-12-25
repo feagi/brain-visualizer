@@ -119,6 +119,8 @@ func _validate_patterns(data: Variant) -> Dictionary:
 			if vec_arr.size() != 3:
 				return {"ok": false, "error": "Element %d vector %d: expected 3 values, got %d" % [i, j, vec_arr.size()]}
 			for k in 3:
+				if vec_arr[k] is float and vec_arr[k] == floorf(vec_arr[k]): # JSON knows no whole numbers
+					vec_arr[k] = int(vec_arr[k])
 				if !PatternVal.can_be_PatternVal(vec_arr[k]):
 					return {"ok": false, "error": "Element %d vector %d pos %d: unsupported value '%s'. Use int, *, ?, !, ?+, ?-, ?+=, ?-=, ?+N, ?-N, ?-A:?+B, or N..M" % [i, j, k, str(vec_arr[k])]}
 				var pv: PatternVal = PatternVal.new(vec_arr[k])

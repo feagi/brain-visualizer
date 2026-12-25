@@ -1,7 +1,7 @@
 extends Control
 class_name UI_BrainMonitor_AxisCorner
 ## A voxel in the bottom right corner of a 3D view, turned as the view is. Its edges run on along X, Y and Z of FEAGI.
-## A click on a letter looks along that axis.
+## A click on a face looks straight at that side, a click on a letter along that axis. Dragging it turns the scene.
 
 const CameraStandardView = preload("res://addons/UI_BrainMonitor/CameraStandardView.gd")
 const SIDE: float = 96.0
@@ -10,10 +10,19 @@ const REACH: float = 3.3 ## From the corner to the letter. The voxel is 2 wide
 const LIGHT: Vector3 = Vector3(-0.25, 0.8, 0.55)
 const DIRECTIONS: Array[Vector3] = [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD] # Z of FEAGI points away from the viewer
 const VIEWS: Array[int] = [CameraStandardView.VIEW.RIGHT, CameraStandardView.VIEW.TOP, CameraStandardView.VIEW.FRONT]
+const LETTERS: int = 3 ## 0 to 2 are the letters. From here on the faces: both sides of X, of Y and of Z, the negative one first
+const FACE_VIEWS: Array[int] = [CameraStandardView.VIEW.LEFT, CameraStandardView.VIEW.RIGHT, CameraStandardView.VIEW.BOTTOM,
+	CameraStandardView.VIEW.TOP, CameraStandardView.VIEW.FRONT, CameraStandardView.VIEW.BACK]
+const FACE_TIPS: Array[String] = ["Look from the left (L)", "Look from the right (R)", "Look from the bottom (B)",
+	"Look from the top (T)", "Look from the front (F)", "Look from the back"]
+const DRAG_FROM: float = 4.0 ## Pixels. Less than this is a click
 
 var _view: UI_BrainMonitor_3DScene
 var _turn: Basis = Basis.IDENTITY
 var _hovered: int = -1
+var _pressed_at: Vector2 = Vector2.INF
+var _pressed_on: int = -1
+var _turning: bool = false
 var _scale: float = 1.0
 
 
@@ -21,6 +30,7 @@ func _init(view: UI_BrainMonitor_3DScene) -> void:
 	_view = view
 	name = "AxisCorner"
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mouse_filter = Control.MOUSE_FILTER_PASS # the wheel and the other buttons are for the view
 	mouse_exited.connect(func() -> void: _hover(-1))
 
 
@@ -64,11 +74,10 @@ func _draw() -> void:
 			var out: Vector3 = DIRECTIONS[axis] * side
 			if (_turn * out).z <= 0.001:
 				continue
-			var u: Vector3 = DIRECTIONS[(axis + 1) % 3]
-			var v: Vector3 = DIRECTIONS[(axis + 2) % 3]
-			var face := PackedVector2Array([_on_screen(out - u - v), _on_screen(out + u - v), _on_screen(out + u + v), _on_screen(out - u + v)])
+			var number: int = LETTERS + axis * 2 + int(side > 0.0)
+			var face := _face(number)
 			if absf((face[1] - face[0]).cross(face[3] - face[0])) > 1.0: # seen edge on, there is nothing to fill
-				draw_colored_polygon(face, Color.from_hsv(0.0, 0.0, 0.42 + 0.26 * maxf((_turn * out).dot(LIGHT), 0.0)))
+				draw_colored_polygon(face, Color.from_hsv(0.0, 0.0, 0.42 + 0.26 * maxf((_turn * out).dot(LIGHT), 0.0) + (0.14 if number == _hovered else 0.0)))
 			face.append(face[0])
 			draw_polyline(face, UIColors.BORDER_STRONG, 1.0, true)
 	for axis in 3:
@@ -101,21 +110,84 @@ func _axis_at(at: Vector2) -> int:
 	return found
 
 
+## Which way a face looks.
+func _out(number: int) -> Vector3:
+	@warning_ignore("integer_division")
+	return DIRECTIONS[(number - LETTERS) / 2] * (1.0 if (number - LETTERS) % 2 == 1 else -1.0)
+
+
+func _face(number: int) -> PackedVector2Array:
+	var out := _out(number)
+	@warning_ignore("integer_division")
+	var axis: int = (number - LETTERS) / 2
+	var u: Vector3 = DIRECTIONS[(axis + 1) % 3]
+	var v: Vector3 = DIRECTIONS[(axis + 2) % 3]
+	return PackedVector2Array([_on_screen(out - u - v), _on_screen(out + u - v), _on_screen(out + u + v), _on_screen(out - u + v)])
+
+
+## Where to click on a face.
+func face_center(number: int) -> Vector2:
+	return _on_screen(_out(number))
+
+
+## The letter or the face at this point, or -1.
+func _part_at(at: Vector2) -> int:
+	var letter := _axis_at(at)
+	if letter >= 0:
+		return letter
+	for number in range(LETTERS, LETTERS + FACE_VIEWS.size()):
+		if (_turn * _out(number)).z > 0.001 and Geometry2D.is_point_in_polygon(at, _face(number)):
+			return number
+	return -1
+
+
 func _has_point(point: Vector2) -> bool:
-	return _axis_at(point) >= 0 # the view behind keeps the rest
+	return _turning or _part_at(point) >= 0 # the view behind keeps the rest
 
 
 func _hover(axis: int) -> void:
 	if axis != _hovered:
 		_hovered = axis
-		tooltip_text = "" if axis < 0 else ["Look from the right (R)", "Look from the top (T)", "Look from the front (F)"][axis]
+		tooltip_text = "" if axis < 0 else FACE_TIPS[axis - LETTERS] if axis >= LETTERS else ["Look from the right (R)", "Look from the top (T)", "Look from the front (F)"][axis]
 		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		_hover(_axis_at(event.position))
+		accept_event()
+		if _pressed_on < 0:
+			_hover(_part_at(event.position))
+		elif event.button_mask & MOUSE_BUTTON_MASK_LEFT == 0:
+			_let_go() # let go outside the window
+		else:
+			_drag_to(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
-		if event.pressed and _axis_at(event.position) >= 0:
-			_view.apply_standard_view(VIEWS[_axis_at(event.position)])
+		if event.pressed:
+			_pressed_on = _part_at(event.position)
+			_pressed_at = event.position
+			return
+		var clicked: int = -1 if _turning else _pressed_on
+		_let_go()
+		if clicked >= LETTERS:
+			_view.apply_standard_view(FACE_VIEWS[clicked - LETTERS], true)
+		elif clicked >= 0:
+			_view.apply_standard_view(VIEWS[clicked])
+
+
+## The voxel turns under the pointer as if held, and the scene with it.
+func _drag_to(at: Vector2) -> void:
+	var camera: UI_BrainMonitor_PancakeCamera = _view.get_node("SubViewport/Center/PancakeCam")
+	if not _turning:
+		if at.distance_to(_pressed_at) < DRAG_FROM * _scale:
+			return
+		_turning = true
+		_hover(-1)
+		camera.begin_turn()
+	camera.turn_by((at - _pressed_at) / (size.x * 0.3))
+	_pressed_at = at
+
+
+func _let_go() -> void:
+	_turning = false
+	_pressed_on = -1

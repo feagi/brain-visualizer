@@ -177,9 +177,6 @@ func _test_split_layout_shortcut() -> int:
 
 
 func _test_text_focus() -> int:
-	if not _catalog.focus_blocks_keybinds(LineEdit.new()):
-		push_error("a line edit should keep the letter K")
-		return 1
 	if not _catalog.focus_blocks_keybinds(TextEdit.new()):
 		push_error("a text edit should keep the letter K")
 		return 1
