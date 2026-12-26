@@ -91,9 +91,13 @@ func _on_highlighted_elsewhere(object: GenomeObject) -> void:
 		_fill_missing_end(object)
 
 
+func misses_one_end() -> bool:
+	return (_loaded_source == null) != (_loaded_destination == null)
+
+
 ## While one end is missing, the area that is clicked in a view or in the list becomes it.
 func _fill_missing_end(object: GenomeObject) -> void:
-	if (_loaded_source == null) == (_loaded_destination == null) or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
+	if not misses_one_end() or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
 		return
 	if not object is AbstractCorticalArea:
 		return
@@ -200,6 +204,9 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 		_generic_mapping_settings.visible = false
 		_memory_mapping_setting.visible = true
 		_memory_mapping_setting.load_mappings(current_mappings)
+		if not _memory_mapping_setting.can_edit():
+			_set_mapping_button.disabled = true
+			BV.NOTIF.add_notification("This connection has rules that a memory area does not normally have. It can't be edited here and stays as it is.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 		return
 	else:
 		_generic_mapping_settings.visible = true

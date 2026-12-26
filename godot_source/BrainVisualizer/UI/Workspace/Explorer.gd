@@ -99,6 +99,7 @@ func _ready() -> void:
 	FeagiCore.requests.modulators_changed.connect(read_modulators)
 	search.focus_entered.connect(read_modulators) # another program may have added one
 	tree.mouse_entered.connect(read_modulators)
+	tree.set_drag_forwarding(_drag_rows, _can_drop_rows, _drop_rows)
 	_rebuild_if_changed()
 
 
@@ -443,6 +444,46 @@ func _selected_objects() -> Array[GenomeObject]:
 			out.append(item.get_metadata(0))
 		item = tree.get_next_selected(item)
 	return out
+
+
+## Dragging rows onto a circuit moves them into it. Undo brings them back.
+func _drag_rows(at: Vector2) -> Variant:
+	var row := tree.get_item_at_position(at)
+	var objects := _selected_objects()
+	if row == null or not row.get_metadata(0) in objects:
+		return null
+	var hint := Label.new()
+	hint.text = objects[0].friendly_name if objects.size() == 1 else "%d objects" % objects.size()
+	tree.set_drag_preview(hint)
+	tree.drop_mode_flags = Tree.DROP_MODE_ON_ITEM
+	return {"genome_objects": objects}
+
+
+func _can_drop_rows(at: Vector2, data: Variant) -> bool:
+	return data is Dictionary and data.has("genome_objects") and can_move_into(_circuit_at(at), data["genome_objects"])
+
+
+func _drop_rows(at: Vector2, data: Variant) -> void:
+	var circuit := _circuit_at(at)
+	if can_move_into(circuit, data["genome_objects"]):
+		FeagiCore.requests.move_objects_to_region(circuit, data["genome_objects"])
+
+
+func _circuit_at(at: Vector2) -> BrainRegion:
+	var row := tree.get_item_at_position(at)
+	return row.get_metadata(0) as BrainRegion if row != null and row.get_metadata(0) is BrainRegion else null
+
+
+## Not into itself, not into a circuit inside it, and not where everything already is.
+static func can_move_into(circuit: BrainRegion, objects: Array) -> bool:
+	if circuit == null or objects.is_empty() or GenomeClassifier.of_circuit(circuit) is GenomeClassifier:
+		return false
+	var around: BrainRegion = circuit
+	while around != null:
+		if around in objects:
+			return false
+		around = around.current_parent_region
+	return objects.any(func(object: GenomeObject) -> bool: return object.current_parent_region != circuit)
 
 
 func selected_modulator() -> Modulator:

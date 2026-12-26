@@ -49,8 +49,6 @@ var representing_region: BrainRegion:
 var _node_3D_root: Node3D
 var _pancake_cam: UI_BrainMonitor_PancakeCamera
 var _UI_layer_for_BM: UI_BrainMonitor_Overlay = null
-var _combo: BrainObjectsCombo = null
-var _should_show_combo_buttons: bool = true
 
 
 var _representing_region: BrainRegion
@@ -260,7 +258,6 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_VISIBILITY_CHANGED:
 		return
-	_sync_tab_menu_visibility()
 	if is_visible_in_tree():
 		# Opening split view or switching tabs can leave SubViewport at 1x1 until this control is shown.
 		call_deferred("_update_subviewport_size")
@@ -303,19 +300,6 @@ func is_mouse_inside_subviewport() -> bool:
 	if subviewport == null:
 		return false
 	return Rect2(Vector2.ZERO, Vector2(subviewport.size)).has_point(subviewport.get_mouse_position())
-
-
-## Show this tab's menu only while the pointer is on this Brain Monitor.
-func _sync_tab_menu_visibility() -> void:
-	if _combo == null or not is_instance_valid(_combo):
-		return
-	_combo.sync_tab_strip_visibility(_pointer_inside_this_tab())
-
-
-func _pointer_inside_this_tab() -> bool:
-	if not is_visible_in_tree():
-		return false
-	return get_global_rect().has_point(get_global_mouse_position())
 
 
 ## Hosted [UITabContainer] owns the styled tooltip overlay used by region description hover.
@@ -635,7 +619,6 @@ func setup_isolated_cortical_area(area: AbstractCorticalArea) -> void:
 		push_error("Isolated cortical inspect requires a cortical area")
 		return
 	_isolated_cortical_area = area
-	_should_show_combo_buttons = false
 	enable_startup_camera_intro = false
 	_representing_region = area.current_parent_region
 	name = "BM_Isolated_" + String(area.cortical_ID)
@@ -655,54 +638,10 @@ func is_scene_setup_complete() -> bool:
 	return _scene_setup_complete
 
 
-func setup(region: BrainRegion, show_combo_buttons: bool = true) -> void:
-	_should_show_combo_buttons = show_combo_buttons
+func setup(region: BrainRegion) -> void:
 	_representing_region = region
 	name = "BM_" + region.region_ID
-	
-	
-	# Add the context-aware brain objects combo to the overlay top-left
-	if _UI_layer_for_BM and _should_show_combo_buttons:
-		# Ensure Bottom_Row stays last so it sits at the bottom
-		if _UI_layer_for_BM.has_node("Bottom_Row"):
-			var bottom_row: Control = _UI_layer_for_BM.get_node("Bottom_Row") as Control
-			_UI_layer_for_BM.move_child(bottom_row, _UI_layer_for_BM.get_child_count() - 1)
-		# Use a dedicated overlay layer so the combo can be offset like Circuit Builder (8,8)
-		var top_row_layer: Control = null
-		if $SubViewport.has_node("Top_Row_Layer"):
-			top_row_layer = $SubViewport.get_node("Top_Row_Layer") as Control
-		else:
-			top_row_layer = Control.new()
-			top_row_layer.name = "Top_Row_Layer"
-			top_row_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-			top_row_layer.mouse_filter = Control.MOUSE_FILTER_PASS
-			$SubViewport.add_child(top_row_layer)
-		# If an old Top_Row exists, migrate the combo out of it
-		if _UI_layer_for_BM.has_node("Top_Row"):
-			var old_top_row: Control = _UI_layer_for_BM.get_node("Top_Row") as Control
-			if old_top_row.has_node("BrainObjectsCombo"):
-				_combo = old_top_row.get_node("BrainObjectsCombo") as BrainObjectsCombo
-				old_top_row.remove_child(_combo)
-				top_row_layer.add_child(_combo)
-		# Instantiate combo into layer if not already present
-		if _combo == null and top_row_layer.has_node("BrainObjectsCombo"):
-			_combo = top_row_layer.get_node("BrainObjectsCombo") as BrainObjectsCombo
-		if _combo == null:
-			var combo_scene: PackedScene = load("res://BrainVisualizer/UI/GenericElements/BrainObjectsCombo/BrainObjectsCombo.tscn")
-			_combo = combo_scene.instantiate()
-			_combo.name = "BrainObjectsCombo"
-			top_row_layer.add_child(_combo)
-		_combo.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_combo.position = Vector2(8, 8)
-		_combo.z_index = BrainObjectsCombo.TAB_OVERLAY_Z_INDEX
-		_combo.mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_tab_subviewport_input_mode()
-		_combo.set_3d_context(self, _representing_region)
-		_sync_tab_menu_visibility()
-	
-
-	
-
+	_apply_tab_subviewport_input_mode()
 	
 	# Create cortical areas from target region
 	for area in _representing_region.contained_cortical_areas:
@@ -1138,7 +1077,6 @@ func is_scroll_fast_modifier_held() -> bool:
 ## While the intro is running, keep the camera aimed at the scene center as it moves
 func _process(delta: float) -> void:
 	_scroll_fast_modifier_held = ModifierKeys.shift_held()
-	_sync_tab_menu_visibility()
 	var has_preview := transforms._manipulation_has_target()
 	if transforms._manipulation_active and (transforms._manipulation_gizmo == null or not has_preview):
 		transforms._manipulation_active = false
@@ -2096,10 +2034,6 @@ func render_stats_snapshot() -> Dictionary:
 	}
 
 
-## Keeps this scene's tab-strip inspector button matched to [param enabled].
-func sync_connection_inspector_combo(enabled: bool) -> void:
-	if _combo != null and is_instance_valid(_combo):
-		_combo.sync_connection_inspector_enabled(enabled)
 
 
 ## Forwards a key into this view's camera. Used when the camera's SubViewport does not receive root-viewport keys.
@@ -2641,6 +2575,9 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 			
 			# When manipulation active, raycast gizmo first (axes + close) so cortical areas/plates cannot block.
 			if transforms._manipulation_active:
+				if transforms._manipulation_dragging and bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and not bm_input_event.button_pressed:
+					transforms.end_drag()
+					continue
 				# Always prioritize explicit action-handle hits to avoid axis/body intersections stealing the click.
 				var action_body_active := transforms._raycast_close_handle(bm_input_event.get_ray_query())
 				var action_kind_active: StringName = transforms._get_gizmo_action_kind(action_body_active)
@@ -4676,8 +4613,6 @@ func _ensure_representing_region_from_cache() -> void:
 	_representing_region = new_region
 	_connect_representing_region_dynamic_signals(_representing_region)
 	_update_tab_title_after_setup() # another brain may use the same ID for a circuit of another name
-	if _combo != null and is_instance_valid(_combo):
-		_combo.set_3d_context(self, _representing_region)
 
 
 ## True when this monitor's region is FEAGI's root. Prefer over [method BrainRegion.is_root_region] here because

@@ -209,7 +209,9 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				
 			
 		GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION:
-			reset_button.visible = false
+			reset_button.visible = GenomeClassifier.of_circuit(_selection[0]) is GenomeClassifier
+			reset_button.disabled = false
+			reset_button.tooltip_text = "Reset sample and class memory..."
 			iopu_config_button.visible = false
 			var is_circuit_builder_region := _selection_context in [
 				SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK,
@@ -511,7 +513,7 @@ func _button_reset() -> void:
 		BV.NOTIF.add_notification("Reset unavailable: FEAGI is not ready")
 		close_window()
 		return
-	var resetting_classifier: bool = _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER
+	var resetting_classifier: bool = GenomeClassifier.of_circuit(_selection[0]) is GenomeClassifier
 	var areas: Array[AbstractCorticalArea] = _reset_target_areas()
 	if areas.is_empty():
 		if resetting_classifier:
@@ -594,11 +596,9 @@ static func _publish_memory_reset(areas: Array[AbstractCorticalArea]) -> void:
 
 ## Cortical selection resets those areas. A classifier resets sample memory and class memory only.
 func _reset_target_areas() -> Array[AbstractCorticalArea]:
-	if _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
-		return AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
-	var classifier: GenomeClassifier = _selection[0] as GenomeClassifier
+	var classifier := GenomeClassifier.of_circuit(_selection[0]) as GenomeClassifier if _selection.size() == 1 else null
 	if classifier == null:
-		return []
+		return AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
 	return classifier.get_memory_areas()
 
 ## Approved delete-lock tooltip for the first selected area on an agent plate, or "" when none is locked.

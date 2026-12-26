@@ -85,10 +85,12 @@ static func _item_for(object: GenomeObject, index_of: Dictionary, cache: FEAGILo
 	return -1
 
 
-## Matches Circuit Builder's line colours: episodic or associative memory first, then any negative weight, else excitatory.
+## Matches Circuit Builder's line colours: episodic or associative memory first, then both signs, then negative, else excitatory.
 static func _line_kind(mapping_set: InterCorticalMappingSet) -> SchematicModel.LINE_KIND:
 	if mapping_set.is_every_mapping_memory_kind():
 		return SchematicModel.LINE_KIND.EPISODIC
+	if mapping_set.is_PSP_multiplers_mixed_sign():
+		return SchematicModel.LINE_KIND.MIXED
 	if mapping_set.is_any_PSP_multiplier_negative():
 		return SchematicModel.LINE_KIND.INHIBITORY
 	return SchematicModel.LINE_KIND.EXCITATORY

@@ -453,6 +453,7 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 
 	if "genome_num" in health and health["genome_num"] != null:
 		var current_genome_num: int = int(health["genome_num"])
+		_genome_num = current_genome_num
 
 		var current_session_from_health: int = 0
 		if "feagi_session" in health and health["feagi_session"] != null:

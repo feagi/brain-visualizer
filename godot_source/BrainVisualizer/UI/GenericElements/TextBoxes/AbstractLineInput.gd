@@ -16,6 +16,7 @@ var _suppress_user_interacted: bool = false
 ## True once the user typed since the last confirm. Only clicking through a field is not an edit.
 var _typed_since_confirm: bool = false
 var _double_clicked: bool = false
+var _just_entered: bool = false
 
 func _ready():
 	previous_text = text
@@ -31,6 +32,7 @@ func _on_text_changed_maybe_user(_irrelevant: String) -> void:
 	if _suppress_user_interacted:
 		return
 	_typed_since_confirm = true
+	_just_entered = false
 	user_interacted.emit()
 	
 
@@ -76,12 +78,14 @@ func _reject_text_change(replacing_text: String = previous_text) -> void:
 	text = prefix + replacing_text + suffix
 	_suppress_user_interacted = false
 
-## A double click picks one word, and a number with a point or a minus sign has several.
+## The first click selects the whole number, the next one puts the caret in it. So does a double click, which would pick only
+## one word: a number with a point or a minus sign has several.
 func _select_all_on_double_click(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_double_clicked = event.double_click
-		elif _double_clicked: # LineEdit sets its caret on release too
+		elif _double_clicked or (_just_entered and not has_selection()): # LineEdit sets its caret on release too
+			_just_entered = false
 			select_all.call_deferred()
 
 
@@ -94,6 +98,7 @@ func cancel_typing() -> bool:
 	return true
 
 func _on_focus_enter() -> void:
+	_just_entered = true
 	_enter_typing_mode()
 
 func _on_focus_lost() -> void:

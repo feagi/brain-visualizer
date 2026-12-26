@@ -16,7 +16,7 @@ Show it with **View > Show Circuit Builder**. To open a circuit in it, right-cli
 - **Click** selects. **Ctrl** or **Shift** and click adds
 - **Shift** and drag selects everything in a rectangle. **Ctrl** and drag adds it to the selection
 - **Drag** a box to move it. All selected boxes move together. The place is saved, and **Ctrl+Z** takes it back
-- **Circuit organizer** in the strip at the top of the tab puts all boxes in order: inputs left, outputs right
+- **Arrange...** puts all boxes in order: inputs left, outputs right. Right-click empty space for it, or use the **Edit** menu
 
 The place in 2D and the place in 3D are separate. Moving a box here does not move the area in 3D.
 

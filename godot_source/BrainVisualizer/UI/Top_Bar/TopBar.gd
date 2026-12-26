@@ -13,6 +13,8 @@ const SHIFT: int = KEY_MASK_SHIFT
 ## What the layout of the 3D view and the circuit tabs changes to.
 signal request_UI_mode(mode: TempSplit.STATES)
 
+var _only_in_circuit: Array[int] = [] ## rows of the Add menu
+var _core_menu: PopupMenu ## the cores in the Add menu
 var _menus: Dictionary = {} ## title -> PopupMenu
 var _actions: Dictionary = {} ## PopupMenu -> Array of Callable, one for each row
 var _file_buttons: Dictionary = {} ## "undo", "redo" and "save" -> Button
@@ -107,6 +109,8 @@ func _ready() -> void:
 func toggle_buttons_interactability(pressable: bool) -> void:
 	_has_brain = pressable
 	_file_buttons["save"].disabled = not pressable
+	if BV.UI != null and BV.UI.genome_history != null:
+		_update_file_buttons() # the picture shows it too
 
 
 func show_split_view_state(state: TempSplit.STATES) -> void:
@@ -223,6 +227,9 @@ func _fill_edit(edit: PopupMenu) -> void:
 	_add(edit, "Undo", func() -> void: BV.UI.undo_or_redo(false), COMMAND | KEY_Z)
 	_add(edit, "Redo", func() -> void: BV.UI.undo_or_redo(true), COMMAND | KEY_Y)
 	_add_line(edit)
+	_add(edit, "Copy Neurons", func() -> void: BV.UI._copy_selected_voxels_to_clipboard(), COMMAND | KEY_C)
+	_add(edit, "Paste Neurons", func() -> void: BV.UI._try_paste_clipboard_voxels_to_hovered_area(), COMMAND | KEY_V)
+	_add_line(edit)
 	_add(edit, "Find", func() -> void: BV.UI.open_search(), COMMAND | KEY_F)
 	_add(edit, "Select All", SelectionActions.run.bind(&"select_all"), COMMAND | KEY_A)
 	var on_selection: Array[int] = [
@@ -237,6 +244,8 @@ func _fill_edit(edit: PopupMenu) -> void:
 		_add(organize, "Level on %s   (S, %s, 0)" % ["XYZ"[axis], "XYZ"[axis]], func() -> void:
 			SelectionActions.organize(BV.UI.selection_system.get_highlighted(), axis))
 	var apply_compact := _add(edit, "Apply Compact Layout", SelectionActions.apply_compact_layout)
+	var arrange := _add(edit, "Arrange Circuit Builder...", func() -> void: SelectionActions.builder_in_view().ask_to_arrange())
+	edit.set_item_tooltip(arrange, "Put the boxes of the Circuit Builder on screen in order")
 	edit.set_item_tooltip(apply_compact, "Save the positions that Compact shows in this view to the genome")
 	_add_line(edit)
 	_add(edit, "Connectivity Rules...", func() -> void: BV.WM.spawn_manager_morphology())
@@ -252,6 +261,7 @@ func _fill_edit(edit: PopupMenu) -> void:
 		for row in on_selection:
 			edit.set_item_disabled(row, selected == 0)
 		edit.set_item_disabled(organize_row, selected < SelectionArrange.ALIGN_MINIMUM_COUNT)
+		edit.set_item_disabled(arrange, SelectionActions.builder_in_view() == null)
 		edit.set_item_disabled(apply_compact, SelectionActions.compact_moves().is_empty())
 		_list_modulators(modulators))
 
@@ -293,39 +303,72 @@ func _fill_add(add: PopupMenu) -> void:
 	_add(add, "Input Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
 	_add(add, "Output Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
 	_add_line(add)
-	var in_circuit: Array[int] = [
+	_only_in_circuit = [
 		_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
 		_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
 	]
-	var core := _add_submenu(add, "Core Area")
-	core.about_to_popup.connect(_list_core_areas.bind(core))
+	_core_menu = _add_submenu(add, "Core Area")
+	_core_menu.about_to_popup.connect(_list_core_areas.bind(_core_menu))
 	_add(add, "Circuit...", _add_circuit)
 	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
 	_add_line(add)
 	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)
 	_add(add, "Modulator...", func() -> void: BV.WM.spawn_create_modulator())
-	add.about_to_popup.connect(func() -> void:
-		for row in add.item_count:
-			add.set_item_disabled(row, not _has_brain)
-		var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
-		for row in in_circuit:
-			add.set_item_disabled(row, not _has_brain or not inside)
-			add.set_item_tooltip(row, "" if inside else "Open a circuit first. These areas go inside one."))
+	for row in add.item_count:
+		if ADD_ICONS.has(add.get_item_text(row)):
+			add.set_item_icon(row, load(ADD_ICONS[add.get_item_text(row)]))
+	add.about_to_popup.connect(_grey_what_cannot_be_added)
 
 
-## The Add menu under the pointer.
-func show_add_menu() -> void:
+func _grey_what_cannot_be_added() -> void:
 	var add := menu("Add")
-	if _has_brain and not add.visible:
-		var pointer := get_global_mouse_position().clamp(BV.UI.workspace.area.position, BV.UI.workspace.area.get_center() + BV.UI.workspace.area.size * 0.25)
-		add.popup(Rect2i(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * pointer)), Vector2i.ZERO))
+	for row in add.item_count:
+		add.set_item_icon_max_width(row, roundi(AddPanel.ICON_SIZE * BV.UI.loaded_theme_scale.x))
+		add.set_item_disabled(row, not _has_brain)
+	var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
+	for row in _only_in_circuit:
+		add.set_item_disabled(row, not _has_brain or not inside)
+		add.set_item_tooltip(row, "" if inside else "Open a circuit first. These areas go inside one.")
+
+
+const ADD_ICONS: Dictionary = {
+	"Input Area...": ICONS + "input.png",
+	"Output Area...": ICONS + "output.png",
+	"Interconnect Area...": ICONS + "interconnected.png",
+	"Memory Area...": ICONS + "memory-game.png",
+	"Core Area": "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_power.png",
+	"Circuit...": ICONS + "architecture.png",
+	"Classifier...": ICONS + "classifier.png",
+	"Connectivity Rule...": ICONS + "top_bar_connectivity_rules.png",
+	"Modulator...": ICONS + "modulators.png",
+}
+var _add_panel: AddPanel = null
+
+
+func is_add_menu_open() -> bool:
+	return _add_panel != null and _add_panel.visible
+
+
+## The Add menu as a small window at the pointer.
+func show_add_menu() -> void:
+	if not _has_brain:
+		return
+	if _add_panel == null:
+		_add_panel = AddPanel.new()
+		_add_panel.setup(menu("Add"), _core_menu, func(from: PopupMenu, row: int) -> void: (_actions[from][row] as Callable).call())
+		add_child(_add_panel)
+	if not _add_panel.visible:
+		_grey_what_cannot_be_added()
+		_add_panel.open_at(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * get_global_mouse_position())))
 
 
 ## Every brain has these. Picking one shows it in the main view, from where it can be connected.
 func _list_core_areas(into: PopupMenu) -> void:
 	into.clear()
 	_actions[into] = []
-	for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+	var areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0)
+	for area: AbstractCorticalArea in areas:
 		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
 			into.set_item_checked(_add_check(into, String(area.friendly_name), add_core_area.bind(area)), UI_BrainMonitor_CorePlates.is_shown(area))
 
@@ -428,7 +471,7 @@ func _set_split(state: TempSplit.STATES) -> void:
 func _list_sizes(into: PopupMenu) -> void:
 	into.clear()
 	_actions[into] = []
-	into.set_item_checked(_add_check(into, "Automatic", func() -> void: BV.UI.use_automatic_scale()), BV.UI.is_scale_automatic())
+	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.get_automatic_scale() * 100), func() -> void: BV.UI.use_automatic_scale()), BV.UI.is_scale_automatic())
 	for size_to_pick in BV.UI.possible_UI_scales:
 		var row := _add_check(into, "%d%%" % roundi(size_to_pick * 100), func() -> void:
 			BV.UI.request_user_theme_scale(size_to_pick, UIManager.THEME_COLORS.DARK))

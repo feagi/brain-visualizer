@@ -6,6 +6,7 @@ var _last_notification_emit_ms: Dictionary = {}
 var _top_bar_bottom: float = 0.0
 var _right_panel: float = 0.0
 var _bottom_bar: float = 0.0
+const TAB_STRIP_HEIGHT: float = 40.0 ## The tabs of the open circuits stay free
 const MAX_VISIBLE_NOTIFICATIONS: int = 8
 const CONNECTION_PROBLEMS: Array[String] = ["Disconnected from FEAGI!", "Waiting for FEAGI API!", "Waiting for the FEAGI data stream!", "Waiting for FEAGI!"]
 const _COLUMN_THEME := &"NotificationSystem"
@@ -19,7 +20,7 @@ func _ready() -> void:
 
 ## Place the column in the top right corner of [param area]. Width and inset come from the theme.
 func place_in(area: Rect2, window: Vector2) -> void:
-	_top_bar_bottom = area.position.y
+	_top_bar_bottom = area.position.y + TAB_STRIP_HEIGHT * BV.UI.loaded_theme_scale.x
 	_right_panel = window.x - area.end.x
 	_bottom_bar = window.y - area.end.y
 	_apply_column_metrics()

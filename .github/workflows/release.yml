@@ -480,6 +480,13 @@ jobs:
             exit 1
           fi
           
+          AGENT_CLIENT_LIB=$(find "$DESERIALIZER_LEGACY" "$TYPE_SYSTEM_DIR" \( -name "libfeagi_agent_client.*" -o -name "feagi_agent_client.dll" \) 2>/dev/null | head -1 || true)
+          if [ -z "$AGENT_CLIENT_LIB" ]; then
+            echo "ERROR: feagi_agent_client library not found! BV cannot connect to FEAGI without it."
+            echo "Expected in: $DESERIALIZER_LEGACY or $TYPE_SYSTEM_DIR"
+            exit 1
+          fi
+          
           if [ -z "$SHARED_VIDEO_LIB" ]; then
             echo "feagi_shared_video not built (optional; commented out in build)"
           fi
@@ -626,13 +633,13 @@ jobs:
         run: |
           cd exports
           MISSING=0
-          for dll in feagi_type_system feagi_data_deserializer; do
+          for dll in feagi_type_system feagi_data_deserializer feagi_agent_client; do
             src="../godot_source/addons/FeagiCoreIntegration/${dll}.dll"
-            [ "$dll" = "feagi_data_deserializer" ] && src="../godot_source/addons/FeagiCoreIntegration/target/x86_64-pc-windows-msvc/release/${dll}.dll"
+            [ "$dll" != "feagi_type_system" ] && src="../godot_source/addons/FeagiCoreIntegration/target/x86_64-pc-windows-msvc/release/${dll}.dll"
             if [ -f "$src" ]; then
               cp -v "$src" .
             else
-              echo "::warning::GDExtension DLL missing: ${dll}.dll (source: $src)"
+              echo "::error::GDExtension DLL missing: ${dll}.dll (source: $src)"
               MISSING=1
             fi
           done
@@ -644,7 +651,10 @@ jobs:
           fi
           echo "DLLs in exports:"
           ls -la *.dll 2>/dev/null || echo "No DLLs found"
-          [ "$MISSING" -eq 1 ] && echo "::warning::Required GDExtension DLLs were missing; BV may have degraded functionality at runtime." || true
+          if [ "$MISSING" -eq 1 ]; then
+            echo "::error::Required GDExtension DLLs are missing; this BV could not talk to FEAGI."
+            exit 1
+          fi
 
       - name: Create distribution package (macOS)
         if: runner.os == 'macOS'

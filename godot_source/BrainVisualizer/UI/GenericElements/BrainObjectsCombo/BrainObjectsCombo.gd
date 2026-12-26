@@ -1337,9 +1337,11 @@ func _request_relayout() -> void:
 	var cb := _cb_scene if _cb_scene != null else _get_active_cb_from_ui()
 	if cb == null:
 		return
-	var popup_message: StringName = "This will rearrange all nodes in the Circuit Builder view and update their saved 2D positions.\n\nProceed?"
+	var popup_message: StringName = "This will rearrange all nodes of %s in the Circuit Builder and update their saved 2D positions.\n\nProceed?" % cb.representing_region.shown_name
 	var cancel_button := ConfigurablePopupDefinition.create_close_button("Cancel")
-	var rearrange_button := ConfigurablePopupDefinition.create_action_button(func(): cb.relayout_nodes(), "Rearrange")
+	var rearrange_button := ConfigurablePopupDefinition.create_action_button(func() -> void:
+		if is_instance_valid(cb): # its tab may be closed by now
+			cb.relayout_nodes(), "Rearrange")
 	var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.new(
 		"Circuit organizer",
 		popup_message,

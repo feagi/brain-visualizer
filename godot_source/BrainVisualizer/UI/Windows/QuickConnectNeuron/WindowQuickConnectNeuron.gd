@@ -175,7 +175,7 @@ func _retrieved_source_neuron_list_change(area: AbstractCorticalArea, local_coor
 		_start_edit_destination_config.call_deferred(area) # the neurons are picked, and this is where they go
 		return
 	if _source != area:
-		push_error("FEAGI Quick Neuron Connect: Source area does not match expected!")
+		BV.NOTIF.add_notification("The neurons come from %s. Pick them there." % _source.friendly_name)
 		return
 	_destination_edit_button.disabled = false
 	if _mode == MODE.CORTICAL_AREA_TO_NEURONS:
@@ -199,9 +199,8 @@ func _retrieved_source_neuron_list_change(area: AbstractCorticalArea, local_coor
 		var search: int = _source_neuron_local_coords.find(local_coord)
 		if search != -1:
 			_source_neuron_local_coords.remove_at(search)
-		return
 	_update_label_of_source_or_destination(true)
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	_refresh_clipboard_paste_buttons()
 
 func _end_edit_source_config() -> void:
@@ -209,7 +208,7 @@ func _end_edit_source_config() -> void:
 	BV.UI.temp_root_bm.remove_neuron_cortical_are_selection_restrictions()
 	_source_panel.theme_type_variation = "PanelContainer_QC_Complete"
 	_destination_edit_button.disabled = false
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.is_connected(_retrieved_source_neuron_list_change):
 		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.disconnect(_retrieved_source_neuron_list_change)
 	_refresh_clipboard_paste_buttons()
@@ -255,7 +254,7 @@ func _retrieved_destination_neuron_list_change(area: AbstractCorticalArea, local
 		_destination = area
 		BV.UI.temp_root_bm.set_further_neuron_selection_restriction_to_cortical_area(area)
 	if _destination != area:
-		push_error("FEAGI Quick Neuron Connect: Destination area does not match expected!")
+		BV.NOTIF.add_notification("The neurons to connect to are in %s. Pick them there." % _destination.friendly_name)
 		return
 	_source_edit_button.disabled = false
 	if _mode == MODE.NEURONS_TO_CORTICAL_AREA:
@@ -274,21 +273,29 @@ func _retrieved_destination_neuron_list_change(area: AbstractCorticalArea, local
 		var search: int = _destination_neuron_local_coords.find(local_coord)
 		if search != -1:
 			_destination_neuron_local_coords.remove_at(search)
-		return
 	_update_label_of_source_or_destination(false)
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	_refresh_clipboard_paste_buttons()
 
 func _end_edit_destination_config() -> void:
 	_clear_picks()
 	BV.UI.temp_root_bm.remove_neuron_cortical_are_selection_restrictions()
 	_destination_panel.theme_type_variation = "PanelContainer_QC_Complete"
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.is_connected(_retrieved_destination_neuron_list_change):
 		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.disconnect(_retrieved_destination_neuron_list_change)
 	_refresh_clipboard_paste_buttons()
 
 
+
+
+## With both ends picked, the connection can be made at once. The rule can still be changed first.
+func _offer_to_establish() -> void:
+	var is_ready := _has_enough_information_for_mapping()
+	_mapping_edit_button.disabled = not is_ready
+	_establish_button.disabled = not is_ready
+	if is_ready:
+		_define_pattern_morphology_label()
 
 
 func _mapping_establish_check_pressed() -> void:
@@ -365,7 +372,7 @@ func _apply_explorer_destination_areas(areas: Array[AbstractCorticalArea]) -> vo
 	_update_label_of_source_or_destination(false)
 	_end_edit_destination_config()
 	_source_edit_button.disabled = false
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if _mapping_edit_button.disabled:
 		_mapping_label.text = "Mapping"
 	else:
@@ -664,7 +671,7 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 				_destination_neuron_local_coords = (_destination_batch_neurons_by_area[first_dest_n2n_id] as Array).duplicate()
 				_update_label_of_source_or_destination(false)
 				_end_edit_destination_config()
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if _mapping_edit_button.disabled:
 		_mapping_label.text = "Mapping"
 	else:
@@ -803,7 +810,8 @@ func _establish() -> void:
 	_confirm_establish_mapping()
 
 func _confirm_establish_mapping() -> void:
-	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	var ends := maxi(_destination_areas.size(), _destination_batch_neurons_by_area.size())
+	FeagiCore.requests.changes.begin("%d connections" % ends if ends > 1 else "", self) # one step of undo, however many requests it takes
 	await _confirm_establish_mapping_in_one_step()
 	FeagiCore.requests.changes.end(self)
 

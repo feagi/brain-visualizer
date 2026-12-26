@@ -69,7 +69,7 @@ func _run() -> void:
 	_check("below", explain.why(neuron, false, ["A"], [], false, true), "Silent: its potential of 1.5 is below its threshold of 4.")
 	_check("at the threshold", explain.why(neuron.merged({"membrane_potential": 5.0}, true), false, ["A"], [], false, true), "Silent: at its threshold of 4, it fires with its next input.")
 	_check("inhibited", explain.why(neuron, false, ["A", "B"], ["B"], false, true), "Silent: inhibited by B.")
-	_check("quiet inputs", explain.why(neuron, false, [], [], false, true), "Silent: no firing seen on its inputs.")
+	_check("quiet inputs", explain.why(neuron, false, [], [], false, true), "Silent: no input fired in the last second.")
 	_check("no stream", explain.why(neuron, false, [], [], false, false), "Waiting for live firing from FEAGI.")
 	_check("refractory", explain.why(neuron.merged({"refractory_countdown": 1}), false, ["A"], [], false, true), "Silent: refractory for 1 more burst.")
 	_check("rests", explain.why(neuron.merged({"refractory_countdown": 3, "consecutive_fire_limit": 2, "consecutive_fire_count": 2}), false, [], [], false, true),

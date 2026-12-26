@@ -74,6 +74,8 @@ static func from_FEAGI_JSON_array(hints: Array, is_input: bool, brain_region: Br
 	# Complex format: dictionary with mapping details
 	for hint in hints:
 		var mapping: SingleMappingDefinition = SingleMappingDefinition.from_FEAGI_JSON(hint)
+		if mapping == null: # its rule is not in this brain
+			continue
 		if !hint[internal_key] in mappings_collection:
 			mappings_collection[hint[internal_key]] = {}
 		if !hint[external_key] in mappings_collection[hint[internal_key]]:

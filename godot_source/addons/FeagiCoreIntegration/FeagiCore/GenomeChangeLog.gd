@@ -21,13 +21,27 @@ const CLASSIFIER_CREATED: StringName = &"classifier created" ## before / after: 
 const MAPPING: StringName = &"mapping" ## id: source, destination: id, before / after: the list of rules
 const MEMBERSHIP: StringName = &"membership" ## before / after: {area or circuit id: id of the circuit it is in}
 const MODULATOR: StringName = &"modulator" ## before / after: the definition
+const MODULATOR_CREATED: StringName = &"modulator created" ## before / after: a [ModulatorSnapshot], or null
 const MODULATOR_NAME: StringName = &"modulator name"
 const PERMANENT: StringName = &"permanent" ## Cannot be taken back.
 const RULE: StringName = &"rule" ## before / after: {type, parameters}, or null
 const RULE_NAME: StringName = &"rule name"
 
 ## Off while nobody can use the reports, so that no edit pays for reading its old values.
-var active: bool = false
+var active: bool = false:
+	get: return active and _paused == 0
+
+var _paused: int = 0
+
+
+## Until [method resume], for changes that belong to a step which is reported as a whole. May overlap.
+func pause() -> void:
+	_paused += 1
+
+
+func resume() -> void:
+	_paused = maxi(_paused - 1, 0)
+
 
 var _open_groups: Array[WeakRef] = [] ## Who opened each. Null for [FEAGIRequests] itself, which always gets to its end.
 var _group_label: String = ""
@@ -148,7 +162,21 @@ static func same_value(a: Variant, b: Variant) -> bool:
 	return typeof(a) == typeof(b) and a == b
 
 
-## What a change of these settings is called: "move", "resize", "fire threshold change".
+## What a change of these settings is called: "move", "resize", "firing threshold change".
+## As the properties panel calls them, where that differs from the key.
+const SETTING_NAMES: Dictionary = {
+	"neuron_fire_threshold": "firing threshold", "neuron_firing_threshold_limit": "firing threshold limit",
+	"neuron_fire_threshold_increment": "firing threshold increment", "neuron_leak_coefficient": "leak constant",
+	"neuron_degeneracy_coefficient": "degeneracy constant", "neuron_mp_charge_accumulation": "MP accumulation",
+	"neuron_psp_uniform_distribution": "PSP uniformity", "neuron_mp_driven_psp": "MP driven PSP",
+	"neuron_post_synaptic_potential": "post-synaptic potential", "neuron_post_synaptic_potential_max": "PSP max",
+	"cortical_neuron_per_vox_count": "voxel neuron density", "neuron_init_lifespan": "initial neuron lifespan",
+	"neuron_longterm_mem_threshold": "longterm memory threshold", "memory_neuron_cap": "max neurons",
+	"mp_delta_quantization": "delta quantization", "mp_ratio_quantization": "ratio quantization",
+	"unit_id": "unit index", "group_id": "unit index", "dev_count": "device count",
+}
+
+
 static func name_for_settings(keys: Array) -> String:
 	var names: Array[String] = []
 	for key in keys:
@@ -162,6 +190,8 @@ static func name_for_settings(keys: Array) -> String:
 			setting = "port change"
 		elif text in ["cortical_name", "title", "name"]:
 			setting = "rename"
+		elif SETTING_NAMES.has(text):
+			setting = SETTING_NAMES[text] + " change"
 		else:
 			setting = text.trim_prefix("neuron_").trim_prefix("cortical_").replace("_", " ") + " change"
 		if setting not in names:

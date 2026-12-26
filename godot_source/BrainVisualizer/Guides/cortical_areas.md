@@ -16,8 +16,10 @@ A cortical area is a block of neurons. Its size is given in voxels along X, Y an
 
 1. Choose **Add > Input Area...** or **Add > Output Area...**
 2. Pick a template, such as Simple Vision or Rotary Motor
-3. Set **Device Count**, **Unit ID** and **Location**. **Advanced** has the size of one device
+3. Set **Device Count**, **Unit Index** and **Location**. **Advanced** has the size of one device
 4. Click **Add**
+
+Faster: press **Shift+A** and type what you need, such as `camera`, `microphone` or `servo`. **Enter** takes the marked row.
 
 A connected robot or program usually brings its own inputs and outputs, so you do not have to add them.
 
@@ -36,7 +38,7 @@ To change an area later, select it. Its settings are in the panel on the right, 
 ## Input and Output Settings
 
 - **Device Count**: how many of the same device, for example 4 motors. Each one adds its width along X. Height and depth stay
-- **Unit ID**: tells units of the same kind apart. It must match what the robot or program uses
+- **Unit Index**: tells units of the same kind apart. It must match what the robot or program uses
 - **Data Type**, **Frame Mode**, **Positioning**: how a value becomes firing. The robot or program must use the same
 - **Advanced**: width, height and depth of one device. What the template fixes cannot be changed
 

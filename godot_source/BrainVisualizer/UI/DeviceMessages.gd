@@ -30,11 +30,12 @@ func on_devices_read(names: Array) -> void:
 
 
 func _say_if_gone(called: String) -> void:
-	await get_tree().create_timer(PATIENCE_SECONDS).timeout
+	var just_opened := Time.get_ticks_msec() - opened_at < JUST_OPENED_MSEC
+	await get_tree().create_timer(PATIENCE_SECONDS * (2.0 if just_opened else 1.0)).timeout
 	if called in _present or called not in _known:
 		return
 	_known.erase(called)
-	var why: String = " Start it again to use it with this brain." if Time.get_ticks_msec() - opened_at < JUST_OPENED_MSEC else ""
+	var why: String = " Start it again to use it with this brain." if just_opened else ""
 	BV.NOTIF.add_notification("%s disconnected.%s" % [called, why], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
 

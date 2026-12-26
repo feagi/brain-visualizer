@@ -12,6 +12,7 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 	var area_moves_3d: Dictionary = {}
 	var area_moves_2d: Dictionary = {}
 	var region_moves_2d: Dictionary = {}
+	var region_moves_3d: Dictionary = {}
 	for index in edit.entry_count():
 		var entry: Dictionary = edit.entry_at(index)
 		var object_id: StringName = entry["id"]
@@ -25,8 +26,10 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 					return {"ok": false, "save_failed": false}
 				area_moves_3d[moved] = position_3d
 			elif kind == PositionEdit.KIND_BRAIN_REGION:
-				if not await _apply_region_3d(object_id, position_3d):
+				var circuit: BrainRegion = _brain_region(object_id)
+				if circuit == null or circuit.current_parent_region == null:
 					return {"ok": false, "save_failed": false}
+				region_moves_3d[object_id] = position_3d
 			else:
 				return {"ok": false, "save_failed": false}
 			continue
@@ -45,7 +48,16 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			region_moves_2d[region] = position_2d
 		else:
 			return {"ok": false, "save_failed": false}
+	# Everything still exists. What FEAGI refuses from here on takes the circuits back too.
+	var moved_circuits: Dictionary = {}
+	for region_id: StringName in region_moves_3d:
+		var place: Vector3i = _brain_region(region_id).coordinates_3D
+		if not await _apply_region_3d(region_id, region_moves_3d[region_id]):
+			await _put_back(moved_circuits)
+			return {"ok": false, "save_failed": false}
+		moved_circuits[region_id] = place
 	if not area_moves_3d.is_empty() and not (await FeagiCore.requests.move_cortical_areas_3D(area_moves_3d)).is_empty():
+		await _put_back(moved_circuits)
 		return {"ok": false, "save_failed": false}
 	if not area_moves_2d.is_empty():
 		var area_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(area_moves_2d)
@@ -64,6 +76,11 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			moved_region.FEAGI_change_coordinates_2D(region_moves_2d[region])
 	FeagiCore.requests.save_genome_soon()
 	return {"ok": true, "save_failed": false}
+
+
+static func _put_back(places: Dictionary) -> void:
+	for region_id: StringName in places:
+		await _apply_region_3d(region_id, places[region_id])
 
 
 static func _apply_region_3d(region_id: StringName, position: Vector3i) -> bool:

@@ -61,7 +61,7 @@ func _run() -> void:
 	bm.enable_startup_camera_intro = false
 	wrap.add_child(bm)
 	await get_tree().process_frame
-	await bm.setup(region, false)
+	await bm.setup(region)
 	for _i in range(5):
 		await get_tree().process_frame
 

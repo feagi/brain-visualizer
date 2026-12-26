@@ -126,7 +126,7 @@ static func entries() -> Array[Dictionary]:
 		_row("App", "Ctrl/Cmd + S", "Save the brain. The first time asks for a file: a genome, or a connectome with what it learned", "Anywhere"),
 		_row("App", "Shift + Ctrl/Cmd + S", "Save to another file", "Anywhere"),
 		_row("App", "Ctrl/Cmd + O", "Open a genome or connectome in place of the running brain", "Anywhere"),
-		_row("App", "Ctrl/Cmd + Shift + A", "Open the Add menu under the pointer", "Anywhere except a text field or window"),
+		_row("App", "Shift + A", "Open the Add menu under the pointer", "Anywhere except a text field or window"),
 		_row("App", "Ctrl/Cmd + Shift + R", "Make a new connectivity rule", "Anywhere except a text field or window"),
 		_row("App", "Ctrl/Cmd + F", "Go to the search field above the explorer, or back", "Anywhere"),
 		_row("App", "O", "Show or hide the explorer on the left", "Anywhere except a text field"),

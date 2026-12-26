@@ -11,6 +11,7 @@ const WAVE_AMPLITUDE_CANVAS: float = 6.0
 const WAVE_LENGTH_CANVAS: float = 32.0
 const LABEL_MIN_SCREEN_LENGTH_PX: float = 90.0
 const LABEL_FONT_SIZE_PX: float = 13.0
+const HEAD := Vector2(11.0, 5.0) ## Arrow head, in canvas units. Lines always come in from the left
 const MIXED_COLOR: Color = UIColors.WIRE_MIXED
 ## Alpha of a line (and its count label) that is not related to the hovered area.
 const DIM_ALPHA: float = 0.2
@@ -20,6 +21,7 @@ var _dim_batches: Array[PackedVector2Array] = [] ## the same for lines drawn dim
 var _colors: Array[Color] = []
 var _line_points: Array[PackedVector2Array] = [] ## per line: its segment pairs, kept so highlighting never re-bezier
 var _dash_curves: Array[PackedVector2Array] = [] ## undashed curve for dashed lines; empty for solid
+var _line_ends: PackedVector2Array = PackedVector2Array()
 var _line_slots: Array[int] = []
 var _line_labels: Array = [] ## per line: [position, text, length], or null
 var _lit_lines: Variant = null ## null = every line lit, else a PackedByteArray with one 0/1 per line
@@ -46,6 +48,7 @@ func set_lines(model: SchematicModel, lines: Array) -> void:
 	_line_points.clear()
 	_dash_curves.clear()
 	_line_slots.clear()
+	_line_ends.clear()
 	_line_labels.clear()
 	_lit_lines = null
 	_blink_lines = PackedByteArray()
@@ -76,7 +79,8 @@ func set_lines(model: SchematicModel, lines: Array) -> void:
 			for i in segments:
 				pairs.append(points[i])
 				pairs.append(points[i + 1])
-		_line_points.append(pairs)
+		_line_ends.append(finish)
+		_line_points.append(_with_head(pairs, finish))
 		_line_slots.append(int(line[3]) * 2 + (1 if dashed else 0))
 		_line_labels.append([label_at, str(line[2]), start.distance_to(finish)] if int(line[2]) > 1 else null)
 	_rebuild_batches()
@@ -175,7 +179,7 @@ func _apply_dash_phase(phase: float) -> void:
 		if _dash_curves[i].is_empty():
 			continue
 		var lengths: Vector2 = MappingLineStyle.dash_canvas_lengths(_zoom())
-		_line_points[i] = MappingLineStyle.dash_segments(_dash_curves[i], lengths.x, lengths.y, phase)
+		_line_points[i] = _with_head(MappingLineStyle.dash_segments(_dash_curves[i], lengths.x, lengths.y, phase), _line_ends[i])
 	for slot in range(1, _batches.size(), 2):
 		_batches[slot] = PackedVector2Array()
 		_dim_batches[slot] = PackedVector2Array()
@@ -214,6 +218,13 @@ func _draw() -> void:
 		var alpha: float = 1.0 if _line_is_bright(line) else DIM_ALPHA
 		draw_string_outline(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(1, int(4.0 / zoom)), Color(UIColors.TEXT_OUTLINE, 0.85 * alpha))
 		draw_string(font, label[0], label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(UIColors.TEXT_STRONG, alpha))
+
+
+static func _with_head(pairs: PackedVector2Array, finish: Vector2) -> PackedVector2Array:
+	for side: float in [-1.0, 1.0]:
+		pairs.append(finish)
+		pairs.append(finish + Vector2(-HEAD.x, HEAD.y * side))
+	return pairs
 
 
 func _bezier(start: Vector2, finish: Vector2, segments: int = SEGMENTS_PER_CURVE) -> PackedVector2Array:

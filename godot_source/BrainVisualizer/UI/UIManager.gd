@@ -141,7 +141,15 @@ var _memory_inspector_fetch_generation: int = 0
 var _memory_neuron_fetch_generation: int = 0
 
 
+## The symbols BV shows that Godot's own font lacks. Windows and macOS lend theirs, a browser shows a box instead.
+static func add_symbol_font() -> void:
+	var symbols: Font = load("res://BrainVisualizer/UI/GenericResources/BVSymbols.ttf")
+	if not symbols in ThemeDB.fallback_font.fallbacks:
+		ThemeDB.fallback_font.fallbacks += [symbols] as Array[Font]
+
+
 func _enter_tree():
+	add_symbol_font()
 	_screen_size = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_update_screen_size)
 	_find_possible_scales()
@@ -271,8 +279,8 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_button.anchor_top = 1.0
 	_connection_inspector_stop_button.anchor_right = 1.0
 	_connection_inspector_stop_button.anchor_bottom = 1.0
-	_connection_inspector_stop_button.offset_left = -288.0
-	_connection_inspector_stop_button.offset_top = -212.0 # above the axes
+	_connection_inspector_stop_button.offset_left = -158.0
+	_connection_inspector_stop_button.offset_top = -176.0 # above the axes
 	_connection_inspector_stop_button.offset_right = -18.0
 	_connection_inspector_stop_button.offset_bottom = -142.0
 	var style_normal := StyleBoxFlat.new()
@@ -280,10 +288,10 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	style_normal.border_color = UIColors.BORDER_STRONG
 	style_normal.set_border_width_all(2)
 	style_normal.set_corner_radius_all(12)
-	style_normal.content_margin_left = 26.0
-	style_normal.content_margin_right = 26.0
-	style_normal.content_margin_top = 16.0
-	style_normal.content_margin_bottom = 16.0
+	style_normal.content_margin_left = 12.0
+	style_normal.content_margin_right = 12.0
+	style_normal.content_margin_top = 6.0
+	style_normal.content_margin_bottom = 6.0
 	var style_hover: StyleBoxFlat = style_normal.duplicate() as StyleBoxFlat
 	style_hover.bg_color = UIColors.BUTTON_HOVER
 	style_hover.border_color = UIColors.TEXT_DIM
@@ -292,7 +300,6 @@ func _setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"normal", style_normal)
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"hover", style_hover)
 	_connection_inspector_stop_button.add_theme_stylebox_override(&"pressed", style_pressed)
-	_connection_inspector_stop_button.add_theme_font_size_override(&"font_size", 22)
 	_connection_inspector_stop_button.add_theme_color_override(&"font_color", UIColors.TEXT)
 	_connection_inspector_stop_button.add_theme_color_override(&"font_hover_color", UIColors.TEXT_STRONG)
 	_connection_inspector_stop_button.add_theme_color_override(&"font_pressed_color", UIColors.TEXT_ON_LIGHT)
@@ -378,7 +385,6 @@ func _show_connection_inspector(target: UI_BrainMonitor_3DScene, enable: bool) -
 	if enable:
 		clear_live_voxel_inspector()
 	_set_connection_inspector_enabled_for_brain_monitor(target, enable)
-	_sync_connection_inspector_toggle_for_brain_monitor(target, enable)
 	refresh_connection_inspector_stop_overlay()
 
 
@@ -416,7 +422,6 @@ func apply_connection_inspector_command(brain_monitor: UI_BrainMonitor_3DScene, 
 			clear_live_voxel_inspector()
 			brain_monitor.clear_connection_inspector_area_view()
 			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, true)
-			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, true)
 		"area":
 			if not brain_monitor.has_method("set_connection_inspector_area_view"):
 				return {"ok": false, "error": "this brain monitor cannot show an area view"}
@@ -424,11 +429,9 @@ func apply_connection_inspector_command(brain_monitor: UI_BrainMonitor_3DScene, 
 			clear_live_voxel_inspector()
 			if not brain_monitor.set_connection_inspector_area_view(StringName(area_id)):
 				return {"ok": false, "error": "this brain monitor does not draw area '%s'" % area_id}
-			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
 		"off":
 			brain_monitor.clear_connection_inspector_area_view()
 			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, false)
-			_sync_connection_inspector_toggle_for_brain_monitor(brain_monitor, false)
 		_:
 			return {"ok": false, "error": "unknown mode '%s': use off, all or area" % mode}
 	refresh_connection_inspector_stop_overlay()
@@ -559,7 +562,6 @@ func stop_connection_inspector() -> void:
 		if brain_monitor != null and is_instance_valid(brain_monitor):
 			brain_monitor.clear_connection_inspector_area_view()
 	_set_connection_inspector_enabled_for_all_brain_monitors(false)
-	_sync_connection_inspector_toggle_visuals(false)
 	set_connection_inspector_stop_overlay_visible(false)
 
 
@@ -576,47 +578,6 @@ func _set_connection_inspector_enabled_for_brain_monitor(brain_monitor: UI_Brain
 	if brain_monitor == null or not is_instance_valid(brain_monitor):
 		return
 	brain_monitor.set_connection_inspector_latched(enabled)
-
-
-## Matches the inspector button of this scene only.
-func _sync_connection_inspector_toggle_for_brain_monitor(brain_monitor: UI_BrainMonitor_3DScene, enabled: bool) -> void:
-	if brain_monitor == null or not is_instance_valid(brain_monitor):
-		return
-	brain_monitor.sync_connection_inspector_combo(enabled)
-
-
-## Keeps the inspector toggles of all tab strips in sync after a forced stop.
-func _sync_connection_inspector_toggle_visuals(enabled: bool) -> void:
-	var combos: Array[BrainObjectsCombo] = _find_all_brain_objects_combo_nodes()
-	for combo in combos:
-		if combo == null or not is_instance_valid(combo):
-			continue
-		combo.sync_connection_inspector_enabled(enabled)
-
-
-func _find_all_brain_objects_combo_nodes() -> Array[BrainObjectsCombo]:
-	var combos: Array[BrainObjectsCombo] = []
-	var seen: Dictionary = {}
-	var scene_tree := get_tree()
-	if scene_tree == null:
-		return combos
-	if scene_tree.current_scene != null:
-		_recursive_collect_brain_objects_combos(scene_tree.current_scene, combos, seen)
-	var bv_root: Node = scene_tree.root.get_node_or_null("BrainVisualizer")
-	if bv_root != null:
-		_recursive_collect_brain_objects_combos(bv_root, combos, seen)
-	return combos
-
-
-func _recursive_collect_brain_objects_combos(node: Node, combos: Array[BrainObjectsCombo], seen: Dictionary) -> void:
-	if node is BrainObjectsCombo:
-		var combo: BrainObjectsCombo = node as BrainObjectsCombo
-		var iid: int = combo.get_instance_id()
-		if not seen.has(iid):
-			seen[iid] = true
-			combos.append(combo)
-	for child in node.get_children():
-		_recursive_collect_brain_objects_combos(child, combos, seen)
 
 
 ## Floating bottom-right presentation controls for camera animation checkpoints.
@@ -751,7 +712,7 @@ func _setup_voxel_capture_overlay() -> void:
 	var preview_focus_style: StyleBoxFlat = preview_style.duplicate() as StyleBoxFlat
 	preview_focus_style.border_color = UIColors.BORDER_STRONG
 	_voxel_capture_preview_text.add_theme_stylebox_override(&"focus", preview_focus_style)
-	_voxel_capture_preview_text.text = "No voxels selected yet.\n\nHold Shift and click voxels to build a live selection."
+	_voxel_capture_preview_text.text = "No neurons selected yet.\n\nHold Shift and click neurons to select them."
 	_voxel_capture_copy_button = _create_camera_presentation_button(
 		"VoxelCaptureCopyJSON",
 		"Copy selections to clipboard",
@@ -927,7 +888,7 @@ func _build_voxel_capture_payload() -> Dictionary:
 func _build_voxel_capture_display_text(payload: Dictionary) -> String:
 	var areas: Array = payload.get("areas", [])
 	if areas.is_empty():
-		return "No voxels selected yet.\n\nHold Shift and click voxels to build a live selection."
+		return "No neurons selected yet.\n\nHold Shift and click neurons to select them."
 	var lines: PackedStringArray = []
 	lines.append("Selections by area:")
 	lines.append("")
@@ -936,7 +897,7 @@ func _build_voxel_capture_display_text(payload: Dictionary) -> String:
 		var friendly_name: String = String(area_entry.get("friendly_name", ""))
 		var voxel_count: int = int(area_entry.get("voxel_count", 0))
 		var voxels: Array = area_entry.get("voxels", [])
-		var title: String = "- %s [%s]: %d voxels" % [friendly_name if not friendly_name.is_empty() else cortical_id, cortical_id, voxel_count]
+		var title: String = "- %s: %d neuron%s" % [friendly_name if not friendly_name.is_empty() else cortical_id, voxel_count, "" if voxel_count == 1 else "s"]
 		lines.append(title)
 		var voxel_line_parts: PackedStringArray = []
 		for voxel in voxels:
@@ -1126,6 +1087,9 @@ func _on_selection_highlighted_objects_changed(_objects: Array[GenomeObject]) ->
 func _refresh_area_firing_recorder_overlay() -> void:
 	if _area_firing_recorder_layer == null or _area_firing_recorder == null:
 		return
+	var recorder_host := _area_firing_recorder_layer.find_child("AreaFiringRecorderHost", false, false) as Control
+	if recorder_host != null: # above the selection capture, not on it
+		recorder_host.offset_bottom = -288.0 if _voxel_capture_layer != null and _voxel_capture_layer.visible else 0.0
 	_area_firing_recorder_layer.visible = area_firing_recorder_wanted
 	if not area_firing_recorder_wanted:
 		return
@@ -1843,11 +1807,7 @@ func _collapse_split_if_region_tabs_empty() -> void:
 		return
 	if not FEAGIUtils.should_close_split_after_stale_region_tabs(secondary.get_tab_count()):
 		return
-	if not has_node("CB_Holder"):
-		return
-	var temp_split: TempSplit = $CB_Holder as TempSplit
-	if temp_split != null:
-		temp_split.close_split_view()
+	close_split_view()
 
 ## Handle genome load state changes to show/hide loading screen
 func _on_genome_load_state_changed(current_state: FeagiCore.GENOME_LOAD_STATE, _prev_state: FeagiCore.GENOME_LOAD_STATE) -> void:
@@ -2021,7 +1981,9 @@ func _update_loading_screen_visibility() -> void:
 		# Genome loading message: set in UIManager._update_loading_screen_visibility when FEAGI health_check
 		# reports genome_loading (see FEAGILocalCache.genome_loading). Show whenever that flag is true and
 		# HTTP is healthy, even if brain_readiness is still true on the server during a transition.
-		if not websocket_ok:
+		if genome_saver.is_opening():
+			update_loading_status("Opening %s..." % genome_saver.opening_name())
+		elif not websocket_ok:
 			update_loading_status("FEAGI does not answer. BV connects again by itself.%s" % genome_saver.safety_note())
 		elif connection_healthy and FeagiCore.feagi_local_cache.genome_loading:
 			update_loading_status("Genome loading, please wait.")
@@ -2079,7 +2041,7 @@ func FEAGI_confirmed_genome() -> void:
 		return
 	
 	workspace.add_view(brain_monitor)
-	brain_monitor.setup(root_region, false)  # false = don't show combo buttons in main scene
+	brain_monitor.setup(root_region)
 	brain_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(_send_activations_to_FEAGI)
 	brain_monitor.requesting_to_clear_all_selected_neurons.connect(_handle_voxel_selection_cleared)
 	# NOTE: Main brain monitor does NOT connect to central handlers to avoid infinite recursion
@@ -2399,6 +2361,8 @@ func _input(event):
 		if keyboard_event.pressed and _window_manager.has_window_that_takes_keys() and keyboard_event.keycode not in QUESTION_KEYS:
 			if not (get_viewport().gui_get_focus_owner() is LineEdit):
 				get_viewport().set_input_as_handled()
+				if keyboard_event.keycode == KEY_DELETE and not keyboard_event.echo and not _window_manager.has_open_popup():
+					_notification_system.add_notification("Finish or close Duplicate Area first.")
 			return
 		if keyboard_event.pressed and SelectionActions.line_up_key(keyboard_event):
 			get_viewport().set_input_as_handled()
@@ -2722,8 +2686,10 @@ func _any_transform_manipulation_active() -> bool:
 
 ## Pressed again while FEAGI still works on the last one, it waits its turn.
 func undo_or_redo(redo: bool) -> void:
-	if _any_transform_manipulation_active(): # the move that waits for its tick is the last thing done
-		if not redo:
+	if changes_under_way == 0 and _any_transform_manipulation_active(): # the move that waits for its tick is the last thing done
+		if redo:
+			_notification_system.add_notification("Finish the move first: Enter places it, Esc cancels.")
+		else:
 			cancel_drag_on_escape()
 		return
 	if _window_manager.has_open_popup():
@@ -2735,6 +2701,7 @@ func undo_or_redo(redo: bool) -> void:
 	_position_history_busy = true
 	var shield := EditShield.new()
 	add_child(shield)
+	shield.say("Redoing ..." if redo else "Undoing ...")
 	await _changes_to_arrive()
 	while not _waiting_history.is_empty():
 		shield.say("Redoing ..." if _waiting_history[0] else "Undoing ...")
@@ -2754,6 +2721,14 @@ func _changes_to_arrive() -> void:
 	var until := Time.get_ticks_msec() + int(CHANGE_ARRIVAL_SEC * 1000.0)
 	while (changes_under_way > 0 or FeagiCore.requests.changes.is_open() or FeagiCore.network.http_API.is_changing_the_brain()) and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
+
+
+## Undo and redo wait until [param work] is done. Returns what it returns.
+func hold_undo_for(work: Callable) -> Variant:
+	changes_under_way += 1
+	var result: Variant = await work.call()
+	changes_under_way = maxi(changes_under_way - 1, 0)
+	return result
 
 
 var _undo_that_failed: GenomeEdit = null
@@ -2807,12 +2782,17 @@ func _run_position_history(forward: bool) -> void:
 		_notification_system.add_notification("%s the %s, because the modulator %s no longer exists." % ["Skipped" if outcome["skipped"] else "Only partly " + ("redid" if forward else "undid"), edit.label, " and ".join(gone)])
 		return
 	var verb := "Redid" if forward else "Undid"
-	_notification_system.add_notification("%s %s.%s" % [verb, edit.label.left(1).to_lower() + edit.label.substr(1), "" if edit.can_redo() else " It can't be redone."])
+	_notification_system.add_notification("%s %s.%s" % [verb, _inside_sentence(edit.label), "" if edit.can_redo() else " It can't be redone."])
 	if bool(outcome.get("save_failed", false)):
 		_notification_system.add_notification(
 			"The change was applied but the genome save failed.",
 			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING
 		)
+
+## "Move of A" becomes "move of A", "PSP max change" stays.
+static func _inside_sentence(label: String) -> String:
+	return label if label.length() > 1 and label[1] != label[1].to_lower() else label.left(1).to_lower() + label.substr(1)
+
 
 func set_advanced_mode(is_advanced_mode: bool) -> void:
 	if is_advanced_mode == _is_in_advanced_mode:
@@ -2830,6 +2810,9 @@ func show_developer_menu():
 
 
 func toggle_loading_screen(is_on: bool) -> void:
+	if is_on and not $LoadingScreenOverlayLayer/TempLoadingScreen.visible: # an open menu would stay in front of it
+		for menu: PopupMenu in find_children("*", "PopupMenu", true, false):
+			menu.hide()
 	$LoadingScreenOverlayLayer/TempLoadingScreen.visible = is_on
 
 ## Update the loading status message displayed on the loading screen
@@ -2916,7 +2899,9 @@ func _selection_processing(objects: Array[GenomeObject], context: SelectionSyste
 		if objects.is_empty():
 			_window_manager.force_close_window(QuickCorticalMenu.WINDOW_NAME)
 			return
-		_window_manager.spawn_quick_cortical_menu(objects, context)
+		var editor: Variant = _window_manager.loaded_windows.get(WindowMappingEditor.WINDOW_NAME)
+		if not (is_instance_valid(editor) and (editor as WindowMappingEditor).misses_one_end()): # the click picked that end
+			_window_manager.spawn_quick_cortical_menu(objects, context)
 	if SelectionSystem.OVERRIDE_USECASE.CORTICAL_PROPERTIES in override_usecases:
 		var cortical_areas: Array[AbstractCorticalArea] = GenomeObject.filter_cortical_areas(objects)
 		if len(cortical_areas) != 0:
@@ -3485,41 +3470,17 @@ func _proxy_notification_morphology_removed(morphology: BaseMorphology) -> void:
 
 #region Icons for cortical areas
 
-const ICON_CUSTOM_INPUT: StringName = "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/unknowns/custom-input.png"
-const ICON_CUSTOM_OUTPUT: StringName = "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/unknowns/custom-output.png"
+const AREA_ICONS: String = "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/"
 
-const KNOWN_ICON_PATHS : Dictionary = {
-	"ishock" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/ishk.png",
-	"iv00_C" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/iimg.png",
-	"i_hear" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/i_hear.png",
-	"i_spos" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/isvp00.png",
-	"i__acc" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/i__acc.png",
-	"i__bat" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/ibat.png",
-	"i__bci" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/i__bci.png",
-	"i__gyr" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/i__gyr.png",
-	"i__inf" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/iinf.png",
-	"i__pro" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/ipro.png",
-	"idpt" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/ilidar.png",
-	"i___id" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/i___id.png",
-	"o__mot" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/omot.png",
-	"___pwr" : "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_power.png",
-}
-
-## Gets the icon texture given the cortical ID
-static func get_icon_texture_by_ID(cortical_ID: StringName, fallback_is_input: bool = true) -> Texture:
-	# First try dynamic lookup in knowns/<ID>.png as per asset naming convention
-	var knowns_base: String = "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/"
-	var candidate_path: String = knowns_base + String(cortical_ID) + ".png"
-	if ResourceLoader.exists(candidate_path):
-		return (load(candidate_path) as Texture)
-	# Fallback to curated mapping table (legacy)
-	if cortical_ID in KNOWN_ICON_PATHS:
-		return (load(KNOWN_ICON_PATHS[cortical_ID]) as Texture)
-	# Final fallback to placeholders in unknowns/
-	if fallback_is_input:
-		return  (load(ICON_CUSTOM_INPUT) as Texture)
-	else:
-		return  (load(ICON_CUSTOM_OUTPUT) as Texture)
+## The icon of an input or output. [param cortical_ID] is an area's ID or the four letters of its kind.
+static func get_icon_texture_by_ID(cortical_ID: StringName, fallback_is_input: bool = true) -> Texture2D:
+	var kind := String(cortical_ID)
+	if kind.length() > 4: # FEAGI's IDs hold the kind in their first four bytes
+		kind = Marshalls.base64_to_raw(kind).slice(0, 4).get_string_from_ascii()
+	var path := AREA_ICONS + "knowns/%s.png" % kind
+	if kind != "" and ResourceLoader.exists(path):
+		return load(path)
+	return load(AREA_ICONS + ("unknowns/unknown-input.png" if fallback_is_input else "unknowns/unknown-output.png"))
 
 ## Visible brain monitor that is drawing this cortical area, if one exists.
 func find_visible_brain_monitor_with_cortical_area(cortical_id: String) -> UI_BrainMonitor_3DScene:
@@ -3739,16 +3700,22 @@ func _can_paste_voxels_to_brain_monitor() -> bool:
 	return _active_hover_bm.brain_monitor_mouse_context_cortical_id() != &""
 
 
-## Pastes union of all clipboard voxels into the cortical area currently highlighted by mouseover.
+## Pastes the copied neurons into the area under the pointer, else into the selected one.
 func _try_paste_clipboard_voxels_to_hovered_area() -> bool:
-	if not _can_paste_voxels_to_brain_monitor():
+	var bm: UI_BrainMonitor_3DScene = _active_hover_bm if _can_paste_voxels_to_brain_monitor() else null
+	var target_area_id: StringName = bm.brain_monitor_mouse_context_cortical_id() if bm != null else &""
+	var picked := GenomeObject.filter_cortical_areas(selection_system.get_highlighted())
+	if bm == null and picked.size() == 1 and not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
+		var front := get_active_brain_monitor()
+		if front != null and front.get_cortical_area_visualization(String(picked[0].cortical_ID)) != null:
+			bm = front
+			target_area_id = picked[0].cortical_ID
+	if bm == null:
 		if not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
 			_notification_system.add_notification("There are no copied neurons to paste. Copy some with Ctrl+C first." \
 					if VoxelClipboardPayload.parse_from_clipboard_text(DisplayServer.clipboard_get()).is_empty() \
-					else "Point at an area in a 3D view, then press Ctrl+V to paste the neurons there.")
+					else "Point at an area in a 3D view or select one, then press Ctrl+V to paste the neurons there.")
 		return false
-	var bm: UI_BrainMonitor_3DScene = _active_hover_bm
-	var target_area_id: StringName = bm.brain_monitor_mouse_context_cortical_id()
 	var clipboard_payload: Dictionary = VoxelClipboardPayload.parse_from_clipboard_text(DisplayServer.clipboard_get())
 	if clipboard_payload.is_empty():
 		_notification_system.add_notification("There are no copied neurons to paste. Copy some with Ctrl+C first.")

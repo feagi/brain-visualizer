@@ -141,6 +141,7 @@ func forget() -> void:
 	_kept_is_open = false
 	_folder = ""
 	_extension = "genome"
+	_kept_as_genome = false
 	unsaved = false
 	_copy_time = ""
 	if is_instance_valid(dialog):
@@ -173,12 +174,17 @@ func brain_is_ready() -> void:
 		pass
 	elif _opening_example:
 		title = EXAMPLE["title"]
-		BV.WM.spawn_guide_page.call_deferred(EXAMPLE["guide"])
+		_show_example_guide.call_deferred()
 	else:
 		path = _opening
 	_opening = ""
 	_opening_example = false
 	_opening_new = false
+
+
+func _show_example_guide() -> void:
+	BV.WM.spawn_guide_page(EXAMPLE["guide"])
+	BV.WM._keep_out_of_view_middle.call_deferred(BV.WM.loaded_windows[WindowGuide.WINDOW_NAME], true)
 
 
 ## FEAGI is gone. Call before [method forget].
@@ -272,7 +278,7 @@ func open_kept() -> void:
 		return
 	if await _would_lose_changes():
 		var answer := await _ask("Open Unsaved Project", "It replaces the brain that is running in FEAGI now.%s This can't be undone." % _what_is_unsaved(), ["Cancel", "Open without saving", "Save, then open"])
-		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await save()):
+		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await _save_first()):
 			return
 	await _reopen(project)
 
@@ -334,7 +340,7 @@ func new_project() -> void:
 	if FeagiCore.can_interact_with_feagi() and (would_lose or not _fresh): # an untouched empty project has nothing to lose
 		var answers: PackedStringArray = ["Cancel", "Start without saving", "Save, then start"] if would_lose else ["Cancel", "Start"]
 		var answer := await _ask("New Project", "An empty project replaces the brain that is running in FEAGI now.%s This can't be undone." % _what_is_unsaved(), answers)
-		if answer in ["", "Cancel"] or (answer == "Save, then start" and not await save()):
+		if answer in ["", "Cancel"] or (answer == "Save, then start" and not await _save_first()):
 			return
 	await _open_new_project()
 
@@ -421,7 +427,7 @@ func open() -> void:
 		if would_lose and path != "" and chosen.simplify_path().to_lower() == path.simplify_path().to_lower(): # saving first would overwrite what is asked for
 			answers = ["Cancel", "Open without saving"]
 		var answer := await _ask("Open Brain", "%s replaces the brain that is running in FEAGI now.%s This can't be undone." % [chosen.get_file(), _what_is_unsaved()], answers)
-		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await save()):
+		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await _save_first()):
 			return
 	await open_from(chosen)
 
@@ -438,7 +444,7 @@ func open_example() -> void:
 		return
 	if await _would_lose_changes():
 		var answer := await _ask("Open Example", "The example replaces the brain that is running in FEAGI now.%s This can't be undone." % _what_is_unsaved(), ["Cancel", "Open without saving", "Save, then open"])
-		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await save()):
+		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await _save_first()):
 			return
 	_opening_example = true
 	if not await open_from(FeagiProcessManager.genome_file(EXAMPLE["file"])) and _opening == "":
@@ -456,6 +462,7 @@ static func is_genome(text: String) -> bool:
 ## Returns true when FEAGI took the file. BV reloads by itself when FEAGI reports the new brain.
 func open_from(source: String) -> bool:
 	if _busy:
+		_tell("BV is still saving or opening another file. Try %s again when it is done." % source.get_file(), true)
 		return false
 	var contents := FileAccess.get_file_as_bytes(source)
 	if contents.is_empty():
@@ -490,6 +497,14 @@ func open_from(source: String) -> bool:
 	return false
 
 
+func is_opening() -> bool:
+	return _busy and _opening != ""
+
+
+func opening_name() -> String:
+	return _opening.get_file()
+
+
 ## Asks when closing BV would lose changes. Returns false when BV should stay open.
 func may_quit() -> bool:
 	if _asking:
@@ -500,13 +515,13 @@ func may_quit() -> bool:
 	var answer := await _ask("Quit", "Save this brain before you quit?%s" % _what_is_unsaved(), ["Cancel", "Don't save", "Save"])
 	if answer == "Don't save":
 		_note_copy({})
-	return answer == "Don't save" or (answer == "Save" and await save())
+	return answer == "Don't save" or (answer == "Save" and await _save_first())
 
 
 ## Waits for what was typed last, so that the question can say what is not saved.
 func _would_lose_changes() -> bool:
 	await _finish_typing()
-	return unsaved or _has_unapplied_changes() or BV.WM.has_open_edits_on_the_way()
+	return unsaved or _has_unapplied_changes() or BV.WM.has_open_edits_on_the_way() or _is_training_only_here()
 
 
 func _what_is_unsaved() -> String:
@@ -532,7 +547,10 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	dialog.file_mode = mode
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.use_native_dialog = use_native_dialog
-	dialog.filters = PackedStringArray(["*.genome ; Genome: the design", "*.connectome ; Connectome: the design and what it learned"])
+	var types: PackedStringArray = ["*.genome ; Genome: the design", "*.connectome ; Connectome: the design and what it learned"]
+	if saves_connectome(path, _extension): # Windows starts with the first type and adds it to the name
+		types.reverse()
+	dialog.filters = types
 	if mode == FileDialog.FILE_MODE_OPEN_FILE:
 		dialog.filters = PackedStringArray(["*.genome, *.connectome ; Brains"])
 	if path == "" and not OS.has_feature("web"): # else it starts in BV's own folder
@@ -561,8 +579,13 @@ func _pick_save_type(window: FileDialog) -> void:
 	if not is_instance_valid(window):
 		return
 	for types: OptionButton in window.find_children("*", "OptionButton", true, false):
-		if types.item_count > 2 and types.get_item_text(1).contains("*.genome"):
-			types.select(2 if (path.get_extension().to_lower() if path != "" else _extension) == "connectome" else 1)
+		if types.item_count > 2 and types.get_item_text(1).contains("*."):
+			types.select(1)
+
+
+## Whether the brain that is saved next was a connectome so far.
+static func saves_connectome(file: String, last_extension: String) -> bool:
+	return (file.get_extension() if file != "" else last_extension).to_lower() == "connectome"
 
 
 func _close_dialog(chosen: String) -> void:
@@ -574,6 +597,7 @@ func _close_dialog(chosen: String) -> void:
 
 
 var _told_about_learning: bool = false ## Once is enough
+var _kept_as_genome: bool = false ## The user saved this brain without its training, so BV does not ask about that again
 
 
 ## Whether any connection between areas changes its weights while the brain runs.
@@ -589,6 +613,16 @@ func _has_learning() -> bool:
 func _can_learn() -> bool:
 	return _has_learning() or FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values().any(
 		func(area: AbstractCorticalArea) -> bool: return area is MemoryCorticalArea)
+
+
+## What the brain learned is in no file that BV knows of.
+func _is_training_only_here() -> bool:
+	return not _kept_as_genome and path.get_extension().to_lower() != "connectome" and FeagiCore.can_interact_with_feagi() and _can_learn()
+
+
+## The answer "Save" to one of the questions. A genome would drop the training, so when only that is not saved, ask for a file.
+func _save_first() -> bool:
+	return await save(not unsaved and _is_training_only_here())
 
 
 ## Returns true when the file is written.
@@ -611,7 +645,10 @@ func save_to(target: String) -> bool:
 	_drop_kept()
 	SavedViews.remember(path)
 	var note := " Changes you have not applied in open windows are not in it." if _has_unapplied_changes() else ""
-	if target.get_extension().to_lower() == "genome" and not _told_about_learning and _has_learning():
+	if BV.UI._any_transform_manipulation_active():
+		note += " The move you have not finished is not in it."
+	_kept_as_genome = target.get_extension().to_lower() == "genome"
+	if _kept_as_genome and not _told_about_learning and _has_learning():
 		_told_about_learning = true
 		note += " Learned weights are not in a genome. To keep them, save a connectome with File > Save As."
 	_tell("Saved %s.%s" % [target.get_file(), note])

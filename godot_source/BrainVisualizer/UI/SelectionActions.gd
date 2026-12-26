@@ -10,6 +10,8 @@ static var _line_up: String = "" ## What is typed of S, axis, 0
 static func shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_pressed: bool, is_mac: bool = OS.get_name() == "macOS") -> StringName:
 	if with_command and shift_pressed and not alt_pressed:
 		return {KEY_A: &"add", KEY_R: &"new_rule"}.get(keycode, &"")
+	if shift_pressed and not alt_pressed and not with_command and keycode == KEY_A:
+		return &"add"
 	if shift_pressed or alt_pressed:
 		return &""
 	if with_command:
@@ -31,6 +33,8 @@ static func run(action: StringName) -> bool:
 		&"select_all":
 			return _select_all()
 		&"add":
+			if [KEY_W, KEY_S, KEY_D, KEY_Q, KEY_E].any(func(key: Key) -> bool: return Input.is_physical_key_pressed(key)):
+				return false # flying fast through the view
 			BV.UI.top_bar.show_add_menu()
 			return true
 		&"new_rule":
@@ -130,6 +134,14 @@ static func use_view(node: Node) -> void:
 
 
 ## The circuit in the view last opened or clicked, else the one in the 3D view.
+## The Circuit Builder on screen, or null.
+static func builder_in_view() -> CircuitBuilder:
+	for graph in BV.UI.find_children("*", "GraphEdit", true, false):
+		if graph is CircuitBuilder and graph.is_visible_in_tree():
+			return graph
+	return null
+
+
 static func region_in_view() -> BrainRegion:
 	return _region_in_view()
 

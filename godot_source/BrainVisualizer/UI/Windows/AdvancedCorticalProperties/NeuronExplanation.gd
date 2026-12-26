@@ -135,7 +135,7 @@ static func why(neuron: Dictionary, firing: bool, firing_sources: Array, inhibit
 	if int(neuron.get("incoming_synapse_count", 0)) == 0:
 		return "Silent: no input from the robot." if is_input else "Silent: nothing connects to it."
 	if firing_sources.is_empty():
-		return "Silent: no firing seen on its inputs."
+		return "Silent: no input fired in the last second."
 	if not inhibiting.is_empty() and potential < threshold:
 		return "Silent: inhibited by %s." % names(inhibiting)
 	if potential >= threshold and float(neuron.get("excitability", 1.0)) < 1.0:

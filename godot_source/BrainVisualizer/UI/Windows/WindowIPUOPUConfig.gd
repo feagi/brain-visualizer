@@ -7,9 +7,6 @@ const SECTION_INPUT: StringName = "inputs"
 const SECTION_OUTPUT: StringName = "outputs"
 const ALL_AGENTS_OPTION: StringName = "__all_agents__"
 
-const _DEFAULT_INPUT_ICON: StringName = "res://BrainVisualizer/UI/GenericResources/ButtonIcons/input.png"
-const _DEFAULT_OUTPUT_ICON: StringName = "res://BrainVisualizer/UI/GenericResources/ButtonIcons/output.png"
-const _DEFAULT_GENERIC_ICON: StringName = "res://BrainVisualizer/UI/GenericResources/ButtonIcons/setting.png"
 const COLLAPSIBLE_SECTION: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Collapsable/VerticalCollapsibleHiding.tscn")
 
 const INPUT_DEVICE_ICON_IDS: Dictionary = {
@@ -17,7 +14,7 @@ const INPUT_DEVICE_ICON_IDS: Dictionary = {
 	"Proximity": "ipro",
 	"Shock": "ishk",
 	"Battery": "ibat",
-	"Servo": "isvp",
+	"Servo": "isvm",
 	"AnalogGPIO": "iagp",
 	"AnalogGpio": "iagp",
 	"DigitalGPIO": "idgp",
@@ -45,7 +42,7 @@ const OUTPUT_DEVICE_ICON_IDS: Dictionary = {
 	"MiscData": "omis",
 	"TextEnglishOutput": "oten",
 	"CountOutput": "ocnt",
-	"ObjectSegmentation": "oifs",
+	"ObjectSegmentation": "oseg",
 	"SimpleVisionOutput": "oimg",
 }
 
@@ -61,7 +58,8 @@ var _agent_capabilities_map: Dictionary = {}
 var _selected_agent_id: StringName = ALL_AGENTS_OPTION
 var _selected_device_key: StringName = ""
 var _selected_section: StringName = SECTION_OUTPUT
-var _editor_by_agent: Dictionary = {}
+var _loaded_values: Dictionary = {} ## editor -> its value when it was made
+var _paths: Dictionary = {} ## editor -> where its value is in the registrations of its agent
 var _device_buttons: Dictionary = { SECTION_INPUT: {}, SECTION_OUTPUT: {} }
 var _input_button_group: ButtonGroup = ButtonGroup.new()
 var _output_button_group: ButtonGroup = ButtonGroup.new()
@@ -231,13 +229,13 @@ func _rebuild_device_tabs() -> void:
 	var input_devices := _collect_device_keys(false)
 	var output_devices := _collect_device_keys(true)
 	for device_key in input_devices:
-		var bundle := _create_device_button_bundle(device_key, false)
-		_inputs_grid.add_child(bundle.container)
-		_device_buttons[SECTION_INPUT][device_key] = bundle.button
+		var button := _create_device_button(device_key, false)
+		_inputs_grid.add_child(button)
+		_device_buttons[SECTION_INPUT][device_key] = button
 	for device_key in output_devices:
-		var bundle := _create_device_button_bundle(device_key, true)
-		_outputs_grid.add_child(bundle.container)
-		_device_buttons[SECTION_OUTPUT][device_key] = bundle.button
+		var button := _create_device_button(device_key, true)
+		_outputs_grid.add_child(button)
+		_device_buttons[SECTION_OUTPUT][device_key] = button
 
 ## Collect device keys for a given IO direction from selected agents.
 func _collect_device_keys(is_output: bool) -> Array[StringName]:
@@ -294,66 +292,18 @@ func _append_capability_unit_key(source: Dictionary, keys: Array[StringName]) ->
 		if unit_key != "" and StringName(unit_key) not in keys:
 			keys.append(StringName(unit_key))
 
-## Creates a device button with a default icon and selection handler.
-func _create_device_button_bundle(device_key: StringName, is_output: bool) -> Dictionary:
-	var container := VBoxContainer.new()
-	container.custom_minimum_size = Vector2(256, 256)
-	container.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	container.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	container.alignment = BoxContainer.ALIGNMENT_CENTER
-	var button: TextureButton = TextureButton.new()
-	button.custom_minimum_size = Vector2(128, 128)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.ignore_texture_size = true
-	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	button.texture_normal = _get_device_icon(device_key, is_output)
-	button.texture_hover = button.texture_normal
-	button.texture_pressed = button.texture_normal
+func _create_device_button(device_key: StringName, is_output: bool) -> Button:
+	var button := Button.new()
+	button.text = String(device_key)
+	button.icon = UIManager.get_icon_texture_by_ID(_get_device_icon_id_from_enum(device_key, is_output), not is_output)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.add_theme_constant_override("icon_max_width", roundi(24 * BV.UI.loaded_theme_scale.x))
 	button.toggle_mode = true
 	button.button_group = _output_button_group if is_output else _input_button_group
 	button.pressed.connect(_on_device_selected.bind(device_key, is_output))
-	var label := Label.new()
-	label.text = String(device_key)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	label.custom_minimum_size = Vector2(128, 0)
-	label.max_lines_visible = 1
-	container.add_child(button)
-	container.add_child(label)
-	return { "container": container, "button": button }
-
-## Resolve a default icon for device buttons.
-func _get_device_icon(device_key: StringName, is_output: bool) -> Texture2D:
-	var icon_id := _get_device_icon_id_from_enum(device_key, is_output)
-	if icon_id != "":
-		var knowns_path := "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/%s.png" % String(icon_id)
-		print("Sensorimotor icon resolve: device=%s output=%s icon_id=%s path=%s exists=%s" % [
-			String(device_key),
-			str(is_output),
-			String(icon_id),
-			knowns_path,
-			str(ResourceLoader.exists(knowns_path))
-		])
-		return UIManager.get_icon_texture_by_ID(icon_id, not is_output)
-	var icon_path := _DEFAULT_OUTPUT_ICON if is_output else _DEFAULT_INPUT_ICON
-	print("Sensorimotor icon fallback: device=%s output=%s icon_id=NONE path=%s exists=%s" % [
-		String(device_key),
-		str(is_output),
-		icon_path,
-		str(ResourceLoader.exists(icon_path))
-	])
-	if ResourceLoader.exists(icon_path):
-		return load(icon_path)
-	if ResourceLoader.exists(_DEFAULT_GENERIC_ICON):
-		print("Sensorimotor icon fallback: device=%s output=%s using_generic=%s" % [
-			String(device_key),
-			str(is_output),
-			_DEFAULT_GENERIC_ICON
-		])
-		return load(_DEFAULT_GENERIC_ICON)
-	return null
+	return button
 
 ## Resolve icon IDs from FEAGI enum strings.
 func _get_device_icon_id_from_enum(device_key: StringName, is_output: bool) -> StringName:
@@ -435,7 +385,8 @@ func _render_device_config() -> void:
 
 func _build_device_config() -> void:
 	_clear_config_content()
-	_editor_by_agent.clear()
+	_loaded_values.clear()
+	_paths.clear()
 	_field_editors_by_agent.clear()
 	if _selected_device_key == "":
 		_set_status("Select a device to configure.")
@@ -460,7 +411,6 @@ func _build_device_config() -> void:
 			if errors is Array:
 				for error_message in errors:
 					_add_info_label("Schema error: %s" % String(error_message))
-		_editor_by_agent[agent_id] = []
 		_field_editors_by_agent[agent_id] = {}
 		if not _agent_capabilities_map.has(agent_id):
 			_add_info_label("No data available for this agent.")
@@ -505,12 +455,6 @@ func _build_device_config() -> void:
 			var entry_holder := _create_collapsible_section("Device %d" % int(entry_data["entry_index"]), false)
 			if entry is Dictionary:
 				_add_info_label("Unsupported registration format (missing schema).")
-				_editor_by_agent[agent_id].append({
-					"device_key": entry_data["entry_key"],
-					"container_kind": entry_data["container_kind"],
-					"entry_kind": "dict",
-					"holder": entry_holder
-				})
 				continue
 			if entry is Array and entry.size() == 2 and entry[0] is Dictionary and entry[1] is Dictionary:
 				var unit_holder := _create_collapsible_section("Unit Definition", false, entry_holder)
@@ -535,13 +479,6 @@ func _build_device_config() -> void:
 						agent_id,
 						[section_key, _selected_device_key, entry_data["entry_key"], 1]
 					)
-				_editor_by_agent[agent_id].append({
-					"device_key": entry_data["entry_key"],
-					"container_kind": entry_data["container_kind"],
-					"entry_kind": "pair",
-					"holder_unit": unit_holder,
-					"holder_props": props_holder
-				})
 				continue
 			_add_info_label("Unsupported device entry format for %s." % _selected_device_key)
 		_apply_schema_error_highlights(agent_id)
@@ -550,69 +487,70 @@ func _build_device_config() -> void:
 func _on_ignore_pressed() -> void:
 	close_window()
 
-## Save edits to FEAGI backend.
+## Sends what was edited to FEAGI. The cache only gets what FEAGI accepted.
 func _on_save_pressed() -> void:
-	var updated_map := _apply_edits_to_cache()
-	if updated_map.is_empty():
-		return
 	if FeagiCore == null or FeagiCore.requests == null:
 		_show_error_popup("Save Failed", "FEAGI is not available.")
 		return
-	for agent_id in updated_map.keys():
-		var agent_entry = updated_map[agent_id]
-		if agent_entry is not Dictionary:
-			continue
-		if not agent_entry.has("device_registrations"):
-			continue
-		var registrations = agent_entry["device_registrations"]
-		if registrations is not Dictionary:
-			continue
-		var response: FeagiRequestOutput = await FeagiCore.requests.import_device_registrations(
-			agent_id,
-			registrations
-		)
+	var edited := _edited_registrations()
+	for agent_id: StringName in edited:
+		var response: FeagiRequestOutput = await FeagiCore.requests.import_device_registrations(agent_id, edited[agent_id])
 		if response.has_errored or not response.success:
 			_show_error_popup("Save Failed", "Failed to save device registrations for agent %s." % agent_id)
 			return
+		var updated_map: Dictionary = _agent_capabilities_map.duplicate(true)
+		updated_map[agent_id]["device_registrations"] = edited[agent_id]
+		FeagiCore.feagi_local_cache.set_agent_capabilities_map(updated_map)
+		_agent_capabilities_map = updated_map
+		for path: String in _field_editors_by_agent.get(agent_id, {}):
+			_loaded_values[_field_editors_by_agent[agent_id][path]] = _value_of(_field_editors_by_agent[agent_id][path])
 	track_unsaved_input(_config_content)
 	BV.NOTIF.add_notification("Device registrations saved to FEAGI.")
 
-## Apply edits to the local cache and return updated map.
-func _apply_edits_to_cache() -> Dictionary:
-	if _selected_device_key == "":
-		return {}
-	var updated_map: Dictionary = _agent_capabilities_map.duplicate(true)
-	var section_key := "output_units_and_decoder_properties" if _selected_section == SECTION_OUTPUT else "input_units_and_encoder_properties"
-	for agent_id in _editor_by_agent.keys():
-		if not updated_map.has(agent_id):
+
+## agent ID -> its registrations with the edits in them. Everything without a field here stays as FEAGI had it.
+func _edited_registrations() -> Dictionary:
+	var output: Dictionary = {}
+	for agent_id: StringName in _field_editors_by_agent:
+		var agent_entry: Variant = _agent_capabilities_map.get(agent_id)
+		if not agent_entry is Dictionary or not agent_entry.has("device_registrations"):
 			continue
-		var agent_entry = updated_map[agent_id]
-		if not (agent_entry is Dictionary) or not agent_entry.has("device_registrations"):
-			continue
-		var registrations = agent_entry["device_registrations"]
-		if not (registrations is Dictionary) or not registrations.has(section_key):
-			continue
-		var device_dict = registrations[section_key]
-		if device_dict is Dictionary and device_dict.has(_selected_device_key):
-			var device_entries = device_dict[_selected_device_key]
-			for entry_data in _editor_by_agent[agent_id]:
-				var entry_kind = entry_data.get("entry_kind", "")
-				var container_kind = entry_data.get("container_kind", "")
-				var device_key = entry_data.get("device_key", null)
-				if entry_kind == "":
-					continue
-				if container_kind == "array" and device_entries is Array:
-					var entry_index = int(device_key)
-					if entry_index < 0 or entry_index >= device_entries.size():
-						continue
-					device_entries[entry_index] = _export_entry_for_kind(entry_kind, entry_data)
-				elif container_kind == "dict" and device_entries is Dictionary:
-					if device_key == null:
-						continue
-					device_entries[device_key] = _export_entry_for_kind(entry_kind, entry_data)
-	FeagiCore.feagi_local_cache.set_agent_capabilities_map(updated_map)
-	_agent_capabilities_map = updated_map
-	return updated_map
+		var registrations: Dictionary = _normalize_json_value(agent_entry["device_registrations"].duplicate(true))
+		var has_edits := false
+		for path: String in _field_editors_by_agent[agent_id]:
+			var editor: EditAbstractParameter = _field_editors_by_agent[agent_id][path]
+			var value: Variant = _value_of(editor)
+			if value == _loaded_values.get(editor): # as loaded, maybe rounded for the field
+				continue
+			if set_at_path(registrations, _paths[editor], value):
+				has_edits = true
+			else:
+				push_error("UI: No place for the edited field %s." % path)
+		if has_edits:
+			output[agent_id] = registrations
+	return output
+
+
+func _value_of(editor: EditAbstractParameter) -> Variant:
+	return _normalize_json_value(editor.export().get_as_JSON_formatable_dict().values()[0])
+
+
+## Writes [param value] into nested dictionaries and arrays. False when the path does not exist.
+static func set_at_path(root: Variant, path: Array[String], value: Variant) -> bool:
+	var at: Variant = root
+	for i in path.size():
+		var key: Variant = path[i]
+		if at is Array:
+			if not path[i].is_valid_int() or int(path[i]) < 0 or int(path[i]) >= at.size():
+				return false
+			key = int(path[i])
+		elif not at is Dictionary or not at.has(path[i]):
+			return false
+		if i == path.size() - 1:
+			at[key] = value
+			return true
+		at = at[key]
+	return false
 
 ## Build parameter editors for a device entry dictionary using schema.
 func _build_parameter_editors_from_entry(
@@ -626,8 +564,11 @@ func _build_parameter_editors_from_entry(
 		_add_info_label("Schema missing for entry.")
 		return
 	var kind := _get_schema_kind(schema)
+	var own_path: Array[String] = []
+	for part: Variant in path_prefix:
+		own_path.append(str(part))
 	if kind != "object":
-		_add_info_label("Unsupported schema kind for entry: %s" % kind)
+		_append_editors_for_value(&"Type", entry, holder, schema, agent_id, own_path, false)
 		return
 	var fields: Dictionary = schema.get("fields", {})
 	var keys: Array = entry.keys()
@@ -640,7 +581,7 @@ func _build_parameter_editors_from_entry(
 			holder,
 			field_schema,
 			agent_id,
-			_build_path_parts(path_prefix, String(key))
+			own_path
 		)
 
 ## Append parameter editors for a value using schema.
@@ -1036,35 +977,6 @@ func _requires_positive_int(label: StringName) -> bool:
 	var text := String(label).to_lower()
 	return text.find("index") != -1
 
-## Export a device entry from parameter editor holder.
-func _export_entry_from_holder(holder: VBoxContainer) -> Dictionary:
-	var output: Dictionary = {}
-	for child in holder.get_children():
-		if child is not EditAbstractParameter:
-			continue
-		var parameter: AbstractParameter = (child as EditAbstractParameter).export()
-		var param_dict = parameter.get_as_JSON_formatable_dict()
-		for key in param_dict.keys():
-			output[key] = _normalize_json_value(param_dict[key])
-	return output
-
-## Export device entry based on editor kind.
-func _export_entry_for_kind(entry_kind: String, entry_data: Dictionary) -> Variant:
-	if entry_kind == "dict":
-		var holder: VBoxContainer = entry_data.get("holder", null)
-		if holder == null:
-			return {}
-		return _export_entry_from_holder(holder)
-	if entry_kind == "pair":
-		var unit_holder: VBoxContainer = entry_data.get("holder_unit", null)
-		var props_holder: VBoxContainer = entry_data.get("holder_props", null)
-		if unit_holder == null or props_holder == null:
-			return []
-		var unit_dict = _export_entry_from_holder(unit_holder)
-		var props_dict = _export_entry_from_holder(props_holder)
-		return [unit_dict, props_dict]
-	return {}
-
 func _create_collapsible_section(title: String, start_open: bool, parent: Control = null) -> VBoxContainer:
 	var collapsible: VerticalCollapsibleHiding = COLLAPSIBLE_SECTION.instantiate()
 	collapsible.section_text = StringName(title)
@@ -1096,6 +1008,8 @@ func _register_field_editor(agent_id: StringName, path_parts: Array[String], edi
 	var registry: Dictionary = _field_editors_by_agent[agent_id]
 	var full_path := "device_registrations." + ".".join(path_parts)
 	registry[full_path] = editor
+	_paths[editor] = path_parts.duplicate()
+	_loaded_values[editor] = _value_of(editor)
 
 ## Apply schema error highlights to editors for a specific agent.
 func _apply_schema_error_highlights(agent_id: StringName) -> void:

@@ -318,27 +318,23 @@ func _load_default_genome() -> bool:
 		push_error("Genome upload failed (HTTP ", response_code, ")")
 		return false
 
-## Get path to default genome file
+## Get path to default genome file. FEAGI is a program of its own and cannot read inside an export, so it gets a copy.
 func _get_default_genome_path() -> String:
-	return genome_file("new_project.genome")
-
-
-## Path of a genome that comes with BV
-func genome_file(file_name: String) -> String:
+	var inside := genome_file("new_project.genome")
 	if OS.has_feature("editor"):
-		# Development mode
-		return ProjectSettings.globalize_path("res://Resources/genomes/" + file_name)
-	else:
-		# Packaged mode
-		var os_name = OS.get_name()
-		if os_name == "macOS":
-			return OS.get_executable_path().get_base_dir() + "/../Resources/genomes/" + file_name
-		elif os_name == "Windows":
-			return OS.get_executable_path().get_base_dir() + "/genomes/" + file_name
-		elif os_name in ["Linux", "LinuxBSD"]:
-			return OS.get_executable_path().get_base_dir() + "/genomes/" + file_name
-	
-	return ""
+		return inside
+	var copy := FileAccess.open("user://new_project.genome", FileAccess.WRITE)
+	if copy == null:
+		return ""
+	copy.store_buffer(FileAccess.get_file_as_bytes(inside))
+	copy.close()
+	return ProjectSettings.globalize_path("user://new_project.genome")
+
+
+## Path of a genome that comes with BV. Exports carry them inside (include_filter in export_presets.cfg).
+func genome_file(file_name: String) -> String:
+	var inside := "res://Resources/genomes/" + file_name
+	return ProjectSettings.globalize_path(inside) if OS.has_feature("editor") else inside
 
 ## Periodic health check
 func _on_health_check():

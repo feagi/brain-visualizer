@@ -7,6 +7,8 @@ class_name MappingEditorModulatorChips
 
 signal subscriptions_changed()
 
+const _Effect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")
+
 const SYNAPTIC_PREFIX: String = "synaptic."
 const TYPE_REWARD: String = "synaptic.reward"
 const SYNAPTIC_TYPES: Array[String] = [
@@ -20,7 +22,7 @@ const _TEX_PLUS_NORMAL: Texture2D = preload("res://BrainVisualizer/UI/GenericRes
 const _TEX_PLUS_PRESSED: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_C.png")
 const _TEX_PLUS_HOVER: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_H.png")
 const _TEX_PLUS_DISABLED: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_D.png")
-const _PLACEHOLDER_TEXT: String = "Add modulator…"
+const PLACEHOLDER_TEXT: String = "Add modulator…"
 const _CHIP_HEIGHT: float = 24.0
 const _CHIP_GAP: int = 6
 const _DOT_COLORS: Dictionary = {
@@ -36,8 +38,10 @@ const _DOT_COLOR_UNKNOWN: Color = UIColors.GAIN
 var allowed_types: Array[String] = []
 ## 1 offers only positive magnitudes, -1 only negative ones, 0 any. "+ New..." starts at that sign.
 var magnitude_sign: int = 0
+## Tooltip of the "+"
+var add_tooltip: String = "Subscribe a synaptic modulator (gain, reward / punishment, learning rate, gate)"
 ## Shown in the empty field
-var placeholder_text: String = _PLACEHOLDER_TEXT
+var placeholder_text: String = PLACEHOLDER_TEXT
 ## Rewards have fields of their own: they stay subscribed but are not listed in this one.
 var rewards_elsewhere: bool = false:
 	set(value):
@@ -47,7 +51,7 @@ var rewards_elsewhere: bool = false:
 				_rebuild_chips()
 				_rebuild_menu()
 var _ids: Array[String] = []
-## modulator instance id -> {"type": String, "magnitude_percent": float}. Only synaptic instances.
+## modulator instance id -> {"type": String, "magnitude_percent": float}.
 var _known: Dictionary = {}
 var _chips: HFlowContainer
 var _chip_labels: Array[Label] = []
@@ -112,7 +116,7 @@ func _ready() -> void:
 	_add_button.texture_disabled = _TEX_PLUS_DISABLED
 	_add_button.ignore_texture_size = true
 	_add_button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	_add_button.tooltip_text = "Subscribe a synaptic modulator (gain, reward / punishment, learning rate, gate)"
+	_add_button.tooltip_text = add_tooltip
 	_add_button.pressed.connect(_open_add_menu)
 	_add_holder.add_child(_add_button)
 	_field.resized.connect(_update_label_widths)
@@ -270,7 +274,7 @@ func refresh_known_modulators() -> void:
 	InterCorticalMappingSet.reward_modulator_magnitudes.clear()
 	for instance_id in payload.keys():
 		var body: Variant = payload[instance_id]
-		if body is Dictionary and str(body.get("type", "")).begins_with(SYNAPTIC_PREFIX):
+		if body is Dictionary:
 			_known[str(instance_id)] = {
 				"type": str(body.get("type", "")),
 				"magnitude_percent": float(body.get("magnitude_percent", 0.0)),
@@ -296,6 +300,8 @@ func describe_id(id: String) -> String:
 			hint = "gain"
 		"synaptic.learning_rate":
 			hint = "eta"
+		var other when not other.begins_with(SYNAPTIC_PREFIX):
+			hint = str(_Effect.type_info(other)["label"]).to_lower()
 	if hint.is_empty():
 		return id
 	return "%s (%s)" % [id, hint]
@@ -384,6 +390,8 @@ func _describe_tooltip(id: String) -> String:
 		return id
 	var info: Dictionary = _known[id]
 	var kind: String = str(info.get("type", "")).trim_prefix(SYNAPTIC_PREFIX)
+	if "." in kind:
+		kind = str(_Effect.type_info(kind)["label"]).to_lower()
 	return "%s — %s %s%%" % [id, kind, str(snappedf(float(info.get("magnitude_percent", 0.0)), 0.1))]
 
 func _dot_color_for(id: String) -> Color:
@@ -418,7 +426,7 @@ func _rebuild_menu() -> void:
 	popup.add_item("+ New...", _NEW_ENTRY_ID)
 
 func _type_allowed(type_name: String) -> bool:
-	return allowed_types.is_empty() or type_name in allowed_types
+	return type_name.begins_with(SYNAPTIC_PREFIX) if allowed_types.is_empty() else type_name in allowed_types
 
 func _sign_allowed(magnitude_percent: float) -> bool:
 	return magnitude_sign == 0 or signf(magnitude_percent) == float(magnitude_sign)

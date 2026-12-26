@@ -7,18 +7,15 @@ const CIRCUIT_ICON: Texture2D = preload("res://BrainVisualizer/UI/GenericResourc
 const CLASSIFIER_TITLE: StringName = "Classifier"
 const INTEGRATED_CIRCUIT_MARK: String = "IC"
 const INTEGRATED_CIRCUIT_TOOLTIP: String = "Integrated Circuit. A custom circuit you configure. The others are genomes or connectomes."
-const IC_CHIP_PAD_PX: int = 4
-const IC_CHIP_OVERHANG_PX: int = 12
-const IC_CHIP_BACKGROUND: Color = UIColors.SHARED
-const IC_CHIP_TEXT: Color = UIColors.TEXT_ON_LIGHT
-const CLASSIFIER_ICON: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/carbon.png")
+const CLASSIFIER_ICON: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/classifier.png")
 const CIRCUITS_DIR_NAME: StringName = "circuits"
 const MANIFEST_FILENAME: StringName = "manifest.json"
 const GENOME_FILENAME: StringName = "genome.genome"
 const HUB_URL: String = "https://hub.brainsforrobots.com"
+const _ICON_SIZE_PX: int = 24
 
 var _cancel_button: Button
-var _icon_grid: GridContainer
+var _rows: VBoxContainer
 var _parent_region: BrainRegion = null
 var _force_main_scene_context: bool = false
 var _footer_link: LinkButton
@@ -30,7 +27,7 @@ var _placement_anchor_rect_exact_top_left: bool = false
 func _ready() -> void:
 	super()
 	_cancel_button = _window_internals.get_node("Buttons/Cancel")
-	_icon_grid = _window_internals.get_node("Scroll/ContentMargin/IconGrid")
+	_rows = _window_internals.get_node("Scroll/Rows")
 	_footer_link = _window_internals.get_node("FooterNote/HubLink")
 	_cancel_button.pressed.connect(_on_cancel)
 	_footer_link.pressed.connect(_on_hub_link_pressed)
@@ -77,7 +74,7 @@ func setup(parent_region: BrainRegion = null, force_main_scene_context: bool = f
 	var title_bar = get_node("TitleBar")
 	if title_bar != null:
 		title_bar.set("title", "Add Circuit")
-	_populate_grid()
+	_populate()
 
 
 ## Close the window without action.
@@ -85,56 +82,37 @@ func _on_cancel() -> void:
 	close_window()
 
 
-## Populate the selection grid with fixed options.
-func _populate_grid() -> void:
-	for child in _icon_grid.get_children():
+func _populate() -> void:
+	for child in _rows.get_children():
 		child.queue_free()
-	_icon_grid.add_theme_constant_override("v_separation", 40)
-	_add_locked_create_region_tile()
-	_add_manifest_tiles()
-	_add_classifier_tile()
-	_fit_height.call_deferred() # the tiles of the last time are gone by then
+	_add_row(CREATE_REGION_LABEL, CIRCUIT_ICON).pressed.connect(_open_create_region)
+	_add_packaged_circuits()
+	# Created in the circuit in view. It is not a packaged genome like the logic gates.
+	var classifier := _add_row("%s   (%s)" % [CLASSIFIER_TITLE, INTEGRATED_CIRCUIT_MARK], CLASSIFIER_ICON)
+	classifier.tooltip_text = INTEGRATED_CIRCUIT_TOOLTIP
+	classifier.pressed.connect(_open_create_classifier)
+	_fit_height.call_deferred() # the rows of the last time are gone by then
 
 
 ## As high as its rows, and never higher than BV's window: then the list scrolls and Cancel stays in view.
 func _fit_height() -> void:
-	var rows: float = _icon_grid.get_combined_minimum_size().y + 8.0
+	var rows: float = _rows.get_combined_minimum_size().y + 8.0
 	var room: float = get_viewport_rect().size.y / maxf(get_global_transform().get_scale().y, 0.01) - 260.0
-	(_window_internals.get_node("Scroll") as ScrollContainer).custom_minimum_size.y = clampf(rows, 120.0, maxf(room, 120.0))
+	(_window_internals.get_node("Scroll") as ScrollContainer).custom_minimum_size.y = clampf(rows, 60.0, maxf(room, 60.0))
 	reset_size()
 
 
-## Add the first tile that opens the Create Brain Region window.
-func _add_locked_create_region_tile() -> void:
-	var tile := VBoxContainer.new()
-	tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.custom_minimum_size.x = 128
-	tile.alignment = BoxContainer.ALIGNMENT_BEGIN
-	tile.set_meta("locked", true)
-	
-	var button := TextureButton.new()
-	button.custom_minimum_size = Vector2(128, 128)
-	button.ignore_texture_size = true
-	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	button.texture_normal = CIRCUIT_ICON
-	button.texture_hover = button.texture_normal
-	button.texture_pressed = button.texture_normal
-	button.pressed.connect(_open_create_region)
-	
-	var name_label := Label.new()
-	name_label.text = CREATE_REGION_LABEL
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	name_label.custom_minimum_size.x = 128
-	name_label.custom_minimum_size.y = 40
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	name_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	name_label.max_lines_visible = 2
-	
-	tile.add_child(button)
-	tile.add_child(name_label)
-	_icon_grid.add_child(tile)
+func _add_row(title: String, icon: Texture2D) -> Button:
+	var row := Button.new()
+	row.text = title
+	row.icon = icon
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	row.flat = true
+	row.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	row.add_theme_constant_override("icon_max_width", roundi(_ICON_SIZE_PX * BV.UI.loaded_theme_scale.x))
+	row.add_theme_constant_override("h_separation", roundi(10 * BV.UI.loaded_theme_scale.x))
+	_rows.add_child(row)
+	return row
 
 
 ## Open the existing Create Brain Region window.
@@ -171,8 +149,7 @@ func _apply_footer_font_bump() -> void:
 	if font != null:
 		_footer_link.add_theme_font_override("font", font)
 
-## Load circuits from the manifest and add tiles.
-func _add_manifest_tiles() -> void:
+func _add_packaged_circuits() -> void:
 	var manifest := _load_manifest()
 	if manifest.is_empty():
 		return
@@ -189,11 +166,10 @@ func _add_manifest_tiles() -> void:
 	
 	for circuit_key in sorted_keys:
 		var circuit_data: Dictionary = circuits.get(circuit_key, {})
-		_add_circuit_tile(String(circuit_key), circuit_data)
+		_add_packaged_circuit(String(circuit_key), circuit_data)
 
 
-## Add a circuit tile from manifest data.
-func _add_circuit_tile(circuit_folder: String, metadata: Dictionary) -> void:
+func _add_packaged_circuit(circuit_folder: String, metadata: Dictionary) -> void:
 	var title: String = String(metadata.get("title", circuit_folder))
 	var icon_rel_path: String = String(metadata.get("icon_path", ""))
 	if icon_rel_path == "":
@@ -210,156 +186,15 @@ func _add_circuit_tile(circuit_folder: String, metadata: Dictionary) -> void:
 	if image_err != OK:
 		BV.NOTIF.add_notification("Failed to load circuit icon: %s" % icon_rel_path, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
-	var texture := ImageTexture.create_from_image(image)
+	image.generate_mipmaps()
 	
 	var genome_path := _resolve_circuits_path(circuit_folder.path_join(GENOME_FILENAME))
 	if not FileAccess.file_exists(genome_path):
 		BV.NOTIF.add_notification("Circuit genome not found: %s" % genome_path.get_file(), NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
 	
-	var tile := VBoxContainer.new()
-	tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.custom_minimum_size.x = 128
-	tile.alignment = BoxContainer.ALIGNMENT_BEGIN
-	
-	var button := TextureButton.new()
-	button.custom_minimum_size = Vector2(128, 128)
-	button.ignore_texture_size = true
-	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	button.texture_normal = texture
-	button.texture_hover = texture
-	button.texture_pressed = texture
-	button.pressed.connect(func(): await _upload_circuit(button, title, genome_path))
-	
-	var name_label := Label.new()
-	name_label.text = title
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	name_label.custom_minimum_size.x = 128
-	name_label.custom_minimum_size.y = 40
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	name_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	name_label.max_lines_visible = 2
-	
-	tile.add_child(button)
-	tile.add_child(name_label)
-	_icon_grid.add_child(tile)
-
-
-## Classifier is created in the current region. It is not a packaged genome like the logic gates.
-func _add_classifier_tile() -> void:
-	var tile := VBoxContainer.new()
-	tile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.custom_minimum_size.x = 128
-	tile.alignment = BoxContainer.ALIGNMENT_BEGIN
-
-	var button := TextureButton.new()
-	button.custom_minimum_size = Vector2(128, 128)
-	button.ignore_texture_size = true
-	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	button.texture_normal = CLASSIFIER_ICON
-	button.texture_hover = CLASSIFIER_ICON
-	button.texture_pressed = CLASSIFIER_ICON
-	button.pressed.connect(_open_create_classifier)
-
-	var name_label := Label.new()
-	name_label.text = CLASSIFIER_TITLE
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	name_label.custom_minimum_size.x = 128
-	name_label.custom_minimum_size.y = 40
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	name_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	name_label.max_lines_visible = 2
-
-	# Same draw order as the other tiles. A raised z_index is added to the window and paints over every other window.
-	tile.clip_contents = false
-	tile.add_child(_make_classifier_icon_with_chip(button))
-	tile.add_child(name_label)
-	_icon_grid.add_child(tile)
-	_reserve_room_for_ic_chip_overhang()
-
-
-## Image with the IC chip pinned to the top-right corner.
-func _make_classifier_icon_with_chip(button: TextureButton) -> Control:
-	var host := Control.new()
-	host.custom_minimum_size = button.custom_minimum_size
-	host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	host.clip_contents = false
-	button.set_anchors_preset(Control.PRESET_FULL_RECT)
-	button.offset_left = 0
-	button.offset_top = 0
-	button.offset_right = 0
-	button.offset_bottom = 0
-	host.add_child(button)
-	var chip := _make_integrated_circuit_badge()
-	host.add_child(chip)
-	host.resized.connect(_place_ic_chip_on_icon.bind(host, chip))
-	chip.resized.connect(_place_ic_chip_on_icon.bind(host, chip))
-	return host
-
-
-## Hang the chip off the image corner so part of it sits outside the picture.
-func _place_ic_chip_on_icon(host: Control, chip: Control) -> void:
-	var chip_size := chip.get_combined_minimum_size()
-	var overhang := float(IC_CHIP_OVERHANG_PX)
-	var next_position := Vector2(host.size.x - chip_size.x + overhang, -overhang)
-	if chip.size != chip_size:
-		chip.size = chip_size
-	if chip.position != next_position:
-		chip.position = next_position
-
-
-## The scroll pane clips anything above the grid. Leave room for the chip that hangs off the image.
-func _reserve_room_for_ic_chip_overhang() -> void:
-	var margin := _icon_grid.get_parent() as MarginContainer
-	if margin == null:
-		push_error("Add Circuit grid has no margin to clear the IC chip")
-		return
-	var top := int(margin.get_theme_constant("margin_top"))
-	if top < IC_CHIP_OVERHANG_PX:
-		margin.add_theme_constant_override("margin_top", IC_CHIP_OVERHANG_PX)
-
-
-## High-contrast IC mark on the circuit image. The tooltip carries the full name.
-func _make_integrated_circuit_badge() -> PanelContainer:
-	var badge := PanelContainer.new()
-	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	badge.mouse_filter = Control.MOUSE_FILTER_STOP
-	badge.tooltip_text = INTEGRATED_CIRCUIT_TOOLTIP
-	var plate := StyleBoxFlat.new()
-	plate.bg_color = IC_CHIP_BACKGROUND
-	plate.content_margin_left = IC_CHIP_PAD_PX
-	plate.content_margin_right = IC_CHIP_PAD_PX
-	plate.content_margin_top = 0
-	plate.content_margin_bottom = 0
-	plate.set_corner_radius_all(3)
-	plate.border_width_left = 1
-	plate.border_width_top = 1
-	plate.border_width_right = 1
-	plate.border_width_bottom = 1
-	plate.border_color = IC_CHIP_TEXT
-	badge.add_theme_stylebox_override("panel", plate)
-	var label := Label.new()
-	label.text = INTEGRATED_CIRCUIT_MARK
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_color", IC_CHIP_TEXT)
-	badge.add_child(label)
-	badge.gui_input.connect(_on_ic_chip_gui_input)
-	return badge
-
-
-func _on_ic_chip_gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton:
-		return
-	var mouse_event := event as InputEventMouseButton
-	if mouse_event.button_index != MOUSE_BUTTON_LEFT or not mouse_event.pressed:
-		return
-	_open_create_classifier()
+	var row := _add_row(title, ImageTexture.create_from_image(image))
+	row.pressed.connect(_upload_circuit.bind(row, title, genome_path))
 
 
 ## Open the classifier editor for the same region this Add Circuit window was opened on.
@@ -378,7 +213,7 @@ func _open_create_classifier() -> void:
 
 
 ## Upload the selected circuit genome to FEAGI.
-func _upload_circuit(button: TextureButton, title: String, genome_path: String) -> void:
+func _upload_circuit(button: Button, title: String, genome_path: String) -> void:
 	button.disabled = true
 	_remember_packaged_circuit_placement_region()
 	var result: FeagiRequestOutput = await FeagiCore.requests.request_amalgamation_by_upload(genome_path)
@@ -427,8 +262,12 @@ func _load_manifest() -> Dictionary:
 	return {}
 
 
-## Resolve a path relative to the circuits folder.
+## Resolve a path relative to the circuits folder. An exported BV carries that folder inside
+## itself (feagi_export_filter packs it); from source it lies next to godot_source.
 func _resolve_circuits_path(relative_path: String) -> String:
+	var packed: String = "res://".path_join(CIRCUITS_DIR_NAME)
+	if not OS.has_feature("editor"):
+		return packed.path_join(relative_path)
 	var res_root := ProjectSettings.globalize_path("res://")
 	var project_root := res_root.path_join("..")
 	var circuits_root := project_root.path_join(CIRCUITS_DIR_NAME)

@@ -585,7 +585,7 @@ static func _property_label(field: String) -> String:
 		"visible":
 			return "Visible"
 		"neuron_fire_threshold":
-			return "Fire threshold"
+			return "Firing threshold"
 		"neuron_firing_threshold_limit", "firing_threshold_limit":
 			return "Threshold limit"
 		"neuron_excitability":

@@ -18,7 +18,7 @@ In the Circuit Builder you can also right-click empty space and choose **Create 
 
 The **Add Circuit** window has more to choose from:
 
-- **Classifier**, with a gold **IC** chip: see [Integrated Circuits](integrated_circuits.md)
+- **Classifier (IC)**: see [Integrated Circuits](integrated_circuits.md)
 - A link to published circuits. It opens in your browser
 
 ## Open a Circuit

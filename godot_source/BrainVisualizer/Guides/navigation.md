@@ -8,6 +8,7 @@ The explorer on the left (**O**) lists every circuit with its areas inside. Inpu
 
 - **Click** an area or circuit to select it. The view does not move
 - **Double-click** a row to go there. The view moves to an area, and opens the tab of its circuit first if it is inside one. A circuit opens in its own 3D view. A classifier or modulator opens its window
+- **Drag** areas or circuits onto a circuit to move them into it
 - **Right-click** an area or circuit for the [Quick Menu](quick_menu.md)
 
 Connectivity rules are not in the explorer. They are under **Edit > Connectivity Rules...**

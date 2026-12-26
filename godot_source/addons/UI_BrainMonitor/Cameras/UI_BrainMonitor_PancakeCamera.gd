@@ -106,7 +106,6 @@ var _fps_velocity: float = FPS_DEFAULT_SPEED
 var _is_mouse_hovering_viewport: bool = false
 
 var _mouse_position_when_any_click_started: Vector2 = Vector2(-1, -1)
-var _click_down_count: int = 0
 
 var _last_transform: Transform3D
 var _awaiting_emit: bool = false
@@ -128,9 +127,28 @@ func set_mouse_hover_state(is_hovered: bool) -> void:
 	_is_mouse_hovering_viewport = is_hovered
 
 
+## The keys that show the brain from somewhere also work when the pointer is not over any view. Then they are for the view in front.
+func _takes_view_keys() -> bool:
+	if _is_mouse_hovering_viewport:
+		return true
+	var bv: Node = get_node_or_null(^"/root/BV")
+	if bv == null or bv.UI == null or get_window().gui_get_focus_owner() != null:
+		return false
+	var under: Node = get_window().gui_get_hovered_control()
+	while under != null: # the 2D views have their own Home
+		if under is GraphEdit:
+			return false
+		under = under.get_parent()
+	for view: UI_BrainMonitor_3DScene in bv.UI._find_all_brain_monitors_in_scene_tree():
+		if view._pancake_cam != null and view._pancake_cam._is_mouse_hovering_viewport:
+			return false
+	var front: UI_BrainMonitor_3DScene = bv.UI.get_active_brain_monitor()
+	return front != null and front._pancake_cam == self
+
+
 ## T, B, F, L, and R snap this viewport to a fixed angle. Home frames the whole brain.
 func _try_emit_standard_view(key_event: InputEventKey) -> bool:
-	if key_event == null or not _is_mouse_hovering_viewport:
+	if key_event == null or not _takes_view_keys():
 		return false
 	var view_id: int = CameraStandardViewLib.view_from_key(
 		key_event.keycode,
@@ -236,13 +254,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				# Dragging calculation
 				var bm_was_dragging: bool = false # we only say we are dragging for the last held mouse button released
 				if bm_pressed:
-					if _click_down_count == 0:
+					if mouse_button_event.button_mask & ~(1 << (mouse_button_event.button_index - 1)) == 0: # no other button is held
 						# potential to start dragging
 						_mouse_position_when_any_click_started = _parent_viewport.get_mouse_position()
-					_click_down_count += 1
 				else:
-					_click_down_count -= 1
-					if _click_down_count == 0 && (_parent_viewport.get_mouse_position() - _mouse_position_when_any_click_started).length() > MIN_DRAG_SQUARE_DISTANCE:
+					if mouse_button_event.button_mask == 0 && (_parent_viewport.get_mouse_position() - _mouse_position_when_any_click_started).length() > MIN_DRAG_SQUARE_DISTANCE:
 						bm_was_dragging = true
 				
 				var start_pos: Vector3 = project_ray_origin(bm_mouse_position)
@@ -336,7 +352,7 @@ func apply_key_input(event: InputEvent) -> void:
 			if _try_emit_standard_view(key_event):
 				return
 			if key_event.keycode == key_tank_reset_position:
-				if key_event.pressed and not key_event.echo and _is_mouse_hovering_viewport:
+				if key_event.pressed and not key_event.echo and _takes_view_keys():
 					camera_reset_requested.emit()
 				return
 			if key_event.ctrl_pressed or key_event.meta_pressed: # held Ctrl+S or Ctrl+A is no movement
@@ -414,6 +430,9 @@ func _process(delta):
 			return
 		MODE.FPS:
 			if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+				return
+			var bv: Node = get_node_or_null(^"/root/BV")
+			if bv != null and bv.UI != null and bv.UI.top_bar != null and bv.UI.top_bar.is_add_menu_open(): # Shift+A opened it
 				return
 			var direction = Vector3(
 				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),

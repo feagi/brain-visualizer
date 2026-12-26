@@ -82,7 +82,7 @@ func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
 	var brain_monitors = get_tree().get_nodes_in_group("brain_monitors")
 	for bm in brain_monitors:
 		if bm is UI_BrainMonitor_3DScene:
-			if bm._brain_region_visualizations_by_ID.has(_editing_region.friendly_name):
+			if bm._brain_region_visualizations_by_ID.has(_editing_region.region_ID):
 				return bm
 	
 	# If not found in groups, try through the UI manager

@@ -19,6 +19,13 @@ static func run() -> int:
 	gone.clear()
 	GenomeChangeApplier.without_deleted_modulators(left, ["easy"], false, gone)
 	failed += _check("nothing is gone the second time", gone.is_empty())
+	var made: Array[Dictionary] = [{"kind": GenomeChangeLog.MODULATOR_CREATED, "id": &"new", "before": null, "after": {}},
+		{"kind": GenomeChangeLog.AREA, "id": &"a", "before": {"modulators": []}, "after": {"modulators": ["new"]}}]
+	gone.clear()
+	left = GenomeChangeApplier.without_deleted_modulators(made, [], true, gone)
+	failed += _check("one that this step makes is not missing", left.size() == 2 and gone.is_empty() and left[1]["after"]["modulators"] == ["new"])
+	left = GenomeChangeApplier.without_deleted_modulators(made, [], false, gone)
+	failed += _check("one that is gone can't be taken back", left.size() == 1 and gone == PackedStringArray(["new"]))
 	var learning := {"morphology_id": "all_to_all", "plasticity_flag": true, "plasticity_mode": "rstdp", "plasticity_constant": 2, "modulators": ["reward_1", "gate_1"]}
 	var known := {"reward_1": {"type": "synaptic.reward"}, "gate_1": {"type": "synaptic.gate"}}
 	failed += _check("a rule with its reward stays as it is", FEAGIRequests.without_deleted_modulators([learning], known) == [learning])

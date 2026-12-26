@@ -35,7 +35,7 @@ var _twins: Array = [] ## Replay twins that go with these areas. See [method Del
 
 
 func _init() -> void:
-	label = "Delete"
+	label = "deletion"
 
 
 func is_empty() -> bool:
@@ -48,6 +48,7 @@ func area_count() -> int:
 
 func add_area(snapshot: Dictionary) -> void:
 	_areas.append(snapshot)
+	label = "deletion of %s" % str((snapshot.get("properties", {}) as Dictionary).get("cortical_name", "an area")) if _areas.size() == 1 else "deletion of %d areas" % _areas.size()
 
 
 func snapshot_at(index: int) -> Dictionary:

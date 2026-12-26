@@ -155,8 +155,15 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_header.text = "Editing %s" % instance_id
 
 
+## Only the form has something to lose.
+func has_unsaved_changes() -> bool:
+	return _step == Step.FORM and super()
+
+
 func _show_step(step: Step) -> void:
 	_step = step
+	if step == Step.FORM:
+		track_unsaved_input.call_deferred()
 	_kind_box.visible = step == Step.PICK_KIND
 	_step1_box.visible = step == Step.PICK_TYPE
 	_step2_box.visible = step == Step.FORM
@@ -373,7 +380,10 @@ func _load_existing_ids() -> void:
 	if response == null or response.has_errored or not is_instance_valid(self):
 		return
 	_existing_ids = response.decode_response_as_dict().keys()
+	var untouched := not has_unsaved_changes()
 	_suggest_name_if_untyped()
+	if untouched and _step == Step.FORM:
+		track_unsaved_input()
 	_refresh_summary()
 
 

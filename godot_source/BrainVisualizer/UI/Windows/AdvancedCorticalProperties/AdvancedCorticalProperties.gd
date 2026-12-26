@@ -459,9 +459,6 @@ func _setup_applying() -> void:
 		_leave_on_enter(spin.get_line_edit())
 	for button in _apply_buttons():
 		button.visible = false
-	var ids := _modulations_node("ModulatorIds") as LineEdit
-	if ids != null:
-		ids.focus_exited.connect(_send_modulator_text)
 
 
 ## Enter finishes a field, so that the next key is not typed into it (Ctrl+Z undoes the change, not the typing).
@@ -496,8 +493,6 @@ func _put_back_typing() -> bool:
 		(field as AbstractLineInput).cancel_typing()
 	elif field.get_parent() is SpinBox:
 		field.text = str((field.get_parent() as SpinBox).value)
-	elif field.name == &"ModulatorIds" and _has_unsent_modulator_text():
-		field.text = _sent_modulator_text
 	field.release_focus() # Escape first leaves the field, and only then the area
 	return true
 
@@ -505,7 +500,7 @@ func _put_back_typing() -> bool:
 func _apply_buttons() -> Array[Button]:
 	var buttons: Array[Button] = []
 	for button: Button in [_button_summary_send, _button_coding_send, _button_firing_send, _button_memory_send, _button_pspp_send,
-			_button_monitoring_send, _button_rml_apply, _modulations_node("ApplySubscriptions")]:
+			_button_monitoring_send, _button_rml_apply]:
 		if button != null:
 			buttons.append(button)
 	return buttons
@@ -565,6 +560,8 @@ func leave() -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED
 	if is_instance_valid(_unit_id_question) and not _unit_id_question.is_queued_for_deletion():
 		_unit_id_question.close_window()
+	while _is_sending_modulators: # the rest of several areas would not get the change
+		await get_tree().process_frame
 	await apply_now()
 	queue_free()
 
@@ -572,11 +569,6 @@ func leave() -> void:
 func _areas_still_exist() -> bool:
 	return not _cortical_area_refs.is_empty() and _cortical_area_refs.all(func(area: Variant) -> bool:
 		return is_instance_valid(area) and FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(area.cortical_ID) == area)
-
-
-func _send_modulator_text() -> void:
-	if _has_unsent_modulator_text():
-		_on_modulator_subscriptions_apply()
 
 
 ## The values as FEAGI has them, but never under the user's hands.
@@ -746,16 +738,12 @@ func _ensure_modulations_section() -> void:
 	_sync_modulator_expand_button()
 	if BV != null and BV.UI != null and not BV.UI.theme_changed.is_connected(_sync_modulator_expand_button):
 		BV.UI.theme_changed.connect(_sync_modulator_expand_button)
-	_connect_modulator_button("RefreshInstances", _on_modulator_instances_refresh)
-	_connect_modulator_button("SubscribeExisting", _on_modulator_subscribe_existing)
-	_connect_modulator_button("CreateAndSubscribe", _on_modulator_create_and_subscribe)
-	_connect_modulator_button("ApplySubscriptions", _on_modulator_subscriptions_apply)
-	(_modulations_node("ModulatorIds") as LineEdit).text_changed.connect(_on_modulator_text_changed)
-	_on_modulator_text_changed()
+	var chips := _modulator_chips()
+	chips.allowed_types = ModulationsSection.types_for(_cortical_area_refs)
+	chips.apply_field_height(ModulationsSection.FIELD_HEIGHT_PX * BV.UI.loaded_theme_scale.x)
+	chips.subscriptions_changed.connect(_on_modulator_chips_changed)
 	FeagiCore.requests.modulators_changed.connect(_show_modulator_subscriptions)
-	(_modulations_node("ModulatorType") as OptionButton).item_selected.connect(func(_index: int) -> void: _on_modulator_instances_refresh())
 	_show_modulator_subscriptions()
-	_on_modulator_instances_refresh()
 
 
 ## Theme scaler runs before this panel exists, so the arrow must copy a sibling's scaled size.
@@ -768,14 +756,6 @@ func _sync_modulator_expand_button(_theme: Theme = null) -> void:
 	var section := parent.get_node_or_null("Modulations")
 	var reference := _section_dangerzone.get_node_or_null("VerticalCollapsible/HBoxContainer/Collapsible_Toggle") as TextureButton
 	ModulationsSection.match_expand_button(section, reference)
-
-
-func _connect_modulator_button(node_name: String, handler: Callable) -> void:
-	var button := _modulations_node(node_name) as Button
-	if button == null:
-		push_error("AdvancedCorticalProperties: missing modulators button '%s'" % node_name)
-		return
-	button.pressed.connect(handler)
 
 
 func _modulations_node(node_name: String) -> Node:
@@ -805,149 +785,65 @@ func _read_modulator_subscriptions() -> Variant:
 	return by_area
 
 
-## Shows the subscriptions, unless something is being typed there. With several areas only when they all have the same.
+func _modulator_chips() -> MappingEditorModulatorChips:
+	return _modulations_node("ModulatorChips") as MappingEditorModulatorChips
+
+
+## What the chips showed before the user changed them.
+var _shown_modulators: Array[String] = []
+var _is_sending_modulators: bool = false
+
+
+## Several areas: the chips are the modulators that all of them listen to.
 func _show_modulator_subscriptions() -> void:
-	if not FeagiCore.can_interact_with_feagi():
+	if not FeagiCore.can_interact_with_feagi() or _is_sending_modulators:
 		return
 	var by_area: Variant = await _read_modulator_subscriptions()
-	if by_area == null or not is_inside_tree() or _has_unsent_modulator_text():
+	var chips := _modulator_chips()
+	if by_area == null or by_area.is_empty() or not is_inside_tree() or chips == null or _is_sending_modulators:
 		return
-	var field := _modulations_node("ModulatorIds") as LineEdit
-	if field == null or by_area.is_empty():
-		return
-	var same: bool = by_area.all(func(ids: PackedStringArray) -> bool: return ids == by_area[0])
-	field.text = ",".join(by_area[0]) if same else ""
-	field.placeholder_text = "" if same else "different for each area"
-	_sent_modulator_text = field.text
-	_on_modulator_text_changed()
+	_shown_modulators = ModulationsSection.common_ids(by_area)
+	var differ: bool = by_area.any(func(ids: PackedStringArray) -> bool: return ids.size() != _shown_modulators.size())
+	chips.placeholder_text = "Different for each area" if differ else MappingEditorModulatorChips.PLACEHOLDER_TEXT
+	chips.set_ids(_shown_modulators)
+	chips.refresh_known_modulators()
 
 
-## Adds one instance to what each area already subscribes to.
-func _subscribe_to_modulator(instance_id: String) -> void:
+var _modulators_changed_again: bool = false
+
+
+## Also comes when the chips only read the list of modulators anew.
+func _on_modulator_chips_changed() -> void:
+	var wanted: Array[String] = _modulator_chips().get_ids()
+	if wanted == _shown_modulators:
+		return
+	if _is_sending_modulators:
+		_modulators_changed_again = true
+		return
+	_modulators_changed_again = false
+	_is_sending_modulators = true
+	var shown := _shown_modulators
+	_shown_modulators = wanted
 	var areas := _cortical_area_refs.duplicate()
 	var by_area: Variant = await _read_modulator_subscriptions()
 	if by_area == null:
-		BV.NOTIF.add_notification("FEAGI did not answer. Nothing was subscribed.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		BV.NOTIF.add_notification("FEAGI did not answer. The modulators were not changed.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+	else:
+		FeagiCore.requests.changes.begin("modulator change of %s" % (areas[0].friendly_name if areas.size() == 1 else "%d areas" % areas.size()), self)
+		for i in areas.size():
+			var ids := ModulationsSection.with_change(Array(by_area[i]), shown, wanted)
+			if ids != Array(by_area[i]):
+				await FeagiCore.requests.update_cortical_area(areas[i].cortical_ID, {"modulators": ids})
+		FeagiCore.requests.changes.end(self)
+	_is_sending_modulators = false
+	if _modulators_changed_again and by_area != null: # another one was picked meanwhile
+		_on_modulator_chips_changed()
 		return
-	FeagiCore.requests.changes.begin("subscription to %s" % instance_id)
-	for i in areas.size():
-		if instance_id not in by_area[i]:
-			var ids: Array = Array(by_area[i]) + [instance_id]
-			await FeagiCore.requests.update_cortical_area(areas[i].cortical_ID, {"modulators": ids})
-	FeagiCore.requests.changes.end()
-	FeagiCore.requests.modulators_changed.emit()
+	FeagiCore.requests.modulators_changed.emit() # shows what FEAGI has now
 
 
-func _modulator_ids_from_field(field: LineEdit) -> PackedStringArray:
-	var ids: PackedStringArray = []
-	for part in field.text.split(",", false):
-		var trimmed := str(part).strip_edges()
-		if not trimmed.is_empty() and trimmed not in ids:
-			ids.append(trimmed)
-	return ids
-
-
-## The list of subscriptions as it was opened or last sent.
-var _sent_modulator_text: String = ""
 ## Leak values that cannot be sent yet, because the lowest is above the highest.
 var _has_refused_leak_edit: bool = false
-
-
-func _has_unsent_modulator_text() -> bool:
-	var field := _modulations_node("ModulatorIds") as LineEdit
-	return field != null and field.text != _sent_modulator_text
-
-
-func _on_modulator_text_changed(_text: String = "") -> void:
-	var apply := _modulations_node("ApplySubscriptions") as Button
-	if apply != null:
-		apply.disabled = not _has_unsent_modulator_text()
-
-
-func _on_modulator_subscriptions_apply() -> void:
-	if _cortical_area_refs == null or _cortical_area_refs.is_empty():
-		return
-	var field := _modulations_node("ModulatorIds") as LineEdit
-	if field == null:
-		return
-	var ids: Array = []
-	for instance_id in _modulator_ids_from_field(field):
-		ids.append(instance_id)
-	var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
-	if listing != null and listing.success and not listing.has_errored:
-		var problem := ModulationsSection.unsuitable(ids, listing.decode_response_as_dict())
-		if problem != "":
-			BV.NOTIF.add_notification(problem, NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
-			field.text = _sent_modulator_text
-			_on_modulator_text_changed()
-			return
-	await FeagiCore.requests.update_cortical_areas(_cortical_area_refs, {"modulators": ids})
-	FeagiCore.requests.modulators_changed.emit()
-	_sent_modulator_text = field.text
-	_on_modulator_text_changed()
-
-
-func _on_modulator_subscribe_existing() -> void:
-	var existing := _modulations_node("ExistingModulator") as OptionButton
-	if existing == null:
-		return
-	var instance_id := existing.get_item_text(existing.selected) if existing.item_count > 0 and existing.selected >= 0 else "("
-	if instance_id.begins_with("("):
-		BV.NOTIF.add_notification("Pick an instance first. Refresh instances lists them.")
-		return
-	await _subscribe_to_modulator(instance_id)
-
-
-func _on_modulator_instances_refresh() -> void:
-	var existing := _modulations_node("ExistingModulator") as OptionButton
-	var type_list := _modulations_node("ModulatorType") as OptionButton
-	if existing == null or type_list == null:
-		return
-	var selected_type := type_list.get_item_text(type_list.selected)
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
-	existing.clear()
-	if response == null or response.has_errored:
-		existing.add_item("(list failed)")
-		return
-	var payload: Dictionary = response.decode_response_as_dict()
-	var added := 0
-	for instance_id in payload.keys():
-		var body: Variant = payload[instance_id]
-		if body is Dictionary and str(body.get("type", "")) == selected_type:
-			existing.add_item(str(instance_id))
-			added += 1
-	if added == 0:
-		existing.add_item("(none of this type)")
-
-
-func _on_modulator_create_and_subscribe() -> void:
-	var type_list := _modulations_node("ModulatorType") as OptionButton
-	var new_id := _modulations_node("NewModulatorId") as LineEdit
-	var magnitude := _modulations_node("NewModulatorMagnitude") as LineEdit
-	if type_list == null or new_id == null or magnitude == null:
-		return
-	var instance_id := new_id.text.strip_edges()
-	if instance_id.is_empty():
-		BV.NOTIF.add_notification("Give the new instance an id first.")
-		new_id.grab_focus()
-		return
-	if not magnitude.text.is_valid_float():
-		BV.NOTIF.add_notification("The magnitude has to be a number.")
-		magnitude.grab_focus()
-		return
-	var created: FeagiRequestOutput = await FeagiCore.requests.create_modulator(instance_id, {
-		"type": type_list.get_item_text(type_list.selected),
-		"magnitude_percent": float(magnitude.text),
-		"effect_duration_bursts": 1,
-		"rest_bursts": 0,
-		"graded": false,
-	})
-	if created == null or created.has_errored:
-		BV.NOTIF.add_notification("FEAGI could not create %s." % instance_id, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
-		return
-	await _subscribe_to_modulator(instance_id)
-	if is_inside_tree():
-		_on_modulator_instances_refresh()
 
 
 func _apply_modulator_driver_locks() -> void:
@@ -1309,7 +1205,7 @@ func _send(send_button: Button) -> void:
 	
 	# CRITICAL: Block isvi updates if capacity would overflow
 	if _is_isvi_segment and _isvi_would_overflow:
-		print("🚨 BLOCKED UPDATE - Cannot apply: would exceed NPU capacity!")
+		BV.NOTIF.add_notification("This size was not applied: it needs more neurons than FEAGI has room for.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 		return
 
 	# Unit-index confirmation must be decided before any await. _confirm_unit_id_update
@@ -1387,10 +1283,15 @@ func _send(send_button: Button) -> void:
 					var segment_update_data: Dictionary = {}
 					# isvi layout edits are stored per-segment by cortical_ID.
 					# Regular control edits are stored by send button name.
-					if segment.cortical_ID in _growing_cortical_update:
-						segment_update_data = _growing_cortical_update[segment.cortical_ID].duplicate(true)
-					elif send_button.name in _growing_cortical_update:
+					if send_button.name in _growing_cortical_update:
 						segment_update_data = _growing_cortical_update[send_button.name].duplicate(true)
+						if send_button == _button_summary_send: # each segment has a place, a size and a name of its own
+							segment_update_data.erase("coordinates_3d")
+							segment_update_data.erase("cortical_dimensions")
+							if segment not in _cortical_area_refs:
+								segment_update_data.erase("cortical_name")
+					if send_button == _button_summary_send:
+						segment_update_data.merge(_growing_cortical_update.get(segment.cortical_ID, {}), true)
 					
 					if segment_update_data.is_empty():
 						continue
@@ -1502,7 +1403,7 @@ func _show_unit_id_update_confirmation(update_data: Dictionary, send_button: But
 		unit_name = String(area.cortical_ID)
 	var current_value = str(area.unit_id)
 	var new_value = str(int(update_data.get("unit_id", area.unit_id)))
-	var message = "You are about to change the Unit Index of %s from %s to %s.\nBe aware that changing the Unit ID of a subunit will require the change of all subunits.\n\nHere is the list of all impacted subunits:\n%s" % [unit_name, current_value, new_value, members_text]
+	var message = "You are about to change the Unit Index of %s from %s to %s.\nBe aware that changing the Unit Index of a subunit will require the change of all subunits.\n\nHere is the list of all impacted subunits:\n%s" % [unit_name, current_value, new_value, members_text]
 	var confirm_action: Callable = _confirm_unit_id_update.bind(send_button)
 	var popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 		"Confirm Unit Index Update",
@@ -3033,8 +2934,16 @@ func _apply_post_synaptic_line_for_mp_driven_state() -> void:
 		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_OFF
 	else:
 		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_NONE
-		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
+		_show_stored_psp()
 	_sync_psp_post_synaptic_tooltip(_button_MP_Driven_PSP.button_pressed)
+
+
+## Several areas can have different values. Then the field says so instead of showing the first one's.
+func _show_stored_psp() -> void:
+	if _cortical_area_refs.size() > 1:
+		_update_control_with_value_from_areas(_line_Post_Synaptic_Potential, "post_synaptic_potential_paramamters", "neuron_post_synaptic_potential")
+	else:
+		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
 
 
 func _on_mp_driven_psp_toggled(is_on: bool) -> void:
@@ -3048,7 +2957,7 @@ func _on_mp_driven_psp_toggled(is_on: bool) -> void:
 		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_OFF
 	else:
 		_line_Post_Synaptic_Potential.modulate = UIColors.MODULATE_NONE
-		_line_Post_Synaptic_Potential.set_float(_psp_backup_float)
+		_show_stored_psp()
 	_line_Post_Synaptic_Potential.editable = !is_on
 	_sync_psp_post_synaptic_tooltip(is_on)
 
@@ -3144,11 +3053,9 @@ func _setup_connection_info(cortical_reference: AbstractCorticalArea) -> void:
 	# Inputs
 	for afferent_area: AbstractCorticalArea in cortical_reference.afferent_mappings.keys():
 		_add_afferent_area(afferent_area)
-		afferent_area.afferent_input_cortical_area_removed.connect(_remove_afferent_area)
 	# Outputs
 	for efferent_area: AbstractCorticalArea in cortical_reference.efferent_mappings.keys():
 		_add_efferent_area(efferent_area)
-		efferent_area.efferent_input_cortical_area_removed.connect(_remove_efferent_area)
 
 	cortical_reference.recursive_cortical_area_added.connect(_add_recursive_area)
 	cortical_reference.recursive_cortical_area_removed.connect(_remove_recursive_area)
@@ -3192,7 +3099,7 @@ func _add_afferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) 
 			var delete_request: Callable = _safe_delete_afferent_mapping.bind(area, _cortical_area_refs[0])
 			var delete_popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 				"Delete these mappings?",
-				"Are you sure you wish to delete the mappings from %s to this cortical area?" % area.friendly_name,
+				"Are you sure you wish to delete the mappings from %s to %s?" % [area.friendly_name, _cortical_area_refs[0].friendly_name],
 				delete_request,
 				"Yes"
 			)
@@ -3215,7 +3122,7 @@ func _add_efferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) 
 			var delete_request: Callable = _safe_delete_efferent_mapping.bind(_cortical_area_refs[0], area)
 			var delete_popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 				"Delete these mappings?",
-				"Are you sure you wish to delete the mappings from this cortical area to %s?" % area.friendly_name,
+				"Are you sure you wish to delete the mappings from %s to %s?" % [_cortical_area_refs[0].friendly_name, area.friendly_name],
 				delete_request,
 				"Yes"
 			)
@@ -3905,8 +3812,7 @@ func _on_isvi_layout_changed() -> void:
 	
 	# Check NPU capacity if dimensions changed
 	if dims_changed:
-		# Refresh health data before capacity check to ensure accuracy
-		await FeagiCore.requests.single_health_check_call(true)
+		# Without waiting for FEAGI: the edit could be sent before its layout is known
 		_isvi_would_overflow = _check_isvi_resize_capacity(center_dims, peripheral_dims, edited_segment.subunit_id == 4)
 	else:
 		_isvi_would_overflow = false  # Movement doesn't change neuron count
@@ -3943,6 +3849,8 @@ func _on_isvi_layout_changed() -> void:
 			_growing_cortical_update[segment.cortical_ID]["coordinates_3d"] = pos_dict
 	
 	# Also update dimension for all peripherals ONLY IF dimensions actually changed
+	if _cortical_area_refs[0].subunit_id == 4 and dims_changed:
+		_growing_cortical_update[center_segment.cortical_ID]["cortical_dimensions"] = {"x": center_dims.x, "y": center_dims.y, "z": center_dims.z}
 	if _cortical_area_refs[0].subunit_id != 4 and dims_changed:
 		for segment in _isvi_all_segments:
 			if segment.subunit_id != 4:  # All peripherals

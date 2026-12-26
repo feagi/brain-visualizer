@@ -132,7 +132,7 @@ func make_bm(region: BrainRegion, parent: Node, pos: Vector2, size: Vector2i) ->
 	bm.enable_startup_camera_intro = false
 	wrap.add_child(bm)
 	await get_tree().process_frame
-	await bm.setup(region, false)
+	await bm.setup(region)
 	await _wait(20)
 	await bm._auto_frame_camera_to_objects()
 	await _wait(10)

@@ -34,16 +34,19 @@ static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 
 static func uses_modulators(parts: Array[Dictionary]) -> bool:
 	return parts.any(func(part: Dictionary) -> bool:
-		return part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_NAME, GenomeChangeLog.MAPPING] \
+		return part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_CREATED, GenomeChangeLog.MODULATOR_NAME, GenomeChangeLog.MAPPING] \
 			or (part["kind"] == GenomeChangeLog.AREA and (part["after"].has("modulators") or part["before"].has("modulators"))))
 
 
-## A deleted modulator does not come back, and FEAGI refuses every change that names it. [param gone] gets their names. It leaves the steps for good.
+## A modulator that another program deleted does not come back, and FEAGI refuses every change that names it. [param gone] gets their names. It leaves the steps for good.
 static func without_deleted_modulators(parts: Array[Dictionary], there: Array, forward: bool, gone: PackedStringArray) -> Array[Dictionary]:
 	var left: Array[Dictionary] = []
+	var wanted_side := "after" if forward else "before"
+	there = there + parts.filter(func(part: Dictionary) -> bool: return part["kind"] == GenomeChangeLog.MODULATOR_CREATED and part[wanted_side] != null) \
+		.map(func(part: Dictionary) -> String: return String(part["id"])) # this step makes them
 	for part in parts:
 		var named := ""
-		if part["kind"] == GenomeChangeLog.MODULATOR:
+		if part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_CREATED]:
 			named = String(part["id"])
 		elif part["kind"] == GenomeChangeLog.MODULATOR_NAME:
 			named = String(part["before"] if forward else part["after"])
@@ -57,7 +60,7 @@ static func without_deleted_modulators(parts: Array[Dictionary], there: Array, f
 					if not (holder is Dictionary) or not (holder.get("modulators") is Array):
 						continue
 					for id: Variant in holder["modulators"]:
-						if String(id) not in there and String(id) not in gone and side == ("after" if forward else "before"):
+						if String(id) not in there and String(id) not in gone and side == wanted_side:
 							gone.append(String(id))
 					holder["modulators"] = holder["modulators"].filter(func(id: Variant) -> bool: return String(id) in there)
 		left.append(part)
@@ -141,6 +144,8 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 				return false
 			await cache.refresh_cortical_areas_from_feagi()
 			return true
+		GenomeChangeLog.MODULATOR_CREATED:
+			return await ModulatorSnapshot.restore(String(id), wanted) if wanted != null else await ModulatorSnapshot.remove(String(id))
 		GenomeChangeLog.MODULATOR_NAME:
 			if not _accepted(await requests.rename_modulator(current, wanted)):
 				return false

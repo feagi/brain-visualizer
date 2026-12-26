@@ -142,7 +142,17 @@ func _part_at(at: Vector2) -> int:
 
 
 func _has_point(point: Vector2) -> bool:
-	return _turning or _part_at(point) >= 0 # the view behind keeps the rest
+	return _turning or (_part_at(point) >= 0 and not _covers_a_move_button(point)) # the view behind keeps the rest
+
+
+## The check mark and the cross of a move can end up behind this voxel.
+func _covers_a_move_button(point: Vector2) -> bool:
+	if not _view.transforms.is_transform_manipulation_active():
+		return false
+	var camera: Camera3D = _view.get_node("SubViewport/Center/PancakeCam")
+	var on_screen: Vector2 = get_global_transform() * point
+	var query := PhysicsRayQueryParameters3D.create(camera.project_ray_origin(on_screen), camera.project_position(on_screen, camera.far))
+	return _view.transforms._raycast_close_handle(query) != null
 
 
 func _hover(axis: int) -> void:

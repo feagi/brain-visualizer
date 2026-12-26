@@ -23,11 +23,9 @@ Rest the pointer on a tab to see which circuit it shows and whether it is a **Ci
 
 A classifier has no tab. Its inside is not shown.
 
-## The Strip Inside a Tab
+## Adding and Finding
 
-While the pointer is on a tab, a strip appears with lists of what the circuit holds, such as **Circuits**, **Interconnect Areas** and **Memory Areas**. Rest the pointer on a title to open its list. Choosing an entry moves the view to it. In a tab of the main circuit there are also **Inputs** and **Outputs**. A list also has **Add new** and an info button that opens this guide.
-
-A 3D tab also has a magnifier with the inspectors, and a camera that opens [Camera Animations](camera_animations.md).
+A tab has no buttons of its own. **Shift+A** opens the **Add** menu at the pointer, and what you add goes into the circuit of that tab. The **Explorer** on the left lists what each circuit holds. The inspectors are in the **Inspect** menu, and [Camera Animations](camera_animations.md) are in the **View** menu.
 
 ## Good to Know
 

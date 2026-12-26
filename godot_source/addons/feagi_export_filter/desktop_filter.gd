@@ -2,6 +2,9 @@
 extends EditorExportPlugin
 
 const GUIDES_DIR := "res://BrainVisualizer/Guides"
+## The ready-made circuits lie next to godot_source, so Godot does not see them by itself.
+const CIRCUITS_SOURCE_DIR := "res://../circuits"
+const CIRCUITS_PACKED_DIR := "res://circuits"
 var _is_macos_export: bool = false
 
 const REQUIRED_GDEXTENSION_MANIFESTS := [
@@ -19,6 +22,7 @@ func _export_begin(features: PackedStringArray, is_debug: bool, path: String, fl
 	print("[FEAGI Export Filter] Filtering out data deserializer extension")
 	print("[FEAGI Export Filter] Filtering out feagi_embedded (Remote mode - embedded not needed)")
 	_add_guide_files()
+	_add_circuits()
 	_add_required_gdextension_manifests()
 
 ## Add user guide .md and _guide_order.txt to the export.
@@ -56,6 +60,25 @@ func _add_guide_files() -> void:
 	dir.list_dir_end()
 	if count > 0:
 		print("[FEAGI Export Filter] Added %d guide files to export" % count)
+
+## Pack the ready-made circuits that Add Circuit offers.
+func _add_circuits() -> void:
+	var source := ProjectSettings.globalize_path("res://").path_join(CIRCUITS_SOURCE_DIR.trim_prefix("res://")).simplify_path()
+	if not FileAccess.file_exists(source.path_join("manifest.json")):
+		push_error("[FEAGI Export Filter] Circuits not found: %s" % source)
+		return
+	var count := _add_folder(source, CIRCUITS_PACKED_DIR)
+	print("[FEAGI Export Filter] Added %d circuit files to export" % count)
+
+func _add_folder(source: String, packed: String) -> int:
+	var count := 0
+	for file_name in DirAccess.get_files_at(source):
+		if file_name.get_extension().to_lower() in ["json", "png", "genome"]:
+			add_file(packed.path_join(file_name), FileAccess.get_file_as_bytes(source.path_join(file_name)), false)
+			count += 1
+	for folder in DirAccess.get_directories_at(source):
+		count += _add_folder(source.path_join(folder), packed.path_join(folder))
+	return count
 
 ## Ensure required GDExtension manifests are always included in exported PCK.
 ## This avoids runtime "GDExtension dynamic library not found" due to manifest omission.

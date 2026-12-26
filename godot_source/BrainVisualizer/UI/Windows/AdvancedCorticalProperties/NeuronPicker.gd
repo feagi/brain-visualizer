@@ -154,7 +154,9 @@ func _ready() -> void:
 	var follow := Timer.new() # the area may move, and another view may come to the front
 	follow.wait_time = 0.5
 	follow.autostart = true
-	follow.timeout.connect(_refresh)
+	follow.timeout.connect(func() -> void:
+		if is_visible_in_tree() or _in_use:
+			_refresh())
 	add_child(follow)
 	_refresh()
 
@@ -215,8 +217,10 @@ func _on_selection_changed(area: AbstractCorticalArea, neurons: Array[Vector3i])
 	if area != null and area.cortical_ID != _area.cortical_ID:
 		_show_info.call_deferred()
 	if area != null and area.cortical_ID == _area.cortical_ID:
+		if neurons.size() == 1:
+			layer = neurons[0][axis]
 		_refresh()
-		if neurons.size() == 1 and neurons[0][axis] == layer:
+		if neurons.size() == 1:
 			grid.reveal(to_cell(neurons[0], axis, _area.dimensions_3D))
 
 

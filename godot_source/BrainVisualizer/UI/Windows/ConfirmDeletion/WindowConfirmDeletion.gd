@@ -272,11 +272,11 @@ func _yes_pressed() -> void:
 				deleted = await _delete_regions(GenomeObject.filter_brain_regions(_deletion_targets), true)
 		_:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
-	_delete_in_progress = false
 	if _deletes_as_one_step:
 		FeagiCore.requests.changes.end(self)
 	await FeagiCore.requests.end_many()
 	BV.UI.changes_under_way = maxi(BV.UI.changes_under_way - 1, 0)
+	_delete_in_progress = false # last: closing would end this function before it is done
 	if not deleted and not _is_dismissed:
 		for button: Button in [_window_internals.get_node("HBoxContainer/No"), _window_internals.get_node("HBoxContainer/Yes")]:
 			button.disabled = false

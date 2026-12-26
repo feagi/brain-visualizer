@@ -71,7 +71,6 @@ const META_CB_GRAPH_TEARDOWN_SCHEDULED: StringName = &"_cb_graph_teardown_schedu
 
 var _mouse_clicked_background: bool = false
 var _mouse_clicked_prev_position: Vector2
-var _combo: BrainObjectsCombo = null
 ## Prevents duplicate CBLine / terminals for the same ConnectionChainLink (phantom overlapping connections).
 var _active_connection_link_render_ids: Dictionary = {}
 
@@ -127,11 +126,6 @@ func _ready():
 	node_selected.connect(culling.request.unbind(1))
 	node_deselected.connect(culling.request.unbind(1))
 	_update_minimap_size_from_ratio()
-	if has_node("BrainObjectsCombo"):
-		_combo = $BrainObjectsCombo
-		if _representing_region != null:
-			_combo.set_2d_context(self, _representing_region)
-		_sync_tab_menu_visibility()
 	AreaTypeLegend.add_to(self, CBNodeClassifier.CLASSIFIER_BOX_COLOR)
 	set_process(is_visible_in_tree())
 
@@ -140,29 +134,12 @@ func _notification(what: int) -> void:
 		return
 	set_process(is_visible_in_tree())
 	culling.forget()
-	_sync_tab_menu_visibility()
 	if is_visible_in_tree():
 		request_initial_fit()
 
 
-## Show this tab's menu only while the pointer is on this Circuit Builder.
 func _process(_delta: float) -> void:
-	_sync_tab_menu_visibility()
 	culling.update()
-
-
-## Hide the strip when the pointer leaves. Keep it while a menu from the strip is open.
-func _sync_tab_menu_visibility() -> void:
-	if _combo == null or not is_instance_valid(_combo):
-		return
-	_combo.sync_tab_strip_visibility(_pointer_inside_this_tab())
-
-
-func _pointer_inside_this_tab() -> bool:
-	if not is_visible_in_tree():
-		return false
-	return get_global_rect().has_point(get_global_mouse_position())
-
 
 
 ## Binds this GraphEdit to region and spawns graph nodes/lines. Call only after this node is in the
@@ -172,9 +149,6 @@ func setup(region: BrainRegion) -> void:
 	_cb_setup_in_progress = true
 	_representing_region = region
 	_initial_fit_done = false
-	if _combo:
-		_combo.set_2d_context(self, _representing_region)
-	
 	for area: AbstractCorticalArea in _representing_region.contained_cortical_areas:
 		_CACHE_add_cortical_area(area)
 	
@@ -375,7 +349,6 @@ func _CACHE_add_subregion(subregion: BrainRegion) -> void:
 	region_node.setup(subregion)
 	region_node.double_clicked.connect(_user_double_clicked_region)
 	region_node.node_moved.connect(_genome_object_moved)
-	subregion.subregion_removed_from_region.connect(_CACHE_remove_subregion)
 	for link: ConnectionChainLink in subregion.input_open_chain_links:
 		_CACHE_link_region_input_open_added(link)
 	for link: ConnectionChainLink in subregion.output_open_chain_links:
@@ -654,12 +627,14 @@ func _show_empty_space_menu(at: Vector2) -> void:
 	menu.add_item("Create Circuit", 1)
 	menu.add_separator()
 	menu.add_item("Fit All", 2)
+	menu.add_item("Arrange...", 3)
 	menu.set_item_disabled(menu.get_item_index(0), _representing_region.is_display_only)
 	menu.set_item_disabled(menu.get_item_index(1), _representing_region.is_display_only)
 	var actions: Array[Callable] = [
 		BV.WM.spawn_create_cortical_for_region.bind(_representing_region),
 		BV.WM.spawn_select_region_template.bind(_representing_region),
 		_fit_circuit_to_viewport,
+		ask_to_arrange,
 	]
 	menu.id_pressed.connect(func(id: int) -> void: actions[id].call())
 	menu.popup_hide.connect(menu.queue_free, CONNECT_DEFERRED)
@@ -1013,6 +988,20 @@ func _deferred_center_and_emphasize(node: CBNodeConnectableBase) -> void:
 	_center_on_graph_element(node)
 	_bring_node_to_front_and_flash(node)
 
+## Asks first, because every box moves.
+func ask_to_arrange() -> void:
+	var question: WindowConfigurablePopup = BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		"Arrange",
+		"Put the boxes of %s in order, inputs left and outputs right? The places in 3D stay the same." % _representing_region.shown_name,
+		func() -> void:
+			if is_instance_valid(self): # its tab may be closed by now
+				relayout_nodes(),
+		"Arrange",
+		"Cancel"
+	))
+	question.set_enter_confirms_button("Arrange")
+
+
 ## Rearrange nodes: inputs left, outputs right; interconnect in layered columns by bridge direction
 ## (downstream right); cycles share a layer via SCC + longest path on the component DAG.
 ## Runs only when the user asks for it.
@@ -1021,15 +1010,13 @@ func relayout_nodes() -> void:
 	var moves: Dictionary = {}
 	var origins: Dictionary = {}
 	for node in layout_positions:
-		var genome_object: GenomeObject = null
-		if node is CBNodeCorticalArea:
-			genome_object = (node as CBNodeCorticalArea).representing_cortical_area
-		elif node is CBNodeRegion:
-			genome_object = (node as CBNodeRegion).representing_region
+		var genome_object: GenomeObject = _relocate_model_object(node) if node is CBNodeConnectableBase else null
 		if genome_object == null:
 			continue
 		moves[genome_object] = Vector2i(layout_positions[node])
 		origins[genome_object] = genome_object.coordinates_2D
+		if node is CBNodeClassifier:
+			(node as CBNodeClassifier).representing_classifier.FEAGI_change_coordinates_2D(moves[genome_object])
 	_show_layout(layout_positions)
 	request_initial_fit()
 	_log_relayout_debug(layout_positions)
@@ -1227,6 +1214,9 @@ func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 	var spot: Vector2 = FREE_SPOT.find(node.position_offset, _measured_layout_size(node), taken, LAYOUT_ROW_GAP)
 	if spot != node.position_offset:
 		node.CACHE_updated_2D_position(Vector2i(spot))
+	var in_view := Rect2(scroll_offset / zoom, size / zoom)
+	if not in_view.encloses(Rect2(spot, node.size)): # else it looks as if nothing was made
+		scroll_offset = (spot + node.size * 0.5) * zoom - size * 0.5
 
 
 ## Gives objects the user just created a free spot in [param region]'s 2D view and saves it. Everything else stays put.
@@ -1417,6 +1407,14 @@ func _center_on_graph_element(element: GraphElement) -> void:
 	var node_center_graph: Vector2 = element.position_offset + (element.size * 0.5)
 	var viewport_center_px: Vector2 = viewport_px * 0.5
 	scroll_offset = (node_center_graph * zoom_value) - viewport_center_px
+
+## Home shows everything again, as in the 3D views.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_HOME and is_visible_in_tree() \
+			and get_global_rect().has_point(get_global_mouse_position()):
+		_fit_circuit_to_viewport()
+		get_viewport().set_input_as_handled()
+
 
 func _fit_circuit_to_viewport() -> void:
 	await get_tree().process_frame

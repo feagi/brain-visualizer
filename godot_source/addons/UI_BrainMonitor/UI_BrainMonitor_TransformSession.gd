@@ -487,9 +487,8 @@ func stop_cortical_preview_relocation(preview: UI_BrainMonitor_InteractivePrevie
 func _start_external_preview_relocation(preview: Node, is_region_preview: bool, initial_pos: Vector3i, on_position_changed: Callable = Callable()) -> void:
 	if preview == null or not is_instance_valid(preview):
 		return
-	# End any existing manipulation session first; preserve externally managed preview nodes.
 	if _manipulation_active:
-		_end_manipulation_session(false)
+		_end_manipulation_session(true)
 	_manipulation_active = true
 	_manipulation_mode = MANIPULATION_MODE.MOVE
 	_manipulation_region = null
@@ -579,6 +578,11 @@ func _cancel_manipulation() -> void:
 
 
 func _end_manipulation_session(clear_nodes: bool) -> void:
+	var previews_belong_to_a_window := _manipulation_external_preview_mode # which frees them when it closes
+	_manipulation_external_preview_mode = false
+	_manipulation_external_position_changed = Callable()
+	_manipulation_external_accept = Callable()
+	_manipulation_external_cancel = Callable()
 	_manipulation_dragging = false
 	_manipulation_axis = -1
 	_manipulation_active = false
@@ -615,9 +619,9 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 		if _manipulation_moved_cb.is_valid() and _manipulation_region_preview.user_moved_preview.is_connected(_manipulation_moved_cb):
 			_manipulation_region_preview.user_moved_preview.disconnect(_manipulation_moved_cb)
 	if clear_nodes:
-		if is_instance_valid(_manipulation_preview):
+		if is_instance_valid(_manipulation_preview) and not previews_belong_to_a_window:
 			_manipulation_preview.queue_free()
-		if is_instance_valid(_manipulation_region_preview):
+		if is_instance_valid(_manipulation_region_preview) and not previews_belong_to_a_window:
 			_manipulation_region_preview.queue_free()
 		if is_instance_valid(_manipulation_gizmo):
 			_manipulation_gizmo.queue_free()
@@ -869,6 +873,13 @@ func _start_manipulation_drag(hit_body: StaticBody3D, bm_input_event: UI_BrainMo
 		_manipulation_gizmo.set_axis_hovered(_manipulation_axis)
 
 
+## The button was let go, wherever the pointer is then. The move goes on until it is confirmed.
+func end_drag() -> void:
+	_manipulation_dragging = false
+	if _scene._pancake_cam != null:
+		_scene._pancake_cam.set_tank_pan_enabled(true)
+
+
 func _process_manipulation_drag(bm_hover_event: UI_BrainMonitor_InputEvent_Hover) -> void:
 	var has_preview := _manipulation_has_target()
 	if not _manipulation_active or not _manipulation_dragging or not has_preview or _manipulation_gizmo == null:
@@ -1088,6 +1099,10 @@ func start_io_plate_relocation(pair: UI_BrainMonitor_BrainRegion3D) -> void:
 
 func _apply_io_plate_move(new_pos: Vector3i) -> void:
 	var uuid: String = _manipulation_plate_uuid
+	var pair: UI_BrainMonitor_BrainRegion3D = _manipulation_plate_pair
+	var before: Vector3i = _manipulation_plate_start
+	_manipulation_plate_start = new_pos # it stays there while FEAGI is asked
+	_end_manipulation_session(true) # first, or a second Enter would send it twice
 	var result: FeagiRequestOutput = await FeagiCore.requests.move_io_plates(uuid, new_pos)
 	if result.has_errored:
 		var details = result.decode_response_as_generic_error_code()
@@ -1095,13 +1110,11 @@ func _apply_io_plate_move(new_pos: Vector3i) -> void:
 			"Move failed",
 			"FEAGI rejected the plate move.\n\n%s\n%s" % [details[0], details[1]]
 		))
-		_end_manipulation_session(true)
+		if is_instance_valid(pair):
+			pair.move_io_pair_anchor(before)
 		return
 	FeagiCore.requests.save_genome_soon()
 	BV.UI.genome_saver.unsaved = true
-	# The pair already sits at new_pos; keep it there and re-read the plates from FEAGI.
-	_manipulation_plate_start = new_pos
-	_end_manipulation_session(true)
 	if is_instance_valid(_scene) and is_inside_tree():
 		_scene._request_io_plates_refresh()
 

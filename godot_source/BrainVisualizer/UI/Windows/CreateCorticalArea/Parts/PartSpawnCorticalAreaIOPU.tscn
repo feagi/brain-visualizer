@@ -23,6 +23,15 @@ size_flags_horizontal = 3
 text = "Device Name:"
 vertical_alignment = 1
 
+[node name="TextureRect" type="TextureRect" parent="HBoxContainer2"]
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+texture_filter = 4
+texture = ExtResource("4_1tced")
+expand_mode = 1
+stretch_mode = 5
+
 [node name="TopSection" type="VBoxContainer" parent="HBoxContainer2"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -46,7 +55,7 @@ theme_type_variation = &"VBoxContainer_farther"
 [node name="Label" type="Label" parent="HBoxContainer/Labels"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Unit ID:"
+text = "Unit Index:"
 vertical_alignment = 1
 
 [node name="Label3" type="Label" parent="HBoxContainer/Labels"]
@@ -108,11 +117,6 @@ layout_mode = 2
 
 [node name="Positioning" type="OptionButton" parent="HBoxContainer/Fields"]
 layout_mode = 2
-
-[node name="TextureRect" type="TextureRect" parent="HBoxContainer"]
-layout_mode = 2
-texture = ExtResource("4_1tced")
-expand_mode = 2
 
 [node name="UnitIDStatus" type="Label" parent="."]
 layout_mode = 2

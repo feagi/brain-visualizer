@@ -15,7 +15,7 @@ func _init(scene: UI_BrainMonitor_3DScene) -> void:
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
-	_add_choice(column, "Add an Area", "Neurons that work in this circuit (%s)" % ("Cmd+Shift+A" if OS.has_feature("macos") else "Ctrl+Shift+A"), _add_area)
+	_add_choice(column, "Add an Area", "Neurons that work in this circuit (Shift+A)", _add_area)
 	_add_choice(column, "Connect a Robot or Sensor", "Its inputs and outputs come into the brain", _connect_device)
 	_add_choice(column, "Open an Example", "A small robot that drives toward light", func() -> void: BV.UI.genome_saver.open_example())
 
@@ -34,7 +34,7 @@ func _process(_delta: float) -> void: # a hidden control goes on processing
 	var circuit: BrainRegion = _scene.representing_region
 	visible = is_instance_valid(circuit) and not circuit.is_root_region() and not circuit.is_display_only \
 		and circuit.contained_cortical_areas.is_empty() and circuit.contained_regions.is_empty() \
-		and _scene._active_preview_indicators.is_empty() # something is being placed right behind the buttons
+		and _scene._active_preview_indicators.is_empty() and _scene._active_previews.is_empty() # something is being placed right behind the buttons
 
 
 func _add_area() -> void:

@@ -1,10 +1,10 @@
 # Integrated Circuits
 
-An integrated circuit is a ready-made circuit that you set up in a window instead of wiring it yourself. In **Add Circuit** it has a gold **IC** chip. There is one at the moment: the **Classifier**. Its inside is not shown in the views, so it does not open. The explorer lists the areas in it.
+An integrated circuit is a ready-made circuit that you set up in a window instead of wiring it yourself. In **Add Circuit** it is marked **(IC)**. There is one at the moment: the **Classifier**. Its inside is not shown in the views, so it does not open. The explorer lists the areas in it.
 
 ## What a Classifier Does
 
-A classifier learns which **sample** belongs to which **class**, for example which picture belongs to which digit. You show it both together. Later you show only the sample, and it fires the class.
+A classifier learns which **sample** belongs to which **class**, for example which picture belongs to which digit. You show it both together. Later you show only the sample, and it fires the class. It recognizes only a pattern it has seen before. One that differs in a few neurons counts as new.
 
 It makes these areas by itself:
 

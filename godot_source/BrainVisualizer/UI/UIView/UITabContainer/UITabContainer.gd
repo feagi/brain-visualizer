@@ -128,7 +128,7 @@ func spawn_BM_of_region(region: BrainRegion) -> void:
 	
 	var new_bm: UI_BrainMonitor_3DScene = UI_BrainMonitor_3DScene.create_uninitialized_brain_monitor()
 	_add_control_view_as_tab_with_region_info(new_bm, region)
-	new_bm.call_deferred("setup", region, not region.is_display_only) # nothing can be added to a display-only set
+	new_bm.call_deferred("setup", region) # nothing can be added to a display-only set
 	
 	# CRITICAL: Connect neuron firing signal to FEAGI handler (same as main brain monitor)
 	new_bm.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
@@ -364,7 +364,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 			if get_tab_count() <= 1:
 				var temp_split := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split != null:
-					temp_split.close_split_view()
+					BV.UI.close_split_view() # also tells the View menu
 					print(
 						"[UITabContainer] tab close success: split view closed via root BrainMonitor tab (last tab), TempSplit=%s"
 						% temp_split.get_path()
@@ -381,7 +381,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 					return
 				var temp_split_cb := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split_cb != null:
-					temp_split_cb.close_split_view()
+					BV.UI.close_split_view()
 					print(
 						"[UITabContainer] tab close success: split view closed via root CircuitBuilder tab (last tab), TempSplit=%s"
 						% temp_split_cb.get_path()
@@ -469,6 +469,7 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 		var bm: UI_BrainMonitor_3DScene = region_view as UI_BrainMonitor_3DScene
 		# Clean up any open previews before removing
 		bm.clear_all_open_previews()
+		bm.transforms.cancel_transform_manipulation() # else Ctrl+Z would undo the step before a move that was never finished
 		remove_child(bm)
 		bm.queue_free()
 	else:

@@ -13,7 +13,7 @@ While you type in a text field, only **Escape**, **Ctrl+F** and the keys for New
 | Save / save to another file | **Ctrl+S** / **Shift+Ctrl+S** |
 | Undo | **Ctrl+Z** |
 | Redo | **Ctrl+Y** or **Shift+Ctrl+Z** |
-| Open the Add menu at the pointer | **Ctrl+Shift+A** |
+| Open the Add menu at the pointer | **Shift+A** |
 | New connectivity rule | **Ctrl+Shift+R** |
 | Duplicate the selected area or circuit | **Ctrl+D** |
 | Rename the selected object | **F2** |

@@ -1538,7 +1538,6 @@ func _move_clear(areas: Array[AbstractCorticalArea], parent: BrainRegion) -> voi
 
 ## FEAGI puts the replay twin beside its source, also when the twin of another memory stands there.
 func _move_twin_clear(known_areas: Array) -> void:
-	var was_active := changes.active
 	for id: StringName in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas:
 		if id in known_areas:
 			continue
@@ -1546,9 +1545,9 @@ func _move_twin_clear(known_areas: Array) -> void:
 		var others: Array = twin.current_parent_region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return area != twin) if twin.current_parent_region != null else []
 		var steps := places_clear_of([_box_of(twin)], others.map(_box_of))
 		if steps > 0:
-			changes.active = false # part of connecting
+			changes.pause() # part of connecting
 			await update_cortical_area(id, {"coordinates_3d": FEAGIUtils.vector3i_to_array(twin.coordinates_3D + Vector3i(steps, 0, 0))})
-			changes.active = was_active
+			changes.resume()
 		return
 
 
@@ -2700,10 +2699,9 @@ func _clone_memory(original: AbstractCorticalArea, new_name: StringName, positio
 	var made: FeagiRequestOutput = await add_custom_memory_cortical_area(new_name, position_3D, original.dimensions_3D, circuit, true, position_2D)
 	if made.success and not made.has_errored:
 		var id := StringName(str(made.decode_response_as_dict().get("cortical_id", "")))
-		var was_active := changes.active
-		changes.active = false
+		changes.pause()
 		await update_cortical_area(id, GenomeChangeLog.whole_numbers(DeleteAreaEdit.update_payload(read.decode_response_as_dict())))
-		changes.active = was_active
+		changes.resume()
 		if with_connections:
 			await _connect_like(original, FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(id))
 	changes.end()
@@ -2714,10 +2712,9 @@ func _clone_memory(original: AbstractCorticalArea, new_name: StringName, positio
 func _connect_like(original: AbstractCorticalArea, copy: AbstractCorticalArea) -> void:
 	if copy == null:
 		return
-	var was_active := changes.active
-	changes.active = false
+	changes.pause()
 	var refused: int = await CircuitCopy.connect_missing({original: copy})
-	changes.active = was_active
+	changes.resume()
 	if refused > 0:
 		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, original.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
@@ -2908,7 +2905,8 @@ func create_modulator(modulator_id: String, definition: Dictionary) -> FeagiRequ
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create modulator %s" % modulator_id)
 	else:
-		changes.report_permanent("creation of modulator %s" % modulator_id)
+		var made: Variant = await ModulatorSnapshot.take(modulator_id) if changes.active else null
+		_report_whole(GenomeChangeLog.MODULATOR_CREATED, modulator_id, "creation of modulator %s" % modulator_id, null, made, made != null)
 		modulators_changed.emit()
 	return FEAGI_response_data
 
@@ -2956,12 +2954,13 @@ func delete_modulator(modulator_id: String, driver_id: String) -> FeagiRequestOu
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
+	var before: Variant = await ModulatorSnapshot.take(modulator_id) if changes.active else null
 	var address := StringName(str(FeagiCore.network.http_API.address_list.DELETE_modulator_modulator) + "?modulator_id=" + modulator_id.uri_encode() + "&force=true")
 	var output: FeagiRequestOutput = await _call_feagi(APIRequestWorkerDefinition.define_single_DELETE_call(address, {}))
 	if _return_if_HTTP_failed_and_automatically_handle(output):
 		push_error("FEAGI Requests: Unable to delete modulator %s" % modulator_id)
 		return output
-	changes.report_permanent("deletion of modulator %s" % modulator_id)
+	_report_whole(GenomeChangeLog.MODULATOR_CREATED, modulator_id, "deletion of modulator %s" % modulator_id, before, null)
 	var driver: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(driver_id))
 	if driver is CustomCorticalArea or (driver != null and driver.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR):
 		FeagiCore.feagi_local_cache.expect_gone([driver])
@@ -3384,7 +3383,7 @@ func toggle_synaptic_monitoring(cortical_areas: Array[AbstractCorticalArea], sho
 	var dict_to_send: Dictionary = {
 		"cortical_id_list" : AbstractCorticalArea.array_of_cortical_areas_to_array_of_cortical_IDs(cortical_areas)
 	}
-	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_MON_neuron_membranePotential, dict_to_send)
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_monitoring_neuron_synapticPotential_set, dict_to_send)
 	
 	# Send request and await results
 	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
@@ -3965,7 +3964,7 @@ func _await_all_to_all_mapping_confirmation(
 ) -> bool:
 	var rule_label: String = "rule" if all_to_all_rule_count == 1 else "rules"
 	var msg: String = (
-		"The morphology \"all_to_all\" connects every neuron in the source area to every neuron in the destination area.\n\n"
+		"The rule \"all_to_all\" connects every neuron in the source area to every neuron in the destination area.\n\n"
 		+ "Source: %s\n"
 		+ "Destination: %s\n"
 		+ "all_to_all %s: %d\n"
@@ -4833,24 +4832,24 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 			print("FEAGI REQUEST: Waiting for amalgamation_no_longer_pending signal...")
 			
 			# Simple timeout approach
-			var signal_received = false
+			var signal_received: Array[bool] = [false] # a lambda only gets a copy of a plain bool
 			var start_time = Time.get_ticks_msec()
 			var timeout_ms = 3000  # 3 second timeout
 			
 			var signal_handler = func(completed_id): 
-				signal_received = true
+				signal_received[0] = true
 				print("FEAGI REQUEST: Amalgamation %s completion signal received!" % amalgamation_ID)
 			
 			FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.connect(signal_handler, CONNECT_ONE_SHOT)
 			
 			# Poll for signal or timeout
 			var scene_tree = Engine.get_main_loop() as SceneTree
-			while not signal_received and (Time.get_ticks_msec() - start_time) < timeout_ms:
+			while not signal_received[0] and (Time.get_ticks_msec() - start_time) < timeout_ms:
 				if scene_tree:
 					await scene_tree.process_frame
 			
 			# Cleanup
-			if not signal_received:
+			if not signal_received[0]:
 				if FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.is_connected(signal_handler):
 					FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.disconnect(signal_handler)
 				print("FEAGI REQUEST: Timeout waiting for signal - assuming amalgamation %s completed" % amalgamation_ID)
@@ -4884,8 +4883,7 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 		changes.report_permanent("import of a circuit")
 		return
 	var refused := 0
-	var was_active := changes.active
-	changes.active = false # all of it is one step
+	changes.pause() # all of it is one step
 	if BV.UI:
 		BV.UI.area_news_paused = true
 	await CircuitCopy.remove_double_twins(added)
@@ -4898,7 +4896,7 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 			refused = await CircuitCopy.connect_outside(copy_of, added, wiring == "system")
 			await CircuitCopy.remove_double_twins(added) # those of memories outside of it come with these connections
 	var step: GenomeChangeEdit = await GenomeChangeApplier.capture_circuit_delete(added) if GenomeChangeApplier.can_restore_circuits([added]) else null
-	changes.active = was_active
+	changes.resume()
 	if step == null:
 		changes.report("adding of circuit %s" % added.friendly_name, {"kind": GenomeChangeLog.CIRCUIT_ADDED, "id": added.region_ID, "before": null, "after": {}})
 	else:

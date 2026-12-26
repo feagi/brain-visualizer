@@ -112,6 +112,14 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+## Home shows everything again, as in the 3D views.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_HOME and is_visible_in_tree() \
+			and get_global_rect().has_point(get_global_mouse_position()):
+		request_initial_fit()
+		get_viewport().set_input_as_handled()
+
+
 func _ready() -> void:
 	name = TAB_TITLE
 	_nav.pan_from_anywhere = true

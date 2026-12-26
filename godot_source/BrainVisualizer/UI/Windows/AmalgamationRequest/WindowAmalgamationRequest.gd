@@ -244,7 +244,7 @@ func _import_pressed():
 		var new_name := _field_title.text
 		var place := _field_3d_location.current_vector
 		close_window(false)
-		await FeagiCore.requests.duplicate_classifier(classifier, new_name, place, selected_region, wiring_mode)
+		await BV.UI.hold_undo_for(FeagiCore.requests.duplicate_classifier.bind(classifier, new_name, place, selected_region, wiring_mode))
 		return
 
 	print("🔧 DEBUG: Selected region: %s" % selected_region.friendly_name)
@@ -270,7 +270,7 @@ func _import_pressed():
 			if _cancel_button != null:
 				_cancel_button.disabled = false
 			return
-		var pending_out: FeagiRequestOutput = await FeagiCore.requests.clone_brain_region_pending(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0))
+		var pending_out: FeagiRequestOutput = await BV.UI.hold_undo_for(FeagiCore.requests.clone_brain_region_pending.bind(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0)))
 		if FeagiCore.requests._return_if_HTTP_failed_and_automatically_handle(pending_out):
 			push_error("WindowAmalgamationRequest: Failed to initiate region clone pending")
 			if BV != null and BV.NOTIF != null:
@@ -300,7 +300,7 @@ func _import_pressed():
 	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s, wiring_mode: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode])
 	print("🚨 WINDOW DEBUG: FeagiCore.requests exists: %s" % (FeagiCore.requests != null))
 	
-	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null)
+	var result = await BV.UI.hold_undo_for(FeagiCore.requests.request_import_amalgamation.bind(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null))
 	print("🚨 WINDOW DEBUG: request_import_amalgamation call completed: %s" % (result != null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:

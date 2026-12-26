@@ -68,7 +68,7 @@ func _test_settings_before() -> void:
 func _test_reports() -> void:
 	var changes := _log()
 	changes.report_values(AREA, &"a", "Vision", {"neuron_fire_threshold": 1.0, "neuron_snooze_period": 2.0}, {"neuron_fire_threshold": 7.5, "neuron_snooze_period": 2})
-	_check(_seen.size() == 1 and _seen[0][0] == "fire threshold change of Vision", "Only what changed is named")
+	_check(_seen.size() == 1 and _seen[0][0] == "firing threshold change of Vision", "Only what changed is named")
 	_check(_seen[0][1][0]["before"] == {"neuron_fire_threshold": 1} and _seen[0][1][0]["after"] == {"neuron_fire_threshold": 7.5}, "Only what changed is stored")
 	changes.report_values(AREA, &"a", "Vision", {"x": 1}, {"x": 1.0})
 	_check(_seen.size() == 1, "An edit that changes nothing is no step")

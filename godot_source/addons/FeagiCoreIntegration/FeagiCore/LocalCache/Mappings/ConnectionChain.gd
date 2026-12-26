@@ -56,12 +56,22 @@ func _init(starting_point: GenomeObject, stoppping_point: GenomeObject, is_start
 	_destination = stoppping_point
 	_is_both_ends_cortical_areas = (starting_point is AbstractCorticalArea) and (stoppping_point is AbstractCorticalArea)
 	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(starting_point, stoppping_point)
-	if is_starting_open:
-		_total_chain_path.push_front(null)
-	if is_ending_open:
-		_total_chain_path.push_back(null)
+	_is_starting_open = is_starting_open
+	_is_ending_open = is_ending_open
+	_mark_open_ends()
 	_rebuild_connection_chain_links(_total_chain_path)
 	
+var _is_starting_open: bool = false
+var _is_ending_open: bool = false
+
+
+func _mark_open_ends() -> void:
+	if _is_starting_open:
+		_total_chain_path.push_front(null)
+	if _is_ending_open:
+		_total_chain_path.push_back(null)
+
+
 func FEAGI_set_mapping(mapping: InterCorticalMappingSet) -> void:
 	_mapping_set_ref = weakref(mapping)
 	FEAGI_updated_associated_mapping_set()
@@ -163,6 +173,7 @@ func _involved_object_changed_parent(_irrelevant1, _irrelevant2) -> void:
 		_held[self] = true
 		return
 	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_source, _destination)
+	_mark_open_ends()
 	_rebuild_connection_chain_links(_total_chain_path)
 
 func _mappings_changed(_irrelevant) -> void:

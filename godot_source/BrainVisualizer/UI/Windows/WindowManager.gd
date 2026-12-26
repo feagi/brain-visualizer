@@ -228,7 +228,9 @@ func ask_to_delete_modulator(id: String, driver_id: String) -> void:
 	var buttons: Array[ConfigurablePopupButtonDefinition] = [
 		ConfigurablePopupDefinition.create_action_button(func() -> void: pass, "Cancel"),
 		ConfigurablePopupDefinition.create_action_button(func() -> void: FeagiCore.requests.delete_modulator(id, driver_id), "Delete")]
-	spawn_popup(ConfigurablePopupDefinition.new("Delete Modulator", text + "\nThis can't be undone.", buttons))
+	var question := spawn_popup(ConfigurablePopupDefinition.new("Delete Modulator", text, buttons))
+	question.set_enter_confirms_button("Delete")
+	question.focus_button_with_text.call_deferred("Delete")
 
 
 func spawn_edit_modulator(instance_id: String, definition: Dictionary, placement_anchor: Control = null) -> WindowCreateModulator:
@@ -285,6 +287,14 @@ func spawn_create_cortical_with_type(cortical_type: int, placement_anchor: Contr
 		return
 	var create_cortical: WindowCreateCorticalArea = _default_spawn_window(_PREFAB_CREATE_CORTICAL, WindowCreateCorticalArea.WINDOW_NAME, true, placement_anchor) as WindowCreateCorticalArea
 	create_cortical.setup_with_type(cortical_type)
+	bring_window_to_top(create_cortical)
+
+## The Create window with the kind of input or output already picked.
+func spawn_create_input_or_output(template: CorticalTemplate, cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
+	_close_other_add_flow_windows(WindowCreateCorticalArea.WINDOW_NAME)
+	var create_cortical: WindowCreateCorticalArea = _default_spawn_window(_PREFAB_CREATE_CORTICAL, WindowCreateCorticalArea.WINDOW_NAME) as WindowCreateCorticalArea
+	create_cortical.setup_with_type(cortical_type)
+	create_cortical._IOPU_definition.apply_preselected_template(template)
 	bring_window_to_top(create_cortical)
 
 func spawn_create_cortical_for_region(context_region: BrainRegion) -> void:
@@ -409,19 +419,28 @@ func spawn_popup(popup_definition: ConfigurablePopupDefinition) -> WindowConfigu
 			break
 	var configurable_popup: WindowConfigurablePopup = _default_spawn_window(_PREFAB_CONFIGURABLE_POPUP, popup_definition.window_name) as WindowConfigurablePopup
 	configurable_popup.setup(popup_definition)
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null and not configurable_popup.is_ancestor_of(focused): # Enter would still act on a list behind the question
+		focused.release_focus()
 	return configurable_popup
 
 func spawn_raw_connectivity_edit(mode: WindowRawConnectivityEdit.MODE, initial_json: String, on_save: Callable) -> WindowRawConnectivityEdit:
+	if _hold_for_unsaved_changes(WindowRawConnectivityEdit.WINDOW_NAME, spawn_raw_connectivity_edit.bind(mode, initial_json, on_save)):
+		return null
 	var edit_window: WindowRawConnectivityEdit = _default_spawn_window(_PREFAB_RAW_CONNECTIVITY_EDIT, WindowRawConnectivityEdit.WINDOW_NAME) as WindowRawConnectivityEdit
 	edit_window.setup(mode, initial_json, on_save)
 	return edit_window
 
 func spawn_visual_vector_edit(initial_vectors: Array[Vector3i], on_save: Callable) -> WindowVisualVectorEdit:
+	if _hold_for_unsaved_changes(WindowVisualVectorEdit.WINDOW_NAME, spawn_visual_vector_edit.bind(initial_vectors, on_save)):
+		return null
 	var edit_window: WindowVisualVectorEdit = _default_spawn_window(_PREFAB_VISUAL_VECTOR_EDIT, WindowVisualVectorEdit.WINDOW_NAME) as WindowVisualVectorEdit
 	edit_window.setup(initial_vectors, on_save)
 	return edit_window
 
 func spawn_pattern_visual_edit(initial_pair: PatternVector3Pairs, on_save: Callable) -> WindowPatternVisualEdit:
+	if _hold_for_unsaved_changes(WindowPatternVisualEdit.WINDOW_NAME, spawn_pattern_visual_edit.bind(initial_pair, on_save)):
+		return null
 	var edit_window: WindowPatternVisualEdit = _default_spawn_window(_PREFAB_PATTERN_VISUAL_EDIT, WindowPatternVisualEdit.WINDOW_NAME) as WindowPatternVisualEdit
 	edit_window.setup(initial_pair, on_save)
 	return edit_window

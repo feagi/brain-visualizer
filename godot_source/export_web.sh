@@ -45,6 +45,9 @@ fi
 # extensions during export; Godot does not ship host libraries in a Web export.
 rsync -a --delete "${RSYNC_EXCL[@]}" "$PROJECT_DIR/" "$TMP_PROJ/"
 
+# The export filter packs the ready-made circuits from next to the project
+if [[ -d "$PROJECT_DIR/../circuits" ]]; then cp -R "$PROJECT_DIR/../circuits" "$TMP_DIR/circuits"; fi
+
 # Sanitize temp project: remove any lingering GDExtensions/libs
 echo "Sanitizing temp project (removing any *.gdextension and native libs)..."
 if [[ $KEEP_WEB_EXT -eq 1 ]]; then

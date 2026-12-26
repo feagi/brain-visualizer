@@ -956,38 +956,9 @@ func _on_io_cortical_area_dimensions_changed(new_dimensions: Vector3i, cortical_
 	
 	var twin_viz: UI_BrainMonitor_CorticalArea = _hosted_output_twin(cortical_key)
 	if twin_viz != null:
-		_apply_io_dimensions_to_twin(twin_viz, new_dimensions)
+		_resize_in_place(twin_viz, new_dimensions)
 	
-	# Update DDA renderer dimensions (but preserve positioning)
-	if cortical_viz._dda_renderer != null:
-		# Update scale and shader parameters but NOT position
-		cortical_viz._dda_renderer._dimensions = new_dimensions
-		if cortical_viz._dda_renderer._static_body != null:
-			cortical_viz._dda_renderer._static_body.scale = new_dimensions
-			# print("      📏 Updated DDA renderer scale: %s" % new_dimensions)  # Suppressed - too frequent
-		
-		# Update shader parameters
-		if cortical_viz._dda_renderer._DDA_mat != null:
-			cortical_viz._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_x", new_dimensions.x)
-			cortical_viz._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_y", new_dimensions.y)
-			cortical_viz._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_z", new_dimensions.z)
-			var max_dim_size: int = max(new_dimensions.x, new_dimensions.y, new_dimensions.z)
-			var calculated_depth: int = ceili(log(float(max_dim_size)) / log(2.0))
-			calculated_depth = maxi(calculated_depth, 1)
-			cortical_viz._dda_renderer._DDA_mat.set_shader_parameter("shared_SVO_depth", calculated_depth)
-			# print("      🎨 Updated DDA shader parameters")
-		
-	# Update DirectPoints renderer dimensions (but preserve positioning)
-	# Use update_dimensions() method to ensure all properties are updated correctly
-	# Position is preserved because update_dimensions() uses existing _position_godot_space
-	if cortical_viz._directpoints_renderer != null:
-		# Store current position to ensure it's preserved
-		var current_position = cortical_viz._directpoints_renderer._position_godot_space
-		cortical_viz._directpoints_renderer.update_dimensions(new_dimensions)
-		# Restore position if it was changed (shouldn't be, but safety check)
-		if cortical_viz._directpoints_renderer._position_godot_space != current_position:
-			cortical_viz._directpoints_renderer._static_body.position = current_position
-			cortical_viz._directpoints_renderer._position_godot_space = current_position
+	_resize_in_place(cortical_viz, new_dimensions)
 	
 	# print("    ✅ Brain region dimension update completed (positioning preserved)")
 	
@@ -1386,6 +1357,8 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 			part.visible = false
 		for side: Array in [["InputPlate", _get_input_cortical_areas(), _input_plate_click_area], ["OutputPlate", _get_output_cortical_areas(), _output_plate_click_area]]:
 			var plate := _frame_container.get_node_or_null(side[0]) as Node3D
+			if plate == null: # without areas it is made of rods
+				plate = _frame_container.get_node_or_null(side[0] + "_Wireframe") as Node3D
 			if plate != null:
 				plate.visible = not side[1].is_empty()
 			if is_instance_valid(side[2]):
@@ -2658,25 +2631,16 @@ func _hosted_output_twin(cortical_id: StringName) -> UI_BrainMonitor_CorticalAre
 	return twin_any as UI_BrainMonitor_CorticalArea
 
 
-## Applies a new size to the Outputs-plate copy without moving it. Mirrors the primary copy's handling.
-func _apply_io_dimensions_to_twin(twin: UI_BrainMonitor_CorticalArea, new_dimensions: Vector3i) -> void:
-	if twin._dda_renderer != null:
-		twin._dda_renderer._dimensions = new_dimensions
-		if twin._dda_renderer._static_body != null:
-			twin._dda_renderer._static_body.scale = new_dimensions
-		if twin._dda_renderer._DDA_mat != null:
-			twin._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_x", new_dimensions.x)
-			twin._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_y", new_dimensions.y)
-			twin._dda_renderer._DDA_mat.set_shader_parameter("voxel_count_z", new_dimensions.z)
-			var max_dim_size: int = max(new_dimensions.x, new_dimensions.y, new_dimensions.z)
-			var calculated_depth: int = maxi(ceili(log(float(max_dim_size)) / log(2.0)), 1)
-			twin._dda_renderer._DDA_mat.set_shader_parameter("shared_SVO_depth", calculated_depth)
-	if twin._directpoints_renderer != null:
-		var current_position = twin._directpoints_renderer._position_godot_space
-		twin._directpoints_renderer.update_dimensions(new_dimensions)
-		if twin._directpoints_renderer._position_godot_space != current_position:
-			twin._directpoints_renderer._static_body.position = current_position
-			twin._directpoints_renderer._position_godot_space = current_position
+## New size, but the place on the plate stays: the renderers would go to the area's own coordinates.
+func _resize_in_place(copy: UI_BrainMonitor_CorticalArea, new_dimensions: Vector3i) -> void:
+	for renderer: UI_BrainMonitor_AbstractCorticalAreaRenderer in [copy._dda_renderer, copy._directpoints_renderer]:
+		if renderer == null:
+			continue
+		var place: Vector3 = renderer._static_body.position
+		renderer.update_dimensions(new_dimensions)
+		renderer._static_body.position = place
+		renderer._position_godot_space = place
+		renderer.bv_update_friendly_name_label_position()
 
 
 ## Puts both renderers of a volume (and their labels) at a world position.

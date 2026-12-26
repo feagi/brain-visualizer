@@ -24,6 +24,7 @@ const _MODE_RSTDP: int = 2
 const _MODE_INDEX_TO_STRING: Array[String] = ["off", "stdp", "rstdp"]
 
 var _restrictions: MappingRestrictionCorticalMorphology
+const USUAL_RULE: StringName = &"block_to_block" ## For a new connection, unless the kind of area asks for another
 var _defaults: MappingRestrictionDefault
 
 var _morphologies: MorphologyDropDown
@@ -302,6 +303,8 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 
 	if defaults != null:
 		_morphologies.set_selected_morphology(defaults.try_get_default_morphology())
+	elif USUAL_RULE in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
+		_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[USUAL_RULE])
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
 	_select_plasticity_mode(_MODE_OFF)

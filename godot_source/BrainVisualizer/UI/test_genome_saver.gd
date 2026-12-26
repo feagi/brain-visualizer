@@ -15,6 +15,7 @@ func _initialize() -> void:
 		and saver.with_extension("C:/a/b.CONNECTOME") == "C:/a/b.CONNECTOME" \
 		and saver.with_extension("C:/a/v1.2") == "C:/a/v1.2.genome"
 	ok = ok and saver.file_shortcut(KEY_N, true, false, false) == &"new" and saver.file_shortcut(KEY_N, false, false, false) == &""
+	ok = ok and saver.saves_connectome("C:/a/b.connectome", "genome") and saver.saves_connectome("", "connectome") and not saver.saves_connectome("C:/a/b.genome", "connectome")
 	var loaded := {"operation": {"kind": "genome_loaded", "genome_title": "The Essential Genome"}}
 	ok = ok and saver.is_untouched_starter({"changes": [loaded], "latest_sequence": 1})
 	ok = ok and not saver.is_untouched_starter({"changes": [loaded, {"operation": {"kind": "update_cortical_area"}}], "latest_sequence": 2})
@@ -45,6 +46,8 @@ func _initialize() -> void:
 		and keys.shortcut(KEY_D, true, false, false) == &"duplicate" \
 		and keys.shortcut(KEY_D, false, false, false) == &"" \
 		and keys.shortcut(KEY_A, true, false, false) == &"select_all" \
+		and keys.shortcut(KEY_A, false, true, false) == &"add" \
+		and keys.shortcut(KEY_A, false, false, false) == &"" \
 		and keys.shortcut(KEY_F2, false, false, false) == &"rename" \
 		and GenomeHistory.history_shortcut(KEY_Y, true, false, false, true, false) == &"redo" \
 		and GenomeHistory.history_shortcut(KEY_Y, false, false, false, true, false) == &""

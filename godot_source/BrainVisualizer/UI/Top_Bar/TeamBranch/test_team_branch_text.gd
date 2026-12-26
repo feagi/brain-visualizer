@@ -197,7 +197,7 @@ func _test_history_line() -> int:
 		},
 	], "")
 	failures += _expect(
-		str(detailed[0].get("detail")) == "Fire threshold 1 → 2, Leak 0.1 → 0.2, Position (0, 0, 0) → (4, 8, 1)",
+		str(detailed[0].get("detail")) == "Firing threshold 1 → 2, Leak 0.1 → 0.2, Position (0, 0, 0) → (4, 8, 1)",
 		"an update lists each property and its old and new value"
 	)
 	failures += _expect(not str(detailed[0].get("detail")).contains("="), "an update does not print the cortical id")

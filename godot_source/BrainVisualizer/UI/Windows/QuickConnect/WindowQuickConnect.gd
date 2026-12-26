@@ -170,10 +170,17 @@ func _on_user_selection(objects: Array[GenomeObject], context: SelectionSystem.S
 		_:
 			return
 
+var _is_establishing: bool = false
+
+
 func establish_connection_button() -> void:
+	if _is_establishing:
+		return
+	_is_establishing = true
 	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
 	await _establish_connection_button_in_one_step()
 	FeagiCore.requests.changes.end(self)
+	_is_establishing = false
 
 
 func _establish_connection_button_in_one_step() -> void:
@@ -201,7 +208,7 @@ func _establish_connection_button_in_one_step() -> void:
 	# the next call. Without await, the first await inside set_mappings_between_corticals would yield
 	# and this function would hit close_window() immediately — breaking confirm/cancel and causing 500s.
 	var use_advanced: bool = _advanced_mapping != null and _advanced_mapping.visible and _advanced_mapping.is_advanced_enabled()
-	for destination_area in _destinations:
+	for destination_area in _destinations.duplicate():
 		if destination_area == null:
 			continue
 		var out: FeagiRequestOutput
@@ -226,6 +233,7 @@ func _establish_connection_button_in_one_step() -> void:
 			return
 		if not out.success:
 			return
+		_destinations.erase(destination_area) # done, also when a later one fails and this is pressed again
 	close_window()
 
 # State Machine

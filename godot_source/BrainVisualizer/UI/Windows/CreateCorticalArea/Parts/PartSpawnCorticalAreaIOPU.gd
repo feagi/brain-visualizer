@@ -47,7 +47,7 @@ func _ready() -> void:
 	data_type_variant = $HBoxContainer/Fields/DataTypeVariant
 	frame_handling = $HBoxContainer/Fields/FrameHandling
 	positioning = $HBoxContainer/Fields/Positioning
-	_iopu_image = $HBoxContainer/TextureRect
+	_iopu_image = $HBoxContainer2/TextureRect
 	_device_name_label = $HBoxContainer2/TopSection/DeviceName
 	_unit_id_status_label = $UnitIDStatus
 	_ensure_subunit_configs_container()
@@ -92,10 +92,7 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Create initial placeholder preview (1x1x1 at current location)
 	var move_signals: Array[Signal] = [location.user_updated_vector, location_changed_from_dropdown]
 	var resize_signals: Array[Signal] = [calculated_dimensions_updated]
-	if _is_IPU_not_OPU:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["i__inf"])
-	else:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["o__mot"])
+	_iopu_image.texture = UIManager.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
 	
 	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
 	preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
@@ -438,14 +435,14 @@ func _validate_unit_id() -> void:
 			if existing_unit_id == selected_unit_id:
 				# Found a match - this unit ID is already used!
 				var area_name: String = existing_areas[cortical_id].friendly_name
-				var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area_name]
+				var message: String = "⚠ Unit Index %d is already in use (%s)" % [selected_unit_id, area_name]
 				_unit_id_status_label.text = message
 				_unit_id_status_label.modulate = UIColors.ERROR
 				unit_id_validation_changed.emit(false, message)
 				return
 	
-	# Unit ID is available
-	var message: String = "✓ Unit ID %d is available" % selected_unit_id
+	# Unit Index is available
+	var message: String = "✓ Unit Index %d is available" % selected_unit_id
 	_unit_id_status_label.text = message
 	_unit_id_status_label.modulate = UIColors.GOOD
 	unit_id_validation_changed.emit(true, "")
@@ -521,6 +518,11 @@ func _ensure_subunit_configs_container() -> void:
 	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header_container.add_child(header_label)
+	header_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	header_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	header_label.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			toggle_button.pressed.emit())
 	
 	# Create the actual container for subunit configs (initially hidden)
 	_subunit_configs_container = VBoxContainer.new()

@@ -168,6 +168,8 @@ func attempt_connection_to_FEAGI(feagi_endpoint_details: FeagiEndpointDetails) -
 	# Start periodic HTTP health check for simulation_timestep (websocket doesn't have it)
 	_start_periodic_simulation_timestep_check()
 	
+	if not feagi_local_cache.genome_availability_or_brain_readiness_changed.is_connected(_if_brain_readiness_or_genome_availability_changes):
+		feagi_local_cache.genome_availability_or_brain_readiness_changed.connect(_if_brain_readiness_or_genome_availability_changes)
 	
 	if feagi_local_cache.genome_availability:
 		if feagi_local_cache.brain_readiness:
@@ -180,8 +182,6 @@ func attempt_connection_to_FEAGI(feagi_endpoint_details: FeagiEndpointDetails) -
 	else:
 		# No Genome!
 		_change_genome_state(GENOME_LOAD_STATE.NO_GENOME_AVAILABLE)
-	
-	feagi_local_cache.genome_availability_or_brain_readiness_changed.connect(_if_brain_readiness_or_genome_availability_changes)
 
 var _change_history_sequence: int = -1
 var _change_history_fetching: bool = false
@@ -419,7 +419,24 @@ func _start_genome_reload_if_needed() -> void:
 	if _reload_requested_while_busy and _genome_load_state == GENOME_LOAD_STATE.GENOME_RELOADING:
 		_reload_requested_while_busy = false
 		call_deferred("_start_genome_reload_if_needed")
+	elif _genome_load_state == GENOME_LOAD_STATE.GENOME_RELOADING:
+		_retry_failed_reload(current_reload_generation)
 	call_deferred("_evaluate_reload_coordinator", "reload-finished")
+
+
+const RELOAD_RETRY_SEC: float = 2.0
+
+
+## One of the reads failed. Nothing else would start the load again, and BV would show its loading screen for ever.
+func _retry_failed_reload(generation: int) -> void:
+	while true:
+		await get_tree().create_timer(RELOAD_RETRY_SEC).timeout
+		if generation != _reload_generation or _reload_in_progress or _genome_load_state != GENOME_LOAD_STATE.GENOME_RELOADING:
+			return
+		if _is_ready_for_deterministic_genome_reload():
+			push_warning("FEAGICORE: Loading the brain failed. Trying again.")
+			_start_genome_reload_if_needed()
+			return
 
 # Hacky
 func reload_genome_await(reload_generation: int):
@@ -664,6 +681,7 @@ func _begin_same_session_genome_refresh() -> void:
 		_reload_in_progress = false
 		return
 	if not genome_result.success:
+		await get_tree().create_timer(RELOAD_RETRY_SEC).timeout # not in every frame
 		_reload_in_progress = false
 		call_deferred("_evaluate_reload_coordinator", "same-session-refresh-failed")
 		return
