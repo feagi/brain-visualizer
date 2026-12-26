@@ -59,17 +59,6 @@ func FEAGI_add_custom_cortical_area(cortical_ID: StringName, cortical_name: Stri
 	_available_cortical_areas[cortical_ID] = new_area
 	cortical_area_added.emit(new_area)
 
-## Adds a cortical area of type IPU by ID and emits a signal that this was done. Should only be called from FEAGI!
-func FEAGI_add_input_cortical_area(cortical_ID: StringName, template: CorticalTemplate, device_count: int, coordinates_3D: Vector3i, is_coordinate_2D_defined: bool, coordinates_2D: Vector2i, FEAGI_details: Dictionary = {}, is_visible: bool = true) -> void:
-	var new_area: IPUCorticalArea = IPUCorticalArea.create_from_template(cortical_ID, template, device_count, is_visible)
-	new_area.FEAGI_change_coordinates_3D(coordinates_3D)
-	if is_coordinate_2D_defined:
-		new_area.FEAGI_change_coordinates_2D(coordinates_2D)
-	new_area.FEAGI_apply_detail_dictionary(FEAGI_details)
-	_available_cortical_areas[cortical_ID] = new_area
-	print("FEAGI CACHE: Added input cortical area %s" % cortical_ID)
-	cortical_area_added.emit(new_area)
-
 ## Adds a cortical area of type IPU (without a template) by ID and emits a signal that this was done. Should only be called from FEAGI!
 func FEAGI_add_input_cortical_area_without_template(cortical_ID: StringName, cortical_name: StringName, coordinates_3D: Vector3i, dimensions: Vector3i, is_coordinate_2D_defined: bool, coordinates_2D: Vector2i, FEAGI_details: Dictionary = {}, is_visible: bool = true) -> void:
 	var new_area: IPUCorticalArea = IPUCorticalArea.new(cortical_ID, cortical_name, dimensions, is_visible)
@@ -79,16 +68,6 @@ func FEAGI_add_input_cortical_area_without_template(cortical_ID: StringName, cor
 	new_area.FEAGI_apply_detail_dictionary(FEAGI_details)
 	_available_cortical_areas[cortical_ID] = new_area
 	print("FEAGI CACHE: Added input cortical area %s" % cortical_ID)
-	cortical_area_added.emit(new_area)
-
-## Adds a cortical area of type OPU by ID and emits a signal that this was done. Should only be called from FEAGI!
-func FEAGI_add_output_cortical_area(cortical_ID: StringName, template: CorticalTemplate, device_count: int, coordinates_3D: Vector3i, is_coordinate_2D_defined: bool, coordinates_2D: Vector2i, FEAGI_details: Dictionary = {}, is_visible: bool = true) -> void:
-	var new_area: OPUCorticalArea = OPUCorticalArea.create_from_template(cortical_ID, template, device_count, is_visible)
-	new_area.FEAGI_change_coordinates_3D(coordinates_3D)
-	if is_coordinate_2D_defined:
-		new_area.FEAGI_change_coordinates_2D(coordinates_2D)
-	new_area.FEAGI_apply_detail_dictionary(FEAGI_details)
-	_available_cortical_areas[cortical_ID] = new_area
 	cortical_area_added.emit(new_area)
 
 ## Adds a cortical area of type OPU (without a template) by ID and emits a signal that this was done. Should only be called from FEAGI!
@@ -271,7 +250,6 @@ func FEAGI_update_cortical_area_from_dict(all_cortical_area_properties: Dictiona
 		return
 	
 	var changing_ID: StringName = all_cortical_area_properties["cortical_id"]
-	# print("FEAGI CACHE: Updating cortical area %s" % changing_ID)
 	
 	if _available_cortical_areas[changing_ID].moved_at > asked_at:
 		all_cortical_area_properties.erase("coordinates_3d")
@@ -400,16 +378,6 @@ func FEAGI_set_invisible_cortical_areas(invisible_areas: Array[AbstractCorticalA
 
 #region Queries
 
-## Returns an array of cortical areas whose name contains a given substring
-## WARNING: Do NOT use this for backend data operations, this is better suited for UI name filtering operations
-func search_for_available_cortical_areas_by_name(search_term: StringName) -> Array[AbstractCorticalArea]:
-	var lowercase_search: StringName = search_term.to_lower()
-	var output: Array[AbstractCorticalArea] = []
-	for cortical_area in _available_cortical_areas.values():
-		if cortical_area.name.to_lower().contains(lowercase_search):
-			output.append(cortical_area)
-	return output
-
 ## Returns an array of cortical areas of given cortical type
 func search_for_available_cortical_areas_by_type(searching_cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> Array[AbstractCorticalArea]:
 	var output: Array[AbstractCorticalArea] = []
@@ -433,32 +401,12 @@ func exist_cortical_area_of_name(searching_name: StringName) -> bool:
 	return false
 #endregion
 
-## Given an array of IDs, return the array of [AbstractCorticalArea] objects
-func arr_of_IDs_to_arr_of_area(IDs: Array[StringName]) -> Array[AbstractCorticalArea]:
-	var output: Array[AbstractCorticalArea] = []
-	for ID in IDs:
-		if !(ID in _available_cortical_areas.keys()):
-			push_error("CORE CACHE: Unable to find cortical of ID %s! Skipping!" % ID)
-			continue
-		output.append(_available_cortical_areas[ID])
-	return output
-
 ## Returns the [AbstractCorticalArea] if the given ID exists, otherwise returns null
 func try_to_get_cortical_area_by_ID(ID: StringName) -> AbstractCorticalArea:
 	if ID in _available_cortical_areas:
 		return _available_cortical_areas[ID]
 	else:
 		return null
-
-func invert_selection(selected: Array[AbstractCorticalArea]) -> Array[AbstractCorticalArea]:
-	var output: Array[AbstractCorticalArea]
-	output.assign(_available_cortical_areas.values())
-	var search: int
-	while len(selected) > 0:
-		search = output.find(selected.pop_front())
-		if search != -1:
-			output.remove_at(search)
-	return output
 
 #region Internal
 

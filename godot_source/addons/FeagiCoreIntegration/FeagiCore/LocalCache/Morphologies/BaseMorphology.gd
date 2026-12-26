@@ -48,9 +48,6 @@ var latest_known_usage_by_cortical_area: Array[PackedStringArray]: ## May be out
 	get: 
 		return _last_known_usage_by_cortical_area
 		
-var latest_known_number_of_uses: int:
-	get:
-		return len(_last_known_usage_by_cortical_area)
 		
 var latest_known_is_being_used: bool:
 	get:
@@ -117,29 +114,6 @@ static func create_from_FEAGI_template(morphology_name: StringName, template_fro
 	var parameters: Dictionary = template_from_FEAGI_summary_call["parameters"]
 	return BaseMorphology.create(morphology_name, type, morphology_class, parameters)
 
-## creates a morphology object but fills data with placeholder data until FEAGI responds
-static func create_placeholder(morphology_name: StringName, morphology_type: MORPHOLOGY_TYPE) -> BaseMorphology:
-	match morphology_type:
-		BaseMorphology.MORPHOLOGY_TYPE.FUNCTIONS:
-			return FunctionMorphology.new(morphology_name, true, MORPHOLOGY_INTERNAL_CLASS.UNKNOWN, {})
-		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
-			return VectorMorphology.new(morphology_name, true, MORPHOLOGY_INTERNAL_CLASS.UNKNOWN, [])
-		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			return PatternMorphology.new(morphology_name, true, MORPHOLOGY_INTERNAL_CLASS.UNKNOWN, [])
-		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
-			return CompositeMorphology.new(morphology_name, true, MORPHOLOGY_INTERNAL_CLASS.UNKNOWN, Vector3i(1,1,1), [], "NOT_SET")
-		_:
-			# Something else? Error out
-			@warning_ignore("assert_always_false")
-			assert(false, "Invalid BaseMorphology attempted to spawn")
-			return NullMorphology.new()
-
-static func morphology_array_to_string_array_of_names(morphologies: Array[ BaseMorphology]) -> Array[StringName]:
-	var output: Array[StringName] = []
-	for morphology: BaseMorphology in morphologies:
-		output.append(morphology.name)
-	return output
-
 static func morphology_type_to_string(morphology_type: MORPHOLOGY_TYPE) -> StringName:
 	return str(MORPHOLOGY_TYPE.keys()[int(morphology_type)]).to_lower()
 
@@ -147,9 +121,6 @@ static func morphology_type_str_to_type(morphology_type_str: StringName) -> MORP
 	if morphology_type_str.to_upper() not in MORPHOLOGY_TYPE:
 		return MORPHOLOGY_TYPE.NULL
 	return BaseMorphology.MORPHOLOGY_TYPE[(morphology_type_str.to_upper())]
-
-static func morphology_class_to_string(morphology_class: MORPHOLOGY_INTERNAL_CLASS) -> StringName:
-	return str(MORPHOLOGY_INTERNAL_CLASS.keys()[int(morphology_class)]).to_lower()
 
 static func morphology_class_str_to_class(morphology_class_str: StringName) -> MORPHOLOGY_INTERNAL_CLASS:
 	if morphology_class_str.to_upper() not in MORPHOLOGY_INTERNAL_CLASS:

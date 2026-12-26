@@ -101,12 +101,6 @@ func filter_by_name(friendly_name: StringName) -> void:
 			continue
 		item.visible = item.target.friendly_name.to_lower().contains(name_lower)
 
-func get_existing_internals() -> Array[GenomeObject]:
-	if _representing_region == null:
-		# This only occurs on the view holding a root region, as it has no parent
-		return [FeagiCore.feagi_local_cache.brain_regions.get_root_region()]
-	return _representing_region.get_all_included_genome_objects()
-
 func _add_region(region: BrainRegion, is_preselected: bool = false) -> void:
 	if region.region_ID in _internal_regions:
 		push_error("UI: Unable to add region %s to ScrollRegionInternalView of region %s as it already exists!" % [region.region_ID, _representing_region.region_ID])

@@ -41,7 +41,6 @@ var _content_scroll: ScrollContainer = null
 
 # isvi segmented vision variables
 var _is_isvi_segment: bool = false
-var _isvi_unit_id: int = -1  # Cortical unit index (which unit of this type)
 var _isvi_all_segments: Array[AbstractCorticalArea] = []
 var _isvi_segment_previews: Dictionary = {}  # Maps subunit_id to preview object
 var _isvi_original_z_values: Dictionary = {}  # Maps subunit_id to original z coordinate (captured at detection)
@@ -1684,21 +1683,6 @@ func _sync_aux_plate_previews(existing_area: AbstractCorticalArea, cortical_type
 		if preview != null:
 			_aux_previews.append(preview)
 
-## Gets the correct preview position - plate location for I/O areas, API coordinates for regular areas
-func _get_preview_position_for_cortical_area() -> Vector3i:
-	# Only works with single cortical area
-	if _cortical_area_refs.size() != 1:
-		return _vector_position.current_vector
-	
-	var cortical_area = _cortical_area_refs[0]
-
-	if BV == null or BV.UI == null or BV.UI.temp_root_bm == null:
-		return _vector_position.current_vector
-	var plate_result: Dictionary = _compute_plate_lff_for_bm(BV.UI.temp_root_bm, cortical_area)
-	if bool(plate_result.get("found", false)):
-		return plate_result.get("lff", _vector_position.current_vector)
-	return _vector_position.current_vector
-
 ## Returns preview position for a specific BM:
 ## - plate LFF when this area is shown as child-region I/O in that BM
 ## - otherwise the area's FEAGI LFF coordinates.
@@ -1740,26 +1724,6 @@ func _compute_plate_lff_for_bm(bm: UI_BrainMonitor_3DScene, area: AbstractCortic
 								"lff": Vector3i(center.x - dims.x / 2, center.y - dims.y / 2, center.z - dims.z / 2)
 							}
 	return {"found": false, "lff": _vector_position.current_vector}
-
-## Handles dimension changes for I/O area previews - recalculates plate position since dimensions affect positioning
-func _update_preview_for_io_area_resize(new_dimensions: Vector3i) -> void:
-	if _preview == null:
-		return
-	
-	# Skip for isvi segments - they use manual layout calculation via _on_isvi_layout_changed
-	if _is_isvi_segment:
-		return
-	
-	# For I/O areas, when dimensions change, the plate position might change too
-	# Recalculate auxiliary plate previews to keep plate-space alignment.
-	var existing_area = _cortical_area_refs[0] if _cortical_area_refs.size() == 1 else null
-	var host_preview_position: Vector3i = _get_preview_position_for_bm(_host_preview_bm, existing_area)
-	_preview.set_new_position(host_preview_position)
-	_preview.set_new_dimensions(new_dimensions)
-	var cortical_type = _cortical_area_refs[0].cortical_type if _cortical_area_refs.size() > 0 else AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN
-	_sync_aux_plate_previews(existing_area, cortical_type)
-
-
 
 #endregion
 
@@ -1913,7 +1877,6 @@ func _finalize_neuron_coding_update(update_data: Dictionary, area: AbstractCorti
 @export var _button_summary_send: Button
 
 # IPU/OPU-specific decoded ID fields (created programmatically)
-var _ipu_opu_info_container: VBoxContainer = null
 
 func _init_summary() -> void:
 	var type: AbstractCorticalArea.CORTICAL_AREA_TYPE =  AbstractCorticalArea.array_oc_cortical_areas_type_identification(_cortical_area_refs)
@@ -1923,7 +1886,6 @@ func _init_summary() -> void:
 		_line_cortical_type.text = AbstractCorticalArea.cortical_type_to_str(type)
 	
 	# Create IPU/OPU-specific decoded ID info section (if applicable)
-	_init_ipu_opu_decoded_info()
 	_init_io_preset_dropdown()
 	_connect_io_preset_signals()
 	
@@ -2012,48 +1974,6 @@ func _init_summary() -> void:
 	
 	_button_summary_send.pressed.connect(_send_update.bind(_button_summary_send))
 
-func _init_ipu_opu_decoded_info() -> void:
-	# Only show decoded ID info for single IPU/OPU areas
-	if len(_cortical_area_refs) != 1:
-		return
-	
-	var area = _cortical_area_refs[0]
-	if area.cortical_type not in [AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU]:
-		return
-	# No decoded fields are shown in summary (subtype/unit removed)
-	return
-	
-	# Find the parent container to insert our new section (after cortical type row)
-	var cortical_type_row = _line_cortical_type.get_parent()
-	var parent_container = cortical_type_row.get_parent()
-	var insert_index = cortical_type_row.get_index() + 1
-	
-	# Create container for decoded ID info
-	_ipu_opu_info_container = VBoxContainer.new()
-	_ipu_opu_info_container.name = "IPU_OPU_Decoded_Info"
-	parent_container.add_child(_ipu_opu_info_container)
-	parent_container.move_child(_ipu_opu_info_container, insert_index)
-	
-	# Create label row helper
-	var create_label_row = func(label_text: String, right_justify: bool = false) -> Label:
-		var hbox = HBoxContainer.new()
-		_ipu_opu_info_container.add_child(hbox)
-		
-		var title = Label.new()
-		title.text = label_text
-		title.custom_minimum_size.x = 120
-		hbox.add_child(title)
-		
-		var value_label = Label.new()
-		value_label.custom_minimum_size.x = 120
-		if right_justify:
-			value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		hbox.add_child(value_label)
-		
-		return value_label
-	
-	# Create all label rows (avoid duplicating coding info shown in Neuron Coding)
-
 ## Shows "Robot's own index: N" under the Unit Index row, only when FEAGI assigned this area a
 ## different unit index than the robot declared.
 func _refresh_robot_own_index_line(is_all_io: bool) -> void:
@@ -2119,7 +2039,6 @@ func _refresh_from_cache_summary() -> void:
 		var area = _cortical_area_refs[0]
 	
 	# Update IPU/OPU decoded ID info if applicable
-	_refresh_ipu_opu_decoded_info()
 	_refresh_io_preset()
 	
 	if len(_cortical_area_refs) != 1:
@@ -2618,31 +2537,6 @@ func _user_edit_region(selected_objects: Array[GenomeObject]) -> void:
 		return
 	_region_button.text = (selected_objects[0] as BrainRegion).shown_name if selected_objects[0] is BrainRegion else selected_objects[0].friendly_name
 	_add_to_dict_to_send(selected_objects[0].genome_ID, _button_summary_send, "parent_region_id")
-
-func _refresh_ipu_opu_decoded_info() -> void:
-	# Only update if we have the UI elements and a single area
-	if _ipu_opu_info_container == null or len(_cortical_area_refs) != 1:
-		return
-	
-	# No decoded fields are shown in summary (subtype/unit removed)
-	_ipu_opu_info_container.visible = false
-
-
-func _enable_3D_preview(): #NOTE only currently works with single
-		var move_signals: Array[Signal] = [_vector_position.user_updated_vector]
-		var resize_signals: Array[Signal] = [_vector_dimensions_spin.user_updated_vector,  _vector_dimensions_nonspin.user_updated_vector]
-		var preview_close_signals: Array[Signal] = [_button_summary_send.pressed, tree_exiting]
-		# Use the brain monitor that is currently visualizing this cortical area (important for tabs!)
-		var existing_area = _cortical_area_refs[0] if _cortical_area_refs.size() == 1 else null
-		var active_bm = BV.UI.get_brain_monitor_for_cortical_area(existing_area)
-		if active_bm == null:
-			push_error("AdvancedCorticalProperties: No brain monitor available for 3D preview!")
-			return
-		var cortical_type = _cortical_area_refs[0].cortical_type if _cortical_area_refs.size() > 0 else AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN
-		# Don't auto-frame camera when opening multi-select cortical properties
-		var preview: UI_BrainMonitor_InteractivePreview = active_bm.create_preview(_vector_position.current_vector, _vector_dimensions_nonspin.current_vector, false, cortical_type, existing_area, false)
-		preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
-		
 
 #endregion
 
@@ -3635,7 +3529,6 @@ func _detect_and_setup_isvi_segment() -> void:
 		return
 
 	_is_isvi_segment = true
-	_isvi_unit_id = area.unit_id
 
 	var all_cortical_areas = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
 	_isvi_all_segments = area.get_unit_group_members(all_cortical_areas)

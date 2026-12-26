@@ -96,9 +96,6 @@ static func _is_int_in_reach(s: String) -> bool:
 	return s.is_valid_int() and s.length() <= 11 and absi(s.to_int()) <= 0x7fffffff
 
 
-static func are_pattern_vals_equal(A: PatternVal, B: PatternVal) -> bool:
-	return A.data == B.data
-
 ## Create an empty PatternVal (default to 0)
 static func create_empty() -> PatternVal:
 	return PatternVal.new(0)

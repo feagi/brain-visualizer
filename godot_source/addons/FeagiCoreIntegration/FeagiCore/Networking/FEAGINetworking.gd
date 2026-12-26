@@ -1,7 +1,6 @@
 extends Node
 class_name FEAGINetworking
 ## Handles All Networking to and from FEAGI
-const TRANSPORT_DEBUG_REV: String = "ws-endpoint-resolver-rev-12"
 
 # NOTE: Code outside networking reads link state through connection_state, transport_mode and
 # visualization_link_health, never through a specific transport node.
@@ -292,14 +291,6 @@ func _get_feagi_burst_frequency() -> float:
 	# Convert timestep to frequency
 	var frequency = 1.0 / timestep
 	return frequency
-
-## Deprecated: REST agent registration is disabled.
-func _get_registration_auth_token_b64() -> String:
-	return ""
-
-## Deprecated: REST agent registration is disabled.
-func _normalize_agent_descriptor_b64(b64: String) -> String:
-	return b64
 
 func _register_agent_via_transport() -> bool:
 	if _feagi_protocol == FEAGI_PROTOCOL.ZENOH:

@@ -51,14 +51,8 @@ func set_to_radio_button_mode() -> void:
 func set_checkbox_check(is_checked: bool) -> void:
 	_checkbox.set_pressed_no_signal(is_checked)
 
-func disable_background_button(is_disabled: bool) -> void:
-	_button.disabled = is_disabled
-
 func disable_checkbox_button(is_disabled: bool) -> void:
 	_checkbox.disabled = is_disabled
-
-func hide_checkbox(hidden: bool) -> void:
-	_checkbox.visible = !hidden
 
 func _checkbox_toggled(is_on: bool) -> void:
 	checkbox_clicked.emit(_target, is_on)

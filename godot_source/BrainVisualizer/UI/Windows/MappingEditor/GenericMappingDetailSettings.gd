@@ -3,12 +3,8 @@ class_name GenericMappingDetailSettings
 
 const PREFAB_ROW: PackedScene = preload("res://BrainVisualizer/UI/Windows/MappingEditor/MappingEditorRowGeneric.tscn")
 
-## Matches [ScrollSectionGeneric] min height in [member GenericMappingDetailSettings._scroll] scene (default list footprint).
-const ESTABLISHED_SCROLL_MIN_HEIGHT_PX: float = 200.0
 ## Beyond this many rows, the list keeps a fixed viewport height and scrolls.
 const ESTABLISHED_SCROLL_MAX_VISIBLE_ITEMS: int = 10
-## Approximate rows that fit in [constant ESTABLISHED_SCROLL_MIN_HEIGHT_PX] before dynamic refit; used only if layout has not produced a row height yet.
-const ESTABLISHED_SCROLL_APPROX_ROWS_AT_MIN_HEIGHT: float = 3.0
 
 ## Operate-mode table: single source of truth for column geometry. Used for the header label cells here and for
 ## the MainRow cells in [MappingEditorRowGeneric], so header and fields line up by construction.
@@ -18,7 +14,6 @@ const COLUMN_GAP_PX: int = 16
 const COLUMN_EXPANDING_INDEX: int = 5
 const FIELD_HEIGHT_PX: float = 32.0
 const ROW_GAP_PX: int = 8
-const WINDOW_SIDE_MARGIN_PX: int = 16
 
 signal user_changed_something()
 
@@ -66,13 +61,6 @@ static func ui_scale() -> float:
 
 static func scaled_px(px: float) -> float:
 	return roundf(px * ui_scale())
-
-## Total width of all columns plus gaps at the current UI scale (excludes the window side margins).
-static func get_table_min_width() -> float:
-	var total: int = COLUMN_GAP_PX * (COLUMN_WIDTHS.size() - 1)
-	for w in COLUMN_WIDTHS:
-		total += w
-	return scaled_px(float(total))
 
 ## Sizes the header label cells from [constant COLUMN_WIDTHS]. Labels are single-line, left-aligned and bottom-aligned.
 func _apply_header_column_layout() -> void:

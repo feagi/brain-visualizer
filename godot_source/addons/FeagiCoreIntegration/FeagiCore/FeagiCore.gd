@@ -329,12 +329,6 @@ func _fetch_simulation_timestep() -> void:
 			network.http_API._request_state_change(network.http_API.HTTP_HEALTH.NO_CONNECTION)
 
 
-# Disconnect from FEAGI
-func disconnect_from_FEAGI() -> void:
-	print("FEAGICORE: Disconnecting from FEAGI!")
-	network.disconnect_networking(true)
-	_change_genome_state(GENOME_LOAD_STATE.UNKNOWN)
-	
 func can_interact_with_feagi() -> bool:
 	return _genome_load_state == GENOME_LOAD_STATE.GENOME_READY
 

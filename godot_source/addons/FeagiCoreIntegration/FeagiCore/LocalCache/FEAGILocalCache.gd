@@ -729,8 +729,6 @@ var configuration_jsons: Array[Dictionary]:
 var agent_capabilities_map: Dictionary:
 	get: return _agent_capabilities_map
 
-var agent_capabilities_raw_json: String:
-	get: return _agent_capabilities_raw_json
 
 var agent_capabilities_schema_errors: Dictionary:
 	get: return _agent_capabilities_schema_errors
@@ -744,7 +742,6 @@ var OPU_cortical_ID_to_capability_key: Dictionary:
 var _plasticity_queue_depth: int = 3
 var _configuration_jsons: Array[Dictionary] = []
 var _agent_capabilities_map: Dictionary = {}
-var _agent_capabilities_raw_json: String = ""
 var _agent_capabilities_schema_errors: Dictionary = {}
 var _OPU_cortical_ID_to_capability_key: Dictionary = {}
 var _IPU_cortical_ID_to_capability_key: Dictionary = {}
@@ -866,10 +863,6 @@ func device_that_uses(cortical_id: StringName) -> String:
 				return called if called != "" else "A connected device"
 	return ""
 
-## Store raw agent capability JSON for schema validation.
-func set_agent_capabilities_raw_json(raw_json: String) -> void:
-	_agent_capabilities_raw_json = raw_json
-
 ## Store schema validation errors for agent capabilities.
 func set_agent_capabilities_schema_errors(errors: Dictionary) -> void:
 	_agent_capabilities_schema_errors = errors
@@ -877,7 +870,6 @@ func set_agent_capabilities_schema_errors(errors: Dictionary) -> void:
 ## Clears cached agent capability data.
 func clear_agent_capabilities_map() -> void:
 	_agent_capabilities_map = {}
-	_agent_capabilities_raw_json = ""
 	_agent_capabilities_schema_errors = {}
 	_bv_feagi_data_deserializer = null
 	agent_capabilities_updated.emit()

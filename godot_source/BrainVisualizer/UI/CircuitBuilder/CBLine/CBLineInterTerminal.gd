@@ -5,7 +5,6 @@ class_name CBLineInterTerminal
 const LINE_COLOR_PSPP: Color = UIColors.WIRE_EXCITATORY
 const LINE_COLOR_PSPN: Color = UIColors.WIRE_INHIBITORY
 const LINE_COLOR_EPISODIC: Color = UIColors.WIRE_EPISODIC
-const LINE_COLOR_TRANSPARENT: Color = Color(0,0,0,0)
 const LINE_COLOR_PARTIAL_MAPPING_TRANSPARENCY: float = 0.3
 
 var number: Button:

@@ -10,8 +10,6 @@ signal morphology_selected(morphology:BaseMorphology) # Mostly  proxy of item_se
 const BASE_FONT_SIZE: int = 14
 const FILTER_PLACEHOLDER: String = "Filter rules"
 
-var selected_morphology: BaseMorphology:
-	get: return _selected_morphology
 
 var _selected_morphology: BaseMorphology = NullMorphology.new()
 var _filter_line: LineEdit

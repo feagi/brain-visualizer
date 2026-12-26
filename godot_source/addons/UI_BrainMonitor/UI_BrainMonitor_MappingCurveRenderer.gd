@@ -579,11 +579,6 @@ func visible_keys() -> Array:
 	return _visible_keys.duplicate()
 
 
-## True when a pending rebuild is still waiting for the next frame.
-func rebuild_pending() -> bool:
-	return _rebuild_dirty
-
-
 ## Runs a pending rebuild now. Readers call this so they never see stale lines.
 func flush() -> void:
 	if _rebuild_dirty:

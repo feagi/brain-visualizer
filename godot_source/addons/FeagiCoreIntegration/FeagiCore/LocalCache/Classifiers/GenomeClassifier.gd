@@ -666,50 +666,12 @@ static func is_internal_only_classifier_mapping(source: GenomeObject, destinatio
 	return owner.owns_area_id(dst_id)
 
 
-## True when Circuit Builder / Brain Monitor should draw classifier → class output or error area.
-static func is_visual_output_alias(source: GenomeObject, destination: GenomeObject, classifiers: Dictionary) -> bool:
-	if destination == null or not destination is AbstractCorticalArea:
-		return false
-	var dest_id: StringName = (destination as AbstractCorticalArea).cortical_ID
-	var owner: GenomeClassifier = find_owner_of_area(dest_id, classifiers)
-	if owner == null:
-		return false
-	if not owner.is_class_output_id(dest_id) and not owner.is_answer_area_id(dest_id):
-		return false
-	if source is GenomeClassifier:
-		return (source as GenomeClassifier).classifier_id == owner.classifier_id
-	if source is AbstractCorticalArea:
-		return owner.is_stamp_host_id((source as AbstractCorticalArea).cortical_ID)
-	return false
-
-
-## True for inbound aliases: sample or class input → classifier-owned memory.
-static func is_visual_inbound_alias(source: GenomeObject, destination: GenomeObject, classifiers: Dictionary) -> bool:
-	if not source is AbstractCorticalArea or not destination is AbstractCorticalArea:
-		return false
-	var src_id: StringName = (source as AbstractCorticalArea).cortical_ID
-	var dst_id: StringName = (destination as AbstractCorticalArea).cortical_ID
-	var owner: GenomeClassifier = find_owner_of_area(dst_id, classifiers)
-	if owner == null:
-		return false
-	return owner.references_input_id(src_id)
-
-
 static func find_owner_of_area(area_id: StringName, classifiers: Dictionary) -> GenomeClassifier:
 	if area_id == &"":
 		return null
 	for item in classifiers.values():
 		if item is GenomeClassifier and (item as GenomeClassifier).owns_area_id(area_id):
 			return item as GenomeClassifier
-	return null
-
-
-static func find_by_id(classifier_id: StringName, classifiers: Dictionary) -> GenomeClassifier:
-	if classifier_id == &"":
-		return null
-	var found: Variant = classifiers.get(classifier_id, null)
-	if found is GenomeClassifier:
-		return found as GenomeClassifier
 	return null
 
 

@@ -15,7 +15,6 @@ var _qc_guide_current_radius: float = 0.10
 var _qc_guide_max_distance: float = 300.0
 var _qc_guide_min_distance: float = 0.05
 var _qc_guide_max_arc_height: float = 60.0
-var _qc_guide_max_distance_off_target: float = 80.0
 var _qc_guide_max_distance_on_target: float = 300.0
 var _qc_guide_off_target_depth: float = 60.0
 var _qc_bridge_off_target_depth: float = 150.0
@@ -27,9 +26,7 @@ var _qc_guide_locked_end: Vector3 = Vector3.ZERO
 var _qc_bridge_end_locked: bool = false
 var _qc_bridge_locked_end: Vector3 = Vector3.ZERO
 # Bridge segment for cross-view (split-screen) continuation
-var _qc_bridge_active: bool = false
 var _qc_bridge_node: Node3D = null
-var _qc_bridge_start: Vector3 = Vector3.ZERO
 
 var _scene: UI_BrainMonitor_3DScene = null
 
@@ -190,7 +187,6 @@ func _update_or_create_bridge_segment(start_pos: Vector3, end_pos: Vector3) -> v
 	# Ensure we have a white guide material in this scene too
 	if _qc_guide_material == null:
 		_qc_guide_material = _create_qc_guide_material()
-	_qc_bridge_active = true
 	_draw_qc_curve(_qc_bridge_node, start_pos, end_pos, _qc_bridge_end_locked)
 
 
@@ -199,7 +195,6 @@ func _clear_bridge_segment() -> void:
 	if _qc_bridge_node != null:
 		_qc_bridge_node.queue_free()
 		_qc_bridge_node = null
-	_qc_bridge_active = false
 
 
 ## Internal: set color of guide based on hover validity (green on cortical, red otherwise)

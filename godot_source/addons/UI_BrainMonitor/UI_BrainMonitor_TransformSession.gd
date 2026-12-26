@@ -832,15 +832,6 @@ func _update_manipulation_capacity_warning() -> void:
 	_manipulation_preview.set_warning_state(_would_overflow_capacity(new_dims))
 
 
-## Ray [param origin] + t * [param dir] intersects plane through [param plane_point] with normal [param plane_normal]. Returns t or -1 if parallel/invalid.
-func _intersect_ray_plane_param(origin: Vector3, dir: Vector3, plane_point: Vector3, plane_normal: Vector3) -> float:
-	var denom: float = dir.dot(plane_normal)
-	if abs(denom) < 1e-8:
-		return -1.0
-	var t: float = (plane_point - origin).dot(plane_normal) / denom
-	return t
-
-
 func _start_manipulation_drag(hit_body: StaticBody3D, bm_input_event: UI_BrainMonitor_InputEvent_Click) -> void:
 	var has_preview := _manipulation_has_target()
 	if not _manipulation_active or not has_preview or _manipulation_gizmo == null:

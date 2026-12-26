@@ -33,9 +33,6 @@ func _ready():
 	super()
 	set_value_from_text(str(intial_patternval))
 
-func set_pattern_val(val: PatternVal) -> void:
-	current_patternval = val
-
 ## OVERRIDDEN: Formats the input to something acceptable for the use, or returns an empty string if this isn't possible
 func _set_input_text_valid(input_text: String) -> String:
 	if PatternVal.can_be_PatternVal(input_text):

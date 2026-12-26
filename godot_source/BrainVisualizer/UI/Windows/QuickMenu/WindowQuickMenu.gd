@@ -549,7 +549,10 @@ func _sync_reset_weights_button(reset_button: TextureButton) -> void:
 	if _btn_reset_weights == null:
 		_btn_reset_weights = reset_button.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as TextureButton # not its signals: it would reset the neurons too
 		_btn_reset_weights.name = "ResetWeights"
-		_btn_reset_weights.modulate = UIColors.WARNING
+		_btn_reset_weights.texture_normal = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Reset_weights_S.png")
+		_btn_reset_weights.texture_hover = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Reset_weights_H.png")
+		_btn_reset_weights.texture_pressed = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Reset_weights_C.png")
+		_btn_reset_weights.texture_disabled = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Reset_weights_D.png")
 		reset_button.get_parent().add_child(_btn_reset_weights)
 		reset_button.get_parent().move_child(_btn_reset_weights, reset_button.get_index() + 1)
 		_btn_reset_weights.pressed.connect(_button_reset_weights)
@@ -1208,11 +1211,7 @@ func _apply_toolbar_icon_size(_theme: Theme = null) -> void:
 
 func _top_bar_icon_size() -> Vector2:
 	var element := ComboButtonStripStyler.TOP_BAR_CONTROL_THEME
-	var strip_scale: float = BrainObjectsCombo.scale_steps_below(
-		BV.UI.possible_UI_scales,
-		BV.UI.loaded_theme_scale.x,
-		BrainObjectsCombo.TAB_STRIP_SCALE_STEPS_SMALLER
-	)
+	var strip_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x)
 	var strip_theme: Theme = BV.UI.load_theme_resource(strip_scale, UIManager.THEME_COLORS.DARK)
 	if strip_theme != null and strip_theme.has_constant("size_x", element) and strip_theme.has_constant("size_y", element):
 		return Vector2(strip_theme.get_constant("size_x", element), strip_theme.get_constant("size_y", element))

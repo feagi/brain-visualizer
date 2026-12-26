@@ -37,7 +37,6 @@ var _label_pointer_inside: bool = false
 var _plus_pointer_inside: bool = false
 var _plate_styleboxes: Dictionary = {}
 var _hover_scale_target: Control = null
-var _hover_scale_normal: Vector2 = Vector2.ONE
 var _hover_tween: Tween = null
 var _plus_tween: Tween = null
 var _plus_buttons: Array[Control] = []
@@ -78,16 +77,6 @@ static func is_list_button_press_hovered(button_hovered: bool, label_hovered: bo
 ## Text pop follows the label pointer, not the shared plate or a deferred hover poll.
 static func list_label_hover_from_pointer(label_pointer_inside: bool, plus_pointer_inside: bool) -> bool:
 	return should_scale_list_label_on_hover(label_pointer_inside, plus_pointer_inside)
-
-
-## Hit test in the control's own viewport. Screen-space mouse position disagrees inside a SubViewport.
-static func pointer_inside_own_viewport(control: Control) -> bool:
-	if control == null or not is_instance_valid(control) or not control.is_visible_in_tree():
-		return false
-	var vp := control.get_viewport()
-	if vp == null:
-		return false
-	return control.get_global_rect().has_point(vp.get_mouse_position())
 
 
 ## Text / + pop in place. Whole-row targets (no + child) keep the smaller plate scale.
@@ -189,7 +178,6 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hover_scale_target = resolve_hover_scale_target(self)
 	if _hover_scale_target != null:
-		_hover_scale_normal = _hover_scale_target.scale
 		_center_scale_pivot(_hover_scale_target)
 		if not _hover_scale_target.resized.is_connected(_on_hover_scale_target_resized):
 			_hover_scale_target.resized.connect(_on_hover_scale_target_resized)
@@ -355,25 +343,6 @@ func _on_list_label_pointer_exited() -> void:
 	_label_pointer_inside = false
 	if _disabled:
 		return
-	_refresh_list_hover_scale()
-
-
-## Catch a menu that opens under a stationary pointer. mouse_entered does not fire until the pointer moves.
-func sync_hover_to_pointer() -> void:
-	_label_pointer_inside = pointer_inside_own_viewport(_hover_scale_target if _hover_scale_target is Label else null)
-	_plus_pointer_inside = false
-	for plus in _plus_buttons:
-		if pointer_inside_own_viewport(plus):
-			_plus_pointer_inside = true
-			break
-	_hovered = pointer_inside_own_viewport(self) or _label_pointer_inside
-	if _disabled:
-		_refresh_list_hover_scale()
-		return
-	var style_name := "panel_hover" if _hovered else "panel"
-	var style := _get_plate_stylebox(style_name)
-	if style != null:
-		add_theme_stylebox_override("panel", style)
 	_refresh_list_hover_scale()
 
 

@@ -37,23 +37,12 @@ func setup(genome_object: GenomeObject, restricted_to: GenomeObject.SINGLE_MAKEU
 	_switch_button_visuals(genome_object)
 	pressed.connect(_button_pressed)
 
-func update_selection_with_signal(genome_object: GenomeObject) -> void:
-	if !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
-		push_error("UI: Invalid GenomeObject type selected for button given restriction! Ignoring!")
-		return
-	update_selection_no_signal(genome_object)
-	object_selected.emit(_current_selected)
-
 func update_selection_no_signal(genome_object: GenomeObject) -> void:
 	if genome_object != null and !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
 		push_error("UI: Invalid GenomeObject type selected for button given restriction! Ignoring!")
 		return
 	_current_selected = genome_object
 	_switch_button_visuals(genome_object)
-
-## Change at what region the explorer starts when the button is pressed
-func change_starting_exploring_region(start_region: BrainRegion) -> void:
-	_explorer_start_region = start_region
 
 func _button_pressed() -> void:
 	var config: SelectGenomeObjectSettings

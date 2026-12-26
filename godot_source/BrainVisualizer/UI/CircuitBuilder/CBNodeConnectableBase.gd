@@ -29,7 +29,6 @@ var _recursives: VBoxContainer
 var _inputs: VBoxContainer
 var _outputs: VBoxContainer
 
-var t_v_1: Vector2
 
 func _gui_input(event):
 	if event is InputEventMouseMotion:

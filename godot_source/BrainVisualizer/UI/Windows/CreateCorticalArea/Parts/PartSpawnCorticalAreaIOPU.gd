@@ -298,11 +298,6 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 	print("  → Using neurons_per_voxel=%d (from unit_id=%d)" % [neurons_per_voxel, largest_unit_id])
 	return neurons_per_voxel
 
-func _drop_down_changed(cortical_template: CorticalTemplate) -> void:
-	# Backward-compatibility: if invoked by legacy signal, apply selection
-	_apply_template_selection(cortical_template)
-
-
 func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 	if cortical_template == null:
 		push_warning("PartSpawnCorticalAreaIOPU: Received null cortical template")
@@ -884,115 +879,6 @@ func _update_selected_subunit_config(subunit_idx: int) -> void:
 		_selected_data_type_configs_by_subunit[subunit_idx] = 0
 
 
-func _populate_data_type_dropdowns(cortical_type_key: String) -> void:
-	"""Populate dropdowns based on selected template's supported data types"""
-	print("PartSpawnCorticalAreaIOPU: _populate_data_type_dropdowns called with key='%s'" % cortical_type_key)
-	
-	# Wait for metadata to be ready if it's still loading
-	if not _metadata_ready:
-		push_warning("PartSpawnCorticalAreaIOPU: Metadata not ready yet, waiting...")
-		while not _metadata_ready:
-			await get_tree().process_frame
-		print("PartSpawnCorticalAreaIOPU: Metadata is now ready, continuing...")
-	
-	print("PartSpawnCorticalAreaIOPU: _template_metadata has %d entries" % _template_metadata.size())
-	
-	# Clear existing options
-	data_type_variant.clear()
-	frame_handling.clear()
-	positioning.clear()
-	
-	# Check if we have metadata for this template
-	if cortical_type_key not in _template_metadata:
-		push_error("PartSpawnCorticalAreaIOPU: No metadata for template '%s'. Cannot create cortical area without API data." % cortical_type_key)
-		push_error("PartSpawnCorticalAreaIOPU: Available keys in metadata: %s" % str(_template_metadata.keys()))
-		# Show error to user
-		data_type_variant.add_item("ERROR: Template metadata not loaded")
-		frame_handling.add_item("ERROR: Restart Brain Visualizer")
-		data_type_variant.disabled = true
-		frame_handling.disabled = true
-		positioning.visible = false
-		return
-	
-	var template_data: Dictionary = _template_metadata[cortical_type_key]
-	var supported_types: Array = template_data.get("supported_data_types", [])
-	
-	if supported_types.is_empty():
-		push_error("PartSpawnCorticalAreaIOPU: Template '%s' has no supported_data_types. FEAGI API returned invalid data." % cortical_type_key)
-		data_type_variant.add_item("ERROR: No supported data types")
-		frame_handling.add_item("ERROR: Check FEAGI connection")
-		data_type_variant.disabled = true
-		frame_handling.disabled = true
-		positioning.visible = false
-		return
-	
-	# Collect unique values for each dropdown
-	var variants: Array[String] = []
-	var frames: Array[String] = []
-	var positionings: Array[String] = []
-	var config_map: Dictionary = {}  # Map (variant, frame, positioning) -> config_value
-	
-	for data_type in supported_types:
-		var variant: String = data_type.get("variant", "")
-		var frame: String = data_type.get("frame_change_handling", "")
-		var pos = data_type.get("percentage_positioning", null)
-		var config_val: int = data_type.get("config_value", 0)
-		
-		if variant not in variants:
-			variants.append(variant)
-		if frame not in frames:
-			frames.append(frame)
-		if pos != null and pos not in positionings:
-			positionings.append(pos)
-		
-		# Store config value for this combination
-		# Handle null positioning properly - use empty string instead of "null"
-		var pos_str: String = "" if pos == null else str(pos)
-		var key: String = "%s|%s|%s" % [variant, frame, pos_str]
-		config_map[key] = config_val
-	
-	# Populate dropdowns and ensure they're enabled
-	data_type_variant.disabled = false
-	frame_handling.disabled = false
-	
-	for v in variants:
-		data_type_variant.add_item(v)
-	for f in frames:
-		frame_handling.add_item(f)
-	
-	# Only populate positioning dropdown if the template has positioning options
-	# For Misc/CartesianPlane/Boolean, positioning will be empty array
-	if positionings.size() > 0:
-		for p in positionings:
-			positioning.add_item(p)
-		positioning.visible = true
-		# Find and show the label for positioning
-		var positioning_label = positioning.get_parent().get_node_or_null("Label")
-		if positioning_label:
-			positioning_label.visible = true
-	else:
-		# Hide positioning dropdown for variants that don't support it
-		positioning.visible = false
-		var positioning_label = positioning.get_parent().get_node_or_null("Label")
-		if positioning_label:
-			positioning_label.visible = false
-	
-	# Store config map for later lookup
-	data_type_variant.set_meta("config_map", config_map)
-	
-	# Select defaults (first option or SignedPercentage if available)
-	if "SignedPercentage" in variants:
-		data_type_variant.select(variants.find("SignedPercentage"))
-	
-	# CRITICAL: Select defaults for frame_handling and positioning BEFORE calling _update_selected_config_value()
-	# Otherwise the lookup will fail because frame_text and pos_text will be empty strings
-	if frames.size() > 0:
-		frame_handling.select(0)  # Default to first option (usually "Absolute")
-	if positionings.size() > 0:
-		positioning.select(0)  # Default to first option (usually "Linear")
-	
-	_update_selected_config_value()
-
 func _on_data_type_variant_changed(_index: int) -> void:
 	_update_selected_config_value()
 
@@ -1030,10 +916,6 @@ func _update_selected_config_value() -> void:
 	# No config map available - cannot proceed
 	push_error("PartSpawnCorticalAreaIOPU: No config_map metadata available. Cannot determine data_type_config value.")
 	_selected_data_type_config = 0  # Invalid config - will fail at API
-
-func get_selected_data_type_config() -> int:
-	"""Get the currently selected data type configuration value"""
-	return _selected_data_type_config
 
 func get_selected_data_type_configs_by_subunit() -> Dictionary:
 	"""Get selected data_type_config values keyed by subunit index (int)."""

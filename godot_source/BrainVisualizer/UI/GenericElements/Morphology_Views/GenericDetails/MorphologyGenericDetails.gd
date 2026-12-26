@@ -8,8 +8,6 @@ class_name MorphologyGenericDetails
 
 @export var editable: bool = false
 
-var details_text: StringName:
-	get: return _morphology_details_view.text
 
 var _morphology_mappings_view: TextEdit
 var _morphology_details_view: TextEdit
@@ -36,12 +34,6 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	FeagiCore.requests.get_morphology_usage(morphology.name)
 	_morphology_details_view.text = morphology.description
 	_show_description()
-
-## Wipes everything such that it is blank
-func clear_UI() -> void:
-	_shown_morphology = NullMorphology.new()
-	_update_image_with_morphology("")
-	_morphology_details_view.text = ""
 
 ## FEAGI sends no descriptions at present. An empty box that nobody can type in says nothing.
 func _show_description() -> void:

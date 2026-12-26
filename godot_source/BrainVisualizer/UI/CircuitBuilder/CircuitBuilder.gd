@@ -36,8 +36,6 @@ var cortical_nodes: Dictionary:## All cortical nodes on CB, key'd by their corti
 	get: return  _cortical_nodes 
 var subregion_nodes: Dictionary: ## All subregion nodes on CB, key'd by their region ID
 	get: return _subregion_nodes
-var classifier_nodes: Dictionary: ## Classifier assembly nodes, key'd by classifier ID
-	get: return _classifier_nodes
 
 var culling: CircuitBuilderCulling = CircuitBuilderCulling.new(self)
 ## All lines, behind the boxes, in one element, so that scrolling moves that instead of a thousand lines.
@@ -49,7 +47,6 @@ var _subregion_nodes: Dictionary = {}
 var _classifier_nodes: Dictionary = {}
 var _classifier_twin_visual_ids: Dictionary = {}
 var _representing_region: BrainRegion
-var _move_timer: Timer
 var _moved_genome_objects_buffer: Dictionary = {} # Key'd by object ref, value is new vector2 position
 ## First 2D coordinate of each object in the current drag flush. Captured before FEAGI accepts the move.
 var _move_origin_2d: Dictionary = {}
@@ -65,7 +62,6 @@ var _suppress_move_buffer: bool = false
 var _cb_setup_in_progress: bool = false
 var _initial_fit_done: bool = false
 var _initial_fit_in_progress: bool = false
-const TAB_STRIP_HEIGHT: float = 40.0
 const INITIAL_FIT_RETRY_MAX: int = 12
 const META_CB_GRAPH_TEARDOWN_SCHEDULED: StringName = &"_cb_graph_teardown_scheduled"
 
@@ -103,11 +99,6 @@ func _ready():
 	move_child(_line_layer, 0)
 	_line_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE # GraphEdit has just turned it on
 	lines.child_order_changed.connect(culling.request)
-	(get_menu_hbox().get_parent() as Control).position.y += TAB_STRIP_HEIGHT # Circuits, Inputs... are above it and got no clicks
-	_move_timer = $Timer
-	_move_timer.wait_time = move_time_delay_before_update_FEAGI
-	_move_timer.one_shot = true
-	_move_timer.timeout.connect(_move_timer_finished)
 	focus_entered.connect(_toggle_draggability_based_on_focus)
 	focus_exited.connect(_toggle_draggability_based_on_focus)
 	connection_request.connect(_on_connection_request)
@@ -959,13 +950,6 @@ func _toggle_draggability_based_on_focus() -> void:
 			(child as CBNodeConnectableBase).draggable = are_nodes_draggable
 			continue
 
-## Focus helpers used by BrainObjectsCombo
-func focus_on_region(region: BrainRegion) -> void:
-	var node: CBNodeConnectableBase = _get_associated_connectable_graph_node(region)
-	if node == null:
-		return
-	_deferred_center_and_emphasize(node)
-
 func focus_on_cortical_area(area: AbstractCorticalArea) -> void:
 	var node: CBNodeConnectableBase = _get_associated_connectable_graph_node(area)
 	if node == null:
@@ -1019,95 +1003,8 @@ func relayout_nodes() -> void:
 			(node as CBNodeClassifier).representing_classifier.FEAGI_change_coordinates_2D(moves[genome_object])
 	_show_layout(layout_positions)
 	request_initial_fit()
-	_log_relayout_debug(layout_positions)
 	if not moves.is_empty():
 		await _send_moves("Arrange", moves, origins)
-
-
-func _log_relayout_debug(layout_positions: Dictionary) -> void:
-	var inputs: Array[String] = []
-	var outputs: Array[String] = []
-	var middle: Array[String] = []
-	var inner_inputs: Array[String] = []
-	var inner_outputs: Array[String] = []
-	var all_nodes: Array[CBNodeConnectableBase] = []
-	all_nodes.assign(_cortical_nodes.values())
-	for region_node in _subregion_nodes.values():
-		all_nodes.append(region_node)
-	for classifier_node in _classifier_nodes.values():
-		all_nodes.append(classifier_node)
-	var region_io_nodes: Array[CBAbstractNode] = _collect_region_io_nodes()
-	for node in all_nodes:
-		var entry := _format_relayout_entry(node, layout_positions)
-		if node is CBNodeCorticalArea:
-			var area: AbstractCorticalArea = (node as CBNodeCorticalArea).representing_cortical_area
-			var area_id_lower := String(area.cortical_ID).to_lower()
-			if area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU or area_id_lower.begins_with("i"):
-				inputs.append(entry)
-			elif area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU or area_id_lower.begins_with("o"):
-				outputs.append(entry)
-			else:
-				middle.append(entry)
-		else:
-			middle.append(entry)
-	for io_node in region_io_nodes:
-		var io_entry := _format_relayout_entry(io_node, layout_positions)
-		if _is_region_io_input(io_node):
-			inner_inputs.append(io_entry)
-		else:
-			inner_outputs.append(io_entry)
-	var log_entry := {
-		"relayout": "complete",
-		"region": _representing_region.region_ID if _representing_region != null else "unknown",
-		"columns": {
-			"inputs_left": inputs,
-			"inputs_inner": inner_inputs,
-			"intermediate": middle,
-			"outputs_inner": inner_outputs,
-			"outputs_right": outputs
-		}
-	}
-	print("CB_RELAYOUT_DEBUG: %s" % JSON.stringify(log_entry))
-
-func _cortical_type_to_label(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> String:
-	match(cortical_type):
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
-			return "IPU"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-			return "OPU"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
-			return "CUSTOM"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-			return "MEMORY"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE:
-			return "CORE"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
-			return "MODULATOR"
-		_:
-			return "UNKNOWN"
-
-
-func _format_relayout_entry(node: GraphElement, layout_positions: Dictionary) -> String:
-	var pos: Vector2 = layout_positions.get(node, node.position_offset)
-	if node is CBNodeCorticalArea:
-		var area: AbstractCorticalArea = (node as CBNodeCorticalArea).representing_cortical_area
-		var type_label: String = _cortical_type_to_label(area.cortical_type)
-		return "%s|%s|%s|%s" % [
-			String(area.cortical_ID),
-			type_label,
-			String(area.friendly_name),
-			str(pos)
-		]
-	if node is CBNodeRegion:
-		var region: BrainRegion = (node as CBNodeRegion).representing_region
-		return "REGION|%s|%s|%s" % [String(region.region_ID), String(region.friendly_name), str(pos)]
-	if node is CBNodeClassifier:
-		var classifier: GenomeClassifier = (node as CBNodeClassifier).representing_classifier
-		return "CLASSIFIER|%s|%s|%s" % [String(classifier.classifier_id), String(classifier.friendly_name), str(pos)]
-	if node is CBRegionIONode:
-		var io_label := "INPUT" if _is_region_io_input(node as CBAbstractNode) else "OUTPUT"
-		return "REGION_IO|%s|%s" % [io_label, str(pos)]
-	return "NODE|%s|%s" % [String(node.name), str(pos)]
 
 
 ## Boxes at their saved places. Those without one are laid out, and none lies on another. Nothing is saved by this.
@@ -1444,20 +1341,6 @@ func _fit_circuit_to_viewport() -> void:
 	var zoom_value: float = max(self.zoom, 0.0001)
 	var viewport_center_px: Vector2 = viewport_px * 0.5
 	scroll_offset = (bounds_center * zoom_value) - viewport_center_px
-
-func _get_visible_global_rect(base_rect: Rect2) -> Rect2:
-	var visible_rect: Rect2 = base_rect
-	var viewport_rect: Rect2 = get_viewport().get_visible_rect()
-	visible_rect = visible_rect.intersection(viewport_rect)
-	var parent_control: Control = get_parent_control()
-	while parent_control != null:
-		var parent_rect: Rect2 = parent_control.get_global_rect()
-		visible_rect = visible_rect.intersection(parent_rect)
-		parent_control = parent_control.get_parent_control()
-	return visible_rect
-
-func _global_to_local(point: Vector2) -> Vector2:
-	return get_global_transform_with_canvas().affine_inverse() * point
 
 ## Sizes the built-in GraphEdit minimap to a fraction of the CircuitBuilder size,
 ## clamped to a usable minimum so it stays visible at small CB dimensions.

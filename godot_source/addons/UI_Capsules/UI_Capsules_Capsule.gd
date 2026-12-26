@@ -26,10 +26,3 @@ func get_holding_UI() -> Variant:
 	if output:
 		return output
 	return null
-
-func get_held_type() -> HELD_TYPE:
-	var held_type: Variant = get_holding_UI() 
-	if held_type is UI_BrainMonitor_3DScene:
-		return HELD_TYPE.BRAIN_MONITOR
-	# TODO other types
-	return HELD_TYPE.UNKNOWN

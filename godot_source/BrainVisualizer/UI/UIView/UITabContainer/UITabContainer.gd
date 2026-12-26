@@ -17,11 +17,8 @@ signal all_tabs_removed() ## Emitted when all tabs are removed, this container s
 signal requested_view_region_as_CB(region: BrainRegion, request_origin: UITabContainer)
 signal requested_view_region_as_BM(region: BrainRegion, request_origin: UITabContainer)
 
-var parent_UI_view: UIView:
-	get: return _parent_UI_view
 
 var _tab_bar: TabBar
-var _parent_UI_view: UIView
 var _tooltip_manager: Node
 var _tab_tooltip_timer: Timer
 var _pending_tab_idx_for_tooltip: int = -1
@@ -70,13 +67,6 @@ func _apply_tab_icon_max_width() -> void:
 func setup(inital_tabs: Array[Control]) -> void:
 	for tab in inital_tabs:
 		_add_control_view_as_tab(tab)
-
-## If CB of given region exists, brings it to the top. Otherwise, instantiates it and brings it to the top
-func show_CB_of_region(region: BrainRegion) -> void:
-	if does_contain_CB_of_region(region):
-		bring_existing_region_CB_to_top(region)
-		return
-	spawn_CB_of_region(region)
 
 ## SPECIFCIALLY creates a CB of a region, and then adds it to this UITabContainer
 func spawn_CB_of_region(region: BrainRegion) -> void:
@@ -232,22 +222,7 @@ func close_all_nonroot_views() -> void:
 	if len(get_children()) == 0:
 		all_tabs_removed.emit()
 
-## Closes all views, will emit all_tabs_removed
-func close_all_views() -> void:
-	for child in get_children():
-		child.queue_free()
-	all_tabs_removed.emit()
-
-
 #region Queries
-
-## Returns an array of all CB tabs
-func get_CB_tabs() -> Array[CircuitBuilder]:
-	var output: Array[CircuitBuilder] = []
-	for child in get_children():
-		if child is CircuitBuilder:
-			output.append(child as CircuitBuilder)
-	return output
 
 ## Returns true if the open tab is representing the Main circuit
 func is_current_top_view_root_region() -> bool:
@@ -278,10 +253,6 @@ func does_contain_CB_of_region(searching_region: BrainRegion) -> bool:
 			if (child as CircuitBuilder).representing_region.region_ID == searching_region.region_ID:
 				return true
 	return false
-
-## Returns true if there is a CB of the Main circuit as a tab here
-func does_contain_root_region_CB() -> bool:
-	return does_contain_CB_of_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 ## Returns the CB of the given region. Returns null if it doesn't exist
 func return_CB_of_region(searching_region: BrainRegion) -> CircuitBuilder:
@@ -486,9 +457,6 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 
 func _internal_CB_requesting_CB_view_of_region(region: BrainRegion) -> void:
 	requested_view_region_as_CB.emit(region, self)
-
-func _internal_BM_requesting_BM_view_of_region(region: BrainRegion) -> void:
-	requested_view_region_as_BM.emit(region, self)
 
 func _check_tab_visibility(region: BrainRegion, bm: UI_BrainMonitor_3DScene) -> void:
 	var tab_idx = get_tab_idx_from_control(bm)

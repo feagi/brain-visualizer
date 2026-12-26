@@ -9,12 +9,8 @@ var source: GenomeObject:
 	get: return _source
 var destination: GenomeObject:
 	get: return _destination
-var chain_links: Array[ConnectionChainLink]:
-	get: return _chain_links
 var total_chain_path: Array:
 	get: return _total_chain_path
-var is_both_ends_cortical_areas: bool: ## If this happens, this is an established connectome mapping
-	get: return _is_both_ends_cortical_areas
 var mapping_set: InterCorticalMappingSet:
 	get: return _mapping_set_ref.get_ref() as InterCorticalMappingSet if _mapping_set_ref != null else null
 var partial_mapping_set: PartialMappingSet:
@@ -175,9 +171,6 @@ func _involved_object_changed_parent(_irrelevant1, _irrelevant2) -> void:
 	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_source, _destination)
 	_mark_open_ends()
 	_rebuild_connection_chain_links(_total_chain_path)
-
-func _mappings_changed(_irrelevant) -> void:
-	FEAGI_prepare_to_delete()
 
 func _disconnect_parent_watchers() -> void:
 	for watched_object in _connected_parent_watchers:

@@ -26,7 +26,7 @@ const FIT_MARGIN: float = 0.9
 const MAX_ZOOM: float = 2.0
 const COMBO_STYLER = preload("res://BrainVisualizer/UI/GenericElements/Buttons/ComboButtonStripStyler.gd")
 const ICON_EXPORT_MENU: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Triangle_Down_S.png")
-## Plate colors match the tab strips (BrainObjectsCombo ICON_BUTTON_PLATE_COLOR).
+## Plate colors match the tab strips.
 const MENU_PLATE_COLORS: Dictionary = {
 	"normal": UIColors.BUTTON,
 	"hover": UIColors.BUTTON_HOVER,
@@ -674,7 +674,7 @@ func _filter_width_for_placeholder() -> float:
 func _tab_strip_theme() -> Theme:
 	if BV.UI == null:
 		return null
-	var target_scale: float = BrainObjectsCombo.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x, BrainObjectsCombo.TAB_STRIP_SCALE_STEPS_SMALLER)
+	var target_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x)
 	if is_equal_approx(target_scale, BV.UI.loaded_theme_scale.x):
 		return BV.UI.loaded_theme
 	var smaller: Theme = BV.UI.load_theme_resource(target_scale, UIManager.THEME_COLORS.DARK)

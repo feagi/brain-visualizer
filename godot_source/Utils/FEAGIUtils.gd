@@ -3,18 +3,6 @@ class_name FEAGIUtils
 ## A set of functions that are useful around the program. Treat this class as static
 #TODO split up to better utils
 
-## Converts untyped array to int array
-static func arr_to_int_arr(arr: Array) -> Array[int]:
-	var out: Array[int] = []
-	out.assign(arr)
-	return out
-
-## Converts untyped array to flloat array
-static func arr_to_float_arr(arr: Array) -> Array[float]:
-	var out: Array[float] = []
-	out.assign(arr)
-	return out
-
 static func untyped_array_to_quaternion(input: Array) -> Quaternion:
 	# Ensure array has at least 4 elements
 	if input.size() < 4:
@@ -38,10 +26,6 @@ static func untyped_array_to_quaternion(input: Array) -> Quaternion:
 		
 	return Quaternion(x, y, z, w)
 
-## Converts a 3 long int array to a Vector3i
-static func int_array_to_vector3i(input: Array[int]) -> Vector3i:
-	return Vector3i(int(input[0]), int(input[1]), int(input[2]))
-
 static func untyped_array_to_vector3(input: Array) -> Vector3:
 	# Ensure array has at least 3 elements
 	if input.size() < 3:
@@ -62,10 +46,6 @@ static func untyped_array_to_vector3(input: Array) -> Vector3:
 		
 	return Vector3(x, y, z)
 	
-## Converts a 2 long int array to a Vector2i
-static func int_array_to_vector2i(input: Array[int]) -> Vector2i:
-	return Vector2i(int(input[0]), int(input[1]))
-
 ## Converts a 3 long untyped array to a Vector3i
 static func array_to_vector3i(input: Array[Variant]) -> Vector3i:
 	# Ensure array has at least 3 elements
@@ -151,14 +131,6 @@ static func vector2i_array_to_array_of_arrays(input: Array[Vector2i]) -> Array[A
 	return output
 
 
-## JSON library of godot does funny things, use this instead
-static func vector3i_to_string(input: Vector3i) -> String:
-	return "[%d,%d,%d]" % vector3i_to_array(input)
-
-## JSON library of godot does funny things, use this instead
-static func vector2i_to_string(input: Vector2i) -> String:
-	return "[%d,%d,%d]" % vector2i_to_array(input)
-
 ## Format array as JSON with each top-level element on one line. Used for raw connectivity rule display.
 static func array_to_json_one_element_per_line(arr: Array) -> String:
 	if arr.is_empty():
@@ -186,71 +158,6 @@ static func bounds(input: float, lower: float, upper: float) -> float:
 	if input > upper:
 		return upper
 	return input
-
-## Keeps input within defined bounds (for ints)
-static func bounds_int(input: int, lower: int, upper: int) -> int:
-	if input < lower:
-		return lower
-	if input > upper:
-		return upper
-	return input
-
-## Limits text length to a certain length, if too long, cuts off end and replaces with '...'
-static func limit_text_length(input: String, limit: int) -> String:
-	if input.length() > (limit - 3):
-		input = input.left(limit - 3) + "..."
-	return input
-
-## returns an array of elements that are in both input arrays
-static func find_union(array_1: Array, array_2: Array) -> Array:
-	var output: Array = []
-	for e1 in array_1:
-		if e1 in array_2:
-			output.append(e1)
-	return output
-
-## returns an array of elements within "is_missing" that is missing from "is_missing_from"
-static func find_missing_elements(is_missing: Array, is_missing_from: Array) -> Array:
-	var output: Array = []
-	for e in is_missing:
-		if e not in is_missing_from:
-			output.append(e)
-	return output
-
-## Combines 2 arrays without repeating elements
-static func find_total_non_repeating(array_1: Array, array_2: Array) -> Array:
-	var output: Array = array_1.duplicate()
-	for e2 in array_2:
-		if !(e2 in output):
-			output.append(e2)
-	return output
-
-## why is this so dumb
-static func untyped_array_to_int_array(input: Array) -> Array[int]:
-	var output: Array[int] = []
-	for i in input:
-		output.append(int(i))
-	return output
-
-## bool type to 'true" or 'false'
-static func bool_2_string(input: bool) -> StringName:
-	if input:
-		return &"true"
-	else:
-		return &"false"
-
-## string type to bool
-static func string_2_bool(input: String) -> bool:
-	if input == "true":
-		return true
-	return false
-
-## check if substring is in any element of a PackedStringArray
-static func is_substring_in_array(arr: PackedStringArray, searching: String) -> bool:
-	for element in arr:
-		if element.contains(searching):
-			return true
-	return false
 
 ## Decode agent_name from base64 agent_id (48-byte AgentDescriptor format).
 ## Format: instance_id(4) + manufacturer(20) + agent_name(20) + version(4).
@@ -298,10 +205,6 @@ static func _looks_like_base64(s: String) -> bool:
 		if not (is_alnum or c == "+" or c == "/" or c == "="):
 			return false
 	return true
-
-## Returns the joint/limb name as-is. Full display text must come from backend (display_name or custom_name).
-static func expand_joint_to_limb_description(joint_name: String) -> String:
-	return str(joint_name).strip_edges()
 
 ## Reads genome / regions_members `description` as plain text. Null or missing is empty.
 static func brain_region_description_from_json(dict: Dictionary) -> StringName:
@@ -439,17 +342,6 @@ static func subviewport_rect_to_window_rect(
 		return Rect2()
 	return scale_rect_into_container(local_rect, Vector2(subviewport.size), container.get_global_rect())
 
-
-## Turn StringName Array into CSV string
-static func string_name_array_to_CSV(arr: Array[StringName]) -> StringName:
-	var output: String = ""
-	var length: int = len(arr)
-	if length == 0:
-		return output
-	for i in (length - 1):
-		output = output + arr[i] + ", "
-	output = output + arr[length - 1]
-	return output
 
 ## True when an open region tab still belongs to the genome now in cache.
 ## Empty IDs are stale. Missing IDs are leftover from a previous genome load.

@@ -14,8 +14,6 @@ enum MODE {
 const REGION_SPLIT_CIRCUIT_BUILDER_STRETCH: float = 2.0
 const REGION_SPLIT_BRAIN_MONITOR_STRETCH: float = 3.0
 
-var is_root_view: bool: ## Is this the top layer [UIView]
-	get: return _is_root_view
 var mode: MODE: ## Is this [UIView] acting as a split container holding 2 [UIView]s or holding a tab container?
 	get: return _mode
 

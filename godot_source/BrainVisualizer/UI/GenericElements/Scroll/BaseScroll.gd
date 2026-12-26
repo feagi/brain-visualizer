@@ -36,25 +36,6 @@ func spawn_list_item(data: Dictionary = {}) -> Node:
 	_add_button_container.visible = false
 	return new_item
 
-## Delete child by positional index
-func remove_child_by_index(index: int) -> void:
-	if _item_holder.get_child_count() <= index:
-		push_warning("Attempted to delete nonexistant child index from scrollbar. skipping...")
-		return
-	_item_holder.get_child(index + 1).queue_free()
-	
-	_add_button_container.visible = true
-
-## Delete child by node name
-func remove_child_by_name(child_name: StringName) -> void:
-	var children: Array = get_children_as_list()
-	for child in children:
-		if child.name == child_name:
-			child.queue_free()
-			
-			return
-	push_warning("Attempted to delete nonexistant child %s from scrollbar. skipping..." % child_name)
-
 ## Deletes all children (list items)
 func remove_all_children() -> void:
 	var children: Array = get_children_as_list()

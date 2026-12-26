@@ -137,9 +137,6 @@ func setup(radius: int = DEFAULT_RADIUS) -> void:
 func _update_minimum_size() -> void:
 	custom_minimum_size = Vector2(GRID_SIDE, GRID_SIDE)
 
-func get_radius() -> int:
-	return _radius
-
 func can_radius_down() -> bool:
 	return _radius > RADIUS_STEPS[0]
 

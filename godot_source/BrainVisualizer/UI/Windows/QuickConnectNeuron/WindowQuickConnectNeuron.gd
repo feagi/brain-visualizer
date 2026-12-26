@@ -4,7 +4,6 @@ class_name WindowQuickConnectNeuron
 const WINDOW_NAME: StringName = "quick_connect_neuron"
 const ScenePick = preload("res://BrainVisualizer/UI/Windows/SelectGenomeObject/CorticalExplorerScenePick.gd")
 
-const INVALID_COORD: Vector3i = Vector3i(-1,-1,-1)
 
 enum MODE {
 	CORTICAL_AREA_TO_NEURONS,

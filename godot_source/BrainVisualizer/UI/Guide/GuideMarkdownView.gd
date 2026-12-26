@@ -419,15 +419,6 @@ func _resolve_relative_path(markdown_path: String, raw_path: String) -> String:
 	var joined := base_dir.path_join(raw_path)
 	return joined.simplify_path()
 
-## Replace regex matches with a fixed replacement string.
-func _replace_regex(line: String, pattern: String, replacement: String) -> String:
-	var regex := RegEx.new()
-	var err := regex.compile(pattern)
-	if err != OK:
-		push_error("GuideMarkdownView: Regex compile failed for pattern: %s" % pattern)
-		return line
-	return regex.sub(line, replacement, true)
-
 ## Replace regex matches using a callback for dynamic replacements.
 func _replace_regex_callback(line: String, pattern: String, replacer: Callable) -> String:
 	var regex := RegEx.new()

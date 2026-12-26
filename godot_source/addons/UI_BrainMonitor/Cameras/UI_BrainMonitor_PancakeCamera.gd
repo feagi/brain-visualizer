@@ -16,7 +16,6 @@ const FPS_DEFAULT_SPEED: float = 5
 const FPS_MAX_SPEED: float = 1000
 const FPS_MIN_SPEED: float = 0.2
 
-const TANK_CAMERA_TURN_SPEED = 200
 const TANK_CAMERA_MOVEMENT_SPEED: float =  2.0
 ## Pan depth used when neither a hit under the cursor nor an orbit pivot is found.
 const PAN_FALLBACK_DEPTH: float = 50.0
@@ -39,10 +38,6 @@ const TANK_TURN_ANGLE_PER_VIEW_HEIGHT: float = TAU / 3.0
 const TANK_CAMERA_FAST_MULTIPLIER: float = 3.0
 const TANK_CAMERA_SCROLL_FAST_MULTIPLIER: float = 2.0
 
-const CAMERA_ANIMATION_NAME: StringName = "CAMERA_PATH"
-const CAMERA_LIBRARY_NAME: StringName = "CAMERA_ANIM_LIB"
-const ANIMATION_PLAYER_NAME: NodePath = "AnimationPlayer"
-const ANIMATION_TIMER_NAME: NodePath = "AnimTimer"
 
 @export var key_to_select_neurons: Key = KEY_SHIFT
 @export var key_to_fire_selected_neurons: Key = KEY_SPACE
@@ -712,9 +707,6 @@ func world_units_per_pixel_at(world_pos: Vector3) -> float:
 	var depth: float = maxf((world_pos - global_position).dot(forward), near)
 	return _world_units_per_pixel(depth)
 
-
-func point_camera_at(position_to_look_at: Vector3) -> void:
-	look_at(position_to_look_at, Vector3.UP)
 
 func teleport_to_look_at_without_changing_angle(position_to_point_at: Vector3) -> void:
 	position = _get_endpoint_position(position_to_point_at, CAMERA_TELEPORT_FROM_DISTANCE)

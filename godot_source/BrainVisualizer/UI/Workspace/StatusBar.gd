@@ -88,10 +88,6 @@ func _ready() -> void:
 	add_child(measure)
 
 
-func set_enabled(enabled: bool) -> void:
-	_burst_rate.editable = enabled
-
-
 ## Leaves out what matters least in a narrow window.
 func fit(width: float) -> void:
 	var extras: Array[Control] = [_counts, fps_label, _chain, _gaps, _contents]

@@ -28,7 +28,6 @@ func _initialize() -> void:
 	failures += _test_circuit_tab_target()
 	failures += _test_catalog_matches()
 	failures += _test_kind_chips()
-	failures += _test_inspector_menu_opens_search()
 	failures += _test_window_placement()
 	if failures == 0:
 		print("Global search tests: PASS")
@@ -202,29 +201,6 @@ func _test_kind_chips() -> int:
 		seen.append(color)
 	if _catalog.kind_chip_color(&"unknown") != _catalog.CHIP_AREA:
 		push_error("an unknown kind must use the area chip")
-		return 1
-	return 0
-
-
-func _test_inspector_menu_opens_search() -> int:
-	var dropdown: GDScript = load("res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.gd") as GDScript
-	if dropdown == null:
-		push_error("inspectors menu script did not load")
-		return 1
-	if dropdown.action_for_menu_index(0) != dropdown.ACTION_GENOME_SEARCH:
-		push_error("search must be the first inspectors menu entry")
-		return 1
-	if dropdown.action_for_menu_index(1) != dropdown.ACTION_GLOBAL_NEURAL_CONNECTIONS:
-		push_error("connection inspector must stay directly under search")
-		return 1
-	var scene := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.tscn")
-	var search_at := scene.find("GenomeSearch")
-	var connection_at := scene.find("GlobalNeuralConnections")
-	if search_at < 0 or connection_at < 0 or search_at > connection_at:
-		push_error("the search icon must be listed above the connection inspector")
-		return 1
-	if scene.find("tooltip_text = \"Search\"") < 0:
-		push_error("the search menu entry must be labeled Search")
 		return 1
 	return 0
 

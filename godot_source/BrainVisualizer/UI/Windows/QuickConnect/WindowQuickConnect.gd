@@ -1056,22 +1056,6 @@ func _toggle_add_buttons(is_enabled: bool):
 	_step3_button.visible = is_enabled
 
 #TODO Delete?
-func _set_completion_state():
-	if _source == null:
-		_finished_selecting = false
-		_step4_button.visible = false
-		return
-	if _destinations.is_empty():
-		_finished_selecting = false
-		_step4_button.visible = false
-		return
-	if _selected_morphology == null:
-		_finished_selecting = false
-		_step4_button.visible = false
-		return	
-	_finished_selecting = true
-	_step4_button.visible = true
-		
 ## Also when BV closes the window itself, for instance because another brain was loaded.
 func _exit_tree() -> void:
 	if BV.UI != null and is_instance_valid(BV.UI) and BV.UI.is_inside_tree():

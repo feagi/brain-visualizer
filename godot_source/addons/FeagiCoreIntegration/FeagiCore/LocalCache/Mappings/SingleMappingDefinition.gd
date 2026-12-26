@@ -257,15 +257,6 @@ static func to_FEAGI_JSON_array(input_mappings: Array[SingleMappingDefinition]) 
 			push_error("Exporting SingleMappingDefinition that has a null morphology. These placeholders will be skipped in the export in an attempt at stability, but this should never happen!")
 	return output
 
-## Returns an array with no duplicates of all morphologies within an array of [SingleMappingDefinition]
-static func get_involved_morphologies(input_mappings: Array[SingleMappingDefinition]) -> Array[ BaseMorphology]:
-	var morphologies_involved: Array[BaseMorphology] = []
-	for mapping: SingleMappingDefinition in input_mappings:
-		if !(mapping.morphology_used in morphologies_involved):
-			morphologies_involved.append(mapping.morphology_used)
-	return morphologies_involved
-
-
 ## Create Object
 ##
 ## R-STDP fields are optional and default to "unset" (empty string / 0). When the
@@ -354,12 +345,6 @@ func is_morphology_valid() -> bool:
 	if GenomeClassifier.is_input_rule(_morphology_used.name):
 		return true
 	return _morphology_used.name in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys()
-
-## Is this a memory mapping (does it use the episodic_memory morphology)
-func is_memory_mapping() -> bool:
-	if _morphology_used == null:
-		return false
-	return _morphology_used.name == &"episodic_memory" # TODO this needs to be a reference
 
 ## Episodic write, scan, or a classifier sample/class encode. Drawn yellow.
 func is_episodic_mapping() -> bool:

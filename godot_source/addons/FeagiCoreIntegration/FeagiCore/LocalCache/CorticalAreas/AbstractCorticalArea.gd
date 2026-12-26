@@ -25,11 +25,6 @@ enum CORTICAL_AREA_TYPE {
 	MODULATOR
 }
 
-## Any specific flags to be aware of for a cortical area? 
-enum CORTICAL_FLAGS {
-	EACH_AFFERENT_CONNECTION_MAX_ONE_MAPPING,
-	EACH_EFFERENT_CONNECTION_MAX_ONE_MAPPING
-}
 
 signal cortical_visibility_updated(visibility: bool, this_cortical_area: AbstractCorticalArea)
 ## Emitted when something that decides whether the Brain Monitor hides this area as a classifier internal changed:
@@ -37,8 +32,6 @@ signal cortical_visibility_updated(visibility: bool, this_cortical_area: Abstrac
 signal classifier_hide_inputs_changed(this_cortical_area: AbstractCorticalArea)
 signal cortical_neuron_per_vox_count_updated(density: int, this_cortical_area: AbstractCorticalArea)
 signal cortical_synaptic_attractivity_updated(attractivity: int, this_cortical_area: AbstractCorticalArea)
-signal changed_monitoring_membrane_potential(is_monitoring: bool)
-signal changed_monitoring_synaptic_potential(is_monitoring: bool)
 signal recieved_new_neuron_activation_data(activation_SVO_data: PackedByteArray) ## Contains only the SVO structure byte data, not the headers!
 
 # Brain Monitor renderers showing this area, by instance id. Kept here so the network side never needs to know the scenes.
@@ -115,8 +108,6 @@ var coding_behavior_options: Array[StringName]:
 var coding_type_options: Array[StringName]:
 	get: return _coding_type_options
 
-var has_decoded_id_info: bool:
-	get: return _cortical_subtype != ""
 
 ## Is cortical area activity visible?
 var cortical_visibility: bool:
@@ -128,8 +119,6 @@ var cortical_neuron_per_vox_count: int:
 var cortical_synaptic_attractivity: int:
 	get: return _cortical_synaptic_attractivity
 
-var SVO_neuron_activations: PackedByteArray:
-	get: return _SVO_neuron_activations
 
 var neuron_count: int:
 	get: return AbstractCorticalArea.get_neuron_count(_dimensions_3D, _cortical_neuron_per_vox_count)
@@ -162,9 +151,6 @@ var are_details_placeholder_data: bool = true ## We don't have the true values f
 var is_coordinates_2D_available: bool:
 	get:  return _coordinates_2D_available
 
-## Has a 3D location been specified in FEAGI yet or is still unknown?
-var is_coordinates_3D_available: bool:
-	get:  return _coordinates_3D_available
 
 ## Can a user edit the name of this cortical area?
 var user_can_edit_name: bool:
@@ -195,11 +181,7 @@ func user_delete_blocked_reason() -> String:
 			return "This cortical area cannot be deleted while a connected agent lists it as a required input or output channel in its device registration. Disconnect the agent or update its device registrations, then try again."
 	return ""
 
-var user_can_edit_cortical_neuron_per_vox_count: bool:
-	get: return _user_can_edit_cortical_neuron_per_vox_count()
 
-var user_can_edit_cortical_synaptic_attractivity: bool:
-	get: return _user_can_edit_cortical_synaptic_attractivity()
 
 var user_can_clone_this_cortical_area: bool:
 	get: return cortical_type != CORTICAL_AREA_TYPE.MODULATOR and _user_can_clone_this_area() # FEAGI copies no modulator area
@@ -231,9 +213,7 @@ func take_synapse_counts(properties: Dictionary) -> void:
 
 var _outgoing_synapse_count: int = 0
 var _coordinates_2D_available: bool = false  # if coordinates_2D are available from FEAGI
-var _coordinates_3D_available: bool = false  # if coordinates_3D are available from FEAGI
 var _cortical_visiblity: bool = true
-var _SVO_neuron_activations: PackedByteArray = []
 ## Parsed from flattened cortical area API (including nested [properties]).
 var _rate_modulated_leak: Variant = null
 var _scan_twin: bool = false
@@ -293,23 +273,6 @@ static func cortical_type_str_to_type(cortical_type_raw: String) -> CORTICAL_ARE
 		push_error("Unknown Cortical Type " + cortical_type_raw +". Marking as INVALID!")
 		return CORTICAL_AREA_TYPE.UNKNOWN
 
-## From a human readable string of cortical type, to cortical type enum
-static func cortical_type_human_readable_str_to_type(cortical_type_raw: String) -> CORTICAL_AREA_TYPE:
-	cortical_type_raw = cortical_type_raw.to_lower()
-	match(cortical_type_raw):
-		"input":
-			return CORTICAL_AREA_TYPE.IPU
-		"output":
-			return CORTICAL_AREA_TYPE.OPU
-		"core":
-			return CORTICAL_AREA_TYPE.CORE
-		"interconnect":
-			return CORTICAL_AREA_TYPE.INTERCONNECT
-		"memory":
-			return CORTICAL_AREA_TYPE.MEMORY
-		_:
-			return CORTICAL_AREA_TYPE.UNKNOWN
-
 ## Filters through a GenomeObject array to output only [AbstractCorticalArea]s
 static func genome_array_to_cortical_area_array(genome_objects: Array[GenomeObject]) -> Array[AbstractCorticalArea]:
 	var output: Array[AbstractCorticalArea] = []
@@ -317,13 +280,6 @@ static func genome_array_to_cortical_area_array(genome_objects: Array[GenomeObje
 		if genome is AbstractCorticalArea:
 			output.append(genome)
 	return output
-
-## If any of the given cortical areas are of a type specified, returns true
-static func array_contains_cortical_area_of_types(areas: Array[AbstractCorticalArea], types: Array[AbstractCorticalArea.CORTICAL_AREA_TYPE]) -> bool:
-	for area in areas:
-		if area.cortical_type in types:
-			return true
-	return false
 
 ## Returns true only if all given cortical areas can be allowed in subregions
 static func can_all_areas_exist_in_subregion(areas: Array[AbstractCorticalArea]) -> bool:
@@ -700,9 +656,7 @@ func FEAGI_apply_full_dictionary(data: Dictionary) -> void:
 				FEAGI_change_coordinates_2D(_safe_convert_to_vector2i(coords_2d_data, "coordinates_2d"))
 
 	if "coordinates_3d" in data.keys():
-		if data["coordinates_3d"] == null:
-			_coordinates_3D_available = false
-		else:
+		if data["coordinates_3d"] != null:
 			FEAGI_change_coordinates_3D(_safe_convert_to_vector3i(data["coordinates_3d"], "coordinates_3d"))
 	
 	# Visualization voxel granularity - default is 1x1x1 if not present or null
@@ -967,14 +921,7 @@ func FEAGI_set_cortical_visibility(is_visible: bool) -> void:
 	_cortical_visiblity = is_visible
 	cortical_visibility_updated.emit(_cortical_visiblity, self)
 
-func FEAGI_set_cortical_neuron_per_vox_count(new_density: int) -> void:
-	if new_density == _cortical_neuron_per_vox_count:
-		return
-	_cortical_neuron_per_vox_count = new_density
-	cortical_neuron_per_vox_count_updated.emit(new_density, self)
-
 func FEAGI_set_SVO_visualization_data(SVO_byte_structure: PackedByteArray) -> void:
-	_SVO_neuron_activations = SVO_byte_structure
 	recieved_new_neuron_activation_data.emit(SVO_byte_structure)
 
 func BV_register_renderer(renderer: Object) -> void:
@@ -1011,20 +958,6 @@ func _bv_live_renderers() -> Array[Object]:
 		else:
 			live.append(renderer)
 	return live
-
-func FEAGI_set_no_visualizeation_data() -> void:
-	if len(_SVO_neuron_activations) != 7:
-		_SVO_neuron_activations = PackedByteArray([1,0,1,0, 0 ,255,255,255])
-		recieved_new_neuron_activation_data.emit(_SVO_neuron_activations)
-
-func FEAGI_set_cortical_synaptic_attractivity(new_attractivity: int) -> void:
-	if new_attractivity == _cortical_synaptic_attractivity:
-		return
-	_cortical_synaptic_attractivity = new_attractivity
-	cortical_synaptic_attractivity_updated.emit(new_attractivity, self)
-
-func get_neuron_change_with_new_details(new_dimension: Vector3i, new_density: float) -> int:
-	return AbstractCorticalArea.get_neuron_count(new_dimension, new_density) - neuron_count
 
 ## Returns the value of a property (optionally within a section). returns null if nonexistant
 func return_property_by_name_and_section(composition_section_name: StringName, property_name: StringName) -> Variant:

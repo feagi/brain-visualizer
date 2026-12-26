@@ -3,7 +3,6 @@ class_name UIMorphologyOverviews
 
 signal request_close()
 signal rule_loaded() ## The view shows the values of a rule as stored, without edits
-signal requested_updating_morphology(morphology_name: StringName)
 
 @export var enable_add_morphology_button: bool = true
 @export var enable_update_morphology_button: bool = true

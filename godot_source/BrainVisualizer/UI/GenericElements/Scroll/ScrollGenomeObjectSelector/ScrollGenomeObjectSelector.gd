@@ -14,17 +14,12 @@ var selected_objects: Array[GenomeObject]:
 var _selected_objects: Array[GenomeObject]
 var _multiselect_enabled: bool
 var _view_config: SelectGenomeObjectSettings
-var _starting_region: BrainRegion
 var _views: Array[ScrollRegionInternalsView] = []
 var _container: HBoxContainer
 
 func _ready():
 	_container = $HBoxContainer
 
-func reset_views() -> void:
-	for child in _container.get_children():
-		queue_free() # get rid of any stranglers
-	
 func setup_from_starting_region(settings: SelectGenomeObjectSettings) -> void:
 	_view_config = settings
 	_selected_objects = _view_config.preselected_objects

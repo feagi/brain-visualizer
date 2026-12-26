@@ -1,7 +1,6 @@
 extends RefCounted
 class_name SelectionSystem
 
-const DEFAULT_OVERRIDES: Array[OVERRIDE_USECASE] = []
 
 enum ERROR{
 	NONE,

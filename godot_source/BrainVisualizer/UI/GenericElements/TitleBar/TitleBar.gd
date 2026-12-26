@@ -5,7 +5,6 @@ signal drag_started(current_window_position: Vector2, current_mouse_position: Ve
 signal drag_finished(current_window_position: Vector2, current_mouse_position: Vector2)
 signal clicked()
 signal released()
-signal close_pressed()
 
 @export var mouse_normal_click_button: MouseButton = MOUSE_BUTTON_LEFT
 
@@ -96,15 +95,6 @@ func is_titlebar_within_view_bounds() -> bool:
 		return false
 	return true
 
-func get_minimum_width() -> int:
-	var close_width: int = int(_tex_button.custom_minimum_size.x)
-	var minimum_width: int = close_width
-	if _balance_close_button:
-		minimum_width += close_width
-	minimum_width += int(_title.get_theme_font(&"font").get_string_size(_title.text, HORIZONTAL_ALIGNMENT_CENTER, -1, _title.get_theme_font_size(&"font_size")).x)
-	return minimum_width
-
-
 ## Collapse the centering spacer so this window can match a narrower content row.
 ## Other title bars stay balanced.
 func set_close_button_balanced(balanced: bool) -> void:
@@ -152,14 +142,6 @@ func _process_mouse_drag_event(mouse_event: InputEventMouseMotion) -> void:
 	var to: Vector2 = _prev_window_minus_mouse_position + mouse_event.global_position
 	_window_parent.moved_by_user = true
 	_window_parent.position = Vector2(to.x, maxf(to.y, BV.WM.window_room().position.y))
-
-func _close_window_from_close_button() -> void:
-	close_pressed.emit()
-	_window_parent.close_window()
-
-func set_in_bounds_with_window_size_change() -> void:
-	_pull_inside()
-
 
 ## A window let go past an edge moves back just far enough to have its title bar in view.
 func _pull_inside() -> void:

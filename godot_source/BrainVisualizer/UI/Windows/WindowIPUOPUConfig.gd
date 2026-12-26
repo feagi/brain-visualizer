@@ -77,15 +77,6 @@ func setup_with_focus(device_key: StringName = "", section: StringName = SECTION
 	_bind_controls()
 	await _refresh_from_feagi()
 
-## Initializes focus based on a selected cortical area.
-func setup_for_area(area: AbstractCorticalArea) -> void:
-	var focus_key: StringName = &""
-	var focus_section: StringName = SECTION_OUTPUT
-	if area is IPUCorticalArea or area is OPUCorticalArea:
-		focus_key = area.controller_ID
-		focus_section = SECTION_OUTPUT if area is OPUCorticalArea else SECTION_INPUT
-	setup_with_focus(focus_key, focus_section)
-
 ## Initialize node bindings once the window enters the scene tree.
 func _ready() -> void:
 	super._ready()

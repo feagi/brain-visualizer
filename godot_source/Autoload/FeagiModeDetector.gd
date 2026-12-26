@@ -209,25 +209,9 @@ func is_embedded() -> bool:
 	"""Returns true if using embedded FEAGI"""
 	return mode == FEAGI_MODE.EMBEDDED
 
-func is_remote() -> bool:
-	"""Returns true if using remote FEAGI"""
-	return mode != FEAGI_MODE.EMBEDDED
-
 func get_api_url() -> String:
 	"""Get HTTP API base URL"""
 	return config.get("api_url", "http://127.0.0.1:8000")
-
-func get_ws_viz_port() -> int:
-	"""Get WebSocket visualization port"""
-	return config.get("ws_viz_port", 9050)
-
-func get_ws_host() -> String:
-	"""Get WebSocket host"""
-	return config.get("ws_host", "127.0.0.1")
-
-func use_ffi_hot_path() -> bool:
-	"""Returns true if FFI should be used for hot-path operations"""
-	return config.get("use_embedded", false)
 
 func get_mode_string() -> String:
 	"""Get mode as human-readable string"""

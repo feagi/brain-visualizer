@@ -16,20 +16,10 @@ var connection_chain: ConnectionChain:
 	get: return _connection_chain
 var number_mappings: int:
 	get: return len(_mappings)
-var max_number_mappings_supported: int:
-	get: return _max_number_mappings_supported
-var morphologies_restricted_to: Array[BaseMorphology]:
-	get: return _morphologies_restricted_to
-var is_limit_on_mapping_count: bool:
-	get: return _max_number_mappings_supported != -1
-var is_restriction_on_morphologies_used: bool:
-	get: return len(_morphologies_restricted_to) != 0
 
 var _src_cortical: AbstractCorticalArea
 var _dst_cortical: AbstractCorticalArea
 var _mappings: Array[SingleMappingDefinition]
-var _max_number_mappings_supported: int = -1
-var _morphologies_restricted_to: Array[BaseMorphology] = []
 var _connection_chain: ConnectionChain
 
 ## Create Object

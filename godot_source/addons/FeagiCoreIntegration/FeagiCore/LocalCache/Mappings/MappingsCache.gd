@@ -250,9 +250,3 @@ func does_mappings_exist_between_areas(source: AbstractCorticalArea, destination
 	if not _established_mappings[source.cortical_ID].has(destination.cortical_ID):
 		return false
 	return true
-
-func get_mappings_from_source_cortical_area(source: AbstractCorticalArea):
-	pass
-
-func get_mappings_toward_destination_cortical_area(destination: AbstractCorticalArea):
-	pass

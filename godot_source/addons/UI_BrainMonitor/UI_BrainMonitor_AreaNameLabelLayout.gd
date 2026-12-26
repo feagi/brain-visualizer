@@ -58,8 +58,6 @@ const GAP_PX: float = 3.0
 const NEW_PAD_PX: float = 4.0
 ## A name that was visible keeps its spot while it is still free with no padding (hysteresis).
 const KEEP_PAD_PX: float = 0.0
-const CELL_PX: float = 64.0
-const _INV_CELL: float = 1.0 / 64.0
 const _HIDDEN: Dictionary = {"visible": false, "slot": SLOT_NONE, "offset_px": Vector2.ZERO, "rect_px": Rect2()}
 
 

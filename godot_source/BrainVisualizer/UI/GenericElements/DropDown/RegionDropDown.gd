@@ -65,13 +65,6 @@ func get_selected_region() -> BrainRegion:
 		return null
 	return _listed_regions[selected]
 
-## retrieves the region name of the selected region
-## Returns "" if none is selected!
-func get_selected_region_name() -> StringName:
-	if selected == -1: 
-		return &""
-	return _listed_regions[selected].friendly_name
-
 ## Set the drop down selection to a specific (contained) region
 func set_selected_region(set_region: BrainRegion) -> void:
 	var index: int = _listed_regions.find(set_region)
@@ -79,12 +72,6 @@ func set_selected_region(set_region: BrainRegion) -> void:
 		push_warning("Attemped to set region drop down to an item that the drop down does not contain! Skipping!")
 		return
 	select(index)
-
-func set_selected_region_by_ID(region_ID: StringName) -> void:
-	if region_ID not in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.keys():
-		push_error("Attempted to set region dropdown to region not found in cache by ID of " + region_ID + ". Skipping!")
-		return
-	set_selected_region(FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[region_ID])
 
 ## Set the dropdown to select nothing
 func deselect_all() -> void:

@@ -87,11 +87,6 @@ func request_shutdown() -> void:
 	_cleanup_all_state()
 	_shutdown_in_progress = false
 
-## Force shutdown without cleanup (emergency only)
-func force_shutdown() -> void:
-	print("⚠️ [ShutdownManager] FORCE SHUTDOWN - no cleanup")
-	get_tree().quit()
-
 ## Shutdown FEAGI gracefully (async version with UI updates)
 func _shutdown_feagi_async() -> void:
 	print("")

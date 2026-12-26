@@ -6,12 +6,6 @@ class_name UIMorphologyDefinition
 @export var type_enabled: bool = true
 @export var editing_allowed_from_this_window: bool = true
 
-var morphology_type_loaded: BaseMorphology.MORPHOLOGY_TYPE:
-	get:  
-		if _morphology_loaded != null:
-			return _morphology_loaded.type
-		else:
-			return BaseMorphology.MORPHOLOGY_TYPE.NULL
 
 var composite_view: ElementMorphologyCompositeView
 var vectors_view: ElementMorphologyVectorsView
@@ -85,22 +79,6 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			if not morphology is NullMorphology:
 				push_error("Unknown Morphology type loaded into UIMorphologyDefinition!")
 	print("UIMorphologyDefinition finished loading in Morphology of name " + morphology.name)
-
-## Loads in a blank morphology of given type
-func load_blank_morphology(morphology_type: BaseMorphology.MORPHOLOGY_TYPE, morphology_internal_class: BaseMorphology.MORPHOLOGY_INTERNAL_CLASS = BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM) -> void:
-	print("UIMorphologyDefinition is loading in a blank morphology")
-	match morphology_type:
-		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
-			var src_pattern: Array[Vector2i] = []
-			load_morphology(CompositeMorphology.new("NO_NAME", true, morphology_internal_class, Vector3i(0,0,0), src_pattern, ""))
-		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
-			var vectors: Array[Vector3i] = []
-			load_morphology(VectorMorphology.new("NO_NAME", true, morphology_internal_class, vectors))
-		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			var patterns: Array[PatternVector3Pairs] = []
-			load_morphology(PatternMorphology.new("NO_NAME", true, morphology_internal_class, patterns))
-		_:
-			load_morphology(NullMorphology.new())
 
 func request_feagi_apply_morphology_settings(morphology_name: StringName) -> FeagiRequestOutput:
 	match _morphology_loaded.type:

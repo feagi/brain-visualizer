@@ -36,14 +36,6 @@ func add_option(option: StringName) -> void:
 	_DropDownItems.append(option)
 	add_item(option)
 
-func remove_option(option: StringName) -> void:
-	if option not in _DropDownItems:
-		push_warning("Item %s does not exist in drop down! Skipping!")
-		return
-	var option_index: int = _DropDownItems.find(option)
-	remove_item(option_index)
-	_DropDownItems.remove_at(option_index)
-
 func set_option(option: StringName):
 	if option not in _DropDownItems:
 		push_warning("Item %s does not exist in drop down! Skipping!")

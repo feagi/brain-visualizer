@@ -11,12 +11,10 @@ enum WEBSOCKET_HEALTH {
 # Keep this comfortably above expected max frame size to avoid immediate disconnects.
 const DEF_SOCKET_INBOUND_BUFFER_SIZE: int = 67108864 # 64 MiB
 const DEF_SOCKET_BUFFER_SIZE: int = 67108864 # 64 MiB
-const DEF_PING_INTERVAL_SECONDS: float = 2.0
 const DEF_CONNECT_TIMEOUT_SECONDS: float = 5.0
 # FEAGI may never acknowledge a close frame; past this the socket is dropped and handled as closed.
 const DEF_CLOSE_TIMEOUT_SECONDS: float = 3.0
 const SOCKET_GENOME_UPDATE_FLAG: String = "updated" # FEAGI sends this string via websocket if genome is reloaded / changed
-const SOCKET_GENEOME_UPDATE_LATENCY: String = "ping" # TODO DELETE
 
 signal FEAGI_socket_health_changed(previous_health: WEBSOCKET_HEALTH, current_health: WEBSOCKET_HEALTH)
 signal FEAGI_socket_retrying_connection(retry_count: int, max_retry_count: int)
@@ -57,10 +55,8 @@ var _last_disconnect_time: int = 0  # Track last disconnect to prevent rapid pro
 var _closing_since_ms: int = 0  # When the socket entered CLOSING; 0 when not closing
 
 const WASMDecoder = preload("res://Utils/WASMDecoder.gd")
-var _waiting_for_wasm: bool = false
 
 # Rate-limited WS backlog diagnostics (logging only)
-var _ws_last_backlog_log_ms: int = 0
 # Rate-limited retry/reconnect logs (avoid spam when FEAGI is down)
 var _ws_last_retry_log_ms: int = 0
 const _WS_RETRY_LOG_INTERVAL_MS: int = 10000
@@ -133,7 +129,6 @@ func _process(_delta: float):
 				drained_bytes += raw_len
 				
 				# 🐛 DEBUG: Log all received packets
-				# print("🔍 [WS-DEBUG] Received packet: %d bytes, first byte: 0x%02x" % [raw_len, raw_packet[0] if raw_len > 0 else 0])
 				
 				# Detect small text frames (e.g., 'updated', 'ping') and handle without decompress to avoid errors
 				if _is_probably_text(raw_packet):
@@ -298,13 +293,6 @@ func simulate_connection_loss(graceful: bool) -> void:
 		_socket.close(1001, "simulated connection loss")
 	else:
 		_socket.close(-1)
-
-## attempts to send data over websocket
-func websocket_send(data: Variant) -> void:
-	if _socket_health != WEBSOCKET_HEALTH.CONNECTED:
-		push_warning("FEAGI Websocket: Unable to send data to closed socket!")
-		return
-	_socket.send((data.to_ascii_buffer()).compress(1)) # for some reason, using the enum instead of the number causes this break
 
 func _get_timestamp() -> String:
 	var time = Time.get_time_dict_from_system()

@@ -272,12 +272,6 @@ func FEAGI_remove_emptied_region(region: BrainRegion) -> void:
 ## Get information about the cache state
 #region Queries
 
-func _get_configured_root_id() -> StringName:
-	var rid = ProjectSettings.get_setting("feagi/root_region_id")
-	if rid == null or String(rid) == "":
-		return BrainRegion.ROOT_REGION_ID
-	return StringName(String(rid))
-
 ## Cache the root region ID for O(1) access
 ## Called after loading all regions
 ## Cache root region ID from API data (checks parent_region_id field)
@@ -381,42 +375,6 @@ func _chain_index_of_region_id(chain: Array[BrainRegion], region_id: StringName)
 			return i
 	return -1
 
-
-## Lowest common ancestor of two regions using explicit parent walks (stable when get_path() prefixes disagree).
-## If walks share no node but both reach the cached root, returns [get_root_region()].
-func get_lowest_common_ancestor_region(a: BrainRegion, b: BrainRegion) -> BrainRegion:
-	if a == null or b == null:
-		return null
-	if a.region_ID == b.region_ID:
-		return a
-	var chain_a: Array[BrainRegion] = _ancestor_chain_toward_root(a)
-	var chain_b: Array[BrainRegion] = _ancestor_chain_toward_root(b)
-	var ids_from_a: Dictionary = {}
-	for r in chain_a:
-		ids_from_a[r.region_ID] = true
-	for r in chain_b:
-		if ids_from_a.has(r.region_ID):
-			return r
-	var root: BrainRegion = get_root_region()
-	if root != null:
-		var rid: StringName = root.region_ID
-		if _chain_contains_region_id(chain_a, rid) and _chain_contains_region_id(chain_b, rid):
-			return root
-	return null
-
-
-## Gets the path of regions from root down to the lowest common ancestor of A and B (inclusive).
-## Example: if region e is in region path [a,b,e] and region d is in path [a,b,c,d], this will return [a,b]
-func get_common_path_containing_both_regions(A: BrainRegion, B: BrainRegion) -> Array[BrainRegion]:
-	if A == null or B == null:
-		push_error("CORE CACHE: Cannot calculate common path - A or B is null!")
-		return []
-	var lca: BrainRegion = get_lowest_common_ancestor_region(A, B)
-	if lca == null:
-		return []
-	var chain: Array[BrainRegion] = _ancestor_chain_toward_root(lca)
-	chain.reverse()
-	return chain
 
 ## Defines the directional path with 2 arrays (upward then downward) of the regions to transverse to get from the source to the destination
 ## Example given region layout {R{a,b{c,d{e}},f{g{h}}}, going from d -> g will return [[d,b,R],[R,f,g]]

@@ -15,17 +15,11 @@ var cortical_area: AbstractCorticalArea:
 var renderer: UI_BrainMonitor_AbstractCorticalAreaRenderer:
 	get: return _dda_renderer
 
-var is_volume_moused_over: bool:
-	get: return _is_volume_moused_over
 
 ## True while a focus arrow is pointing at this area. The title stays up for that same time.
 var focus_indicator_holds_title: bool:
 	get: return _focus_title_holds > 0
 
-## True while the screen layout has no free spot for this area's title. Set only by the 3D scene's label layout.
-## The title is drawn when [method friendly_name_label_should_show] holds and this is false.
-var layout_hidden: bool:
-	get: return _layout_hidden
 
 ## True for the Outputs-plate copy of a both-way area. The Inputs-plate copy is the scene's primary copy.
 ## Both copies are full, live instances of the same area. Set before [method setup].
@@ -350,15 +344,6 @@ func notify_layout_inputs_changed() -> void:
 		scene.area_names.on_area_layout_inputs_changed(self)
 
 
-## Writes the label position in its parent's space, unless the scene layout owns it (then the layout's next pass decides).
-func set_friendly_name_label_local_position(local_position: Vector3) -> void:
-	if has_name_layout_target():
-		return
-	for renderer in [_dda_renderer, _directpoints_renderer]:
-		if renderer != null and renderer.get("_friendly_name_label") != null:
-			(renderer._friendly_name_label as Label3D).position = local_position
-
-
 func _get_friendly_name_label() -> Label3D:
 	# These renderer members are used elsewhere (e.g., UI_BrainMonitor_3DScene), so it's safe to reference.
 	if _dda_renderer != null and _dda_renderer.get("_friendly_name_label") != null:
@@ -406,38 +391,6 @@ func _update_io_direction_indicator_label_visibility() -> void:
 		return
 	# Only show label when the cortical area itself is hovered (consistent with hover highlighting).
 	_io_direction_indicator_label.visible = _is_volume_moused_over and _io_direction_indicator_mode != &"none"
-
-## Computes a merged local-space AABB for all MeshInstance3D descendants under `root`.
-## Falls back to a small default AABB if no meshes are found yet.
-func _compute_local_visual_aabb(root: Node3D) -> AABB:
-	var merged := AABB()
-	var has_any := false
-	if root == null or not is_instance_valid(root):
-		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 1.0, 1.0))
-
-	var root_inv := root.global_transform.affine_inverse()
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var n := stack.pop_back()
-		for child in n.get_children():
-			stack.append(child)
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			var aabb := mi.get_aabb()
-			# Transform AABB into root-local space.
-			var rel_xform := root_inv * mi.global_transform
-			var local_aabb: AABB = _aabb_transformed_by_transform3d(aabb, rel_xform)
-			if not has_any:
-				merged = local_aabb
-				has_any = true
-			else:
-				merged = merged.merge(local_aabb)
-
-	if not has_any:
-		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 1.0, 1.0))
-	return merged
 
 ## Transform an AABB by a Transform3D by transforming its 8 corners and recomputing bounds.
 func _aabb_transformed_by_transform3d(aabb: AABB, xform: Transform3D) -> AABB:
@@ -600,11 +553,6 @@ func bv_update_friendly_name_label_positions() -> void:
 		_directpoints_renderer.bv_update_friendly_name_label_position()
 
 
-## Every area title, including invariant cores, stays hidden until hover, a focus arrow, or a Ctrl hold over this view.
-static func friendly_name_label_always_visible_for(_area: AbstractCorticalArea) -> bool:
-	return AreaNameLabelVisibility.always_visible()
-
-
 ## True when the 3D area title should be drawn.
 ## Every area is a candidate; the scene's label layout decides which names fit.
 static func friendly_name_label_should_show(_area: AbstractCorticalArea) -> bool:
@@ -623,10 +571,6 @@ func release_focus_indicator_title() -> void:
 	_focus_title_holds = maxi(0, _focus_title_holds - 1)
 	_update_friendly_name_label_visibility_for_hover()
 	notify_layout_inputs_changed()
-
-
-func bv_friendly_name_label_always_visible() -> bool:
-	return friendly_name_label_always_visible_for(_representing_cortial_area)
 
 
 ## Toggles the 3D cortical area name label (not the brain region title).
@@ -943,56 +887,6 @@ func _get_cortical_area_center_position() -> Vector3:
 			print("     🔍 DirectPoints renderer exists but _static_body is: ", _directpoints_renderer._static_body)
 		return Vector3.ZERO
 
-## Get the center position of another cortical area by finding its renderer in the scene
-## [param as_line_source] picks the Outputs-plate copy of a both-way [param area] (a line leaving it).
-## Otherwise the Inputs-plate copy is used (a line arriving at it).
-func _get_cortical_area_center_position_for_area(area: AbstractCorticalArea, as_line_source: bool = false) -> Vector3:
-	# 🚨 FIX: Use main 3D scene's cortical area registry instead of parent searching
-	# This fixes connection visualization for I/O areas moved to brain region containers
-	
-	# Find the main 3D scene by traversing up the tree
-	var current_node = self
-	var main_3d_scene: UI_BrainMonitor_3DScene = null
-	
-	while current_node != null:
-		current_node = current_node.get_parent()
-		if current_node is UI_BrainMonitor_3DScene:
-			main_3d_scene = current_node as UI_BrainMonitor_3DScene
-			break
-	
-	if main_3d_scene == null:
-		print("   ⚠️ Could not find main 3D scene for cortical area lookup")
-		return Vector3.ZERO
-	
-	# Use the 3D scene's cortical area registry to find the target
-	var lookup_area: AbstractCorticalArea = _visual_area_for_connection(area)
-	var target_visualization = null
-	if as_line_source:
-		target_visualization = main_3d_scene.get_output_cortical_area_visualization(lookup_area.cortical_ID)
-	else:
-		target_visualization = main_3d_scene.get_cortical_area_visualization(lookup_area.cortical_ID)
-	
-	if target_visualization == null:
-		print("   ⚠️ Could not find cortical area visualization for: ", area.cortical_ID)
-		return Vector3.ZERO
-	
-	# Get position from the target's renderer  
-	return target_visualization._get_cortical_area_center_position()
-
-
-## Where lines that arrive at this area end: the Inputs-plate copy.
-func _input_anchor_position() -> Vector3:
-	if is_output_twin and _representing_cortial_area != null:
-		var scene: UI_BrainMonitor_3DScene = _find_3d_scene()
-		if scene != null:
-			var primary: UI_BrainMonitor_CorticalArea = scene.get_cortical_area_visualization(_representing_cortial_area.cortical_ID)
-			if primary != null and primary != self:
-				var primary_position: Vector3 = primary._get_cortical_area_center_position()
-				if primary_position != Vector3.ZERO:
-					return primary_position
-	return _get_cortical_area_center_position()
-
-
 ## Where lines that leave this area start: the Outputs-plate copy.
 func _output_anchor_position() -> Vector3:
 	if not is_output_twin and _representing_cortial_area != null:
@@ -1013,25 +907,6 @@ func _find_3d_scene() -> UI_BrainMonitor_3DScene:
 			return current_node as UI_BrainMonitor_3DScene
 		current_node = current_node.get_parent()
 	return null
-
-
-## Volume center of [param area] itself. Does not remap internals onto the stamp.
-func _get_area_volume_center(area: AbstractCorticalArea) -> Vector3:
-	if area == null:
-		return Vector3.ZERO
-	var current_node = self
-	var main_3d_scene: UI_BrainMonitor_3DScene = null
-	while current_node != null:
-		current_node = current_node.get_parent()
-		if current_node is UI_BrainMonitor_3DScene:
-			main_3d_scene = current_node as UI_BrainMonitor_3DScene
-			break
-	if main_3d_scene == null:
-		return Vector3.ZERO
-	var target_visualization = main_3d_scene.get_cortical_area_visualization(area.cortical_ID)
-	if target_visualization == null:
-		return Vector3.ZERO
-	return target_visualization._get_cortical_area_center_position()
 
 
 ## Stamp label follows the classifier name, not the hidden cortical-area name.

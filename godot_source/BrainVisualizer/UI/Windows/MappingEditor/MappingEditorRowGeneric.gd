@@ -263,10 +263,6 @@ func _refresh_learning_visibility() -> void:
 		_learning_group.visible = _learning_available and _sub_row != null and _sub_row.visible
 		_learning_gap.visible = _learning_group.visible
 
-## Row of the editable columns that the table header aligns to (the sub-row is excluded).
-func get_main_row() -> HBoxContainer:
-	return _main_row
-
 ## Subtle tinted panel with a left accent border so the sub-row reads as part of the row above.
 func _style_sub_row() -> void:
 	var style := StyleBoxFlat.new()
@@ -541,10 +537,6 @@ func _refresh_reward_fields() -> void:
 		_filling_rewards = false
 	_refresh_reward_warning()
 
-
-## True when the learning sub-row is currently shown under this row.
-func is_sub_row_visible() -> bool:
-	return _sub_row != null and _sub_row.visible
 
 func _is_reward_modulator_missing() -> bool:
 	return _get_selected_plasticity_mode() == _MODE_RSTDP and not _modulators.has_reward_modulator()

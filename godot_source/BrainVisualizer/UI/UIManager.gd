@@ -32,25 +32,6 @@ var _position_history_busy: bool = false
 # Main brain monitor instance - public access
 var temp_root_bm: UI_BrainMonitor_3DScene = null
 var qc_guide_source_bm: UI_BrainMonitor_3DScene = null
-var qc_last_source_scene_name: String = ""
-var qc_last_source_start: Vector3 = Vector3.ZERO
-var qc_last_source_end: Vector3 = Vector3.ZERO
-var qc_last_bridge_scene_name: String = ""
-var qc_last_bridge_start: Vector3 = Vector3.ZERO
-var qc_last_bridge_end: Vector3 = Vector3.ZERO
-
-# Session-scoped last created cortical position (for prefill nudging)
-var last_created_cortical_location: Vector3i = Vector3i.ZERO
-var last_created_cortical_size: Vector3i = Vector3i.ZERO
-
-func qc_log_both() -> void:
-	print("[QC_BOTH] src_scene=", qc_last_source_scene_name,
-		" src_start=", qc_last_source_start,
-		" src_end=", qc_last_source_end,
-		" br_scene=", qc_last_bridge_scene_name,
-		" br_start=", qc_last_bridge_start,
-		" br_end=", qc_last_bridge_end)
-
 var _top_bar: TopBar
 var _window_manager
 var _root_UI_view: UIView
@@ -3412,24 +3393,16 @@ func _proxy_notification_cortical_area_updated(cortical_area: AbstractCorticalAr
 	if FeagiCore.feagi_local_cache.cortical_areas.suppress_update_notifications:
 		return
 	
-	# print("UI: Cortical area %s properties updated - refreshing visualization" % cortical_area.cortical_ID)
-	# print("  🔍 Current dimensions: %s" % cortical_area.dimensions_3D)
-	# print("  🔍 Current coordinates: %s" % cortical_area.coordinates_3D)
-	# print("  🔍 Current visibility (cortical_visibility): %s" % cortical_area.cortical_visibility)
-	# print("  🔍 Cortical type: %s" % cortical_area.cortical_type)
-	# print("  🔍 Voxel granularity: %s" % cortical_area.visualization_voxel_granularity)
 	
 	# CRITICAL FIX (similar to clone coordinate fix): Force-trigger dimension update signal
 	# to refresh renderer even if dimensions haven't changed. This ensures visualization
 	# stays in sync after property updates (e.g., firing threshold changes).
 	# The renderer is connected to dimensions_3D_updated signal and will refresh all visuals.
-	# print("  🔧 Emitting dimensions_3D_updated signal with dims: %s" % cortical_area.dimensions_3D)
 	var current_dims = cortical_area.dimensions_3D
 	cortical_area.dimensions_3D_updated.emit(current_dims)
 	
 	# Also refresh granularity-specific visuals
 	cortical_area.BV_refresh_renderer_visuals()
-	# print("  ✅ Visualization refresh complete for %s" % cortical_area.cortical_ID)
 	
 	if _tells_about_changes():
 		_queue_area_news(&"update", cortical_area)
@@ -3442,24 +3415,10 @@ func _proxy_notification_cortical_area_removed(cortical_area: AbstractCorticalAr
 	_queue_area_news(&"removal", cortical_area)
 	
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
-func _proxy_notification_mappings_updated(source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
-	if not _tells_about_changes():
-		return
-	_notification_system.add_notification(("Changed the connection from %s to %s." if source.efferent_mappings.has(destination) else "Removed the connection from %s to %s.") % [source.friendly_name, destination.friendly_name])
-
-
-## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
 func _proxy_notification_morphology_added(morphology: BaseMorphology) -> void:
 	if not _tells_about_changes():
 		return
 	_notification_system.add_notification("Added the rule %s." % morphology.name)
-
-
-## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
-func _proxy_notification_morphology_updated(morphology: BaseMorphology) -> void:
-	if not _tells_about_changes():
-		return
-	_notification_system.add_notification("Changed the rule %s." % morphology.name)
 
 
 ## Signal proxy for notifications, adds check to ensure genome is loaded (to avoid call spam when loading genome)
@@ -3483,19 +3442,6 @@ static func get_icon_texture_by_ID(cortical_ID: StringName, fallback_is_input: b
 	if kind != "" and ResourceLoader.exists(path):
 		return load(path)
 	return load(AREA_ICONS + ("unknowns/unknown-input.png" if fallback_is_input else "unknowns/unknown-output.png"))
-
-## Visible brain monitor that is drawing this cortical area, if one exists.
-func find_visible_brain_monitor_with_cortical_area(cortical_id: String) -> UI_BrainMonitor_3DScene:
-	var hidden_match: UI_BrainMonitor_3DScene = null
-	for bm in _find_all_brain_monitors_in_scene_tree():
-		if bm == null or not bm.has_cortical_area_visualization(cortical_id):
-			continue
-		if bm.is_visible_in_tree():
-			return bm
-		if hidden_match == null:
-			hidden_match = bm
-	return hidden_match
-
 
 ## Gets the currently active brain monitor (either main or currently focused tab)
 func get_active_brain_monitor() -> UI_BrainMonitor_3DScene:
@@ -3553,17 +3499,6 @@ func get_split_view_occlusion_rects_in_root_viewport() -> Array[Rect2]:
 	# Small safety grow so we don't place exactly at divider edge.
 	out.append(lane.grow(3.0))
 	return out
-
-## Full split container rect in root viewport space (used when sampling a monitor rendered behind split UI).
-func get_split_view_cover_rect_in_root_viewport() -> Rect2:
-	if not has_node("CB_Holder") or not is_split_view_open():
-		return Rect2()
-	if BV == null or BV.WM == null:
-		return Rect2()
-	var holder := $CB_Holder as Control
-	if holder == null or not holder.is_visible_in_tree():
-		return Rect2()
-	return BV.WM.get_anchor_rect_for_placement(holder)
 
 ## Rect behind the split divider line in root viewport space.
 ## Vertical split (top/bottom panes): blacklist area BELOW divider line.
@@ -3637,17 +3572,6 @@ func _find_brain_monitor_in_split_layout() -> UI_BrainMonitor_3DScene:
 			var b: UI_BrainMonitor_3DScene = _pick_brain_monitor_from_tab_container_prefer_current(tc)
 			if b != null:
 				return b
-	return null
-
-## Scans all tab containers under the root [UIView] for any Brain Monitor (e.g. non-split or nested layouts).
-func _find_any_brain_monitor_in_root_ui_view_tabs() -> UI_BrainMonitor_3DScene:
-	if _root_UI_view == null:
-		return null
-	var tabs: Array[UITabContainer] = _root_UI_view.get_recursive_UITabContainer_children()
-	for tc in tabs:
-		var bm: UI_BrainMonitor_3DScene = _pick_brain_monitor_from_tab_container_prefer_current(tc)
-		if bm != null:
-			return bm
 	return null
 
 ## True when [param bm] is rendered inside the split container branch (above temp_root/test branch).
@@ -3856,15 +3780,6 @@ func get_brain_monitor_for_region(region: BrainRegion) -> UI_BrainMonitor_3DScen
 			fallback = bm
 	return fallback
 
-## Checks whether the given cortical area is considered I/O of the region
-func is_area_io_of_region(area: AbstractCorticalArea, region: BrainRegion) -> bool:
-	if area == null or region == null:
-		return false
-	for partial_mapping in region.partial_mappings:
-		if partial_mapping.internal_target_cortical_area == area:
-			return true
-	return false
-
 ## Every 3D scene in the tree (root scene and open tabs), in tree order. Called each frame, so it reads a group instead of
 ## searching the tree.
 func _find_all_brain_monitors_in_scene_tree() -> Array[UI_BrainMonitor_3DScene]:
@@ -3927,14 +3842,6 @@ func _is_area_input_output_of_specific_child_region_for_brain_monitor(area: Abst
 ## Recursively searches for the currently active brain monitor tab
 func _find_active_tab_brain_monitor() -> UI_BrainMonitor_3DScene:
 	return _search_for_active_brain_monitor_in_view(_root_UI_view)
-
-## Brain monitor tab whose [TabContainer] current tab is a BM, or null if the active tab is not a BM.
-func get_brain_monitor_for_active_tab() -> UI_BrainMonitor_3DScene:
-	return _find_active_tab_brain_monitor()
-
-## Circuit Builder tab whose [TabContainer] current tab is a CB, or null if the active tab is not a CB.
-func get_circuit_builder_for_active_tab() -> CircuitBuilder:
-	return _find_active_tab_circuit_builder_in_view(_root_UI_view)
 
 ## Brings the whole-genome Circuit Schematic tab to the front, opening it beside the main circuit's
 ## Circuit Builder when it isn't open yet. Shows the circuit panel if it is hidden.
@@ -4015,42 +3922,6 @@ func _search_for_active_brain_monitor_in_view(ui_view: UIView) -> UI_BrainMonito
 				if active_control is UI_BrainMonitor_3DScene:
 					return active_control as UI_BrainMonitor_3DScene
 	
-	return null
-
-
-## Recursively searches a UIView for active Circuit Builder tabs (same traversal as brain monitor search).
-func _find_active_tab_circuit_builder_in_view(ui_view: UIView) -> CircuitBuilder:
-	if ui_view == null:
-		return null
-	if ui_view.mode == UIView.MODE.TAB:
-		var tab_container = ui_view._get_primary_child() as UITabContainer
-		if tab_container != null and tab_container.get_tab_count() > 0:
-			var active_control = tab_container.get_tab_control(tab_container.current_tab)
-			if active_control is CircuitBuilder:
-				return active_control as CircuitBuilder
-	elif ui_view.mode == UIView.MODE.SPLIT:
-		var primary_child = ui_view._get_primary_child()
-		if primary_child is UIView:
-			var result = _find_active_tab_circuit_builder_in_view(primary_child as UIView)
-			if result != null:
-				return result
-		elif primary_child is UITabContainer:
-			var tab_container = primary_child as UITabContainer
-			if tab_container.get_tab_count() > 0:
-				var active_control = tab_container.get_tab_control(tab_container.current_tab)
-				if active_control is CircuitBuilder:
-					return active_control as CircuitBuilder
-		var secondary_child = ui_view._get_secondary_child()
-		if secondary_child is UIView:
-			var result2 = _find_active_tab_circuit_builder_in_view(secondary_child as UIView)
-			if result2 != null:
-				return result2
-		elif secondary_child is UITabContainer:
-			var tab_container2 = secondary_child as UITabContainer
-			if tab_container2.get_tab_count() > 0:
-				var active_control2 = tab_container2.get_tab_control(tab_container2.current_tab)
-				if active_control2 is CircuitBuilder:
-					return active_control2 as CircuitBuilder
 	return null
 
 

@@ -102,10 +102,6 @@ func follow_name_of(object: GenomeObject) -> void:
 	if object != null:
 		object.friendly_name_updated.connect(update_text)
 
-## In the case of open ports, register the partial mapping such that this port doesnt need to be instructed by a [CBLineInterTerminal] to do things
-func register_partial_mapping(partial_mapping: PartialMappingSet) -> void:
-	partial_mapping.mappings_about_to_be_deleted.connect(_port_reporting_deletion)
-
 func _port_reporting_deletion() -> void:
 	terminal_about_to_be_deleted.emit()
 	queue_free()

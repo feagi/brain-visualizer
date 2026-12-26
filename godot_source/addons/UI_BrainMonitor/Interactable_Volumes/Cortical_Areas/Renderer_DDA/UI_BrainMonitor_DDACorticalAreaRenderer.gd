@@ -41,10 +41,8 @@ var _activation_image_dimensions: Vector2i = Vector2i(-1,-1) # ensures the first
 var _activation_image: Image
 var _activation_image_texture: ImageTexture
 var _highlight_SVO: SVOTree
-var _highlight_image: Image
 var _highlight_image_texture: ImageTexture
 var _selection_SVO: SVOTree
-var _selection_image: Image
 var _selection_image_texture: ImageTexture
 var _is_hovered_over: bool
 var _is_selected: bool
@@ -459,52 +457,6 @@ func _apply_outline_visual_state() -> void:
 		body = body.lightened(0.08)
 	_DDA_mat.set_shader_parameter("voxel_color", body)
 	_DDA_mat.set_shader_parameter("min_size_px", 7.0 if _is_selected or _is_hovered_over else 2.5)
-
-## Creates an individual plate under this cortical area if needed
-func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
-	# Individual per-area plates are disabled by design.
-	return
-	# 1) Skip if already on a brain region plate (avoid double plating)
-	if _is_on_brain_region_plate():
-		var existing_plate := _static_body.get_node_or_null("IndividualPlate")
-		if existing_plate != null:
-			existing_plate.queue_free()
-		return
-
-	# 2) Determine IO status from active brain regions in the scene
-	var plate_type := _determine_plate_type(area)  # "input" | "output" | "none"
-	if plate_type == "none":
-		return
-
-	# 3) Create plate with proper color and thickness (1.0) under the cortical area
-	var plate_mesh := MeshInstance3D.new()
-	plate_mesh.name = "IndividualPlate"
-
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = Vector3(area.dimensions_3D.x, 1.0, area.dimensions_3D.z)
-	plate_mesh.mesh = box_mesh
-
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.flags_unshaded = true
-	material.flags_transparent = true
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.flags_do_not_receive_shadows = true
-	material.flags_disable_ambient_light = true
-
-	match plate_type:
-		"input":
-			material.albedo_color = Color(1.0, 0.5, 0.0, 0.2)
-		"output":
-			material.albedo_color = Color(0.0, 0.4, 0.0, 0.2)
-
-	plate_mesh.material_override = material
-	plate_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	plate_mesh.position = Vector3(0.0, -0.5, 0.0)
-
-	_static_body.add_child(plate_mesh)
-
 
 # TODO other controls
 

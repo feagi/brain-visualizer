@@ -13,23 +13,6 @@ var available_morphologies: Dictionary:
 
 var _available_morphologies: Dictionary = {}
 
-## Should only be called by FEAGI - Adds a morphology
-func add_morphology_by_dict(properties: Dictionary) -> void:
-	var morphology_name: StringName = properties["morphology_name"]
-	var morphology_type: BaseMorphology.MORPHOLOGY_TYPE  = properties["type"]
-	var morphology_internal_class: BaseMorphology.MORPHOLOGY_INTERNAL_CLASS
-	if "internal_class" in properties.keys():
-		morphology_internal_class = properties["internal_class"]
-	else:
-		morphology_internal_class = BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM
-	
-	if morphology_name in available_morphologies.keys():
-		push_error("Attempted to create already cached morphology " + morphology_name + ", Skipping!")
-		return
-	_available_morphologies[morphology_name] = BaseMorphology.create(morphology_name, morphology_type, morphology_internal_class, properties)
-	print("FEAGI CACHE: Added morphology %" % morphology_name)
-	morphology_added.emit(_available_morphologies[morphology_name])
-
 ##  Should only be called by FEAGI - Updates info of morphology
 func update_morphology_by_dict(morphology_properties: Dictionary) -> void:
 	var morphology_name: StringName = morphology_properties["morphology_name"]
@@ -102,12 +85,6 @@ func add_defined_pattern_morphology(morphology_name: StringName, morphology_patt
 	var pattern: PatternMorphology = PatternMorphology.new(morphology_name, false, feagi_defined_internal_class, morphology_patterns)
 	_available_morphologies[morphology_name] = pattern
 	morphology_added.emit(pattern)
-
-## Removes all morphologies from cache. Should only be called during a reset
-func hard_wipe_cached_morphologies():
-	var all_morphology_names: Array = _available_morphologies.keys()
-	for morphology_name in all_morphology_names:
-		remove_morphology(morphology_name)
 
 ## To update morphology listing given a dict with details about all morphologies
 func update_morphology_cache_from_summary(all_morphology_details: Dictionary) -> void:
@@ -218,16 +195,6 @@ func ensure_morphologies_referenced_in_mappings(mapping_summary: Dictionary, mor
 			continue
 		var name_key: StringName = StringName(morph_id_str)
 		_available_morphologies[name_key] = BaseMorphology.create_from_FEAGI_template(name_key, template_dict)
-
-func attempt_to_get_morphology_arr_from_string_name_arr(requested: Array[StringName], surpress_missing_error: bool = false) -> Array[BaseMorphology]:
-	var output: Array[BaseMorphology] = []
-	for req_morph: StringName in requested:
-		if req_morph in _available_morphologies.keys():
-			output.append(_available_morphologies[req_morph])
-		else:
-			if !surpress_missing_error:
-				push_error("Unable to find requested morphology by name of '%s', Returning Empty!" % req_morph)
-	return output
 
 ## Gets a morphology by name if exists, otherwise returns null
 func try_get_morphology_object(morphology_name: StringName) -> BaseMorphology:

@@ -549,7 +549,6 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 	# Treat 404 as "feature unavailable" and keep running with an empty cache.
 	if agent_caps_data.response_code == 404:
 		push_warning("FEAGI Requests: Agent capabilities endpoint unavailable (404); skipping cache refresh.")
-		FeagiCore.feagi_local_cache.set_agent_capabilities_raw_json("{}")
 		FeagiCore.feagi_local_cache.set_agent_capabilities_schema_errors({})
 		FeagiCore.feagi_local_cache.set_agent_capabilities_map({})
 		return FeagiRequestOutput.generic_success()
@@ -558,7 +557,6 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 		return agent_caps_data
 	var agent_caps_map: Dictionary = {}
 	var raw_json := agent_caps_data.decode_response_as_string()
-	FeagiCore.feagi_local_cache.set_agent_capabilities_raw_json(raw_json)
 	FeagiCore.feagi_local_cache.set_agent_capabilities_schema_errors({})
 	if ClassDB.class_exists("FeagiSensorimotorSchema"):
 		var schema := FeagiSensorimotorSchema.new()
@@ -1720,14 +1718,6 @@ func get_cortical_area(checking_cortical_ID: StringName, is_news: bool = true) -
 	
 	# Flatten nested properties so top-level CorticalAreaInfo fields override stale duplicates in properties.
 	var properties_dict: Dictionary = _flatten_cortical_area_response_dict(response)
-	if "coding_options" in properties_dict:
-		var coding_options = properties_dict["coding_options"]
-		if coding_options is Dictionary:
-			pass
-		else:
-			pass
-	else:
-		pass
 	properties_dict["cortical_id"] = response_cortical_id  # Add the authoritative ID to the properties dict
 	if response_cortical_id != checking_cortical_ID and checking_cortical_ID in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas:
 		FeagiCore.feagi_local_cache.FEAGI_remap_cortical_id(checking_cortical_ID, response_cortical_id)
@@ -1826,7 +1816,6 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 	
 	# Response is a dictionary with cortical_id as keys: {"cortical_id": {...properties...}}
 	var responses_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	# print("FEAGI REQUEST: Successfully retrieved details of %d cortical areas!" % len(responses_dict.keys()))
 	
 	var areas_cache: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
 	var were_suppressed: bool = areas_cache.suppress_update_notifications
@@ -1840,15 +1829,6 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 		# IMPORTANT: Cast to StringName so cache lookups using StringName keys work reliably.
 		if not "cortical_id" in area_data:
 			area_data["cortical_id"] = StringName(cortical_id)
-		if "coding_options" in area_data:
-			var coding_options = area_data["coding_options"]
-			if coding_options is Dictionary:
-				pass
-			else:
-				pass
-		else:
-			pass
-		# print("🔵 FEAGI REQUEST: [MULTI] Updating cache for %s with visualization_voxel_granularity: %s" % [cortical_id, area_data.get("visualization_voxel_granularity", "NOT PRESENT")])
 		areas_cache.FEAGI_update_cortical_area_from_dict(area_data, asked_at)
 	areas_cache.suppress_update_notifications = were_suppressed
 	
@@ -2845,15 +2825,12 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 	
 	var records: Dictionary = await _read_area_records([editing_ID])
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_corticalArea, properties)
-	# print("🔵 FEAGI REQUEST: Making PUT request to %s for cortical area %s" % [FeagiCore.network.http_API.address_list.PUT_genome_corticalArea, editing_ID])
-	# print("🔵 FEAGI REQUEST: Full request body: %s" % properties)
 	
 	# Send request and await results
 	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
 	await HTTP_FEAGI_request_worker.worker_done
 	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
 	
-	# print("🔵 FEAGI REQUEST: Response received - has_errored: %s, has_timed_out: %s" % [FEAGI_response_data.has_errored, FEAGI_response_data.has_timed_out])
 	if FEAGI_response_data.has_errored:
 		var error_details = FEAGI_response_data.decode_response_as_generic_error_code()
 		var raw_response = FEAGI_response_data.decode_response_as_string()
@@ -4680,32 +4657,6 @@ func _enable_local_cache_refresh_signals() -> void:
 	#	return FEAGI_response_data
 	# doesnt exist, create
 	
-
-## Immediately trigger visualization creation for new brain regions after successful cloning
-func _trigger_immediate_region_visualization_update() -> void:
-	print("🎯 IMMEDIATE UPDATE: Finding all 3D brain monitor scenes to update...")
-	
-	var scene_tree = Engine.get_main_loop() as SceneTree
-	if not scene_tree or not scene_tree.root:
-		print("❌ IMMEDIATE UPDATE: No scene tree available")
-		return
-	
-	# Find all brain monitor 3D scenes
-	var brain_monitor_scenes = scene_tree.root.find_children("*", "UI_BrainMonitor_3DScene", true, false)
-	
-	for scene in brain_monitor_scenes:
-		if scene is UI_BrainMonitor_3DScene:
-			var monitor_scene = scene as UI_BrainMonitor_3DScene
-			print("🎯 IMMEDIATE UPDATE: Updating brain monitor instance %d (represents: %s)" % [monitor_scene.get_instance_id(), monitor_scene._representing_region.friendly_name if monitor_scene._representing_region else "null"])
-			monitor_scene._create_missing_brain_region_visualizations()
-	
-	print("✅ IMMEDIATE UPDATE: All brain monitor scenes updated")
-
-## Manual test function - call this from Godot console to force region visualization update
-func manual_force_region_update() -> void:
-	print("🔧 MANUAL TEST: Forcing region visualization update...")
-	_trigger_immediate_region_visualization_update()
-	print("🔧 MANUAL TEST: Update completed")
 
 ## Stop all flashing previews across all amalgamation windows
 func _stop_all_flashing_previews() -> void:

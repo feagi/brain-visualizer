@@ -16,7 +16,6 @@ var _validation_message_label: Label
 ## Inline validation text (name missing / duplicate); avoids separate error popups for these cases.
 const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 var _type_selected: AbstractCorticalArea.CORTICAL_AREA_TYPE
-var _BM_preview: UI_BrainMonitor_InteractivePreview
 var _context_region: BrainRegion = null
 ## When set (before add_child), the dialog opens to the right of this control instead of centered.
 var _placement_anchor: Control = null

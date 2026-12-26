@@ -678,51 +678,6 @@ func _find_plate_node(brain_region_viz: UI_BrainMonitor_BrainRegion3D) -> Node3D
 	# Fallback: try to find any plate
 	return brain_region_viz.get_node_or_null("RegionAssembly/InputPlate") as Node3D
 
-## Creates an individual plate under this cortical area if needed
-func _create_individual_plate_if_needed(area: AbstractCorticalArea) -> void:
-	# Individual per-area plates are disabled by design.
-	return
-	# 1) Skip if already on a brain region plate (avoid double plating)
-	if _is_on_brain_region_plate():
-		var existing_plate := _static_body.get_node_or_null("IndividualPlate")
-		if existing_plate != null:
-			existing_plate.queue_free()
-		return
-
-	# 2) Determine IO status from active brain regions in the scene
-	var plate_type := _determine_plate_type(area)  # "input" | "output" | "none"
-	if plate_type == "none":
-		return
-
-	# 3) Create plate with proper color and thickness (1.0) under the cortical area
-	var plate_mesh := MeshInstance3D.new()
-	plate_mesh.name = "IndividualPlate"
-
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = Vector3(area.dimensions_3D.x, 1.0, area.dimensions_3D.z)
-	plate_mesh.mesh = box_mesh
-
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.flags_unshaded = true
-	material.flags_transparent = true
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.flags_do_not_receive_shadows = true
-	material.flags_disable_ambient_light = true
-
-	match plate_type:
-		"input":
-			material.albedo_color = Color(1.0, 0.5, 0.0, 0.2)
-		"output":
-			material.albedo_color = Color(0.0, 0.4, 0.0, 0.2)
-
-	plate_mesh.material_override = material
-	plate_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	plate_mesh.position = Vector3(0.0, -0.5, 0.0)
-
-	_static_body.add_child(plate_mesh)
-
 ## Checks if this cortical area is positioned on a brain region's I/O plate
 func _is_on_brain_region_plate() -> bool:
 	var current_parent := get_parent()
