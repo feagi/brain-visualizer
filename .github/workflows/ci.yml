@@ -163,7 +163,12 @@ jobs:
           echo "Extensions verification completed"
 
       - name: Compile every script and run the tests
-        run: python3 tests/run_godot_tests.py
+        run: |
+          # setup-godot puts a wrapper script on the path that only a shell can start. Python needs Godot itself.
+          GODOT="$(readlink -f "$(command -v godot)")"
+          export GODOT="${GODOT%-wrapper}"
+          "$GODOT" --headless --version
+          python3 tests/run_godot_tests.py
 
   security-scan:
     name: Security and Dependency Scan
