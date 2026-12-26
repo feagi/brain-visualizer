@@ -4,7 +4,6 @@
 [ext_resource type="PackedScene" uid="uid://c10sw6pgpfy48" path="res://BrainVisualizer/UI/GenericElements/TitleBar/TitleBar.tscn" id="2_titlebar"]
 
 [node name="WindowCorticalInspector" type="VBoxContainer"]
-custom_minimum_size = Vector2(840, 720)
 offset_right = 840.0
 offset_bottom = 720.0
 size_flags_horizontal = 0

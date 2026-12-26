@@ -23,7 +23,7 @@ const CLASS_MEMORY_EXTRA_FIELD_SPECS: Array[Dictionary] = [
 	{"key": "neuron_fire_threshold", "label": "Firing Threshold", "kind": "float", "min": 0.0, "default": 0, "allow_zero": true, "source": "firing", "property": "neuron_fire_threshold", "tooltip": "Membrane potential a class memory neuron must reach before it fires from learned associative input. Raise it so a class fires only after the sample-to-class synapse weight has built up, not on the first weak association."},
 ]
 
-const WINDOW_CONTENT_WIDTH: int = 640
+const WINDOW_CONTENT_WIDTH: int = 560
 const AREA_EXPLORER_BUTTON_TOOLTIP: String = "Open Cortical Area Explorer and pick an area from any circuit."
 const CLASSIFIER_GUIDE_FILE: String = "integrated_circuits.md"
 const CLASSIFIER_GUIDE_HEADING: String = "Edit a Classifier"

@@ -8,11 +8,11 @@ class_name WindowGenomeChangeHistory
 
 const WINDOW_NAME: StringName = "genome_change_history"
 ## Smallest size the user can drag to. Four columns still fit.
-const MIN_WINDOW_SIZE: Vector2 = Vector2(720, 400)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(560, 300)
 ## Size used on a normal display.
-const OPENING_PREFERRED: Vector2 = Vector2(920, 560)
+const OPENING_PREFERRED: Vector2 = Vector2(760, 460)
 ## Cap so a very large display does not open the list across the whole screen.
-const OPENING_MAX: Vector2 = Vector2(1200, 760)
+const OPENING_MAX: Vector2 = Vector2(1000, 700)
 const OPENING_WIDTH_RATIO: float = 0.55
 const OPENING_HEIGHT_RATIO: float = 0.62
 const OPENING_EDGE_MARGIN: float = 48.0
@@ -93,23 +93,19 @@ func _input(event: InputEvent) -> void:
 func _apply_opening_size() -> void:
 	if _resizing or _opening_applied:
 		return
-	var viewport_size := _viewport_size()
+	var viewport_size: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var target := opening_window_size(viewport_size)
+	var target := opening_window_size(viewport_size) * BV.UI.loaded_theme_scale
 	_apply_window_size(target)
 	_opening_applied = true
-	var pos := Vector2(position)
-	pos.x = clampf(pos.x, 0.0, maxf(viewport_size.x - target.x, 0.0))
-	pos.y = clampf(pos.y, 0.0, maxf(viewport_size.y - target.y, 0.0))
-	position = Vector2i(roundi(pos.x), roundi(pos.y))
 
 
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
 	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
+		minf(MIN_WINDOW_SIZE.x * BV.UI.loaded_theme_scale.x, new_size.x),
+		minf(MIN_WINDOW_SIZE.y * BV.UI.loaded_theme_scale.y, new_size.y),
 	)
 	size = new_size
 
@@ -247,8 +243,8 @@ func _header_row() -> HBoxContainer:
 	row.add_child(_header_time)
 	_header_who = _plain_cell("Who", _measure_text("Who", true), false, false, header_color)
 	row.add_child(_header_who)
-	row.add_child(_plain_cell("Target", _TARGET_WIDTH, true, false, header_color))
-	row.add_child(_plain_cell("Action", _ACTION_WIDTH, true, false, header_color))
+	row.add_child(_plain_cell("Target", _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
+	row.add_child(_plain_cell("Action", _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
 	return row
 
 
@@ -256,8 +252,8 @@ func _data_row(columns: Dictionary, time_width: float, who_width: float, tips: D
 	var row := _column_row()
 	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, UIColors.TEXT_DIM))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("who", "")), who_width, false, true, _WHO_COLOR), str(tips.get("who", ""))))
-	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
-	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH, true, false, UIColors.TEXT))
+	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
+	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, UIColors.TEXT))
 	return row
 
 

@@ -110,7 +110,7 @@ func _build_classifier_fields() -> void:
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH, 0)
+	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x, 0)
 	form.add_theme_constant_override("separation", 8)
 	internals.add_child(form)
 
@@ -187,6 +187,10 @@ func _build_classifier_fields() -> void:
 	buttons.add_child(cancel)
 	buttons.add_child(_update_button)
 	internals.add_child(buttons)
+
+
+func _footer() -> Control:
+	return _update_button.get_parent() as Control if _update_button != null else null
 
 
 func _on_help_pressed() -> void:
@@ -337,7 +341,7 @@ func _apply_fitted_size() -> void:
 		UIManager.MOUSE_CONTEXT_MARGIN_PX
 	)
 	var height: int = _Tunables.fitted_window_height(int(ceil(content_size.y)), available_height)
-	var width: int = maxi(_Tunables.WINDOW_CONTENT_WIDTH, int(ceil(content_size.x)))
+	var width: int = maxi(int(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x), int(ceil(content_size.x)))
 	position.y = _Tunables.fitted_window_top(int(position.y), height, band_top, band_top + available_height)
 	custom_minimum_size = Vector2(width, 0)
 	size = Vector2i(width, height)

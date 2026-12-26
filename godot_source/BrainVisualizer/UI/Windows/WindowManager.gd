@@ -647,6 +647,9 @@ func force_close_window(window_name: StringName) -> void:
 		window.close_window_requesed_no_arg.emit() # previews in the 3D view wait for this
 		loaded_windows.erase(window_name)
 		window.leave()
+		_make_view_room()
+		if _needs_arranging():
+			_arrange_windows()
 
 ## Where windows keep the areas and circuits they are about.
 const _SUBJECTS: Array[StringName] = [&"_cortical_area_refs", &"_loaded_source", &"_loaded_destination", &"_cloning_cortical_area", &"_selection",
@@ -734,7 +737,7 @@ func position_window_below_anchor_rect(window: Control, anchor_rect: Rect2, wind
 		int(anchor_rect.position.x),
 		int(anchor_rect.position.y + anchor_rect.size.y + ANCHOR_PLACEMENT_MARGIN_PX)
 	)
-	return _clamp_window_top_left_to_viewport(window, popup_pos, window_size)
+	return _clamp_to_view(window, popup_pos, window_size)
 
 ## Same as [method position_window_to_right_of_anchor] but using a precomputed anchor rect (e.g. template window).
 func position_window_to_right_of_anchor_rect(window: Control, anchor_rect: Rect2, window_size: Vector2i) -> Vector2i:
@@ -744,7 +747,7 @@ func position_window_to_right_of_anchor_rect(window: Control, anchor_rect: Rect2
 		int(anchor_rect.position.x + anchor_rect.size.x + ANCHOR_PLACEMENT_MARGIN_PX),
 		int(anchor_rect.position.y)
 	)
-	return _clamp_window_top_left_to_viewport(window, popup_pos, window_size)
+	return _clamp_to_view(window, popup_pos, window_size)
 
 
 ## Top-left of [param window] matches the top-left of [param rect] (e.g. replacing the template picker window).
@@ -752,21 +755,12 @@ func position_window_at_top_left_of_rect(window: Control, rect: Rect2, window_si
 	if not rect.has_area():
 		return Vector2i.ZERO
 	var popup_pos := Vector2i(int(rect.position.x), int(rect.position.y))
-	return _clamp_window_top_left_to_viewport(window, popup_pos, window_size)
+	return _clamp_to_view(window, popup_pos, window_size)
 
 
-func _clamp_window_top_left_to_viewport(window: Control, popup_pos: Vector2i, window_size: Vector2i) -> Vector2i:
-	var viewport_rect := window.get_viewport().get_visible_rect()
-	var top_bar_bottom_y := _get_top_bar_bottom_y_in_root_viewport()
-	if top_bar_bottom_y > 0:
-		popup_pos.y = maxi(popup_pos.y, top_bar_bottom_y + ANCHOR_PLACEMENT_MARGIN_PX)
-	if popup_pos.x + window_size.x > viewport_rect.end.x:
-		popup_pos.x = int(viewport_rect.end.x) - window_size.x
-	if popup_pos.y + window_size.y > viewport_rect.end.y:
-		popup_pos.y = int(viewport_rect.end.y) - window_size.y
-	popup_pos.x = maxi(int(viewport_rect.position.x), popup_pos.x)
-	popup_pos.y = maxi(int(viewport_rect.position.y), popup_pos.y)
-	return popup_pos
+func _clamp_to_view(_window: Control, popup_pos: Vector2i, window_size: Vector2i) -> Vector2i:
+	var room := opening_room()
+	return Vector2i(Vector2(popup_pos).clamp(room.position, (room.end - Vector2(window_size)).max(room.position)))
 
 func force_close_all_windows() -> void:
 	print("UI: All windows being forced closed")
@@ -789,7 +783,9 @@ func _default_spawn_window(prefab: PackedScene, window_name: StringName, force_c
 	new_window.close_window_requested.connect(force_close_window)
 	# if we have no memopry of the window, load the defaults from the window itself
 	if window_name not in _window_memory_states:
-		_window_memory_states[window_name] = _recall_window(window_name, new_window.export_default_window_details())
+		var defaults := new_window.export_default_window_details()
+		defaults["position"] = opening_room().position / BV.UI.loaded_theme_scale + OPENING_MARGIN
+		_window_memory_states[window_name] = _recall_window(window_name, defaults)
 	if not use_placement:
 		new_window.import_window_details(_window_memory_states[window_name])
 		if not new_window is AdvancedCorticalProperties: # it has placed itself
@@ -818,13 +814,14 @@ func _recall_window(window_name: StringName, defaults: Dictionary) -> Dictionary
 	return details
 
 
-## A remembered place can be off screen after a smaller monitor or a larger interface scale.
+## Every window opens over the view, never over a side panel, and beside the windows that are already open.
 func _keep_on_screen(window: BaseDraggableWindow) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame # its size is known only after the layout
 	if is_instance_valid(window):
-		window.fit_into(window_room())
-		_step_aside(window)
+		_make_view_room(window)
+		window.fit_into(opening_room())
+		_find_place(window)
 
 
 ## A window that opens beside a menu or another window finds its place first and then shows.
@@ -833,40 +830,137 @@ func _fit_when_shown(window: BaseDraggableWindow) -> void:
 		await get_tree().process_frame
 	if not is_instance_valid(window) or not window.is_inside_tree():
 		return
-	window.fit_into(window_room())
+	_make_view_room(window)
+	window.fit_into(opening_room())
+	_find_place(window)
 	window.resized.connect(_pull_on_screen.bind(window), CONNECT_DEFERRED)
 
 
-const STEP_ASIDE: Vector2 = Vector2(36.0, 44.0)
+const OPENING_MARGIN: Vector2 = Vector2(12.0, 12.0)
+const WINDOW_GAP: float = 8.0
 
-## Opened where another window already is, it would cover that one's title and X.
-func _step_aside(window: BaseDraggableWindow) -> void:
-	if window is AdvancedCorticalProperties or window is QuickCorticalMenu or window is WindowConfigurablePopup:
+## Asks the side panels to give way while a window is open that would otherwise be drawn too small to read.
+func _make_view_room(opened: BaseDraggableWindow = null) -> void:
+	if opened is QuickCorticalMenu or opened is AdvancedCorticalProperties:
 		return
-	for i in 8:
-		var in_the_way: bool = loaded_windows.values().any(func(other: Variant) -> bool:
-			return is_instance_valid(other) and other != window and other is BaseDraggableWindow and not other is AdvancedCorticalProperties \
-				and not other is QuickCorticalMenu and (other as BaseDraggableWindow).visible \
-				and absf((other as BaseDraggableWindow).position.y - window.position.y) < STEP_ASIDE.y * 0.9 \
-				and (other as BaseDraggableWindow).get_rect().intersects(window.get_rect()))
-		if not in_the_way:
-			return
-		var room := window_room()
-		window.position = (window.position + STEP_ASIDE * BV.UI.loaded_theme_scale).clamp(room.position, (room.end - window.size * window.scale).max(room.position))
+	if opened != null:
+		opened.needed_width = opened.wanted_view_width()
+	var needed := 0.0
+	for window: Variant in loaded_windows.values():
+		if is_instance_valid(window) and window is BaseDraggableWindow and not (window as BaseDraggableWindow).is_queued_for_deletion():
+			needed = maxf(needed, (window as BaseDraggableWindow).needed_width)
+	BV.UI.workspace.need_view(needed)
+
+
+func _find_place(window: BaseDraggableWindow) -> void:
+	if window is QuickCorticalMenu or (window is AdvancedCorticalProperties and window.docked):
+		return
+	if not _place_beside(window, rects_of_other_windows(window)):
+		_arrange_windows() # there is no room beside them as they are
+
+
+## Puts [param window] where it covers none of [param taken], smaller than it wants to be when that is the only way.
+func _place_beside(window: BaseDraggableWindow, taken: Array[Rect2]) -> bool:
+	var room := opening_room()
+	var gap: float = WINDOW_GAP * BV.UI.loaded_theme_scale.x
+	var wanted := window.position
+	var sizes: Array[Vector2] = [window.size * window.scale]
+	if window.is_resizable():
+		sizes = WindowPlacement.smaller_sizes(window.chosen_size().min(room.size), window.least_size())
+	for drawn in sizes:
+		var at := WindowPlacement.free_place(drawn, room, taken, wanted, gap)
+		if WindowPlacement.covered(Rect2(at, drawn), taken) <= 1.0:
+			if window.is_resizable():
+				window.squeeze(Vector2.ZERO if drawn.is_equal_approx(window.chosen_size()) else drawn)
+			window.position = at
+			return true
+	window.position = WindowPlacement.free_place(window.size * window.scale, room, taken, wanted, gap)
+	return false
+
+
+## Finds a place for every open window that the user has not moved, the ones that can shrink as large as there is room for.
+func _arrange_windows() -> void:
+	var fixed: Array[BaseDraggableWindow] = []
+	var flexible: Array[BaseDraggableWindow] = []
+	var kept: Array[Rect2] = []
+	for window in _floating_windows():
+		if window.moved_by_user:
+			kept.append(Rect2(window.position, window.size * window.scale))
+		elif window.is_resizable():
+			flexible.append(window)
+		else:
+			fixed.append(window)
+	var room := opening_room()
+	var gap: float = WINDOW_GAP * BV.UI.loaded_theme_scale.x
+	var places: Dictionary = {}
+	for step in WindowPlacement.STEPS + 1:
+		places.clear()
+		var taken: Array[Rect2] = kept.duplicate()
+		var over := 0.0
+		for window in fixed + flexible:
+			var drawn: Vector2 = window.size * window.scale
+			if window.is_resizable():
+				drawn = window.chosen_size().lerp(window.least_size(), float(step) / WindowPlacement.STEPS).min(room.size)
+			# from the corner on, so that no gap is left that is too small for the next one
+			var at := WindowPlacement.free_place(drawn, room, taken, room.position, gap)
+			places[window] = Rect2(at, drawn)
+			over += WindowPlacement.covered(places[window], taken)
+			taken.append(places[window])
+		if over <= 1.0:
+			break
+	for window: BaseDraggableWindow in places:
+		if window.is_resizable():
+			window.squeeze(Vector2.ZERO if places[window].size.is_equal_approx(window.chosen_size()) else places[window].size)
+		window.position = places[window].position
+
+
+## Whether a window lies on another without the user having put it there, or is smaller than it could be.
+func _needs_arranging() -> bool:
+	var open := _floating_windows()
+	for window in open:
+		if window.squeezed_size != Vector2.ZERO:
+			return true
+		if not window.moved_by_user and WindowPlacement.covered(Rect2(window.position, window.size * window.scale), rects_of_other_windows(window)) > 4.0:
+			return true
+	return false
+
+
+## The open windows that stand over the view. Not the docked properties, which are a side panel, nor the quick menu.
+func _floating_windows() -> Array[BaseDraggableWindow]:
+	var open: Array[BaseDraggableWindow] = []
+	for window: Variant in loaded_windows.values():
+		if not is_instance_valid(window) or not window is BaseDraggableWindow or window is QuickCorticalMenu:
+			continue
+		if window is AdvancedCorticalProperties and (window as AdvancedCorticalProperties).docked:
+			continue
+		if (window as BaseDraggableWindow).visible and not (window as BaseDraggableWindow).is_queued_for_deletion():
+			open.append(window)
+	return open
+
+
+## Where the open windows are. Not the docked properties, which are a side panel, nor the quick menu, which goes by itself.
+func rects_of_other_windows(window: Control) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for open in _floating_windows():
+		if open != window:
+			rects.append(Rect2(open.position, open.size * open.scale))
+	return rects
 
 
 ## The main window changed its size: what is open must still fit, with its X in reach.
 func fit_windows() -> void:
 	for window: Variant in loaded_windows.values():
 		if is_instance_valid(window) and window is BaseDraggableWindow and (window as BaseDraggableWindow).visible and not (window as BaseDraggableWindow).is_queued_for_deletion():
-			(window as BaseDraggableWindow).fit_into(window_room())
+			(window as BaseDraggableWindow).fit_into(room_for(window as BaseDraggableWindow))
+	if _needs_arranging():
+		_arrange_windows()
 
 
 ## Quick Connect and others grow while they are in use.
 func _pull_on_screen(window: BaseDraggableWindow) -> void:
 	if not is_instance_valid(window) or (window is AdvancedCorticalProperties and window.docked):
 		return
-	var room := window_room()
+	var room := room_for(window)
 	var drawn: Vector2 = window.size * window.scale
 	if (drawn.y > room.size.y + 1.0 or drawn.x > room.size.x + 1.0) and not window.is_fitting():
 		window.fit_into(room)
@@ -877,6 +971,17 @@ func _pull_on_screen(window: BaseDraggableWindow) -> void:
 func window_room() -> Rect2:
 	var top: float = _get_top_bar_bottom_y_in_root_viewport()
 	return Rect2(0.0, top, BV.UI.screen_size.x, BV.UI.screen_size.y - top - BV.UI.workspace.bottom_height())
+
+
+## Where windows open: over the view, between the side panels.
+func opening_room() -> Rect2:
+	var view: Rect2 = BV.UI.workspace.area
+	return view if view.has_area() else window_room()
+
+
+## A window that the user moved may be anywhere.
+func room_for(window: BaseDraggableWindow) -> Rect2:
+	return window_room() if window.moved_by_user else opening_room()
 
 
 func _bring_window_to_top_str(window_name: StringName) -> void:

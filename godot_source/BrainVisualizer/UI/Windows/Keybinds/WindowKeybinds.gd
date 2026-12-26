@@ -4,14 +4,14 @@ class_name WindowKeybinds
 
 
 const WINDOW_NAME: StringName = "keybinds"
-const OPENING_PREFERRED: Vector2 = Vector2(860, 640)
-const OPENING_MAX: Vector2 = Vector2(1100, 820)
-const MIN_WINDOW_SIZE: Vector2 = Vector2(640, 360)
+const OPENING_PREFERRED: Vector2 = Vector2(720, 560)
+const OPENING_MAX: Vector2 = Vector2(900, 760)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(480, 300)
 const VIEWPORT_MARGIN: float = 48.0
 const VERTICAL_BIAS: float = 0.18
 
-const _SHORTCUT_WIDTH: float = 230.0
-const _CONTEXT_WIDTH: float = 240.0
+const _SHORTCUT_WIDTH: float = 190.0
+const _CONTEXT_WIDTH: float = 190.0
 const _HEADER_COLOR := UIColors.TEXT_FAINT
 const _SHORTCUT_COLOR := UIColors.TEXT
 const _ACTION_COLOR := UIColors.TEXT
@@ -81,9 +81,9 @@ func _build_table() -> void:
 	_window_internals.add_theme_constant_override("separation", 6)
 	var header := _column_row()
 	header.name = "ShortcutHeader"
-	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _HEADER_COLOR))
 	header.add_child(_cell("Action", 0.0, true, true, _HEADER_COLOR))
-	header.add_child(_cell("Where", _CONTEXT_WIDTH, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Where", _CONTEXT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _HEADER_COLOR))
 	_window_internals.add_child(header)
 	var rule := ColorRect.new()
 	rule.color = UIColors.BORDER_FAINT
@@ -108,9 +108,9 @@ func _build_table() -> void:
 			current_section = section
 			rows.add_child(_section_label(section))
 		var row := _column_row()
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH, false, true, _SHORTCUT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _SHORTCUT_COLOR))
 		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), 0.0, true, false, _ACTION_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH, false, false, _CONTEXT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH * BV.UI.loaded_theme_scale.x, false, false, _CONTEXT_COLOR))
 		rows.add_child(row)
 
 
@@ -280,12 +280,12 @@ func _draw_resize_grip_corner(control: Control) -> void:
 func _apply_opening_size() -> void:
 	if _resizing or _opening_applied:
 		return
-	var viewport_size := _viewport_size()
+	var viewport_size: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var target := opening_window_size(viewport_size)
+	var target := opening_window_size(viewport_size) * BV.UI.loaded_theme_scale
 	_apply_window_size(target)
-	var top_left := centered_top_left(viewport_size, target)
+	var top_left: Vector2 = BV.WM.opening_room().position + centered_top_left(BV.WM.opening_room().size, target)
 	position = Vector2i(roundi(top_left.x), roundi(top_left.y))
 	_opening_applied = true
 
@@ -293,8 +293,8 @@ func _apply_opening_size() -> void:
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
 	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
+		minf(MIN_WINDOW_SIZE.x * BV.UI.loaded_theme_scale.x, new_size.x),
+		minf(MIN_WINDOW_SIZE.y * BV.UI.loaded_theme_scale.y, new_size.y),
 	)
 	size = new_size
 

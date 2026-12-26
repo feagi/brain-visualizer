@@ -71,7 +71,7 @@ var _field_editors_by_agent: Dictionary = {}
 func setup_with_focus(device_key: StringName = "", section: StringName = SECTION_OUTPUT) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_titlebar.title = "Sensorimotor Configuration"
-	_ensure_window_overlay_order()
+	make_resizable(Vector2(860, 620), Vector2(480, 320))
 	_selected_device_key = device_key
 	_selected_section = section
 	_bind_controls()
@@ -90,40 +90,6 @@ func setup_for_area(area: AbstractCorticalArea) -> void:
 func _ready() -> void:
 	super._ready()
 	_bind_controls()
-	_ensure_window_overlay_order()
-	if get_viewport() != null and not get_viewport().size_changed.is_connected(_on_viewport_resized):
-		get_viewport().size_changed.connect(_on_viewport_resized)
-	_apply_fullscreen_layout()
-
-## Ensure this window renders above global UI bars.
-func _ensure_window_overlay_order() -> void:
-	z_as_relative = false
-	z_index = 200
-
-## Keep the window stretched to the viewport on theme updates.
-func _theme_updated(new_theme: Theme) -> void:
-	super._theme_updated(new_theme)
-	_apply_fullscreen_layout()
-
-## Override shrink behavior from BaseDraggableWindow.
-func _delay_shrink_window() -> void:
-	_apply_fullscreen_layout()
-
-## Ensure the window stays full-screen on viewport resize.
-func _on_viewport_resized() -> void:
-	_apply_fullscreen_layout()
-
-## Apply full-screen anchors and size to match the viewport.
-func _apply_fullscreen_layout() -> void:
-	var viewport_size := get_viewport_rect().size
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return
-	var target_size := viewport_size * 0.95
-	var target_position := (viewport_size - target_size) * 0.5
-	anchors_preset = Control.PRESET_TOP_LEFT
-	position = target_position
-	size = target_size
-	custom_minimum_size = target_size
 
 ## Bind node references and UI signals.
 func _bind_controls() -> void:

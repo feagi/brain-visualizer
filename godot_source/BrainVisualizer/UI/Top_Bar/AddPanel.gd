@@ -119,7 +119,13 @@ func _fit() -> void:
 		position = _inside_window(position)
 
 
+## Over the view like every window, not over a side panel. A view too small for it gets as much as it can hold.
 func _inside_window(place: Vector2i) -> Vector2i:
+	var root := get_tree().root
+	var view := Rect2i(BV.WM.opening_room())
+	if not root.gui_embed_subwindows:
+		view.position += root.position
+	place = place.clamp(view.position, (view.end - size).max(view.position))
 	var room := Rect2i(Vector2i.ZERO, get_tree().root.size) if get_tree().root.gui_embed_subwindows else DisplayServer.screen_get_usable_rect(get_tree().root.current_screen)
 	return place.clamp(room.position, (room.end - size).max(room.position))
 

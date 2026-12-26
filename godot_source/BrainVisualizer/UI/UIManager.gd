@@ -3198,7 +3198,9 @@ func _setup_workspace() -> void:
 	_mouse_context_label = status_bar.context_label
 	workspace.area_changed.connect(func(area: Rect2) -> void:
 		($CB_Holder as TempSplit).fit(area)
-		_notification_system.place_in(area, _screen_size))
+		_notification_system.place_in(area, _screen_size)
+		if _window_manager != null:
+			_window_manager.fit_windows.call_deferred())
 	($CB_Holder.get_child(0) as Control).item_rect_changed.connect(workspace.refresh_main_view)
 	$CB_Holder.visibility_changed.connect(workspace.refresh_main_view)
 

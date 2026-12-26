@@ -17,7 +17,7 @@ script = ExtResource("1_7f4of")
 controls_to_scale_by_min_size = [NodePath("SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer/PanelContainer/SmartMorphologyView"), NodePath("SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer/VBoxContainer/UIMorphologyImage"), NodePath("SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer/VBoxContainer/UIMorphologyUsage"), NodePath("SelectedDetails/Details/MarginContainer/VBoxContainer/UIMorphologyDescription")]
 
 [node name="Listings" type="VBoxContainer" parent="."]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(220, 0)
 layout_mode = 2
 theme_override_constants/separation = 12
 
@@ -75,7 +75,7 @@ theme_override_constants/margin_top = 12
 theme_override_constants/margin_bottom = 12
 
 [node name="VBoxContainer" type="VBoxContainer" parent="SelectedDetails/Details/MarginContainer"]
-custom_minimum_size = Vector2(0, 500)
+custom_minimum_size = Vector2(0, 380)
 layout_mode = 2
 theme_override_constants/separation = 8
 
@@ -88,12 +88,12 @@ layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_vxism")
 
 [node name="SmartMorphologyView" parent="SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer/PanelContainer" instance=ExtResource("2_i6hmf")]
-custom_minimum_size = Vector2(700, 256)
+custom_minimum_size = Vector2(400, 256)
 layout_mode = 2
 title_enabled = false
 
 [node name="VBoxContainer" type="VBoxContainer" parent="SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 
 [node name="UIMorphologyImage" parent="SelectedDetails/Details/MarginContainer/VBoxContainer/HBoxContainer/VBoxContainer" instance=ExtResource("3_chxvu")]

@@ -17,7 +17,7 @@ const ARROW_SIDE: float = 26.0
 ## Dragged narrower than this share of the least width, a panel closes.
 const CLOSE_SHARE: float = 0.5
 ## The views keep at least this share of the window. The panels give way, and hide when they would get too narrow.
-const MIN_VIEW_SHARE: float = 0.3
+const MIN_VIEW_SHARE: float = 0.42
 
 var area: Rect2:
 	get: return _area
@@ -31,6 +31,7 @@ var _bottom: Control = null
 var _dragged: int = -1
 var _width_before: float = 0.0 ## of the dragged panel, so that it opens again as wide as it was
 var _views: Array[Control] = [] # fill the area
+var _needed_view: float = 0.0 ## How wide the open windows need the view to be
 var _queued: bool = false
 
 
@@ -76,12 +77,21 @@ func is_shown(side: SIDE) -> bool:
 
 
 func set_shown(side: SIDE, shown: bool) -> void:
+	_needed_view = 0.0 # what the user asks for comes first
 	_wanted[side] = shown
 	UserLayout.write("workspace", "shown_%d" % side, shown)
 	_place()
 	if shown and not is_shown(side): # no room for both in a small window: the one asked for last wins
 		_wanted[SIDE.RIGHT if side == SIDE.LEFT else SIDE.LEFT] = false
 		_place()
+
+
+## Windows stand over the view only. Where that is too narrow for [param width], the panels give way until 0 is asked for.
+func need_view(width: float) -> void:
+	if is_equal_approx(width, _needed_view):
+		return
+	_needed_view = width
+	refresh()
 
 
 func toggle(side: SIDE) -> void:
@@ -128,8 +138,8 @@ func refresh() -> void:
 
 
 ## Widths of the two panels that leave the views enough room. 0 hides a panel. The left one gives way first.
-static func fit_widths(window: float, left: float, right: float, least: float) -> Vector2:
-	var room: float = window * (1.0 - MIN_VIEW_SHARE)
+static func fit_widths(window: float, left: float, right: float, least: float, needed_view: float = 0.0) -> Vector2:
+	var room: float = window - clampf(needed_view, window * MIN_VIEW_SHARE, window)
 	if left + right > room: # names can be cut, values cannot
 		left = maxf(room - right, minf(left, least))
 	if left + right > room:
@@ -159,7 +169,7 @@ func _place() -> void:
 	var widths := fit_widths(window.x,
 		float(_widths[SIDE.LEFT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.LEFT] else 0.0,
 		float(_widths[SIDE.RIGHT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.RIGHT] else 0.0,
-		MIN_WIDTH * BV.UI.loaded_theme_scale.x)
+		MIN_WIDTH * BV.UI.loaded_theme_scale.x, _needed_view)
 	var left_width: float = roundf(widths.x)
 	var right_width: float = roundf(widths.y)
 	_put(_bottom, Rect2(0.0, bottom, window.x, window.y - bottom))
@@ -234,6 +244,7 @@ func _on_grip_input(event: InputEvent, side: SIDE) -> void:
 		_dragged = side if event.is_pressed() else -1
 		if event.is_pressed():
 			_width_before = _widths[side]
+			_needed_view = 0.0
 		if not event.is_pressed():
 			UserLayout.write("workspace", "width_%d" % side, _widths[side])
 			UserLayout.write("workspace", "shown_%d" % side, _wanted[side])

@@ -3,13 +3,14 @@ class_name WindowGuide
 
 const WINDOW_NAME: StringName = "guide_window"
 ## Smallest size the user can drag to. Wide enough for the chapter list and the article.
-const MIN_WINDOW_SIZE: Vector2 = Vector2(960, 560)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(600, 400)
 ## Size used on a normal display: chapter list plus a readable article column.
-const OPENING_PREFERRED: Vector2 = Vector2(1320, 860)
+const OPENING_PREFERRED: Vector2 = Vector2(1000, 760)
 ## Cap so a very large display does not open the guide across the whole screen.
-const OPENING_MAX: Vector2 = Vector2(1680, 1040)
+const OPENING_MAX: Vector2 = Vector2(1280, 900)
 const OPENING_WIDTH_RATIO: float = 0.62
 const OPENING_HEIGHT_RATIO: float = 0.70
+const READING_WIDTH: float = 760.0
 const OPENING_EDGE_MARGIN: float = 48.0
 const _RESIZE_EDGE: float = 14.0
 
@@ -141,27 +142,29 @@ func _input(event: InputEvent) -> void:
 	super._input(event)
 
 
+## The chapter list beside an article.
+func wanted_view_width() -> float:
+	return READING_WIDTH * BV.UI.loaded_theme_scale.x
+
+
 ## Open at a reading size. A later drag replaces it.
 func _apply_opening_size() -> void:
 	if _resizing or _opening_applied:
 		return
-	var viewport_size := _viewport_size()
+	var viewport_size: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var target := opening_window_size(viewport_size)
+	viewport_size.x = maxf(viewport_size.x, READING_WIDTH + OPENING_EDGE_MARGIN) # the side panels give way
+	var target := opening_window_size(viewport_size) * BV.UI.loaded_theme_scale
 	_apply_window_size(target)
 	_opening_applied = true
-	var pos := Vector2(position)
-	pos.x = clampf(pos.x, 0.0, maxf(viewport_size.x - target.x, 0.0))
-	pos.y = clampf(pos.y, 0.0, maxf(viewport_size.y - target.y, 0.0))
-	position = Vector2i(roundi(pos.x), roundi(pos.y))
 
 
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
 	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
+		minf(MIN_WINDOW_SIZE.x * BV.UI.loaded_theme_scale.x, new_size.x),
+		minf(MIN_WINDOW_SIZE.y * BV.UI.loaded_theme_scale.y, new_size.y),
 	)
 	size = new_size
 

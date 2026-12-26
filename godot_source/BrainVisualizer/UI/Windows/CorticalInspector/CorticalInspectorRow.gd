@@ -130,7 +130,7 @@ func _build_slider_row() -> void:
 		_min_field.float_confirmed.connect(_on_min_confirmed)
 	_slider = HSlider.new()
 	_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_slider.custom_minimum_size = Vector2(140, 24)
+	_slider.custom_minimum_size = Vector2(90, 24)
 	_slider.step = float(_spec["step"])
 	if str(_spec["kind"]) == "int":
 		_slider.rounded = true

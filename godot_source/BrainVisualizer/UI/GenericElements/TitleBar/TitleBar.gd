@@ -150,6 +150,7 @@ func _process_mouse_click_event(mouse_event: InputEventMouseButton) -> void:
 ## Processes Mouse Dragging (mouse movement while _is_dragging is true)
 func _process_mouse_drag_event(mouse_event: InputEventMouseMotion) -> void:
 	var to: Vector2 = _prev_window_minus_mouse_position + mouse_event.global_position
+	_window_parent.moved_by_user = true
 	_window_parent.position = Vector2(to.x, maxf(to.y, BV.WM.window_room().position.y))
 
 func _close_window_from_close_button() -> void:

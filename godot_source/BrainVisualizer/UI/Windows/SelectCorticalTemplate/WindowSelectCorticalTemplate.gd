@@ -75,6 +75,10 @@ func _apply_placement_below_anchor() -> void:
 	position = BV.WM.position_window_below_anchor(self, _placement_anchor, window_size)
 	visible = true
 
+func _footer() -> Control:
+	return _window_internals.get_node_or_null("Buttons") as Control
+
+
 func _on_cancel() -> void:
 	close_window()
 

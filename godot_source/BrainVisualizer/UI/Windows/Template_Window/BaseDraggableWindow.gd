@@ -235,6 +235,10 @@ func fit_into(room: Rect2) -> void:
 	_fitting = true # each new size reports back to the window manager, which would fit it again
 	_room = room
 	scale = Vector2.ONE
+	if is_resizable():
+		custom_minimum_size = Vector2.ZERO
+	if _chosen_size != Vector2.ZERO: # it had less room before
+		size = _wanted_size().min(room.size)
 	if size.x > room.size.x:
 		custom_minimum_size.x = minf(custom_minimum_size.x, room.size.x)
 		size.x = room.size.x
@@ -256,8 +260,12 @@ func is_fitting() -> bool:
 ## for [param room] scrolls.
 func fit_height(room: float) -> void:
 	_room_height = room
-	size = Vector2(size.x, minf(_chosen_size.y, room))
+	if is_resizable():
+		room = minf(room, _wanted_size().y)
+	size = Vector2(size.x, minf(_wanted_size().y, room))
 	var scroll := _window_margin.find_child("WindowInternalsScroll", true, false) as ScrollContainer
+	if scroll != null and is_resizable():
+		return
 	if scroll != null:
 		var hidden_part: float = _window_internals.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
 		size = Vector2(size.x, minf(get_combined_minimum_size().y + maxf(hidden_part, 0.0), room))
@@ -299,6 +307,78 @@ var _chosen_size: Vector2 = Vector2.ZERO
 var _room_height: float = INF
 var _room: Rect2 = Rect2()
 var _fitting: bool = false
+var squeezed_size: Vector2 = Vector2.ZERO ## Smaller than chosen, while other windows need the room. Zero: not squeezed.
+var _least_size: Vector2 = Vector2.ZERO ## Unscaled. Zero: the user cannot change the size.
+var _size_scale: float = 1.0 ## The interface scale that [member _chosen_size] was made for
+var _corner_grabbed_at: Vector2 = Vector2.INF ## From the pointer to the corner. INF: not held
+## The user dragged it, so it may be anywhere. Until then it stays over the view.
+var moved_by_user: bool = false
+var needed_width: float = 0.0 ## To be drawn at full size
+
+const CORNER: float = 14.0
+
+
+## Lets the user drag the lower right corner. The window opens at [param opening], or smaller when the view has less room, and
+## what does not fit scrolls. Both sizes are for an interface size of 100 %.
+func make_resizable(opening: Vector2, least: Vector2) -> void:
+	_least_size = least
+	_size_scale = BV.UI.loaded_theme_scale.x
+	_chosen_size = opening * _size_scale
+	custom_minimum_size = Vector2.ZERO
+	size = _chosen_size
+	_window_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var corner := Control.new()
+	corner.name = "ResizeCorner"
+	corner.custom_minimum_size = Vector2.ONE * CORNER
+	corner.size_flags_horizontal = Control.SIZE_SHRINK_END
+	corner.size_flags_vertical = Control.SIZE_SHRINK_END
+	corner.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
+	corner.gui_input.connect(_on_corner_input)
+	corner.draw.connect(func() -> void:
+		for from_corner: float in [4.0, 9.0]:
+			corner.draw_line(Vector2(CORNER - from_corner - 2.0, CORNER - 2.0), Vector2(CORNER - 2.0, CORNER - from_corner - 2.0), UIColors.GRIP, 1.5))
+	_window_panel.add_child(corner)
+
+
+## How wide the view has to be for this window to be easy to read. The side panels give way for it.
+func wanted_view_width() -> float:
+	return get_combined_minimum_size().x
+
+
+func is_resizable() -> bool:
+	return _least_size != Vector2.ZERO
+
+
+## The size it was opened with or the user gave it.
+func chosen_size() -> Vector2:
+	return _chosen_size.max(get_combined_minimum_size())
+
+
+func least_size() -> Vector2:
+	return (_least_size * BV.UI.loaded_theme_scale.x).max(get_combined_minimum_size()).min(chosen_size())
+
+
+## Makes room for other windows. [constant Vector2.ZERO] gives it its own size again.
+func squeeze(to: Vector2) -> void:
+	squeezed_size = to
+	size = _wanted_size()
+	fit_height(_room_height)
+
+
+func _wanted_size() -> Vector2:
+	return squeezed_size if squeezed_size != Vector2.ZERO else _chosen_size
+
+
+func _on_corner_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_corner_grabbed_at = position + size - (event as InputEventMouseButton).global_position if event.is_pressed() else Vector2.INF
+	elif event is InputEventMouseMotion and _corner_grabbed_at != Vector2.INF:
+		moved_by_user = true
+		squeezed_size = Vector2.ZERO
+		var most: Vector2 = BV.WM.window_room().end - position
+		_chosen_size = ((event as InputEventMouseMotion).global_position + _corner_grabbed_at - position).min(most).max(_least_size * BV.UI.loaded_theme_scale.x)
+		size = _chosen_size
+		fit_height(BV.WM.window_room().size.y)
 
 
 ## Its content became taller or shorter while the window scrolls.
@@ -319,7 +399,7 @@ func _drop_empty_strip() -> void:
 
 
 func shrink_window() -> void:
-	size = Vector2i(0,0)
+	size = _wanted_size() if is_resizable() else Vector2.ZERO
 	if _room_height != INF:
 		fit_height(_room_height)
 
@@ -345,7 +425,11 @@ func _theme_updated(new_theme: Theme) -> void:
 	call_deferred("_delay_shrink_window")
 
 func _delay_shrink_window():
-	size = Vector2i(0,0)
+	if is_resizable():
+		_chosen_size *= BV.UI.loaded_theme_scale.x / _size_scale
+		squeezed_size = Vector2.ZERO
+		_size_scale = BV.UI.loaded_theme_scale.x
+	size = _chosen_size if is_resizable() else Vector2.ZERO
 	if _room.has_area(): # it was placed before, for another interface size
 		fit_into.call_deferred(_room)
 

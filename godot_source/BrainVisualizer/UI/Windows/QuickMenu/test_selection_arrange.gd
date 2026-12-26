@@ -298,10 +298,30 @@ func _test_quick_menu_never_covers_the_click() -> int:
 			if Rect2(at, size).has_point(Vector2(x, y)) or not room.encloses(Rect2(at, size)):
 				push_error("The quick menu opens at %s for a click at %s" % [at, Vector2(x, y)])
 				return 1
-	var right := Rect2(1500, 31, 420, 1018)
-	var left := Rect2(0, 31, 260, 1018)
-	var beside: Rect2 = menu.call("without_panel", menu.call("without_panel", room, left, Vector2(1490, 500)), right, Vector2(1490, 500))
-	if beside != Rect2(260, 31, 1240, 1018) or menu.call("without_panel", room, right, Vector2(1600, 500)) != room:
-		push_error("The quick menu may cover a side panel: %s" % beside)
+	# Between the side panels, and beside a window that is already open there.
+	var view := Rect2(260, 31, 1240, 1018)
+	var open: Array[Rect2] = [Rect2(300, 40, 400, 600)]
+	for wanted: Vector2 in [Vector2(0, 0), Vector2(320, 60), Vector2(600, 500), Vector2(1900, 1000)]:
+		var place := Rect2(WindowPlacement.free_place(size, view, open, wanted, 8.0), size)
+		if not view.encloses(place) or place.intersects(open[0]):
+			push_error("A window that wanted %s opened at %s" % [wanted, place])
+			return 1
+	var kept := WindowPlacement.free_place(size, view, open, Vector2(900, 300), 8.0)
+	if kept != Vector2(900, 300):
+		push_error("A free place was not kept: %s" % kept)
+		return 1
+	# No free place: still over the view, and as little on top as possible.
+	open = [Rect2(260, 31, 1100, 1018)]
+	var tight := Rect2(WindowPlacement.free_place(size, view, open, Vector2(500, 300), 8.0), size)
+	if not view.encloses(tight) or tight.position.x != 1500 - size.x:
+		push_error("Without a free place the window opened at %s" % tight)
+		return 1
+	# A window that may shrink is tried at its full size first and never below its least.
+	var sizes := WindowPlacement.smaller_sizes(Vector2(400, 640), Vector2(320, 280))
+	if sizes[0] != Vector2(400, 640) or sizes[-1] != Vector2(320, 280):
+		push_error("The sizes to try run from %s to %s" % [sizes[0], sizes[-1]])
+		return 1
+	if WindowPlacement.covered(Rect2(0, 0, 10, 10), [Rect2(5, 5, 10, 10), Rect2(50, 0, 10, 10)]) != 25.0:
+		push_error("The covered part is wrong")
 		return 1
 	return 0

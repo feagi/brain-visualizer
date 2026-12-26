@@ -1052,20 +1052,9 @@ func _reposition_near_mouse() -> void:
 	var window_size: Vector2i = size
 	if window_size.x <= 2 or window_size.y <= 2:
 		window_size = get_combined_minimum_size()
-	var room: Rect2 = BV.WM.window_room()
-	for side: int in [Workspace.SIDE.LEFT, Workspace.SIDE.RIGHT]:
-		if BV.UI.workspace.is_shown(side):
-			room = without_panel(room, BV.UI.workspace.panel_rect(side), mouse_pos)
-	position = place_near(mouse_pos, window_size, room)
+	var room: Rect2 = BV.WM.opening_room()
+	position = WindowPlacement.free_place(window_size, room, BV.WM.rects_of_other_windows(self), place_near(mouse_pos, window_size, room), WindowManager.WINDOW_GAP)
 
-
-## [param room] without a side panel, unless the pointer is over that panel.
-static func without_panel(room: Rect2, panel: Rect2, pointer: Vector2) -> Rect2:
-	if panel.has_point(pointer) or not panel.has_area():
-		return room
-	if panel.get_center().x < room.get_center().x:
-		return Rect2(panel.end.x, room.position.y, room.end.x - panel.end.x, room.size.y)
-	return Rect2(room.position, Vector2(panel.position.x - room.position.x, room.size.y))
 
 func _reposition_near_mouse_after_layout() -> void:
 	await get_tree().process_frame
