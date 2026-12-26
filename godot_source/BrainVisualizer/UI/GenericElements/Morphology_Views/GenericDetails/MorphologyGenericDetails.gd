@@ -31,7 +31,7 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	_shown_morphology = morphology
 	_update_image_with_morphology(morphology.name)
 	morphology.retrieved_usage.connect(_retrieved_morphology_mappings_from_feagi)
-	FeagiCore.requests.get_morphology_usage(morphology.name)
+	FeagiCore.requests.morphologies.get_morphology_usage(morphology.name)
 	_morphology_details_view.text = morphology.description
 	_show_description()
 

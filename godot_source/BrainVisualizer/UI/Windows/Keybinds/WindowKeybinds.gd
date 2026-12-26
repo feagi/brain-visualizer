@@ -60,9 +60,9 @@ func _build_table() -> void:
 	_window_internals.add_theme_constant_override("separation", 6)
 	var header := _column_row()
 	header.name = "ShortcutHeader"
-	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _HEADER_COLOR))
 	header.add_child(_cell("Action", 0.0, true, true, _HEADER_COLOR))
-	header.add_child(_cell("Where", _CONTEXT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Where", _CONTEXT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _HEADER_COLOR))
 	_window_internals.add_child(header)
 	var rule := ColorRect.new()
 	rule.color = UIColors.BORDER_FAINT
@@ -87,9 +87,9 @@ func _build_table() -> void:
 			current_section = section
 			rows.add_child(_section_label(section))
 		var row := _column_row()
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH * BV.UI.loaded_theme_scale.x, false, true, _SHORTCUT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _SHORTCUT_COLOR))
 		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), 0.0, true, false, _ACTION_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH * BV.UI.loaded_theme_scale.x, false, false, _CONTEXT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, false, _CONTEXT_COLOR))
 		rows.add_child(row)
 
 

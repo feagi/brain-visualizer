@@ -98,7 +98,7 @@ func setup(mode: MODE, optional_initial_cortical_area: AbstractCorticalArea) -> 
 static func _picked_in(area: AbstractCorticalArea) -> Dictionary:
 	if area == null:
 		return {}
-	for view: UI_BrainMonitor_3DScene in BV.UI._find_all_brain_monitors_in_scene_tree():
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
 		var neurons := view.get_selected_neurons(area.cortical_ID)
 		if not neurons.is_empty():
 			return {"view": view, "neurons": neurons}
@@ -106,7 +106,7 @@ static func _picked_in(area: AbstractCorticalArea) -> Dictionary:
 
 
 static func _clear_picks() -> void:
-	for view: UI_BrainMonitor_3DScene in BV.UI._find_all_brain_monitors_in_scene_tree():
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
 		view.clear_all_selected_cortical_area_neurons()
 
 
@@ -786,12 +786,12 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 	if pairs.is_empty():
 		return FeagiRequestOutput.requirement_fail(&"NO_PATTERN_PAIRS")
 	FeagiCore.requests.changes.begin("connection from %s to %s" % [source_area.friendly_name, destination_area.friendly_name], self)
-	var create_out: FeagiRequestOutput = await FeagiCore.requests.add_pattern_morphology(morphology_name, pairs)
+	var create_out: FeagiRequestOutput = await FeagiCore.requests.morphologies.add_pattern_morphology(morphology_name, pairs)
 	if not create_out.success:
 		FeagiCore.requests.changes.end(self)
 		return create_out
 	var new_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name]
-	var mapped: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
+	var mapped: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 		source_area,
 		destination_area,
 		new_morphology,
@@ -821,7 +821,7 @@ func _confirm_establish_mapping_in_one_step() -> void:
 	_establishing = true
 	if _source is MemoryCorticalArea:
 		var associative_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies["associative_memory"]
-		var out_mem: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
+		var out_mem: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 			_source,
 			_destination,
 			associative_morphology,
@@ -836,7 +836,7 @@ func _confirm_establish_mapping_in_one_step() -> void:
 		return
 	elif _destination is MemoryCorticalArea:
 		var memory_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies["episodic_memory"]
-		var out_ep: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
+		var out_ep: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 			_source,
 			_destination,
 			memory_morphology,

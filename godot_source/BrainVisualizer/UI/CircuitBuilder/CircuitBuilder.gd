@@ -612,7 +612,7 @@ func _show_empty_space_menu(at: Vector2) -> void:
 		return
 	var menu := PopupMenu.new()
 	menu.name = "EmptySpaceMenu"
-	menu.theme = BV.UI.loaded_theme
+	menu.theme = BV.UI.theming.loaded_theme
 	menu.add_item("Create Cortical Area", 0)
 	menu.add_item("Create Circuit", 1)
 	menu.add_separator()
@@ -800,10 +800,10 @@ func _send_moves(label: String, moves: Dictionary, origins: Dictionary) -> void:
 		if placed.current_parent_region == _representing_region: # it may be gone by now
 			all_moves.get_or_add(placed, _unsaved_places[placed])
 	_unsaved_places.clear()
-	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(all_moves)
+	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.mass_move_genome_objects_2D(all_moves)
 	if result != null and not result.has_errored:
 		_record_position_edit(PositionEdit.from_2d_moves(label, origins, moves))
-		FeagiCore.requests.save_genome_soon()
+		FeagiCore.requests.genome.save_genome_soon()
 		return
 	print("CB_RELAYOUT_DEBUG: %s save failed -> " % label.to_lower(), result.decode_response_as_generic_error_code() if result != null else "no answer")
 	for genome_object: GenomeObject in moves:
@@ -888,7 +888,7 @@ func _relocate_model_object(node: CBNodeConnectableBase) -> GenomeObject:
 func _record_position_edit(edit: PositionEdit) -> void:
 	if BV == null or BV.UI == null:
 		return
-	BV.UI.record_position_edit(edit)
+	BV.UI.undo.record_position_edit(edit)
 
 
 ## Attempts to return the associated graph node for a given genome cache object. Returns null if fails
@@ -1003,7 +1003,7 @@ var _unsaved_places: Dictionary[GenomeObject, Vector2i] = {}
 var _boxes_placed: bool = false
 
 func _put_boxes_in_place() -> void:
-	await FeagiCore.requests.learn_2d_places(_representing_region.contained_cortical_areas.duplicate())
+	await FeagiCore.requests.areas.learn_2d_places(_representing_region.contained_cortical_areas.duplicate())
 	if not is_inside_tree():
 		return
 	var sizes: Array = []
@@ -1109,14 +1109,14 @@ func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 static func place_new_members(region: BrainRegion, members: Array) -> void:
 	if region == null:
 		return
-	await FeagiCore.requests.learn_2d_places(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return area not in members))
+	await FeagiCore.requests.areas.learn_2d_places(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return area not in members))
 	var taken: Array[Rect2] = []
 	var column_x: Dictionary = {} # layout column -> x of the boxes already in it
 	var others: Array = [] # untyped: circuits and classifiers go in as well
 	others.append_array(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return not GenomeClassifier.should_hide_area_in_circuit_builder(area)))
 	others.append_array(region.contained_regions)
 	others.append_array(region.contained_classifiers)
-	var builder: CircuitBuilder = BV.UI.get_circuit_builder_for_region(region) if BV != null and BV.UI != null else null
+	var builder: CircuitBuilder = BV.UI.views.get_circuit_builder_for_region(region) if BV != null and BV.UI != null else null
 	for other: GenomeObject in others:
 		if other in members:
 			continue
@@ -1137,9 +1137,9 @@ static func place_new_members(region: BrainRegion, members: Array) -> void:
 			moves[member] = Vector2i(spot)
 	if moves.is_empty():
 		return
-	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(moves)
+	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.mass_move_genome_objects_2D(moves)
 	if result != null and not result.has_errored:
-		FeagiCore.requests.save_genome_soon()
+		FeagiCore.requests.genome.save_genome_soon()
 	else:
 		print("CB_RELAYOUT_DEBUG: placing new boxes failed -> ", result.decode_response_as_generic_error_code() if result != null else "no answer")
 

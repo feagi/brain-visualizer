@@ -134,7 +134,7 @@ func _view_is_ready(view: UI_BrainMonitor_3DScene, region: BrainRegion = null) -
 
 
 func _active_view() -> UI_BrainMonitor_3DScene:
-	return BV.UI.get_active_brain_monitor()
+	return BV.UI.views.get_active_brain_monitor()
 
 
 func _region_by_id(region_id: StringName) -> BrainRegion:
@@ -142,7 +142,7 @@ func _region_by_id(region_id: StringName) -> BrainRegion:
 
 
 func _find_view(region: BrainRegion) -> UI_BrainMonitor_3DScene:
-	return BV.UI.get_brain_monitor_for_region(region)
+	return BV.UI.views.get_brain_monitor_for_region(region)
 
 
 ## Brings the tab that holds the region's view to the front. The layout is not split or moved.

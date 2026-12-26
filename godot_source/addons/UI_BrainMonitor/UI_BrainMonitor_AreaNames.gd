@@ -118,8 +118,8 @@ func _top_bar_title_pixel_size(viewport: Viewport) -> float:
 	if height <= 1.0:
 		return SceneLabel3DLib.AREA_NAME_PIXEL_SIZE
 	var header_px: float = SceneLabel3DLib.TOP_BAR_HEADER_FONT_PX
-	if BV != null and BV.UI != null and BV.UI.loaded_theme != null:
-		var theme: Theme = BV.UI.loaded_theme
+	if BV != null and BV.UI != null and BV.UI.theming.loaded_theme != null:
+		var theme: Theme = BV.UI.theming.loaded_theme
 		if theme.has_font_size(&"font_size", &"Label_Header"):
 			header_px = float(theme.get_font_size(&"font_size", &"Label_Header"))
 	var fov_deg: float = SceneLabel3DLib.REFERENCE_VERTICAL_FOV_DEG

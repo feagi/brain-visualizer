@@ -110,7 +110,7 @@ func _build_classifier_fields() -> void:
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x, 0)
+	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.theming.loaded_theme_scale.x, 0)
 	form.add_theme_constant_override("separation", 8)
 	internals.add_child(form)
 
@@ -243,7 +243,7 @@ func _make_area_explorer_button() -> TextureButton:
 	edit.size_flags_horizontal = Control.SIZE_SHRINK_END
 	edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if BV != null and BV.UI != null:
-		edit.custom_minimum_size = BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(edit, &"TextureButton_icon")
+		edit.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(edit, &"TextureButton_icon")
 	return edit
 
 
@@ -337,11 +337,11 @@ func _apply_fitted_size() -> void:
 	var available_height: int = _Tunables.available_window_height(
 		viewport_height,
 		band_top,
-		UIManager.MOUSE_CONTEXT_HEIGHT_PX,
-		UIManager.MOUSE_CONTEXT_MARGIN_PX
+		OpenViews.MOUSE_CONTEXT_HEIGHT_PX,
+		OpenViews.MOUSE_CONTEXT_MARGIN_PX
 	)
 	var height: int = _Tunables.fitted_window_height(int(ceil(content_size.y)), available_height)
-	var width: int = maxi(int(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x), int(ceil(content_size.x)))
+	var width: int = maxi(int(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.theming.loaded_theme_scale.x), int(ceil(content_size.x)))
 	position.y = _Tunables.fitted_window_top(int(position.y), height, band_top, band_top + available_height)
 	custom_minimum_size = Vector2(width, 0)
 	size = Vector2i(width, height)
@@ -384,7 +384,7 @@ func _refresh_one_memory_count(area_id: StringName, field: IntInput, generation:
 		return
 	if FeagiCore == null or FeagiCore.requests == null or not FeagiCore.can_interact_with_feagi():
 		return
-	var out: FeagiRequestOutput = await FeagiCore.requests.get_memory_cortical_area(str(area_id), 0, 1)
+	var out: FeagiRequestOutput = await FeagiCore.requests.neurons.get_memory_cortical_area(str(area_id), 0, 1)
 	if generation != _memory_count_generation or not is_instance_valid(field):
 		return
 	if out == null or not out.success:
@@ -537,7 +537,7 @@ func _split_sources_into_rows() -> void:
 	_sources_loaded = false
 	var magnitudes: Dictionary = {}
 	if FeagiCore != null and FeagiCore.requests != null and FeagiCore.can_interact_with_feagi():
-		var ensured: FeagiRequestOutput = await FeagiCore.requests.ensure_classifier_answer_modulators(_editing_classifier)
+		var ensured: FeagiRequestOutput = await FeagiCore.requests.classifiers.ensure_classifier_answer_modulators(_editing_classifier)
 		if not is_instance_valid(self):
 			return
 		if ensured != null and ensured.success:
@@ -545,7 +545,7 @@ func _split_sources_into_rows() -> void:
 			_correct_area_value.text = _details_value(_editing_classifier.details_rows(), "correct_area")
 		_reward_sources.refresh_known_modulators()
 		_punishment_sources.refresh_known_modulators()
-		var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+		var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 		if not is_instance_valid(self):
 			return
 		if response != null and not response.has_errored and not response.failed_requirement:
@@ -744,8 +744,8 @@ func _refresh_memory_tunables_from_server() -> void:
 		return
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id, false)
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id, false)
+	await FeagiCore.requests.areas.get_cortical_area(_editing_classifier.sample_memory_id, false)
+	await FeagiCore.requests.areas.get_cortical_area(_editing_classifier.class_memory_id, false)
 	if not is_instance_valid(self) or _editing_classifier == null:
 		return
 	_fill_memory_fields(_editing_classifier.sample_memory_id, _kernel_memory_fields, _Tunables.SECTION_KERNEL_MEMORY)
@@ -767,7 +767,7 @@ func _apply_memory_section(area_id: StringName, fields: Dictionary, section: Str
 	var payload: Dictionary = _Tunables.memory_update_payload(_values_from_fields(fields, specs), specs)
 	if payload.is_empty():
 		return true
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(area_id, payload)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(area_id, payload)
 	if result == null or result.has_errored or result.failed_requirement:
 		_notify_failure("Failed to update classifier memory tunables.")
 		return false
@@ -794,7 +794,7 @@ func _apply_associative_section() -> bool:
 	if not patched_any:
 		_notify_failure("No associative mapping to update.")
 		return false
-	var result: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(
+	var result: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(
 		kernel_memory,
 		class_memory,
 		next_mappings
@@ -813,7 +813,7 @@ func _apply_reward_section() -> bool:
 	var learn_id := _selected_named_area(_learn_option)
 	var confidence_id := _selected_named_area(_confidence_option)
 	var latency: int = _latency_field.current_int if _latency_field != null else 0
-	var reward_result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier_reward(
+	var reward_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.edit_classifier_reward(
 		_editing_classifier,
 		reward_on,
 		feedback_id,
@@ -1020,7 +1020,7 @@ func _on_press_update() -> void:
 	if not is_instance_valid(self):
 		return
 	if identity_changed:
-		var result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier(
+		var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.edit_classifier(
 			_editing_classifier,
 			next_name,
 			coords,
@@ -1035,7 +1035,7 @@ func _on_press_update() -> void:
 			_notify_failure("Failed to update classifier.")
 			return
 	if identity_changed or sections_dirty:
-		await FeagiCore.requests.refresh_after_classifier_edit(_editing_classifier)
+		await FeagiCore.requests.classifiers.refresh_after_classifier_edit(_editing_classifier)
 		if not is_instance_valid(self):
 			return
 	_editing_classifier.sync_layout_from_stamp()

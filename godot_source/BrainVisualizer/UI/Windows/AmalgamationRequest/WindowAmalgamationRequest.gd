@@ -80,7 +80,7 @@ func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, de
 	FeagiCore.about_to_reload_genome.connect(func():
 		_cleanup_placement_previews()
 	)
-	if not beside_it.is_root_region() and BV.UI.get_brain_monitor_for_region(beside_it) == null:
+	if not beside_it.is_root_region() and BV.UI.views.get_brain_monitor_for_region(beside_it) == null:
 		await _ensure_brain_monitor_for_parent_circuit(beside_it)
 		var better: Vector3i = default_position
 		for frame in 40: # until the circuit is drawn there
@@ -107,14 +107,14 @@ func _ensure_brain_monitor_for_parent_circuit(parent_region: BrainRegion) -> UI_
 	if parent_region == null:
 		return null
 	if parent_region.is_root_region():
-		var root_bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(parent_region)
+		var root_bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(parent_region)
 		if root_bm != null:
 			return root_bm
 		return BV.UI.temp_root_bm
-	BV.UI.open_circuit_in_3d(parent_region)
+	BV.UI.views.open_circuit_in_3d(parent_region)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	return BV.UI.get_brain_monitor_for_region(parent_region)
+	return BV.UI.views.get_brain_monitor_for_region(parent_region)
 
 
 func _connect_parent_circuit_selection() -> void:
@@ -241,7 +241,7 @@ func _import_pressed():
 		var new_name := _field_title.text
 		var place := _field_3d_location.current_vector
 		close_window(false)
-		await BV.UI.hold_undo_for(FeagiCore.requests.duplicate_classifier.bind(classifier, new_name, place, selected_region, wiring_mode))
+		await BV.UI.undo.hold_undo_for(FeagiCore.requests.classifiers.duplicate_classifier.bind(classifier, new_name, place, selected_region, wiring_mode))
 		return
 
 	
@@ -255,8 +255,8 @@ func _import_pressed():
 			_stop_flashing_preview()
 			_set_import_in_progress(false)
 			return
-		var pending_out: FeagiRequestOutput = await BV.UI.hold_undo_for(FeagiCore.requests.clone_brain_region_pending.bind(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0)))
-		if FeagiCore.requests._return_if_HTTP_failed_and_automatically_handle(pending_out):
+		var pending_out: FeagiRequestOutput = await BV.UI.undo.hold_undo_for(FeagiCore.requests.imports.clone_brain_region_pending.bind(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0)))
+		if FeagiCore.requests.imports._return_if_HTTP_failed_and_automatically_handle(pending_out):
 			push_error("WindowAmalgamationRequest: Failed to initiate region clone pending")
 			if BV != null and BV.NOTIF != null:
 				BV.NOTIF.add_notification("Clone initiation failed. Check FEAGI connectivity and logs.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
@@ -274,7 +274,7 @@ func _import_pressed():
 			return
 	
 	
-	var result = await BV.UI.hold_undo_for(FeagiCore.requests.request_import_amalgamation.bind(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null))
+	var result = await BV.UI.undo.hold_undo_for(FeagiCore.requests.imports.request_import_amalgamation.bind(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Import request failed before completion.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
@@ -290,7 +290,7 @@ func close_window(request_cancel: bool = true) -> void:
 	if not _is_pre_submit_clone and BV != null and BV.WM != null and BV.WM.has_method("forget_deferred_amalgamation_window"):
 		BV.WM.forget_deferred_amalgamation_window()
 	if request_cancel and _amalgamation_ID != &"":
-		FeagiCore.requests.cancel_pending_amalgamation(_amalgamation_ID)
+		FeagiCore.requests.imports.cancel_pending_amalgamation(_amalgamation_ID)
 	_cleanup_placement_previews()
 	
 	if request_cancel:

@@ -126,7 +126,7 @@ func _on_create_morphology_pressed():
 			if _is_creating:
 				return
 			_is_creating = true
-			made = await FeagiCore.requests.add_vector_morphology(_morphology_name.text, _vectors.get_vector_array())
+			made = await FeagiCore.requests.morphologies.add_vector_morphology(_morphology_name.text, _vectors.get_vector_array())
 		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
 			if _patterns.get_number_rows() == 0:
 				var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup("No Patterns", "Please define at least one pattern for your connectivity rule!")
@@ -135,7 +135,7 @@ func _on_create_morphology_pressed():
 			if _is_creating:
 				return
 			_is_creating = true
-			made = await FeagiCore.requests.add_pattern_morphology(_morphology_name.text, _patterns.get_pattern_pair_array())
+			made = await FeagiCore.requests.morphologies.add_pattern_morphology(_morphology_name.text, _patterns.get_pattern_pair_array())
 	
 	_is_creating = false
 	if made != null and not made.success: # what was drawn stays, to try again

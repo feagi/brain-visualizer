@@ -165,12 +165,12 @@ func _read_rules(wanted: Vector3i) -> void:
 			areas.append(area)
 	var answers := {}
 	if not areas.is_empty():
-		var output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_areas(areas, false)
+		var output: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_areas(areas, false)
 		if output.has_errored or output.has_timed_out:
 			return # the amounts stay unknown rather than wrong
 		answers = output.decode_response_as_dict()
 	if areas.any(func(area: AbstractCorticalArea) -> bool: return is_instance_valid(area) and not _modulator_ids(area).is_empty()):
-		var output: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+		var output: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 		if wanted == _neuron and not output.has_errored and not output.has_timed_out:
 			_modulators = output.decode_response_as_dict()
 	if wanted != _neuron:
@@ -199,7 +199,7 @@ func _read_source_neurons(wanted: Vector3i) -> void:
 	while wanted == _neuron and is_inside_tree() and not _to_read.is_empty():
 		var next: Array = _to_read.pop_front()
 		if next[1] is int: # memory neurons have no place in the area
-			var output: FeagiRequestOutput = await FeagiCore.requests.get_memory_neuron(next[1])
+			var output: FeagiRequestOutput = await FeagiCore.requests.neurons.get_memory_neuron(next[1])
 			if output.has_errored or output.has_timed_out or wanted != _neuron:
 				continue
 			var answer := output.decode_response_as_dict()
@@ -207,7 +207,7 @@ func _read_source_neurons(wanted: Vector3i) -> void:
 				return "sequential_memory" in synapse.get("edge_flag_names", [])).size()
 			_source_neurons[next[1]] = {"outgoing": int(answer.get("outgoing_synapse_count", 1)) - replays}
 			continue
-		var output: FeagiRequestOutput = await FeagiCore.requests.get_voxel_neurons(next[0], next[1].x, next[1].y, next[1].z)
+		var output: FeagiRequestOutput = await FeagiCore.requests.neurons.get_voxel_neurons(next[0], next[1].x, next[1].y, next[1].z)
 		if output.has_errored or output.has_timed_out or wanted != _neuron:
 			continue
 		for neuron: Variant in output.decode_response_as_dict().get("neurons", []):
@@ -236,7 +236,7 @@ func _ask_state() -> void:
 
 
 func _read(at: Vector3i, page: int) -> Dictionary:
-	var output: FeagiRequestOutput = await FeagiCore.requests.get_voxel_neurons(String(_area.cortical_ID), at.x, at.y, at.z, page)
+	var output: FeagiRequestOutput = await FeagiCore.requests.neurons.get_voxel_neurons(String(_area.cortical_ID), at.x, at.y, at.z, page)
 	if output.has_errored or output.has_timed_out:
 		return {}
 	var neurons: Variant = output.decode_response_as_dict().get("neurons", [])
@@ -360,7 +360,7 @@ func _add_fact(into: GridContainer, title: String) -> Label:
 
 ## Only the first firing after Space is the user's; what follows comes from the brain.
 func _note_fired_by_hand(now: int) -> void:
-	var by_hand: Dictionary = BV.UI.fired_by_hand
+	var by_hand: Dictionary = BV.UI.manual_firing.fired_by_hand
 	var sent: int = by_hand.get("msec", -1)
 	_by_hand = sent > _by_hand_seen and now - sent < 1000 and _neuron in by_hand["neurons"].get(_area.cortical_ID, [])
 	if _by_hand:
@@ -437,6 +437,6 @@ func _show() -> void:
 func _go_to(cortical_id: StringName) -> void:
 	var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(cortical_id)
 	if area != null:
-		BV.UI.focus_searched_object(area)
+		BV.UI.views.focus_searched_object(area)
 
 #endregion

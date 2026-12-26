@@ -381,7 +381,7 @@ func _on_genome_reloaded() -> void:
 func _note_live_inspector_firing_frame(areas: Dictionary) -> void:
 	if BV == null or BV.UI == null:
 		return
-	BV.UI.note_live_inspector_firing_frame(areas)
+	BV.UI.inspectors.note_live_inspector_firing_frame(areas)
 
 
 func _get_cortical_area_case_insensitive(cortical_id: StringName) -> AbstractCorticalArea:
@@ -463,7 +463,7 @@ func _fetch_missing_cortical_area_async(cortical_id: StringName) -> void:
 		_missing_cortical_areas.erase(clean_id)
 		return
 
-	var result = await FeagiCore.requests.get_cortical_area(clean_id, false)
+	var result = await FeagiCore.requests.areas.get_cortical_area(clean_id, false)
 	if not result.has_errored:
 		# Verify it's actually in the cache now
 		await get_tree().process_frame  # Wait one frame for any pending operations

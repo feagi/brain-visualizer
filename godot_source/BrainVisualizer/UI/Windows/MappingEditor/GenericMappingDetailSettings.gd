@@ -44,8 +44,8 @@ func _ready() -> void:
 	_add_row.get_node("Gap").custom_minimum_size.y = scaled_px(ROW_GAP_PX)
 	_established_scroll_viewport.custom_minimum_size.y = 0.0
 	_scroll.item_about_to_be_deleted.connect(_on_scroll_item_about_to_be_deleted)
-	if BV and BV.UI and not BV.UI.theme_changed.is_connected(_on_theme_changed):
-		BV.UI.theme_changed.connect(_on_theme_changed)
+	if BV and BV.UI and not BV.UI.theming.theme_changed.is_connected(_on_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_theme_changed)
 	if not _scroll.resized.is_connected(_on_scroll_or_viewport_resized):
 		_scroll.resized.connect(_on_scroll_or_viewport_resized)
 	if not _established_scroll_viewport.resized.is_connected(_on_scroll_or_viewport_resized):
@@ -56,7 +56,7 @@ func _ready() -> void:
 ## resize their children by this factor, so unscaled header cells drifted away from the row cells.
 static func ui_scale() -> float:
 	if BV != null and BV.UI != null:
-		return maxf(BV.UI.loaded_theme_scale.x, 0.01)
+		return maxf(BV.UI.theming.loaded_theme_scale.x, 0.01)
 	return 1.0
 
 static func scaled_px(px: float) -> float:
@@ -92,7 +92,7 @@ func set_learning_pair(source: AbstractCorticalArea, destination: AbstractCortic
 		return
 	if not FeagiCore.feagi_local_cache.learning_frozen_changed.is_connected(_sync_learning_rows):
 		FeagiCore.feagi_local_cache.learning_frozen_changed.connect(_sync_learning_rows)
-	await FeagiCore.requests.refresh_learning_frozen()
+	await FeagiCore.requests.learning.refresh_learning_frozen()
 	_sync_learning_rows()
 
 func _all_rows() -> Array[MappingEditorRowGeneric]:
@@ -124,7 +124,7 @@ func _on_row_learning_toggled(learning_on: bool) -> void:
 		return
 	_learning_request_in_flight = true
 	_sync_learning_rows() # pushes the busy flag to every row
-	var out: FeagiRequestOutput = await FeagiCore.requests.set_mapping_plasticity_frozen(_learning_source, _learning_destination, not learning_on)
+	var out: FeagiRequestOutput = await FeagiCore.requests.learning.set_mapping_plasticity_frozen(_learning_source, _learning_destination, not learning_on)
 	_learning_request_in_flight = false
 	if out == null or not out.success:
 		BV.NOTIF.add_notification("Could not change learning for this connection. Try again.")

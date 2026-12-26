@@ -44,7 +44,7 @@ func apply_name_filter(filter: StringName) -> void:
 func _user_expanding_region(region: BrainRegion, from_view: ScrollRegionInternalsView) -> void:
 	var index: int = _views.find(from_view)
 	if index == -1:
-		push_error("UI: Unable to find the View to selected region %s" % region.ID)
+		push_error("UI: Unable to find the View to selected region %s" % region.region_ID)
 		return
 	_close_to_the_right_of(index + 1)
 	var scene: ScrollRegionInternalsView = PREFAB_SCROLLREGIONVIEW.instantiate()

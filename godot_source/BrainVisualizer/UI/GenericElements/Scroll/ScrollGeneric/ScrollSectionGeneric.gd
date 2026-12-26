@@ -17,7 +17,7 @@ func _ready():
 	_container = $BoxContainer
 	_scale_theme_applier = ScaleThemeApplier.new()
 	var not_search: Array[Node] = []
-	_scale_theme_applier.setup(self, not_search, BV.UI.loaded_theme)
+	_scale_theme_applier.setup(self, not_search, BV.UI.theming.loaded_theme)
 
 ## Allows the addition of any control as a list item
 func add_generic_item(control: Control, lookup_key: Variant, friendly_name: StringName) -> ScrollSectionGenericItem:
@@ -31,7 +31,7 @@ func add_generic_item(control: Control, lookup_key: Variant, friendly_name: Stri
 		_lookup[lookup_key] = item
 	item.about_to_be_deleted.connect(_proxy_report_deletion)
 	_scale_theme_applier.search_for_matching_children(item)
-	_scale_theme_applier.update_theme_customs(BV.UI.loaded_theme) #TODO VERY BAD
+	_scale_theme_applier.update_theme_customs(BV.UI.theming.loaded_theme) #TODO VERY BAD
 	return item
 
 ## Allows the addition text button with a label

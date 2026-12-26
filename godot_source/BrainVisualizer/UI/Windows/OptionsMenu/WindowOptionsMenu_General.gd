@@ -15,8 +15,8 @@ func _ready() -> void:
 	
 	_advanced_mode.set_toggle_no_signal(BV.UI.is_in_advanced_mode)
 	# Keep the UI magnification dropdown in sync with the global UI scale controls (top-right +/-).
-	if not BV.UI.theme_changed.is_connected(_on_theme_changed):
-		BV.UI.theme_changed.connect(_on_theme_changed)
+	if not BV.UI.theming.theme_changed.is_connected(_on_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_theme_changed)
 	_fill_scales()
 	# Show the actual Brain Visualizer version (not build timestamp).
 	_version.text = str(BVVersion.manual_version)
@@ -31,17 +31,17 @@ func apply_settings() -> void:
 	var picked: float = _interface_dropdown.get_selected_metadata()
 	if picked != _shown_scale():
 		if picked == AUTOMATIC:
-			BV.UI.use_automatic_scale()
+			BV.UI.theming.use_automatic_scale()
 		else:
-			BV.UI.request_user_theme_scale(picked, UIManager.THEME_COLORS.DARK)
+			BV.UI.theming.request_user_theme_scale(picked, InterfaceTheming.THEME_COLORS.DARK)
 	BV.UI.set_advanced_mode(_advanced_mode.button_pressed)
 	UserLayout.write("interface", "advanced_mode", _advanced_mode.button_pressed)
 
 
 func _fill_scales() -> void:
 	_interface_dropdown.clear()
-	_add_scale("Automatic (%d%%)" % roundi(BV.UI.get_automatic_scale() * 100), AUTOMATIC)
-	for scale in BV.UI.possible_UI_scales:
+	_add_scale("Automatic (%d%%)" % roundi(BV.UI.theming.get_automatic_scale() * 100), AUTOMATIC)
+	for scale in BV.UI.theming.possible_UI_scales:
 		_add_scale("%d%%" % roundi(scale * 100), scale)
 
 
@@ -54,4 +54,4 @@ func _add_scale(label: String, scale: float) -> void:
 
 
 func _shown_scale() -> float:
-	return AUTOMATIC if BV.UI.is_scale_automatic() else BV.UI.loaded_theme_scale.x
+	return AUTOMATIC if BV.UI.theming.is_scale_automatic() else BV.UI.theming.loaded_theme_scale.x

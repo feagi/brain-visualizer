@@ -252,7 +252,7 @@ func _reload_from_feagi() -> void:
 		return
 	var generation := _focus_generation
 	var area_id: StringName = _area.cortical_ID
-	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id, false)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area_id, false)
 	if generation != _focus_generation or _area == null:
 		return
 	if result == null or not result.success:
@@ -313,7 +313,7 @@ func _dispatch(key: StringName, ui_value: Variant) -> void:
 	var wire: Variant = CorticalInspectorModel.ui_to_wire(str(key), ui_value)
 	var body := {}
 	body[str(key)] = wire
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(area_id, body, false)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(area_id, body, false)
 	if generation != _focus_generation:
 		return
 	var state := _send_state(key)

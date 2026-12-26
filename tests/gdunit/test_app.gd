@@ -104,7 +104,7 @@ func test_leaving_during_a_modulator_change_keeps_undo_working() -> void:
 		BV.WM.spawn_adv_cortical_properties(one)
 		await wait(0.6)
 		for panel in get_tree().root.find_children("*", "AdvancedCorticalProperties", true, false):
-			var chips: MappingEditorModulatorChips = panel._modulator_chips()
+			var chips: MappingEditorModulatorChips = panel.modulators.modulator_chips()
 			if chips._known.is_empty() or panel.is_queued_for_deletion():
 				continue
 			var id := String(chips._known.keys()[0])

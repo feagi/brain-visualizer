@@ -46,5 +46,5 @@ func _add_region_pressed() -> void:
 	close_window()
 
 func _move_pressed() -> void:
-	FeagiCore.requests.move_objects_to_region(_region_to_move_to, _objects_adding)
+	FeagiCore.requests.circuits.move_objects_to_region(_region_to_move_to, _objects_adding)
 	close_window()

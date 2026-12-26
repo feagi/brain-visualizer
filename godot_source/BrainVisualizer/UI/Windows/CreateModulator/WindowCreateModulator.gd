@@ -376,7 +376,7 @@ func _suggest_name(prefix: String) -> String:
 func _load_existing_ids() -> void:
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	if response == null or response.has_errored or not is_instance_valid(self):
 		return
 	_existing_ids = response.decode_response_as_dict().keys()
@@ -750,7 +750,7 @@ func _build_trigger_section(driver_id: String) -> void:
 	var show_button := Button.new()
 	show_button.text = "Show"
 	show_button.disabled = area == null
-	show_button.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(area))
+	show_button.pressed.connect(func() -> void: BV.UI.views.focus_searched_cortical_area(area))
 	row.add_child(show_button)
 	_trigger_box.add_child(row)
 	_add_note(_trigger_box, "This modulator takes effect when this area fires. Wire your trigger into it.")
@@ -765,7 +765,7 @@ func _build_usage_section(instance_id: String) -> void:
 
 
 func _load_usage(instance_id: String) -> void:
-	var response: FeagiRequestOutput = await FeagiCore.requests.get_modulator_usage(instance_id)
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.get_modulator_usage(instance_id)
 	if not is_instance_valid(self):
 		return
 	if response == null or response.has_errored:
@@ -865,15 +865,15 @@ func _on_create_in_one_step() -> void:
 		if new_id != _original_id:
 			var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(await _fetch_driver_id(_original_id)))
 			if trigger != null and trigger.friendly_name == _original_id: # it was named after its modulator
-				await FeagiCore.requests.update_cortical_area(trigger.cortical_ID, {"cortical_name": new_id})
-			result = await FeagiCore.requests.rename_modulator(_original_id, new_id)
+				await FeagiCore.requests.areas.update_cortical_area(trigger.cortical_ID, {"cortical_name": new_id})
+			result = await FeagiCore.requests.modulators.rename_modulator(_original_id, new_id)
 			if result == null or result.has_errored:
 				_report_failure(result, "Rename failed")
 				return
 			_original_id = new_id
-		result = await FeagiCore.requests.update_modulator(_original_id, body)
+		result = await FeagiCore.requests.modulators.update_modulator(_original_id, body)
 	else:
-		result = await FeagiCore.requests.create_modulator(new_id, body)
+		result = await FeagiCore.requests.modulators.create_modulator(new_id, body)
 	if result == null or result.has_errored:
 		_report_failure(result, "Save failed" if _edit_mode else "Create failed")
 		return
@@ -894,7 +894,7 @@ func _on_create_in_one_step() -> void:
 
 ## Driver (trigger) area id FEAGI made for [param instance_id], or "" when it cannot be read.
 func _fetch_driver_id(instance_id: String) -> String:
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	if response == null or response.has_errored:
 		return ""
 	var all := response.decode_response_as_dict()
@@ -925,7 +925,7 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 		show_button.name = "Show"
 		show_button.text = "Show"
 		show_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		show_button.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(area))
+		show_button.pressed.connect(func() -> void: BV.UI.views.focus_searched_cortical_area(area))
 		row.add_child(show_button)
 		_next_steps_box.add_child(row)
 	else:

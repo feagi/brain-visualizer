@@ -21,13 +21,13 @@ func run() -> int:
 		_connect(pair[0], pair[1])
 
 	# Ports: inner circuits first, and nothing for circuits that hold both ends
-	var needed := FEAGIRequests.ports_needed(eye, b)
+	var needed := PortRequests.ports_needed(eye, b)
 	_check(needed.map(func(port: Dictionary) -> StringName: return port["region"].region_ID) == [&"inner", &"outer"], "an input opens every circuit it enters, the inner one first")
 	_check(needed.all(func(port: Dictionary) -> bool: return port["inputs"] == [&"b"] and port["outputs"].is_empty()), "those are inputs")
-	needed = FEAGIRequests.ports_needed(a, b)
+	needed = PortRequests.ports_needed(a, b)
 	_check(needed.size() == 1 and needed[0]["region"] == inner, "a connection within the outer circuit leaves it closed")
 	inner.FEAGI_set_designated_io([], [&"b"])
-	needed = FEAGIRequests.ports_needed(b, wheel)
+	needed = PortRequests.ports_needed(b, wheel)
 	_check(needed.size() == 1 and needed[0]["region"] == outer and needed[0]["outputs"] == [&"b"], "an open port is not asked for again")
 
 	# A copied circuit
@@ -58,10 +58,10 @@ func run() -> int:
 	_check(UI_BrainMonitor_BoxSelectSession._is_in_any(b, whole) and not UI_BrainMonitor_BoxSelectSession._is_in_any(eye, whole), "a circuit stands for all in it")
 
 	# What a connection can do
-	_check(is_equal_approx(FEAGIRequests.share(500.0, 1, 40000, 40000), 0.0125), "one neuron shares its output among all")
-	_check(is_equal_approx(FEAGIRequests.share(2.0, 100, 100, 100), 2.0), "one to one, each gets everything")
+	_check(is_equal_approx(MappingRuleMath.share(500.0, 1, 40000, 40000), 0.0125), "one neuron shares its output among all")
+	_check(is_equal_approx(MappingRuleMath.share(2.0, 100, 100, 100), 2.0), "one to one, each gets everything")
 	var one_to_all: Array[PatternVector3Pairs] = PatternVector3Pairs.raw_pattern_nested_array_to_array_of_PatternVector3s([[[2, 2, 0], ["*", "*", "*"]], [[2, 2, 0], [1, "*", 0]]])
-	_check(FEAGIRequests.voxels_in_patterns(one_to_all, Vector3i(10, 10, 1), true) == 1 and FEAGIRequests.voxels_in_patterns(one_to_all, Vector3i(5, 5, 1), false) == 25, "a rule from one neuron counts one neuron")
+	_check(MappingRuleMath.voxels_in_patterns(one_to_all, Vector3i(10, 10, 1), true) == 1 and MappingRuleMath.voxels_in_patterns(one_to_all, Vector3i(5, 5, 1), false) == 25, "a rule from one neuron counts one neuron")
 	var copied := {&"a": [Vector3i(0, 0, 0), Vector3i(9, 9, 0)] as Array[Vector3i]}
 	var into := WindowQuickConnectNeuron.into_chosen_area(copied, b)
 	_check(into.keys() == [b.cortical_ID] and into[b.cortical_ID].size() == 2 and WindowQuickConnectNeuron.into_chosen_area(copied, a) == copied, "copied neurons go into the area that was chosen")

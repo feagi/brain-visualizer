@@ -29,8 +29,8 @@ func _ready() -> void:
 	super._ready()
 	apply_condensed_chrome()
 	_apply_toolbar_icon_size()
-	if BV.UI != null and not BV.UI.theme_changed.is_connected(_apply_toolbar_icon_size):
-		BV.UI.theme_changed.connect(_apply_toolbar_icon_size)
+	if BV.UI != null and not BV.UI.theming.theme_changed.is_connected(_apply_toolbar_icon_size):
+		BV.UI.theming.theme_changed.connect(_apply_toolbar_icon_size)
 
 
 ## Menu for a root-scene agent IO plate: one Forget agent button. [param on_unlock] runs after the user confirms.
@@ -482,7 +482,7 @@ static func _reset_areas(areas: Array[AbstractCorticalArea], resetting_classifie
 		BV.NOTIF.add_notification("Resetting classifier memory...")
 	else:
 		BV.NOTIF.add_notification("Resetting cortical areas...")
-	var result = await FeagiCore.requests.mass_reset_cortical_areas(areas)
+	var result = await FeagiCore.requests.areas.mass_reset_cortical_areas(areas)
 	if result.has_errored:
 		BV.NOTIF.add_notification("Cortical reset failed")
 	else:
@@ -522,7 +522,7 @@ func _button_reset_weights() -> void:
 	var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 		"Reset Learned Weights",
 		message,
-		FEAGIRequests.run_reset_area_weights.bind(areas),
+		LearningRequests.run_reset_area_weights.bind(areas),
 		"Reset Weights",
 		"Cancel"
 	)
@@ -541,7 +541,7 @@ static func _publish_memory_reset(areas: Array[AbstractCorticalArea]) -> void:
 		editor.reload_live_memory_counts()
 	var details: AdvancedCorticalProperties = BV.WM.loaded_windows.get(AdvancedCorticalProperties.WINDOW_NAME, null) as AdvancedCorticalProperties
 	if details != null:
-		details.reload_memory_neuron_counts_if_showing(area_ids)
+		details.summary.reload_memory_neuron_counts_if_showing(area_ids)
 	var inspector: WindowMemoryInspector = BV.WM.loaded_windows.get(WindowMemoryInspector.WINDOW_NAME, null) as WindowMemoryInspector
 	if inspector != null:
 		inspector.reload_if_showing(area_ids)
@@ -585,7 +585,7 @@ func _add_open_2d_button(open_3d: TextureButton) -> void:
 	button.pressed.connect(func() -> void:
 		var region := _selection[0] as BrainRegion
 		close_window()
-		BV.UI.open_circuit_in_2d(region))
+		BV.UI.views.open_circuit_in_2d(region))
 
 
 func _button_open_3d_tab() -> void:
@@ -630,7 +630,7 @@ func _button_open_3d_tab() -> void:
 func _find_brain_monitor_up_from(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	var current: BrainRegion = region
 	while current != null:
-		var bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(current)
+		var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(current)
 		if bm != null:
 			return bm
 		current = current.current_parent_region
@@ -746,14 +746,14 @@ func _button_move_3d() -> void:
 
 ## The 3D view that shows what is in [param region]. A circuit that is not open is opened for it.
 func _view_of(region: BrainRegion) -> UI_BrainMonitor_3DScene:
-	var view: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(region)
+	var view: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(region)
 	if view != null or region == null:
-		BV.UI.bring_to_front(view)
+		BV.UI.views.bring_to_front(view)
 		return view
-	BV.UI.open_circuit_in_3d(region)
+	BV.UI.views.open_circuit_in_3d(region)
 	for wait in 90: # its areas are drawn over the next frames
 		await get_tree().process_frame
-		view = BV.UI.get_brain_monitor_for_region(region)
+		view = BV.UI.views.get_brain_monitor_for_region(region)
 		if view != null and wait > 20:
 			return view
 	return view
@@ -846,7 +846,7 @@ func _button_relocate_2d() -> void:
 			view.transforms.start_group_manipulation(_selection)
 		close_window(false)
 		return
-	var cb := BV.UI.find_active_tab_circuit_builder()
+	var cb := BV.UI.views.find_active_tab_circuit_builder()
 	if cb == null:
 		BV.NOTIF.add_notification("No active Circuit Builder tab found.")
 		close_window()
@@ -1113,12 +1113,12 @@ func _apply_toolbar_icon_size(_theme: Theme = null) -> void:
 
 func _top_bar_icon_size() -> Vector2:
 	var element := ComboButtonStripStyler.TOP_BAR_CONTROL_THEME
-	var strip_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x)
-	var strip_theme: Theme = BV.UI.load_theme_resource(strip_scale, UIManager.THEME_COLORS.DARK)
+	var strip_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.theming.possible_UI_scales, BV.UI.theming.loaded_theme_scale.x)
+	var strip_theme: Theme = BV.UI.theming.load_theme_resource(strip_scale, InterfaceTheming.THEME_COLORS.DARK)
 	if strip_theme != null and strip_theme.has_constant("size_x", element) and strip_theme.has_constant("size_y", element):
 		return Vector2(strip_theme.get_constant("size_x", element), strip_theme.get_constant("size_y", element))
 	push_error("Quick menu could not load the top-bar icon size at scale %s" % strip_scale)
-	return Vector2(BV.UI.get_minimum_size_from_loaded_theme(element))
+	return Vector2(BV.UI.theming.get_minimum_size_from_loaded_theme(element))
 
 
 func _escape_clears_selection() -> bool:

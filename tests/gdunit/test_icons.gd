@@ -41,7 +41,7 @@ func test_no_icon_has_color() -> void:
 func test_every_kind_has_its_own_icon() -> void:
 	var paths := {}
 	for kind in (INPUTS + " " + OUTPUTS).split(" "):
-		var path := UIManager.get_icon_texture_by_ID(kind).resource_path
+		var path := AreaIcons.get_icon_texture_by_ID(kind).resource_path
 		assert_str(path).override_failure_message("%s has no icon" % kind).ends_with("/%s.png" % kind)
 		paths[path] = kind
 	assert_int(paths.size()).is_equal(35)
@@ -49,9 +49,9 @@ func test_every_kind_has_its_own_icon() -> void:
 
 ## Whatever FEAGI sends as an ID, an area gets some picture and BV goes on.
 func test_any_id_gives_a_picture(fuzzer_id := Fuzzers.rand_str(1, 24), fuzzer_iterations := 200) -> void:
-	assert_object(UIManager.get_icon_texture_by_ID(fuzzer_id.next_value(), randf() < 0.5)).is_not_null()
+	assert_object(AreaIcons.get_icon_texture_by_ID(fuzzer_id.next_value(), randf() < 0.5)).is_not_null()
 
 
 func test_real_id_gives_the_icon_of_its_kind() -> void:
 	var id := Marshalls.raw_to_base64("iimg".to_ascii_buffer() + PackedByteArray([9, 0, 1, 0]))
-	assert_str(UIManager.get_icon_texture_by_ID(id).resource_path).ends_with("/iimg.png")
+	assert_str(AreaIcons.get_icon_texture_by_ID(id).resource_path).ends_with("/iimg.png")

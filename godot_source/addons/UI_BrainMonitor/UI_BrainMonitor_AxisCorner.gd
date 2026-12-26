@@ -35,7 +35,7 @@ func _init(view: UI_BrainMonitor_3DScene) -> void:
 
 
 func _process(_delta: float) -> void:
-	var ui_scale: float = BV.UI.loaded_theme_scale.x if BV.UI != null else 1.0
+	var ui_scale: float = BV.UI.theming.loaded_theme_scale.x if BV.UI != null else 1.0
 	var room: Vector2 = (get_parent() as Control).size
 	var place := Rect2(room - Vector2.ONE * (SIDE + 8.0) * ui_scale, Vector2.ONE * SIDE * ui_scale)
 	if get_rect() != place:

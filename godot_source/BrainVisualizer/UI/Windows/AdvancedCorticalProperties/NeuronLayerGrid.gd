@@ -108,7 +108,7 @@ func cell_center(cell: Vector2i) -> Vector2:
 
 
 func _ui_scale() -> float:
-	return BV.UI.loaded_theme_scale.x
+	return BV.UI.theming.loaded_theme_scale.x
 
 
 ## The cell with which the whole layer is in view.

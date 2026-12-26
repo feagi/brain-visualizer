@@ -46,7 +46,7 @@ func _ready() -> void:
 func _ensure_default_camera_if_unset() -> void:
 	if _camera != null:
 		return
-	configure_from_brain_monitor(BV.UI.get_active_brain_monitor())
+	configure_from_brain_monitor(BV.UI.views.get_active_brain_monitor())
 
 
 func _exit_tree() -> void:
@@ -221,7 +221,7 @@ func _find_named_option_button(container_name: String, option_name: String) -> O
 
 
 func _camera_shot() -> CameraShotLib:
-	return BV.UI.get_camera_shot()
+	return BV.UI.camera_bar.get_camera_shot()
 
 
 ## Stops the service playback if the window started it. The camera stays where it stopped.
@@ -249,7 +249,7 @@ func _enter_presentation_mode(frames: Array[Dictionary]) -> void:
 	_timed_playback_start_index = 0
 	_presentation_is_playing_timed = false
 	_apply_presentation_frame(0)
-	BV.UI.show_camera_presentation_overlay(self)
+	BV.UI.camera_bar.show_camera_presentation_overlay(self)
 	_update_presentation_overlay_state()
 	_close_host_camera_animation_window()
 
@@ -281,7 +281,7 @@ func _update_presentation_overlay_state() -> void:
 	var can_step: bool = not _presentation_is_playing_timed
 	var can_step_prev: bool = can_step and _presentation_current_index > 0
 	var can_step_next: bool = can_step and _presentation_current_index < _presentation_frames.size() - 1
-	BV.UI.set_camera_presentation_overlay_state(_presentation_is_playing_timed, can_step_prev, can_step_next)
+	BV.UI.camera_bar.set_camera_presentation_overlay_state(_presentation_is_playing_timed, can_step_prev, can_step_next)
 
 
 func _on_playback_finished(source: StringName) -> void:
@@ -389,7 +389,7 @@ func presentation_close() -> void:
 		else:
 			host_to_close.queue_free()
 	if BV != null and BV.UI != null:
-		BV.UI.hide_camera_presentation_overlay()
+		BV.UI.camera_bar.hide_camera_presentation_overlay()
 	# Re-apply on the next frame to guard against any late camera updates from animation teardown.
 	call_deferred("_restore_initial_camera_pose_if_available")
 	_presentation_close_in_progress = false

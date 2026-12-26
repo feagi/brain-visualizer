@@ -180,14 +180,14 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 		if FeagiCore != null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.brain_regions != null:
 			root_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
 		if root_region != null:
-			host_bm = BV.UI.get_brain_monitor_for_region(root_region)
+			host_bm = BV.UI.views.get_brain_monitor_for_region(root_region)
 		if host_bm == null:
-			host_bm = BV.UI.get_temp_root_bm()
+			host_bm = BV.UI.views.get_temp_root_bm()
 	else:
 		if _context_region != null:
-			host_bm = BV.UI.get_brain_monitor_for_region(_context_region)
+			host_bm = BV.UI.views.get_brain_monitor_for_region(_context_region)
 		if host_bm == null:
-			host_bm = BV.UI.get_active_brain_monitor()
+			host_bm = BV.UI.views.get_active_brain_monitor()
 	
 	_IOPU_definition.visible = cortical_type in [AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU]
 	_custom_definition.visible = cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM
@@ -371,14 +371,14 @@ func _create_area() -> void:
 				else:
 					# update area
 					var new_dimension_property: Dictionary = {"cortical_dimensions" = FEAGIUtils.vector3i_to_array(template.calculate_IOPU_dimension(device_count))}
-					FeagiCore.requests.update_cortical_area(area.cortical_ID, new_dimension_property)
+					FeagiCore.requests.areas.update_cortical_area(area.cortical_ID, new_dimension_property)
 			
 			else:
 				# Area doesnt exist, create (unless device count is 0, the ignore)
 				if _IOPU_definition.device_count.value != 0:
 					var data_type_configs_by_subunit: Dictionary = _IOPU_definition.get_selected_data_type_configs_by_subunit()
 					var per_device_dimensions: Dictionary = _IOPU_definition.get_per_device_dimensions_api_payload()
-					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
+					var result: FeagiRequestOutput = await FeagiCore.requests.new_areas.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
 						_IOPU_definition.location_for_feagi(),
@@ -428,14 +428,14 @@ func _create_area() -> void:
 				else:
 					# update area
 					var new_dimension_property: Dictionary = {"cortical_dimensions" = FEAGIUtils.vector3i_to_array(template.calculate_IOPU_dimension(device_count))}
-					FeagiCore.requests.update_cortical_area(area.cortical_ID, new_dimension_property)
+					FeagiCore.requests.areas.update_cortical_area(area.cortical_ID, new_dimension_property)
 			
 			else:
 				# Area doesnt exist, create (unless device count is 0, the ignore)
 				if _IOPU_definition.device_count.value != 0:
 					var data_type_configs_by_subunit_opu: Dictionary = _IOPU_definition.get_selected_data_type_configs_by_subunit()
 					var per_device_dimensions_opu: Dictionary = _IOPU_definition.get_per_device_dimensions_api_payload()
-					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
+					var result: FeagiRequestOutput = await FeagiCore.requests.new_areas.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
 						_IOPU_definition.location_for_feagi(),
@@ -476,7 +476,7 @@ func _create_area() -> void:
 			
 			#Create
 			var parent_region: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-			FeagiCore.requests.add_custom_cortical_area(
+			FeagiCore.requests.new_areas.add_custom_cortical_area(
 				_custom_definition.cortical_name.text,
 				_custom_definition.location.current_vector,
 				_custom_definition.dimensions.current_vector,
@@ -505,7 +505,7 @@ func _create_area() -> void:
 			
 			var parent_region_mem: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
 			FeagiCore.requests.changes.begin("", self)
-			var create_result: FeagiRequestOutput = await FeagiCore.requests.add_custom_memory_cortical_area(
+			var create_result: FeagiRequestOutput = await FeagiCore.requests.new_areas.add_custom_memory_cortical_area(
 				_memory_definition.cortical_name.text,
 				_memory_definition.location.current_vector,
 				memory_dims,
@@ -529,7 +529,7 @@ func _create_area() -> void:
 				FeagiCore.requests.changes.end(self)
 			if new_cortical_id != &"":
 				var mem_props: Dictionary = _memory_definition.get_memory_parameters_for_api()
-				var update_result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(new_cortical_id, mem_props)
+				var update_result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(new_cortical_id, mem_props)
 				FeagiCore.requests.changes.end(self)
 				if update_result.has_errored:
 					var upd_err = update_result.decode_response_as_generic_error_code()

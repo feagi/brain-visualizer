@@ -331,7 +331,7 @@ func _copy() -> void:
 func new_project() -> void:
 	if _busy or _asking or is_instance_valid(dialog):
 		return
-	if FeagiCore.requests == null or FeagiCore.requests._check_network_components_ready() != null:
+	if FeagiCore.requests == null or FeagiCore.requests.genome._check_network_components_ready() != null:
 		_tell("BV is not connected to FEAGI.", true)
 		return
 	var would_lose := await _would_lose_changes()
@@ -356,10 +356,10 @@ func _open_new_project() -> bool:
 ## Studio starts FEAGI with a robot demo. While nobody has touched that, BV starts with an empty project instead.
 ## Returns true when FEAGI took the empty project.
 func replace_untouched_starter() -> bool:
-	var log_answer: FeagiRequestOutput = await FeagiCore.requests.get_genome_changes(0)
+	var log_answer: FeagiRequestOutput = await FeagiCore.requests.genome.get_genome_changes(0)
 	if log_answer == null or not log_answer.success or not is_untouched_starter(log_answer.decode_response_as_dict()):
 		return false
-	var agents: FeagiRequestOutput = await FeagiCore.requests.get_agent_capabilities()
+	var agents: FeagiRequestOutput = await FeagiCore.requests.agents.get_agent_capabilities()
 	if agents == null or not agents.success:
 		return false
 	if not only_viewers_connected(JSON.parse_string(agents.decode_response_as_string())) or _busy or unsaved:
@@ -412,7 +412,7 @@ func save(ask_where: bool = false) -> bool:
 func open() -> void:
 	if _busy or _asking or is_instance_valid(dialog):
 		return
-	if FeagiCore.requests == null or FeagiCore.requests._check_network_components_ready() != null:
+	if FeagiCore.requests == null or FeagiCore.requests.genome._check_network_components_ready() != null:
 		_tell("BV is not connected to FEAGI.", true)
 		return
 	var chosen := await _pick_file(FileDialog.FILE_MODE_OPEN_FILE)
@@ -645,7 +645,7 @@ func save_to(target: String) -> bool:
 	_drop_kept()
 	SavedViews.remember(path)
 	var note := " Changes you have not applied in open windows are not in it." if _has_unapplied_changes() else ""
-	if BV.UI._any_transform_manipulation_active():
+	if BV.UI.undo.any_transform_manipulation_active():
 		note += " The move you have not finished is not in it."
 	_kept_as_genome = target.get_extension().to_lower() == "genome"
 	if _kept_as_genome and not _told_about_learning and _has_learning():

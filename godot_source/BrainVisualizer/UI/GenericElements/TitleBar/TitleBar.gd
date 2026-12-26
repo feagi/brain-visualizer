@@ -56,7 +56,7 @@ func _ready() -> void:
 	_tex_button = $HBoxContainer/Close_Button
 	_left_gap = $HBoxContainer/gap
 	_on_theme_change()
-	BV.UI.theme_changed.connect(_on_theme_change)
+	BV.UI.theming.theme_changed.connect(_on_theme_change)
 	
 
 func _gui_input(event: InputEvent) -> void:
@@ -84,7 +84,7 @@ func setup_from_window(window: BaseDraggableWindow) -> void:
 ## parent window to extend past those edges without triggering snap-back.
 func is_titlebar_within_view_bounds() -> bool:
 	var self_rect: Rect2 = get_global_rect().grow(-screen_edge_buffer).abs() # Calculate bounds
-	var screen_rect: Rect2 = Rect2(Vector2(0,0), BV.UI.screen_size) # Get Screen Rect
+	var screen_rect: Rect2 = Rect2(Vector2(0,0), BV.UI.theming.screen_size) # Get Screen Rect
 	if enforce_top_bound and self_rect.position.y < screen_rect.position.y:
 		return false
 	if enforce_left_bound and self_rect.position.x < screen_rect.position.x:
@@ -109,7 +109,7 @@ func _on_theme_change(_new_theme: Theme = null) -> void:
 func _apply_title_width() -> void:
 	if _tex_button == null or _left_gap == null or _title == null:
 		return
-	var min_size: Vector2i = BV.UI.get_minimum_size_from_loaded_theme("TextureButton_WindowClose")
+	var min_size: Vector2i = BV.UI.theming.get_minimum_size_from_loaded_theme("TextureButton_WindowClose")
 	_tex_button.custom_minimum_size = min_size
 	if _balance_close_button:
 		_left_gap.visible = true
@@ -150,9 +150,9 @@ func _pull_inside() -> void:
 	var bar := get_global_rect().grow(-screen_edge_buffer).abs()
 	var shift := Vector2.ZERO
 	if enforce_right_bound:
-		shift.x = minf(shift.x, BV.UI.screen_size.x - bar.end.x)
+		shift.x = minf(shift.x, BV.UI.theming.screen_size.x - bar.end.x)
 	if enforce_bottom_bound:
-		shift.y = minf(shift.y, BV.UI.screen_size.y - bar.end.y)
+		shift.y = minf(shift.y, BV.UI.theming.screen_size.y - bar.end.y)
 	if enforce_left_bound:
 		shift.x = maxf(shift.x, -bar.position.x)
 	if enforce_top_bound:

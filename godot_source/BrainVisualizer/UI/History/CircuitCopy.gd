@@ -67,11 +67,11 @@ static func remove_double_twins(copy: BrainRegion) -> void:
 	if memories.is_empty():
 		return
 	for memory in memories:
-		await FeagiCore.requests.get_cortical_area(memory.cortical_ID, false) # says which twins are its own
+		await FeagiCore.requests.areas.get_cortical_area(memory.cortical_ID, false) # says which twins are its own
 	for area in areas:
 		if area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM or cache.cortical_areas.find_memory_area_for_twin(area) != null:
 			continue
-		var read: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID, false)
+		var read: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area.cortical_ID, false)
 		if read.has_errored or not read.success:
 			continue
 		var upstream := StringName(str(read.decode_response_as_dict().get("properties", {}).get("memory_twin_of", "")))
@@ -88,14 +88,14 @@ static func remove_double_twins(copy: BrainRegion) -> void:
 			for target: AbstractCorticalArea in area.efferent_mappings.keys():
 				if not twin.efferent_mappings.has(target):
 					var rules: Array[SingleMappingDefinition] = area.efferent_mappings[target].mappings
-					await FeagiCore.requests.set_mappings_between_corticals(twin, target, rules)
-			await FeagiCore.requests.update_cortical_area(twin.cortical_ID, {"cortical_name": String(area.friendly_name),
+					await FeagiCore.requests.mappings.set_mappings_between_corticals(twin, target, rules)
+			await FeagiCore.requests.areas.update_cortical_area(twin.cortical_ID, {"cortical_name": String(area.friendly_name),
 				"coordinates_3d": [area.coordinates_3D.x, area.coordinates_3D.y, area.coordinates_3D.z],
 				"cortical_dimensions": [area.dimensions_3D.x, area.dimensions_3D.y, area.dimensions_3D.z]}) # the plain one is where the original's twin was
 			doubles.append(area)
 			break
 	for area in doubles:
-		await FeagiCore.requests.delete_cortical_area(area)
+		await FeagiCore.requests.areas.delete_cortical_area(area)
 
 
 ## [param step] turned round: what undoes a deletion makes the thing.
@@ -121,7 +121,7 @@ static func take_off_origin(circuit: BrainRegion, origin: Vector3i) -> void:
 		for area in one.contained_cortical_areas:
 			moves[area] = area.coordinates_3D - origin
 	if not moves.is_empty():
-		await FeagiCore.requests.move_cortical_areas_3D(moves)
+		await FeagiCore.requests.areas.move_cortical_areas_3D(moves)
 
 
 ## Returns how many connections could not be made. [param only_system]: only those with inputs, outputs and core areas.
@@ -135,7 +135,7 @@ static func is_system(area: AbstractCorticalArea) -> bool:
 
 static func connect_missing(pairs: Dictionary, only_system: bool = false) -> int:
 	var refused := 0
-	await FeagiCore.requests.learn_memory_twins()
+	await FeagiCore.requests.areas.learn_memory_twins()
 	var areas: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
 	var twins: Array = pairs.keys().filter(func(area: AbstractCorticalArea) -> bool: return areas.find_memory_area_for_twin(area) != null).map(func(area: AbstractCorticalArea) -> AbstractCorticalArea: return pairs[area])
 	for connection in outside_connections(pairs):
@@ -146,7 +146,7 @@ static func connect_missing(pairs: Dictionary, only_system: bool = false) -> int
 			continue # only its memory area leads to a twin, and FEAGI makes that connection
 		var rules: Array[SingleMappingDefinition] = []
 		rules.assign(connection[2])
-		var made: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(connection[0], connection[1], rules)
+		var made: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(connection[0], connection[1], rules)
 		if made.has_errored or made.failed_requirement or not made.success:
 			refused += 1
 	return refused

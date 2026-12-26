@@ -28,14 +28,14 @@ static func run() -> int:
 	failed += _check("one that is gone can't be taken back", left.size() == 1 and gone == PackedStringArray(["new"]))
 	var learning := {"morphology_id": "all_to_all", "plasticity_flag": true, "plasticity_mode": "rstdp", "plasticity_constant": 2, "modulators": ["reward_1", "gate_1"]}
 	var known := {"reward_1": {"type": "synaptic.reward"}, "gate_1": {"type": "synaptic.gate"}}
-	failed += _check("a rule with its reward stays as it is", FEAGIRequests.without_deleted_modulators([learning], known) == [learning])
+	failed += _check("a rule with its reward stays as it is", MappingRuleMath.without_deleted_modulators([learning], known) == [learning])
 	known.erase("reward_1")
-	var rule: Dictionary = FEAGIRequests.without_deleted_modulators([learning], known)[0]
+	var rule: Dictionary = MappingRuleMath.without_deleted_modulators([learning], known)[0]
 	failed += _check("without a reward it does not learn", rule["plasticity_flag"] == false and not rule.has("plasticity_mode"))
 	failed += _check("and keeps the modulators that are left", rule["modulators"] == ["gate_1"])
 	failed += _check("the rule that was given is not changed", learning["plasticity_mode"] == "rstdp" and learning["modulators"].size() == 2)
 	learning["morphology_id"] = "associative_memory"
-	failed += _check("an associative memory always learns", FEAGIRequests.without_deleted_modulators([learning], known)[0]["plasticity_mode"] == "stdp")
+	failed += _check("an associative memory always learns", MappingRuleMath.without_deleted_modulators([learning], known)[0]["plasticity_mode"] == "stdp")
 	var settings := {"modulators": ["reward_1", "gate_1"], "neuron_fire_threshold": 2}
 	failed += _check("an area that comes back does so without deleted ones", DeleteAreaApplier.only_modulators_in(settings, known) == {"modulators": ["gate_1"], "neuron_fire_threshold": 2})
 	failed += _check("what was remembered of it stays whole", settings["modulators"].size() == 2)

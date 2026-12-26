@@ -112,8 +112,8 @@ func _header_row() -> HBoxContainer:
 	row.add_child(_header_time)
 	_header_who = _plain_cell("Who", _measure_text("Who", true), false, false, header_color)
 	row.add_child(_header_who)
-	row.add_child(_plain_cell("Target", _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
-	row.add_child(_plain_cell("Action", _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
+	row.add_child(_plain_cell("Target", _TARGET_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, header_color))
+	row.add_child(_plain_cell("Action", _ACTION_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, header_color))
 	return row
 
 
@@ -121,8 +121,8 @@ func _data_row(columns: Dictionary, time_width: float, who_width: float, tips: D
 	var row := _column_row()
 	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, UIColors.TEXT_DIM))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("who", "")), who_width, false, true, _WHO_COLOR), str(tips.get("who", ""))))
-	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
-	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, UIColors.TEXT))
+	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
+	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, UIColors.TEXT))
 	return row
 
 

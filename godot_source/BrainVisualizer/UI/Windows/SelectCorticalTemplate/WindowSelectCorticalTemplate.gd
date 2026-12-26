@@ -100,7 +100,7 @@ func _populate_grid(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> v
 	# All rows when they fit. The window keeps this size while the search hides rows.
 	await get_tree().process_frame
 	var scroll: ScrollContainer = _window_internals.get_node("Scroll")
-	scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, _LIST_HEIGHT_PX * BV.UI.loaded_theme_scale.x)
+	scroll.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, _LIST_HEIGHT_PX * BV.UI.theming.loaded_theme_scale.x)
 
 ## Only the kinds that match what is typed.
 func _show_found(typed: String) -> void:
@@ -131,12 +131,12 @@ func _add_row(kind: Dictionary) -> void:
 	var row := Button.new()
 	row.set_meta("kind", kind)
 	row.text = kind["name"]
-	row.icon = UIManager.get_icon_texture_by_ID(kind["id"], _is_ipu)
+	row.icon = AreaIcons.get_icon_texture_by_ID(kind["id"], _is_ipu)
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	row.flat = true
 	row.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	row.add_theme_constant_override("icon_max_width", roundi(_ICON_SIZE_PX * BV.UI.loaded_theme_scale.x))
-	row.add_theme_constant_override("h_separation", roundi(10 * BV.UI.loaded_theme_scale.x))
+	row.add_theme_constant_override("icon_max_width", roundi(_ICON_SIZE_PX * BV.UI.theming.loaded_theme_scale.x))
+	row.add_theme_constant_override("h_separation", roundi(10 * BV.UI.theming.loaded_theme_scale.x))
 	row.pressed.connect(_choose.bind(kind))
 	_rows.add_child(row)
 

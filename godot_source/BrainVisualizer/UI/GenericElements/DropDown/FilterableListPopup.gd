@@ -63,8 +63,8 @@ func _ready() -> void:
 	_item_list.item_clicked.connect(_on_item_clicked)
 	_item_list.item_activated.connect(_on_item_activated)
 	_base_list_font_size = _get_theme_font_size_safe(_item_list)
-	BV.UI.theme_changed.connect(_on_theme_changed)
-	_on_theme_changed(BV.UI.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_on_theme_changed)
+	_on_theme_changed(BV.UI.theming.loaded_theme)
 
 ## Populate and open the popup anchored to a control.
 func open_with_items(anchor_control: Control, items: Array[Dictionary], selection_handler: Callable, placeholder_text: String, anchor_overlap_px: int = 0, add_handler: Callable = Callable(), guide_file: String = "", guide_heading: String = "") -> void:
@@ -116,8 +116,8 @@ func _popup_at_control(anchor_control: Control) -> void:
 ## Return popup size scaled to the current UI theme.
 func _get_scaled_popup_size() -> Vector2:
 	var scale := Vector2(1.0, 1.0)
-	if BV.UI and BV.UI.loaded_theme_scale:
-		scale = BV.UI.loaded_theme_scale
+	if BV.UI and BV.UI.theming.loaded_theme_scale:
+		scale = BV.UI.theming.loaded_theme_scale
 	var scaled := BASE_POPUP_SIZE * scale
 	var view_rect := get_tree().root.get_visible_rect()
 	if view_rect:
@@ -193,7 +193,7 @@ func _on_item_activated(index: int) -> void:
 
 ## Sync theme and apply consistent padding.
 func _on_theme_changed(_new_theme: Theme) -> void:
-	theme = BV.UI.loaded_theme
+	theme = BV.UI.theming.loaded_theme
 	$MarginContainer.add_theme_constant_override("margin_left", BASE_MARGIN)
 	$MarginContainer.add_theme_constant_override("margin_top", BASE_MARGIN)
 	$MarginContainer.add_theme_constant_override("margin_right", BASE_MARGIN)
@@ -204,8 +204,8 @@ func _on_theme_changed(_new_theme: Theme) -> void:
 ## Apply font sizes based on the current UI scale (filter matches list; LineEdit theme base is often oversized).
 func _apply_scaled_fonts() -> void:
 	var scale := 1.0
-	if BV.UI and BV.UI.loaded_theme_scale:
-		scale = BV.UI.loaded_theme_scale.x
+	if BV.UI and BV.UI.theming.loaded_theme_scale:
+		scale = BV.UI.theming.loaded_theme_scale.x
 	var list_size := _scale_font_size(_base_list_font_size, scale) + 1
 	_add_new_button.add_theme_font_size_override("font_size", add_new_font_size(list_size))
 	_emphasize_add_new_button()

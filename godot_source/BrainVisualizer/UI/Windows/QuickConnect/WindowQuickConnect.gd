@@ -189,7 +189,7 @@ func _establish_connection_button_in_one_step() -> void:
 	if _destination_classifier != null:
 		if _selected_morphology == null:
 			return
-		var field_result: FeagiRequestOutput = await FeagiCore.requests.map_classifier_input(
+		var field_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.map_classifier_input(
 			_destination_classifier,
 			_source,
 			_selected_morphology.name
@@ -215,13 +215,13 @@ func _establish_connection_button_in_one_step() -> void:
 			var mapping: SingleMappingDefinition = _advanced_mapping.export_mapping(_selected_morphology)
 			if mapping == null:
 				return
-			out = await FeagiCore.requests.append_mapping_between_corticals(
+			out = await FeagiCore.requests.mappings.append_mapping_between_corticals(
 				_source,
 				destination_area,
 				mapping,
 			)
 		else:
-			out = await FeagiCore.requests.append_default_mapping_between_corticals(
+			out = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 				_source,
 				destination_area,
 				_selected_morphology,
@@ -817,7 +817,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 			_step4_button.disabled = true
 	# Refresh mapping preview/default context when primary destination changes.
 	if _source != null and _destination != null and _destination != previous_primary:
-		FeagiCore.requests.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
+		FeagiCore.requests.mappings.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
 
 func _sync_destinations_from_selected_objects(objects: Array[GenomeObject]) -> void:
 	_apply_destinations_from_objects(objects, _is_ctrl_modifier_held())
@@ -859,7 +859,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 		if not (_current_state == POSSIBLE_STATES.IDLE and _selected_morphology != null):
 			_step4_button.disabled = true
 	if _source != null and _destination != null and _destination != previous_primary:
-		FeagiCore.requests.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
+		FeagiCore.requests.mappings.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
 
 func _cortical_explorer_owns_mouse_pick() -> bool:
 	var explorer_open: bool = BV != null and BV.WM != null and WindowSelectGenomeObject.WINDOW_NAME in BV.WM.loaded_windows
@@ -941,8 +941,8 @@ func _stop_quick_connect_guide() -> void:
 	# The line is drawn on the region view the user is in. An outside source still
 	# belongs to its parent monitor, so stopping only that parent leaves the line up.
 	var started: UI_BrainMonitor_3DScene = BV.UI.qc_guide_source_bm
-	var owner: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_cortical_area(_source) if _source != null else null
-	var visible: Array[UI_BrainMonitor_3DScene] = BV.UI.get_all_visible_brain_monitors()
+	var owner: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_cortical_area(_source) if _source != null else null
+	var visible: Array[UI_BrainMonitor_3DScene] = BV.UI.views.get_all_visible_brain_monitors()
 	var candidates: Array[UI_BrainMonitor_3DScene] = []
 	if started != null and is_instance_valid(started):
 		candidates.append(started)
@@ -979,10 +979,10 @@ func _notify_classifier_mapping_failed(result: FeagiRequestOutput) -> void:
 func _quick_connect_scene_for(area: AbstractCorticalArea) -> UI_BrainMonitor_3DScene:
 	if area == null or BV == null or BV.UI == null:
 		return null
-	var preferred: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_new_circuit_preview()
+	var preferred: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_new_circuit_preview()
 	if _scene_shows_area(preferred, area):
 		return preferred
-	return BV.UI.get_brain_monitor_for_cortical_area(area)
+	return BV.UI.views.get_brain_monitor_for_cortical_area(area)
 
 
 func _scene_shows_area(bm: UI_BrainMonitor_3DScene, area: AbstractCorticalArea) -> bool:

@@ -15,12 +15,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	FeagiCore.network.connection_state_changed.connect(_connection_state_change)
 	FeagiCore.genome_load_state_changed.connect(_genome_state_change)
-	BV.UI.theme_changed.connect(update_theme)
+	BV.UI.theming.theme_changed.connect(update_theme)
 	_apply_column_metrics()
 
 ## Place the column in the top right corner of [param area]. Width and inset come from the theme.
 func place_in(area: Rect2, window: Vector2) -> void:
-	_top_bar_bottom = area.position.y + TAB_STRIP_HEIGHT * BV.UI.loaded_theme_scale.x
+	_top_bar_bottom = area.position.y + TAB_STRIP_HEIGHT * BV.UI.theming.loaded_theme_scale.x
 	_right_panel = window.x - area.end.x
 	_bottom_bar = window.y - area.end.y
 	_apply_column_metrics()

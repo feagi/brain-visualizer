@@ -40,7 +40,7 @@ func setup() -> void:
 	var vision_button: Button = _window_internals.get_node("HBoxContainer/SettingSelector/Selection/Vision")
 	vision_button.disabled = true
 	vision_button.tooltip_text = "This FEAGI has no vision settings"
-	var answer: FeagiRequestOutput = await FeagiCore.requests.retrieve_vision_tuning_parameters()
+	var answer: FeagiRequestOutput = await FeagiCore.requests.genome.retrieve_vision_tuning_parameters()
 	if is_instance_valid(vision_button) and answer != null and answer.success and not answer.decode_response_as_dict().is_empty():
 		vision_button.disabled = false
 		vision_button.tooltip_text = ""
@@ -74,7 +74,7 @@ func _select_section(section_name: String) -> void:
 		_section_network.visible = false
 		_section_vision.visible = true
 		
-		var feagi_response: FeagiRequestOutput = await FeagiCore.requests.retrieve_vision_tuning_parameters()
+		var feagi_response: FeagiRequestOutput = await FeagiCore.requests.genome.retrieve_vision_tuning_parameters()
 		_waiting = false
 		if not feagi_response.success:
 			BV.NOTIF.add_notification("Unable to get Vision Turning Parameters", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
@@ -153,7 +153,7 @@ func _apply_pressed() -> void:
 	if _section_vision.visible:
 		_waiting = true
 		## Send vision data
-		var response: FeagiRequestOutput = await FeagiCore.requests.send_vision_tuning_parameters(_section_vision.export_for_FEAGI())
+		var response: FeagiRequestOutput = await FeagiCore.requests.genome.send_vision_tuning_parameters(_section_vision.export_for_FEAGI())
 		if response.success:
 			BV.NOTIF.add_notification("Updated Visual Parameters!", NotificationSystemNotification.NOTIFICATION_TYPE.INFO)
 			close_window()

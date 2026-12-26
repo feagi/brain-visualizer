@@ -121,7 +121,7 @@ func _on_press_cancel():
 
 ## Opens this circuit in its own 3D tab.
 func _on_press_open_circuit() -> void:
-	BV.UI.open_circuit_in_3d(_editing_region)
+	BV.UI.views.open_circuit_in_3d(_editing_region)
 
 
 func _on_press_update() -> void:
@@ -129,7 +129,7 @@ func _on_press_update() -> void:
 	var view: UI_BrainMonitor_3DScene = _find_brain_monitor_containing_region()
 	if view != null and after_pos != _editing_region.coordinates_3D:
 		view.hold_circuit(_editing_region, after_pos)
-	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(_editing_region, _editing_region_parent, _region_name.text, StringName(_region_description.text), _editing_region.coordinates_2D, after_pos)
+	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.edit_region_object(_editing_region, _editing_region_parent, _region_name.text, StringName(_region_description.text), _editing_region.coordinates_2D, after_pos)
 	if result == null or result.has_errored:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Circuit update failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)

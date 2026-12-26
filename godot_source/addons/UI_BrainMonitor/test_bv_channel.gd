@@ -156,7 +156,7 @@ func _test_area_view_state() -> void:
 ## UIManager needs the full app to instantiate, so check the command source: the area branch must
 ## close the live voxel inspector before it sets the view, like the all branch.
 func _test_area_mode_closes_voxel_inspector() -> void:
-	var source: String = FileAccess.get_file_as_string("res://BrainVisualizer/UI/UIManager.gd")
+	var source: String = FileAccess.get_file_as_string("res://BrainVisualizer/UI/Parts/ConnectionInspectorSwitch.gd")
 	var start: int = source.find("\t\t\"area\":\n\t\t\tif not brain_monitor.has_method")
 	var end: int = source.find("\t\t\"off\":", start)
 	_eq(start >= 0 and end > start, true, "area branch found")

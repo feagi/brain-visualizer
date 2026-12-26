@@ -318,7 +318,7 @@ func clear() -> void:
 	_clear_global_context()
 	hide_region_description_tooltip()
 	if BV != null and BV.UI != null:
-		BV.UI.end_live_voxel_inspector_hover(self)
+		BV.UI.inspectors.end_live_voxel_inspector_hover(self)
 	else:
 		hide_live_inspector()
 
@@ -629,7 +629,7 @@ func _set_global_context(text: String) -> void:
 	var bm := _get_owning_bm()
 	if bm == null:
 		return
-	BV.UI.update_mouse_context(text, bm)
+	BV.UI.views.update_mouse_context(text, bm)
 
 ## Clears the global hover label for this overlay.
 func _clear_global_context() -> void:
@@ -638,7 +638,7 @@ func _clear_global_context() -> void:
 	var bm := _get_owning_bm()
 	if bm == null:
 		return
-	BV.UI.clear_mouse_context(bm)
+	BV.UI.views.clear_mouse_context(bm)
 
 func _get_area_action_mode_text(cortical_area: AbstractCorticalArea) -> String:
 	var behavior := str(cortical_area.coding_behavior).strip_edges().to_lower()

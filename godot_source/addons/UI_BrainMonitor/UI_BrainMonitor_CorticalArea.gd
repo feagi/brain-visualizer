@@ -813,7 +813,7 @@ func mapping_count_button_specs() -> Array[Dictionary]:
 
 ## Live synapse inspector uses the same view, so area-to-area mapping curves stay hidden.
 func _cortical_mapping_blocked_by_live_synapse_inspector() -> bool:
-	return BV != null and BV.UI != null and BV.UI.cortical_mapping_suppressed_for_live_synapse_inspector()
+	return BV != null and BV.UI != null and BV.UI.inspectors.cortical_mapping_suppressed_for_live_synapse_inspector()
 
 
 ## World-space center of this cortical volume (renderer [StaticBody3D]). [UI_BrainMonitor_CorticalArea] is a [Node], not [Node3D], so use this instead of [member Node3D.global_position].

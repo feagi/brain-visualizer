@@ -19,7 +19,7 @@ func setup(starting_node: Node, nodes_to_not_include_or_search: Array[Node], cur
 	_nodes_to_not_include_or_search = nodes_to_not_include_or_search
 	search_for_matching_children(starting_node)
 	update_theme_customs(current_loaded_theme)
-	BV.UI.theme_changed.connect(update_theme_customs)
+	BV.UI.theming.theme_changed.connect(update_theme_customs)
 
 ## Recursive search to find all supported types and add them to arrays. ONLY call externally if structure changes, as this isnt efficient to keep rerunning
 func search_for_matching_children(starting_node: Node) -> void:
@@ -86,14 +86,14 @@ func update_theme_customs(_updated_theme: Theme) -> void:
 	
 	for node in _layout_nodes:
 		if is_instance_valid(node):
-			_scale_layout_size(node, BV.UI.loaded_theme_scale)
+			_scale_layout_size(node, BV.UI.theming.loaded_theme_scale)
 	
 	# TextureButton. Size comes from the control's theme type, TextureButton_TopBar on the top bar.
 	# Combo + artwork is drawn at 80 percent of that slot.
 	for tb: TextureButton in _texture_buttons:
 		if tb == null:
 			continue
-		var button_size := Vector2(BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(tb, "TextureButton"))
+		var button_size := Vector2(BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(tb, "TextureButton"))
 		tb.custom_minimum_size = button_size
 		if bool(tb.get_meta("plus_icon", false)):
 			ComboButtonStripStyler.apply_plus_icon_scale(tb)
@@ -101,9 +101,9 @@ func update_theme_customs(_updated_theme: Theme) -> void:
 	for but: Button in _text_buttons:
 		if but == null:
 			continue
-		but.custom_minimum_size = BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(but, "Button")
+		but.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(but, "Button")
 		
-	var theme_button_size := Vector2(BV.UI.get_minimum_size_from_loaded_theme(ComboButtonStripStyler.TOP_BAR_CONTROL_THEME))
+	var theme_button_size := Vector2(BV.UI.theming.get_minimum_size_from_loaded_theme(ComboButtonStripStyler.TOP_BAR_CONTROL_THEME))
 	for te: TextureRect in _texture_rects:
 		if te == null:
 			continue
@@ -113,4 +113,4 @@ func update_theme_customs(_updated_theme: Theme) -> void:
 			te.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			te.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			continue
-		te.custom_minimum_size = BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(te, "TextureRect")
+		te.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(te, "TextureRect")

@@ -50,10 +50,10 @@ func setup(area: AbstractCorticalArea) -> void:
 	_window_internals.add_child(_monitor)
 	_monitor.enable_startup_camera_intro = false
 	_monitor.setup_isolated_cortical_area(area)
-	_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
-	_monitor.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
-	_monitor.cortical_area_selected_neurons_changed.connect(BV.UI._handle_voxel_selection_changed)
-	_monitor.cortical_area_selected_neurons_changed_delta.connect(BV.UI._handle_voxel_selection_changed_delta)
+	_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI.manual_firing.send_activations_to_FEAGI)
+	_monitor.requesting_to_clear_all_selected_neurons.connect(BV.UI.voxel_capture.handle_voxel_selection_cleared)
+	_monitor.cortical_area_selected_neurons_changed.connect(BV.UI.voxel_capture.handle_voxel_selection_changed)
+	_monitor.cortical_area_selected_neurons_changed_delta.connect(BV.UI.voxel_capture.handle_voxel_selection_changed_delta)
 	if not area.about_to_be_deleted.is_connected(_on_area_deleted):
 		area.about_to_be_deleted.connect(_on_area_deleted)
 	size = view_size

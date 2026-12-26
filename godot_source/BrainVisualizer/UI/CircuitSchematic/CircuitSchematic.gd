@@ -15,7 +15,7 @@ class_name CircuitSchematic
 ## and the view fits the matches; clearing it restores the earlier open state and the whole-genome fit.
 ## While Show all is on (label Hide all) it also covers regions created later, and closing a region by its header
 ## turns it off (label back to Show all). It is not saved between sessions. Shift-clicking an area, region or classifier shows it in the Brain
-## Monitor, as global search does when it is selected (UIManager.focus_searched_object), and the Export menu saves the whole view as PNG, JPG or PDF. Mappings are merged
+## Monitor, as global search does when it is selected (UIManager.views.focus_searched_object), and the Export menu saves the whole view as PNG, JPG or PDF. Mappings are merged
 ## into one line per pair of visible ends, with a count when more than one mapping is merged. Editing
 ## stays in Circuit Builder.
 ## See docs/CIRCUIT_SCHEMATIC_VIEW_DESIGN.md.
@@ -147,7 +147,7 @@ func _ready() -> void:
 	legend.entry_hovered.connect(_on_legend_entry_hovered)
 	legend.entry_unhovered.connect(_on_legend_entry_unhovered)
 	if BV.UI != null:
-		BV.UI.theme_changed.connect(_style_menu.unbind(1))
+		BV.UI.theming.theme_changed.connect(_style_menu.unbind(1))
 	_rebuild_timer = Timer.new()
 	_rebuild_timer.one_shot = true
 	_rebuild_timer.wait_time = REBUILD_DELAY_S
@@ -481,7 +481,7 @@ func _on_box_shift_clicked(item_index: int) -> void:
 		return
 	var object: Object = _model.items[item_index]["object"]
 	if object is AbstractCorticalArea or object is BrainRegion or object is GenomeClassifier:
-		BV.UI.focus_searched_object(object)
+		BV.UI.views.focus_searched_object(object)
 
 
 func _add_export_menu() -> void:
@@ -674,11 +674,11 @@ func _filter_width_for_placeholder() -> float:
 func _tab_strip_theme() -> Theme:
 	if BV.UI == null:
 		return null
-	var target_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x)
-	if is_equal_approx(target_scale, BV.UI.loaded_theme_scale.x):
-		return BV.UI.loaded_theme
-	var smaller: Theme = BV.UI.load_theme_resource(target_scale, UIManager.THEME_COLORS.DARK)
-	return smaller if smaller != null else BV.UI.loaded_theme
+	var target_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.theming.possible_UI_scales, BV.UI.theming.loaded_theme_scale.x)
+	if is_equal_approx(target_scale, BV.UI.theming.loaded_theme_scale.x):
+		return BV.UI.theming.loaded_theme
+	var smaller: Theme = BV.UI.theming.load_theme_resource(target_scale, InterfaceTheming.THEME_COLORS.DARK)
+	return smaller if smaller != null else BV.UI.theming.loaded_theme
 
 
 func _tab_strip_button_height(strip_theme: Theme) -> float:

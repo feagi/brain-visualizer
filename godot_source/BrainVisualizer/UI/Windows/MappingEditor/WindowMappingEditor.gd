@@ -229,7 +229,7 @@ func _user_pressed_reset_weights() -> void:
 	var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 		"Reset Learned Weights",
 		message,
-		FEAGIRequests.run_reset_mapping_weights.bind(src, dst),
+		LearningRequests.run_reset_mapping_weights.bind(src, dst),
 		"Reset Weights",
 		"Cancel"
 	)
@@ -245,7 +245,7 @@ func _user_pressed_set_mappings() -> void:
 		for mapping in _generic_mapping_settings.export_mappings():
 			if mapping == null or mapping.morphology_used == null:
 				continue
-			var classifier_result: FeagiRequestOutput = await FeagiCore.requests.map_classifier_input(
+			var classifier_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.map_classifier_input(
 				_classifier_destination,
 				source_area,
 				mapping.morphology_used.name
@@ -264,7 +264,7 @@ func _user_pressed_set_mappings() -> void:
 	else: # assume memory
 		mappings = _memory_mapping_setting.export_mappings()
 	_setting = true
-	var out: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(
+	var out: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(
 		_source_button.current_selected as AbstractCorticalArea,
 		_destination_button.current_selected as AbstractCorticalArea,
 		mappings,

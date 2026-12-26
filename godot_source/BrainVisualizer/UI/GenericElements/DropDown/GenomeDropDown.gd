@@ -19,7 +19,7 @@ func _ready() -> void:
 	_default_width = custom_minimum_size.x
 	_follow_cache()
 	item_selected.connect(func(index: int) -> void: _user_picked(_listed[index]))
-	BV.UI.theme_changed.connect(_on_theme_change)
+	BV.UI.theming.theme_changed.connect(_on_theme_change)
 	_on_theme_change()
 
 
@@ -68,4 +68,4 @@ func _list(items: Array, keep_choice: bool) -> void:
 
 
 func _on_theme_change(_new_theme: Theme = null) -> void:
-	custom_minimum_size.x = _default_width * BV.UI.loaded_theme_scale.x
+	custom_minimum_size.x = _default_width * BV.UI.theming.loaded_theme_scale.x

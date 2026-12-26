@@ -45,8 +45,8 @@ func _ready() -> void:
 	_plasticity.toggled.connect(_on_plasticity_toggled)
 	_apply_toggle_theme_size(_inhibitory)
 	_apply_toggle_theme_size(_plasticity)
-	if BV != null and BV.UI != null and not BV.UI.theme_changed.is_connected(_on_ui_theme_changed):
-		BV.UI.theme_changed.connect(_on_ui_theme_changed)
+	if BV != null and BV.UI != null and not BV.UI.theming.theme_changed.is_connected(_on_ui_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_ui_theme_changed)
 	_refresh_plasticity_rows()
 
 
@@ -59,7 +59,7 @@ func _on_ui_theme_changed(_theme: Theme) -> void:
 func _apply_toggle_theme_size(toggle: ToggleButton) -> void:
 	if BV == null or BV.UI == null:
 		return
-	var theme_size: Vector2 = BV.UI.get_minimum_size_from_loaded_theme(&"ToggleButton")
+	var theme_size: Vector2 = BV.UI.theming.get_minimum_size_from_loaded_theme(&"ToggleButton")
 	if theme_size.x <= 0.0 or theme_size.y <= 0.0:
 		return
 	toggle.enable_autoscaling_with_theme = false

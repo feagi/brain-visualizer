@@ -80,8 +80,8 @@ func _ready() -> void:
 	_warning = $SubRow/Panel/Fields/Warning
 	_edit = $MainRow/MappingDefinitionGroup/edit
 	_apply_column_layout()
-	if BV and BV.UI and not BV.UI.theme_changed.is_connected(_on_ui_theme_changed):
-		BV.UI.theme_changed.connect(_on_ui_theme_changed)
+	if BV and BV.UI and not BV.UI.theming.theme_changed.is_connected(_on_ui_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_ui_theme_changed)
 	_style_sub_row()
 	_build_sub_row_spacing()
 	_modulators.subscriptions_changed.connect(_refresh_reward_fields)

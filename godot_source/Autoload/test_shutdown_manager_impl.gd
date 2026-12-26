@@ -20,7 +20,7 @@ static func run() -> int:
 	var failed := 0
 	var screen := Screen.new()
 	var feagi := Embedded.new()
-	ShutdownManager.register_ui_manager(screen)
+	ShutdownManager.register_screen(screen)
 	ShutdownManager.register_embedded_instance(feagi)
 	ShutdownManager.request_shutdown()
 	failed += _check("FEAGI is stopped before the call returns", feagi.stopped == 1)

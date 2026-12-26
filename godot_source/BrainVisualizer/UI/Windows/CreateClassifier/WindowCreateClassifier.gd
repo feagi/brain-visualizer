@@ -89,10 +89,10 @@ func _on_position_changed(new_position: Vector3i) -> void:
 
 func _host_brain_monitor() -> UI_BrainMonitor_3DScene:
 	if _context_region != null:
-		var region_bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(_context_region)
+		var region_bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(_context_region)
 		if region_bm != null:
 			return region_bm
-	return BV.UI.get_active_brain_monitor()
+	return BV.UI.views.get_active_brain_monitor()
 
 
 func _stamp_preview_dimensions() -> Vector3i:
@@ -195,7 +195,7 @@ func _on_create_pressed() -> void:
 		return
 	_create_button.disabled = true
 	var coordinates_3d: Vector3i = _placement_coordinates()
-	var result: FeagiRequestOutput = await FeagiCore.requests.add_classifier_assembly(
+	var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.add_classifier_assembly(
 		classifier_name,
 		coordinates_3d,
 		_context_region

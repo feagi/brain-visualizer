@@ -21,7 +21,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	(get_child(0) as Control).theme = BV.UI.loaded_theme
+	(get_child(0) as Control).theme = BV.UI.theming.loaded_theme
 	var timer := Timer.new() # goes when the shield goes
 	timer.one_shot = true
 	timer.autostart = true

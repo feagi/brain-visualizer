@@ -105,11 +105,11 @@ func _add_row(text: String, note: String, picture: Texture2D, action: Callable, 
 
 
 func _picture_of(kind: Dictionary) -> Texture2D:
-	return UIManager.get_icon_texture_by_ID(kind["id"], kind["is_input"])
+	return AreaIcons.get_icon_texture_by_ID(kind["id"], kind["is_input"])
 
 
 func _fit() -> void:
-	var zoom: float = BV.UI.loaded_theme_scale.x
+	var zoom: float = BV.UI.theming.loaded_theme_scale.x
 	_list.fixed_icon_size = Vector2i.ONE * roundi(ICON_SIZE * zoom)
 	_list.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var row_height := maxf(ICON_SIZE * zoom, _list.get_theme_font("font").get_height(_list.get_theme_font_size("font_size"))) + _list.get_theme_constant("v_separation") + 4.0 * zoom

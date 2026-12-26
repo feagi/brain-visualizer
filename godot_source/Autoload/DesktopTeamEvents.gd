@@ -157,7 +157,7 @@ func _run_inspector_command(request: Dictionary) -> Dictionary:
 	if not bool(parsed.get("ok", false)):
 		return ChannelCommands.error_reply("connection_inspector", request, str(parsed.get("error", "")))
 	var index: int = int(parsed["monitor"])
-	var result: Dictionary = BV.UI.apply_connection_inspector_command(monitors[index], str(parsed["mode"]), str(parsed["area_id"]))
+	var result: Dictionary = BV.UI.connection_inspector.apply_connection_inspector_command(monitors[index], str(parsed["mode"]), str(parsed["area_id"]))
 	_frame_ring.restart()
 	return ChannelCommands.inspector_reply(request, result, index, names[index])
 
@@ -165,7 +165,7 @@ func _run_inspector_command(request: Dictionary) -> Dictionary:
 func _find_monitors() -> Array:
 	if BV == null or BV.UI == null:
 		return []
-	return BV.UI._find_all_brain_monitors_in_scene_tree()
+	return BV.UI.views.find_all_brain_monitors_in_scene_tree()
 
 
 ## New events can join a row that is already there, so the count looks back this far.

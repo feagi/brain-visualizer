@@ -189,7 +189,7 @@ func _ready() -> void:
 				_hover_scale_target.mouse_exited.connect(_on_list_label_pointer_exited)
 	_wire_plus_hover_scale()
 	if BV and BV.UI:
-		BV.UI.theme_changed.connect(_on_theme_changed)
+		BV.UI.theming.theme_changed.connect(_on_theme_changed)
 	_apply_plate_color()
 
 

@@ -96,7 +96,7 @@ func _ready() -> void:
 		if _areas.sample(show_only.selected):
 			_filter(true))
 	add_child(live)
-	FeagiCore.requests.modulators_changed.connect(read_modulators)
+	FeagiCore.requests.modulators.modulators_changed.connect(read_modulators)
 	search.focus_entered.connect(read_modulators) # another program may have added one
 	tree.mouse_entered.connect(read_modulators)
 	tree.set_drag_forwarding(_drag_rows, _can_drop_rows, _drop_rows)
@@ -124,7 +124,7 @@ func read_modulators() -> void:
 	if _reading_modulators or not FeagiCore.can_interact_with_feagi():
 		return
 	_reading_modulators = true
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	_reading_modulators = false
 	if response == null or response.has_errored:
 		return
@@ -267,7 +267,7 @@ static func _by_name(a: Object, b: Object) -> bool:
 ## and out of a bar.
 func _icon(kind: StringName) -> Texture2D:
 	if not _icons.has(kind):
-		var side := roundi(ICON_PX * BV.UI.loaded_theme_scale.x)
+		var side := roundi(ICON_PX * BV.UI.theming.loaded_theme_scale.x)
 		var image := Image.create_empty(side, side, false, Image.FORMAT_RGBA8)
 		if kind == Catalog.KIND_CIRCUIT:
 			var line := maxi(1, side / 7)
@@ -365,7 +365,7 @@ func _add_neuron_row(parent: TreeItem, area: AbstractCorticalArea, at: Vector3i)
 
 ## Selects the neuron in the view in front, if that draws the area.
 static func _select_neuron(area: AbstractCorticalArea, at: Vector3i) -> void:
-	for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
+	for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm]:
 		if view != null and view.get_cortical_area_visualization(String(area.cortical_ID)) != null:
 			view.select_only_neurons(area.cortical_ID, [at] as Array[Vector3i])
 			return
@@ -466,7 +466,7 @@ func _can_drop_rows(at: Vector2, data: Variant) -> bool:
 func _drop_rows(at: Vector2, data: Variant) -> void:
 	var circuit := _circuit_at(at)
 	if can_move_into(circuit, data["genome_objects"]):
-		FeagiCore.requests.move_objects_to_region(circuit, data["genome_objects"])
+		FeagiCore.requests.circuits.move_objects_to_region(circuit, data["genome_objects"])
 
 
 func _circuit_at(at: Vector2) -> BrainRegion:
@@ -562,10 +562,10 @@ func _go_to(item: TreeItem) -> void:
 	elif object is GenomeClassifier:
 		BV.WM.spawn_edit_classifier(object)
 	elif object is BrainRegion:
-		BV.UI.open_circuit_in_3d(object)
+		BV.UI.views.open_circuit_in_3d(object)
 	elif object is AbstractCorticalArea:
 		var neuron: Variant = item.get_meta(&"neuron") if item.has_meta(&"neuron") else null # the row may be gone when the view is ready
-		await BV.UI.focus_searched_cortical_area(object)
+		await BV.UI.views.focus_searched_cortical_area(object)
 		if neuron != null:
 			BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [object] as Array[GenomeObject])
 			_select_neuron(object, neuron)

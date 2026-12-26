@@ -33,8 +33,8 @@ func _ready():
 	_setup_custom_tooltip_manager()
 	
 	# Ensure TabContainer + TabBar participate in BV's theme-driven UI scaling.
-	BV.UI.theme_changed.connect(_theme_updated)
-	_theme_updated(BV.UI.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_theme_updated)
+	_theme_updated(BV.UI.theming.loaded_theme)
 
 func _theme_updated(new_theme: Theme) -> void:
 	# TabContainer does not automatically participate in the theme_changed flow unless we opt-in.
@@ -43,9 +43,9 @@ func _theme_updated(new_theme: Theme) -> void:
 	if _tab_bar != null:
 		_tab_bar.theme = new_theme
 		_apply_tab_icon_max_width()
-		var scaled_sep: int = int(round(float(TAB_H_SEPARATION_BASE_PX) * BV.UI.loaded_theme_scale.x))
+		var scaled_sep: int = int(round(float(TAB_H_SEPARATION_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 		_tab_bar.add_theme_constant_override("h_separation", scaled_sep)
-		var scaled_padding: int = int(round(float(TAB_LEFT_PADDING_BASE_PX) * BV.UI.loaded_theme_scale.x))
+		var scaled_padding: int = int(round(float(TAB_LEFT_PADDING_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 		var selected_tab = _tab_bar.get_theme_stylebox("tab_selected")
 		if selected_tab != null:
 			var selected_override = selected_tab.duplicate()
@@ -60,7 +60,7 @@ func _theme_updated(new_theme: Theme) -> void:
 func _apply_tab_icon_max_width() -> void:
 	if _tab_bar == null:
 		return
-	var scaled_width: int = int(round(float(TAB_ICON_MAX_WIDTH_BASE_PX) * BV.UI.loaded_theme_scale.x))
+	var scaled_width: int = int(round(float(TAB_ICON_MAX_WIDTH_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 	for i in range(get_tab_count()):
 		_tab_bar.set_tab_icon_max_width(i, scaled_width)
 
@@ -121,12 +121,12 @@ func spawn_BM_of_region(region: BrainRegion) -> void:
 	new_bm.call_deferred("setup", region) # nothing can be added to a display-only set
 	
 	# CRITICAL: Connect neuron firing signal to FEAGI handler (same as main brain monitor)
-	new_bm.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
-	new_bm.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
+	new_bm.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI.manual_firing.send_activations_to_FEAGI)
+	new_bm.requesting_to_clear_all_selected_neurons.connect(BV.UI.voxel_capture.handle_voxel_selection_cleared)
 	
 	# CRITICAL: Connect voxel selection signals for QuickConnect functionality (same as main brain monitor)
-	new_bm.cortical_area_selected_neurons_changed.connect(BV.UI._handle_voxel_selection_changed)
-	new_bm.cortical_area_selected_neurons_changed_delta.connect(BV.UI._handle_voxel_selection_changed_delta)
+	new_bm.cortical_area_selected_neurons_changed.connect(BV.UI.voxel_capture.handle_voxel_selection_changed)
+	new_bm.cortical_area_selected_neurons_changed_delta.connect(BV.UI.voxel_capture.handle_voxel_selection_changed_delta)
 	
 	# Set tab title after setup is complete
 	new_bm.call_deferred("_update_tab_title_after_setup")
@@ -335,7 +335,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 			if get_tab_count() <= 1:
 				var temp_split := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split != null:
-					BV.UI.close_split_view() # also tells the View menu
+					BV.UI.views.close_split_view() # also tells the View menu
 					print(
 						"[UITabContainer] tab close success: split view closed via root BrainMonitor tab (last tab), TempSplit=%s"
 						% temp_split.get_path()
@@ -352,7 +352,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 					return
 				var temp_split_cb := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split_cb != null:
-					BV.UI.close_split_view()
+					BV.UI.views.close_split_view()
 					print(
 						"[UITabContainer] tab close success: split view closed via root CircuitBuilder tab (last tab), TempSplit=%s"
 						% temp_split_cb.get_path()

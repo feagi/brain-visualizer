@@ -8,12 +8,12 @@ class_name DeleteAreaApplier
 static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 	var edit := DeleteAreaEdit.new()
 	if FeagiCore.feagi_local_cache.IPU_templates.is_empty() or FeagiCore.feagi_local_cache.OPU_templates.is_empty():
-		await FeagiCore.requests.get_cortical_templates()
-	await FeagiCore.requests.learn_memory_twins()
+		await FeagiCore.requests.new_areas.get_cortical_templates()
+	await FeagiCore.requests.areas.learn_memory_twins()
 	for area in areas:
 		if not DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
 			continue
-		var properties_result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area.cortical_ID, false)
+		var properties_result: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area.cortical_ID, false)
 		if not HistoryLookup.accepted(properties_result):
 			return null
 		var properties: Dictionary = properties_result.decode_response_as_dict().duplicate(true)
@@ -59,12 +59,12 @@ static func twins_between(source: AbstractCorticalArea, memory: AbstractCortical
 		return []
 	var twin := HistoryLookup.cortical_area(memory.memory_twin_of(source.cortical_ID))
 	if twin == null: # BV may not have been told yet
-		await FeagiCore.requests.learn_memory_twins()
+		await FeagiCore.requests.areas.learn_memory_twins()
 		twin = HistoryLookup.cortical_area(memory.memory_twin_of(source.cortical_ID))
 	if twin == null:
 		return []
 	var one: Array[AbstractCorticalArea] = [twin]
-	var read: FeagiRequestOutput = await FeagiCore.requests.get_cortical_areas(one, false)
+	var read: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_areas(one, false)
 	var properties: Dictionary = read.decode_response_as_dict().get(String(twin.cortical_ID), {}) if read.success else {}
 	var outgoing: Dictionary = {}
 	for destination in twin.efferent_mappings:
@@ -86,7 +86,7 @@ static func restore_twins(twins: Array) -> bool:
 	if twins.is_empty():
 		return true
 	var requests: FEAGIRequests = FeagiCore.requests
-	await requests.learn_memory_twins()
+	await requests.areas.learn_memory_twins()
 	for old in twins:
 		var memory := HistoryLookup.cortical_area(StringName(old["memory"]))
 		var upstream := HistoryLookup.cortical_area(StringName(old["upstream"]))
@@ -95,10 +95,10 @@ static func restore_twins(twins: Array) -> bool:
 		if HistoryLookup.cortical_area(memory.memory_twin_of(upstream.cortical_ID)) == null and upstream.efferent_mappings.has(memory):
 			# FEAGI makes a twin only for a new connection
 			var rules: Array = GenomeChangeLog.whole_numbers(SingleMappingDefinition.to_FEAGI_JSON_array(upstream.efferent_mappings[memory].mappings))
-			if not HistoryLookup.accepted(await requests.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, [])) \
-					or not HistoryLookup.accepted(await requests.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, rules)):
+			if not HistoryLookup.accepted(await requests.mappings.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, [])) \
+					or not HistoryLookup.accepted(await requests.mappings.restore_mapping_rules(upstream.cortical_ID, memory.cortical_ID, rules)):
 				return false
-			await requests.learn_memory_twins()
+			await requests.areas.learn_memory_twins()
 		var twin := HistoryLookup.cortical_area(memory.memory_twin_of(upstream.cortical_ID))
 		if twin == null:
 			push_error("Undo: FEAGI made no replay twin of %s for %s" % [upstream.friendly_name, memory.friendly_name])
@@ -114,20 +114,20 @@ static func restore_twins(twins: Array) -> bool:
 		for key in ["memory_twin_of", "memory_twin_for", "upstream_cortical_areas"]:
 			payload.erase(key)
 		payload = await _without_deleted_modulators(payload)
-		if not payload.is_empty() and not HistoryLookup.accepted(await requests.update_cortical_area(id, payload)):
+		if not payload.is_empty() and not HistoryLookup.accepted(await requests.areas.update_cortical_area(id, payload)):
 			return false
 		var parent := HistoryLookup.brain_region(StringName(old["parent_region_id"]))
 		if parent != null and twin.current_parent_region != parent:
 			var moving: Array[GenomeObject] = [twin]
-			if not HistoryLookup.accepted(await requests.move_objects_to_region(parent, moving)):
+			if not HistoryLookup.accepted(await requests.circuits.move_objects_to_region(parent, moving)):
 				return false
 		if not await _open_ports(id, old["ports"]):
 			return false
 		for edge in old["incoming"]:
-			if not HistoryLookup.accepted(await requests.restore_mapping_rules(StringName(edge["source_id"]), id, GenomeChangeLog.whole_numbers(edge["rules"]))):
+			if not HistoryLookup.accepted(await requests.mappings.restore_mapping_rules(StringName(edge["source_id"]), id, GenomeChangeLog.whole_numbers(edge["rules"]))):
 				return false
 		for destination in old["outgoing"]:
-			if not HistoryLookup.accepted(await requests.restore_mapping_rules(id, StringName(destination), GenomeChangeLog.whole_numbers(old["outgoing"][destination]))):
+			if not HistoryLookup.accepted(await requests.mappings.restore_mapping_rules(id, StringName(destination), GenomeChangeLog.whole_numbers(old["outgoing"][destination]))):
 				return false
 	return true
 
@@ -146,7 +146,7 @@ static func apply(edit: DeleteAreaEdit, forward: bool) -> Dictionary:
 		edit.modulators_gone.clear()
 		if not await _recreate(edit):
 			return {"ok": false, "save_failed": false}
-	FeagiCore.requests.save_genome_soon()
+	FeagiCore.requests.genome.save_genome_soon()
 	return {"ok": true, "save_failed": false, "gone": PackedStringArray() if forward else edit.modulators_gone, "skipped": false}
 
 
@@ -163,7 +163,7 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 		var rules: Array = write["rules"]
 		if rules.is_empty():
 			continue
-		var mapping_result: FeagiRequestOutput = await FeagiCore.requests.restore_mapping_rules(
+		var mapping_result: FeagiRequestOutput = await FeagiCore.requests.mappings.restore_mapping_rules(
 			StringName(String(write["source_id"])),
 			StringName(String(write["destination_id"])),
 			GenomeChangeLog.whole_numbers(rules)
@@ -177,8 +177,8 @@ static func _recreate(edit: DeleteAreaEdit) -> bool:
 ## port; FEAGI keeps them, but does not make them again without one.
 static func _ports_of(area: AbstractCorticalArea) -> Array:
 	var ports: Array = []
-	for region in FEAGIRequests._circuits_around(area):
-		var outside := func(other: AbstractCorticalArea) -> bool: return region not in FEAGIRequests._circuits_around(other)
+	for region in PortRequests.circuits_around(area):
+		var outside := func(other: AbstractCorticalArea) -> bool: return region not in PortRequests.circuits_around(other)
 		var is_input: bool = area.cortical_ID in region.designated_inputs or area.afferent_mappings.keys().any(outside)
 		var is_output: bool = area.cortical_ID in region.designated_outputs or area.efferent_mappings.keys().any(outside)
 		if is_input or is_output:
@@ -205,7 +205,7 @@ static func _open_ports(id: StringName, ports: Array) -> bool:
 			inputs.append(id)
 		if port["output"]:
 			outputs.append(id)
-		if not HistoryLookup.accepted(await FeagiCore.requests.set_region_designated_io(region, inputs, outputs)):
+		if not HistoryLookup.accepted(await FeagiCore.requests.ports.set_region_designated_io(region, inputs, outputs)):
 			return false
 	return true
 
@@ -239,9 +239,9 @@ static func _ensure_created(edit: DeleteAreaEdit, index: int) -> bool:
 	if by_way_of != null and HistoryLookup.accepted(created):
 		var made := HistoryLookup.cortical_area(StringName(String(created.decode_response_as_dict().get("cortical_id", ""))))
 		if made != null:
-			await FeagiCore.requests.move_objects_to_region(parent, [made] as Array[GenomeObject])
+			await FeagiCore.requests.circuits.move_objects_to_region(parent, [made] as Array[GenomeObject])
 	if by_way_of != null and by_way_of.friendly_name == PASSING_THROUGH:
-		await FeagiCore.requests.delete_regions_and_raise_internals(by_way_of)
+		await FeagiCore.requests.circuits.delete_regions_and_raise_internals(by_way_of)
 	if not HistoryLookup.accepted(created):
 		return false
 	var response: Dictionary = created.decode_response_as_dict()
@@ -262,7 +262,7 @@ static func _any_circuit(root: BrainRegion) -> BrainRegion:
 	for region: BrainRegion in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values():
 		if not region.is_root_region() and not region.is_classifier_circuit:
 			return region
-	var made: FeagiRequestOutput = await FeagiCore.requests.create_region(root, [], PASSING_THROUGH, Vector2i.ZERO, Vector3i.ZERO, &"", false)
+	var made: FeagiRequestOutput = await FeagiCore.requests.circuits.create_region(root, [], PASSING_THROUGH, Vector2i.ZERO, Vector3i.ZERO, &"", false)
 	return HistoryLookup.brain_region(StringName(String(made.decode_response_as_dict().get("region_id", "")))) if HistoryLookup.accepted(made) else null
 
 
@@ -271,7 +271,7 @@ static func _create_area(edit: DeleteAreaEdit, snapshot: Dictionary, properties:
 	var coordinates_2d: Vector2i = snapshot["coordinates_2d"]
 	var coordinates_2d_defined: bool = bool(snapshot["coordinates_2d_defined"])
 	if group == "MEMORY":
-		return await FeagiCore.requests.add_custom_memory_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
+		return await FeagiCore.requests.new_areas.add_custom_memory_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
 	if group == "IPU" or group == "OPU":
 		var template: CorticalTemplate = _template_by_id(StringName(String(snapshot.get("template_id", ""))), group)
 		if template == null:
@@ -291,8 +291,8 @@ static func _create_area(edit: DeleteAreaEdit, snapshot: Dictionary, properties:
 		var devices := int(device_count_field["value"])
 		var unit := io_unit(edit, String(snapshot["original_id"]), devices)
 		var offset := PartSpawnCorticalAreaIOPU.subunit_offset(template, unit["subunit"]) # FEAGI adds it again
-		return await FeagiCore.requests.add_IOPU_cortical_area(template, devices, position - offset, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), unit["data_types"], unit["sizes"])
-	return await FeagiCore.requests.add_custom_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
+		return await FeagiCore.requests.new_areas.add_IOPU_cortical_area(template, devices, position - offset, coordinates_2d_defined, coordinates_2d, unit_id, int(neurons_field["value"]), unit["data_types"], unit["sizes"])
+	return await FeagiCore.requests.new_areas.add_custom_cortical_area(cortical_name, position, dimensions, parent, coordinates_2d_defined, coordinates_2d)
 
 
 ## The areas of one device come back in one go. Their data types are only written in their ids: byte 4 and 5, with the number
@@ -325,7 +325,7 @@ static func io_unit(edit: DeleteAreaEdit, id: String, devices: int) -> Dictionar
 static func _without_deleted_modulators(payload: Dictionary) -> Dictionary:
 	if not payload.get("modulators") is Array or (payload["modulators"] as Array).is_empty():
 		return payload
-	var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var listing: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	return only_modulators_in(payload, listing.decode_response_as_dict()) if HistoryLookup.accepted(listing) else payload
 
 
@@ -352,7 +352,7 @@ static func _restore_properties(edit: DeleteAreaEdit, index: int) -> bool:
 		var parent := HistoryLookup.brain_region(StringName(String(edit.snapshot_at(index)["parent_region_id"])))
 		if area != null and parent != null and area.current_parent_region != parent:
 			var moving: Array[GenomeObject] = [area]
-			if not HistoryLookup.accepted(await FeagiCore.requests.move_objects_to_region(parent, moving)):
+			if not HistoryLookup.accepted(await FeagiCore.requests.circuits.move_objects_to_region(parent, moving)):
 				return false
 	if payload.is_empty():
 		return true
@@ -361,7 +361,7 @@ static func _restore_properties(edit: DeleteAreaEdit, index: int) -> bool:
 	for id: Variant in (wanted if wanted is Array else []):
 		if id not in payload["modulators"] and String(id) not in edit.modulators_gone:
 			edit.modulators_gone.append(String(id))
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(restored_id, payload.duplicate(true))
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(restored_id, payload.duplicate(true))
 	if not HistoryLookup.accepted(result):
 		return false
 	var response: Dictionary = result.decode_response_as_dict()
@@ -385,9 +385,9 @@ static func _delete_restored(edit: DeleteAreaEdit) -> bool:
 		areas.append(area)
 	var result: FeagiRequestOutput
 	if areas.size() == 1:
-		result = await FeagiCore.requests.delete_cortical_area(areas[0])
+		result = await FeagiCore.requests.areas.delete_cortical_area(areas[0])
 	else:
-		result = await FeagiCore.requests.mass_delete_cortical_areas(areas)
+		result = await FeagiCore.requests.areas.mass_delete_cortical_areas(areas)
 	return HistoryLookup.accepted(result)
 
 

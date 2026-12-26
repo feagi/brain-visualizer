@@ -14,7 +14,7 @@ func _files(folder: String) -> Array[String]:
 
 
 func test_every_character_has_a_picture() -> void:
-	UIManager.add_symbol_font()
+	InterfaceTheming.add_symbol_font()
 	var missing := {}
 	for path in _files("res://BrainVisualizer") + _files("res://addons/UI_BrainMonitor"):
 		if path.ends_with(".md") and not "/Guides/" in path:

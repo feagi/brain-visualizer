@@ -24,13 +24,13 @@ var _share_vertical: float = 0.5
 func _ready() -> void:
 	dragged.connect(_on_dragged)
 	# Initial value; CB_HORIZONTAL/CB_VERTICAL apply layout-aware offsets in set_view().
-	split_offset = int(BV.UI.screen_size.x * 0.75)
+	split_offset = int(BV.UI.theming.screen_size.x * 0.75)
 
 
 ## Minimum width for the UIView (second child) so TabBar icon tabs stay visible in side-by-side split.
 ## Kept in sync with UITabContainer TAB_*_BASE_PX constants.
 func _min_secondary_width_for_tab_bar() -> int:
-	var scale: float = BV.UI.loaded_theme_scale.x if BV.UI != null else 1.0
+	var scale: float = BV.UI.theming.loaded_theme_scale.x if BV.UI != null else 1.0
 	var per_tab: float = (
 		float(
 			UITabContainer.TAB_ICON_MAX_WIDTH_BASE_PX
@@ -45,7 +45,7 @@ func _min_secondary_width_for_tab_bar() -> int:
 func _apply_horizontal_split_offset() -> void:
 	var w: int = int(size.x)
 	if w <= 0:
-		w = int(BV.UI.screen_size.x) if BV.UI != null else 1280
+		w = int(BV.UI.theming.screen_size.x) if BV.UI != null else 1280
 	var sep: int = 20
 	if theme != null:
 		sep = int(get_theme_constant("separation", "SplitContainer"))
@@ -60,7 +60,7 @@ const LEAST_VIEW: float = 200.0 ## unscaled
 
 ## Side by side needs room for two. Without it the panes stand above each other until there is room again.
 func _apply_side_by_side() -> void:
-	var needed: float = (get_child(1) as Control).get_combined_minimum_size().x + LEAST_VIEW * (BV.UI.loaded_theme_scale.x if BV.UI != null else 1.0)
+	var needed: float = (get_child(1) as Control).get_combined_minimum_size().x + LEAST_VIEW * (BV.UI.theming.loaded_theme_scale.x if BV.UI != null else 1.0)
 	vertical = size.x > 0.0 and size.x < needed
 	if vertical:
 		split_offset = maxi(1, int(round(size.y * _share_vertical)))

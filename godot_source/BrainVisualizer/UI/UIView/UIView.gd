@@ -89,7 +89,7 @@ func _show_3d_pane_with_tabs() -> void:
 ## With the 2D pane hidden nothing would be left to see.
 func _on_last_3d_tab_closed() -> void:
 	if not is_2d_pane_shown() and BV.UI != null:
-		BV.UI.close_split_view()
+		BV.UI.views.close_split_view()
 
 ## Gets the secondary tab container (for brain monitor tabs in split view)
 func get_secondary_tab_container() -> UITabContainer:

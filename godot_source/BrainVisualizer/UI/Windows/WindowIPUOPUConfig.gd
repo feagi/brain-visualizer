@@ -106,7 +106,7 @@ func _refresh_from_feagi() -> void:
 		_set_status("FEAGI is not ready yet. Please retry after genome load completes.")
 		return
 	_set_status("Refreshing agent capabilities...")
-	await FeagiCore.requests.refresh_agent_capabilities_cache(true)
+	await FeagiCore.requests.agents.refresh_agent_capabilities_cache(true)
 	_load_from_cache()
 
 ## Loads cached agent data and rebuilds UI elements.
@@ -252,11 +252,11 @@ func _append_capability_unit_key(source: Dictionary, keys: Array[StringName]) ->
 func _create_device_button(device_key: StringName, is_output: bool) -> Button:
 	var button := Button.new()
 	button.text = String(device_key)
-	button.icon = UIManager.get_icon_texture_by_ID(_get_device_icon_id_from_enum(device_key, is_output), not is_output)
+	button.icon = AreaIcons.get_icon_texture_by_ID(_get_device_icon_id_from_enum(device_key, is_output), not is_output)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	button.add_theme_constant_override("icon_max_width", roundi(24 * BV.UI.loaded_theme_scale.x))
+	button.add_theme_constant_override("icon_max_width", roundi(24 * BV.UI.theming.loaded_theme_scale.x))
 	button.toggle_mode = true
 	button.button_group = _output_button_group if is_output else _input_button_group
 	button.pressed.connect(_on_device_selected.bind(device_key, is_output))
@@ -451,7 +451,7 @@ func _on_save_pressed() -> void:
 		return
 	var edited := _edited_registrations()
 	for agent_id: StringName in edited:
-		var response: FeagiRequestOutput = await FeagiCore.requests.import_device_registrations(agent_id, edited[agent_id])
+		var response: FeagiRequestOutput = await FeagiCore.requests.agents.import_device_registrations(agent_id, edited[agent_id])
 		if response.has_errored or not response.success:
 			_show_error_popup("Save Failed", "Failed to save device registrations for agent %s." % agent_id)
 			return

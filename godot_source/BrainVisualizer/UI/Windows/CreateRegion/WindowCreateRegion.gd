@@ -33,8 +33,8 @@ func _ready():
 	# BaseDraggableWindow's ScaleThemeApplier sets all TextureRects to the theme "TextureRect" min size (large).
 	# This "+" must stay compact next to "Define Internals".
 	var theme_cb := Callable(self, "_on_ui_theme_changed_reapply_add_button")
-	if not BV.UI.theme_changed.is_connected(theme_cb):
-		BV.UI.theme_changed.connect(theme_cb)
+	if not BV.UI.theming.theme_changed.is_connected(theme_cb):
+		BV.UI.theming.theme_changed.connect(theme_cb)
 	if _validation_message_row != null:
 		_validation_message_row.visible = false
 	_clear_validation_message()
@@ -113,10 +113,10 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	if _force_main_scene_context and BV.UI != null and BV.UI.temp_root_bm != null:
 		brain_monitor = BV.UI.temp_root_bm
 	else:
-		brain_monitor = BV.UI.get_brain_monitor_for_new_circuit_preview()
+		brain_monitor = BV.UI.views.get_brain_monitor_for_new_circuit_preview()
 	if brain_monitor == null and BV.UI != null:
 		# Hard guard: never proceed with a null BM if any monitor exists in scene.
-		var visible_bms: Array[UI_BrainMonitor_3DScene] = BV.UI.get_all_visible_brain_monitors()
+		var visible_bms: Array[UI_BrainMonitor_3DScene] = BV.UI.views.get_all_visible_brain_monitors()
 		if visible_bms.size() > 0:
 			brain_monitor = visible_bms[0]
 		elif BV.UI.temp_root_bm != null:
@@ -193,7 +193,7 @@ func _create_region_button_pressed() -> void:
 		# Keep suppression active beyond this window's lifetime; auto-reset if no region-add event occurs.
 		BV.WM.set_suppress_auto_open_3d_tabs(true, 8000)
 	SelectionActions.say_if_name_is_taken(region_name, SelectionActions.all_circuits())
-	FeagiCore.requests.create_region(region, selected, region_name, coords_2D, coords_3D)
+	FeagiCore.requests.circuits.create_region(region, selected, region_name, coords_2D, coords_3D)
 	_cleanup_region_preview_session()
 	close_window()
 
@@ -243,7 +243,7 @@ func _cleanup_region_preview_session() -> void:
 
 func _clear_existing_region_previews() -> void:
 	var bms: Array[UI_BrainMonitor_3DScene] = []
-	bms.append_array(BV.UI.get_all_visible_brain_monitors())
+	bms.append_array(BV.UI.views.get_all_visible_brain_monitors())
 	if BV.UI.temp_root_bm != null:
 		var tr: UI_BrainMonitor_3DScene = BV.UI.temp_root_bm
 		var have_tr: bool = false

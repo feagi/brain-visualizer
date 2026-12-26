@@ -42,7 +42,7 @@ func setup(allow_editing_if_morphology_editable: bool) -> void:
 
 func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
 	var vector_field: Array[Vector2i] = [_patternX.current_vector, _patternY.current_vector, _patternZ.current_vector]
-	return await FeagiCore.requests.update_composite_morphology(
+	return await FeagiCore.requests.morphologies.update_composite_morphology(
 		morphology_name,
 		_seed.current_vector,
 		vector_field,
@@ -51,7 +51,7 @@ func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequest
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
 	var vector_field: Array[Vector2i] = [_patternX.current_vector, _patternY.current_vector, _patternZ.current_vector]
-	FeagiCore.requests.add_composite_morphology(morphology_name, _seed.current_vector, vector_field, _mapped_morphology.get_selected_morphology_name())
+	FeagiCore.requests.morphologies.add_composite_morphology(morphology_name, _seed.current_vector, vector_field, _mapped_morphology.get_selected_morphology_name())
 
 ## Overwrite the current UI view with a [CompositeMorphology] object
 func set_from_composite_morphology(composite: CompositeMorphology) -> void:

@@ -117,7 +117,7 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 
 func _look_for_modulators() -> void:
 	var line_before := _undo_line()
-	var found: Dictionary = await FeagiCore.requests.modulators_triggered_by(_areas_going().map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID))
+	var found: Dictionary = await FeagiCore.requests.modulators.modulators_triggered_by(_areas_going().map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID))
 	if _delete_in_progress or found == _modulators:
 		return
 	_modulators = found
@@ -232,15 +232,15 @@ func _yes_pressed() -> void:
 	if _delete_in_progress or _blocked_by_twins:
 		return
 	_delete_in_progress = true
-	BV.UI.changes_under_way += 1
+	BV.UI.undo.changes_under_way += 1
 	for button: Button in [_window_internals.get_node("HBoxContainer/No"), _window_internals.get_node("HBoxContainer/Yes")]:
 		button.disabled = true
 	_label.text = "Deleting ..."
-	FeagiCore.requests.begin_many()
+	FeagiCore.requests.ports.begin_many()
 	var deleted := true
-	_modulators = await FeagiCore.requests.modulators_triggered_by(_areas_going().map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID))
+	_modulators = await FeagiCore.requests.modulators.modulators_triggered_by(_areas_going().map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID))
 	for id: String in _modulators:
-		var answer: FeagiRequestOutput = await FeagiCore.requests.delete_modulator(id, str(_modulators[id]["driver_cortical_id"]))
+		var answer: FeagiRequestOutput = await FeagiCore.requests.modulators.delete_modulator(id, str(_modulators[id]["driver_cortical_id"]))
 		deleted = deleted and answer != null and answer.success
 	if deleted and not _modulators.is_empty(): # their trigger areas went with them
 		_deletion_targets = _deletion_targets.filter(func(object: GenomeObject) -> bool:
@@ -274,8 +274,8 @@ func _yes_pressed() -> void:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
 	if _deletes_as_one_step:
 		FeagiCore.requests.changes.end(self)
-	await FeagiCore.requests.end_many()
-	BV.UI.changes_under_way = maxi(BV.UI.changes_under_way - 1, 0)
+	await FeagiCore.requests.ports.end_many()
+	BV.UI.undo.changes_under_way = maxi(BV.UI.undo.changes_under_way - 1, 0)
 	_delete_in_progress = false # last: closing would end this function before it is done
 	if not deleted and not _is_dismissed:
 		for button: Button in [_window_internals.get_node("HBoxContainer/No"), _window_internals.get_node("HBoxContainer/Yes")]:
@@ -299,7 +299,7 @@ func _delete_classifiers(classifiers: Array[GenomeClassifier]) -> bool:
 	for classifier in classifiers:
 		if not is_instance_valid(classifier) or not (classifier.classifier_id in FeagiCore.feagi_local_cache.classifiers):
 			continue
-		var result: FeagiRequestOutput = await FeagiCore.requests.delete_classifier(classifier)
+		var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.delete_classifier(classifier)
 		if result == null or result.has_errored or not result.success or result.failed_requirement:
 			BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			return false
@@ -322,16 +322,16 @@ func _delete_regions(regions: Array[BrainRegion], with_internals: bool) -> bool:
 				if edit == null:
 					BV.NOTIF.add_notification("Could not read the circuit before deleting it.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 					return false
-			result = await FeagiCore.requests.delete_region_and_internals(region)
+			result = await FeagiCore.requests.circuits.delete_region_and_internals(region)
 			if result != null and result.success and edit != null:
 				for part in edit.parts if _deletes_as_one_step else []:
 					FeagiCore.requests.changes.report(label, part)
 				if not _deletes_as_one_step:
-					BV.UI.record_genome_edit(edit)
+					BV.UI.undo.record_genome_edit(edit)
 			elif result != null and result.success:
 				FeagiCore.requests.changes.report_permanent(label)
 		else:
-			result = await FeagiCore.requests.delete_regions_and_raise_internals(region)
+			result = await FeagiCore.requests.circuits.delete_regions_and_raise_internals(region)
 		if result == null or result.has_errored or not result.success or result.failed_requirement:
 			BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			return false
@@ -348,9 +348,9 @@ func _delete_areas_with_history(areas: Array[AbstractCorticalArea]) -> bool:
 		BV.NOTIF.add_notification("Some deleted areas cannot be recreated, so they were left out of undo.")
 	var result: FeagiRequestOutput
 	if areas.size() == 1:
-		result = await FeagiCore.requests.delete_cortical_area(areas[0])
+		result = await FeagiCore.requests.areas.delete_cortical_area(areas[0])
 	else:
-		result = await FeagiCore.requests.mass_delete_cortical_areas(areas)
+		result = await FeagiCore.requests.areas.mass_delete_cortical_areas(areas)
 	if result == null or result.has_errored or not result.success or result.failed_requirement:
 		BV.NOTIF.add_notification("Delete failed", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return false
@@ -358,7 +358,7 @@ func _delete_areas_with_history(areas: Array[AbstractCorticalArea]) -> bool:
 		var ids: Array = edit.id_map().keys()
 		FeagiCore.requests.changes.report("", {"kind": GenomeChangeLog.AREA_CREATED, "id": StringName(ids[0]), "before": ids, "after": null, "snapshot": edit})
 	else:
-		BV.UI.record_genome_edit(edit)
+		BV.UI.undo.record_genome_edit(edit)
 	return true
 
 ## The answer was yes and FEAGI is at work.

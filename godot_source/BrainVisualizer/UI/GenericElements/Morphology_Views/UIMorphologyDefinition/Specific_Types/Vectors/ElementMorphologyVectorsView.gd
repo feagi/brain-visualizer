@@ -20,10 +20,10 @@ func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 
 func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.update_vector_morphology(morphology_name, get_vector_array())
+	return await FeagiCore.requests.morphologies.update_vector_morphology(morphology_name, get_vector_array())
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
-	FeagiCore.requests.add_vector_morphology(morphology_name, get_vector_array())
+	FeagiCore.requests.morphologies.add_vector_morphology(morphology_name, get_vector_array())
 	
 ## Overwrite the current UI view with a [VectorMorphology] object
 func set_from_vector_morphology(vector_morphology: VectorMorphology) -> void:

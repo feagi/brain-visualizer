@@ -54,7 +54,7 @@ func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 	var move_signals: Array[Signal] = [_field_3d_location.user_updated_vector]
 	var resize_signals: Array[Signal] = [null_dimensions_signal]
 	# Use the brain monitor that is currently visualizing the cortical area being cloned (important for tabs!)
-	var active_bm = BV.UI.get_brain_monitor_for_cortical_area(_cloning_cortical_area)
+	var active_bm = BV.UI.views.get_brain_monitor_for_cortical_area(_cloning_cortical_area)
 	if active_bm == null:
 		push_error("WindowCloneCorticalArea: No brain monitor available for preview creation!")
 		return
@@ -129,7 +129,7 @@ static func _circuits_in(circuit: BrainRegion) -> Array[AABB]:
 	var out: Array[AABB] = []
 	if circuit == null or BV == null or BV.UI == null:
 		return out
-	for view: UI_BrainMonitor_3DScene in BV.UI._find_all_brain_monitors_in_scene_tree():
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
 		if view._representing_region != circuit:
 			continue
 		for drawn: UI_BrainMonitor_BrainRegion3D in view._brain_region_visualizations_by_ID.values():
@@ -152,7 +152,7 @@ func _clone_pressed():
 		return
 	_cloning = true
 	SelectionActions.say_if_name_is_taken(_field_cortical_name.text, SelectionActions.all_areas())
-	var result: FeagiRequestOutput = await FeagiCore.requests.clone_cortical_area(
+	var result: FeagiRequestOutput = await FeagiCore.requests.new_areas.clone_cortical_area(
 		_cloning_cortical_area,
 		_field_cortical_name.text,
 		_field_2d_location.current_vector,

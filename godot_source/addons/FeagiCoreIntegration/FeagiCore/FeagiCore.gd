@@ -220,7 +220,7 @@ func _fetch_change_history() -> void:
 		return
 	_change_history_fetching = true
 	var since := int(events_node.ledger_cursor)
-	var result: FeagiRequestOutput = await requests.get_genome_changes(since)
+	var result: FeagiRequestOutput = await requests.genome.get_genome_changes(since)
 	_change_history_fetching = false
 	if result == null or not result.success:
 		return
@@ -229,7 +229,7 @@ func _fetch_change_history() -> void:
 	var self_agent := JavaScriptIntegrations.get_launch_value("FEAGI_AGENT_ID")
 	var rows := TeamBranchText.events_from_ledger(changes, self_agent)
 	for row in rows: # FEAGI does not say which program asked for a burst rate
-		if row["operation"] == "set_simulation_timestep" and not requests.burst_delays_sent.any(func(sent: float) -> bool: return absf(sent - row["timestep_s"]) < 0.00001):
+		if row["operation"] == "set_simulation_timestep" and not requests.genome.burst_delays_sent.any(func(sent: float) -> bool: return absf(sent - row["timestep_s"]) < 0.00001):
 			row["mine"] = false
 			row["actor_display_name"] = "Another program"
 	events_node.append_ledger_events(rows, int(page.get("latest_sequence", since)))
@@ -463,7 +463,7 @@ func reload_genome_await(reload_generation: int):
 	add_child(timer)
 	timer.start()
 	
-	var genome_result = await requests.reload_genome()
+	var genome_result = await requests.genome.reload_genome()
 	if reload_generation != _reload_generation:
 		if timer != null:
 			timer.queue_free()
@@ -649,7 +649,7 @@ func _begin_same_session_genome_refresh() -> void:
 		network._invalidate_ws_retry_watchdog()
 	feagi_local_cache.is_replacing = true
 	feagi_local_cache.clear_whole_genome()
-	var genome_result = await requests.reload_genome()
+	var genome_result = await requests.genome.reload_genome()
 	feagi_local_cache.is_replacing = false
 	if generation != _reload_generation:
 		_reload_in_progress = false
@@ -757,7 +757,7 @@ func _perform_visualization_resync_after_transport() -> void:
 		ui = bvn.get("UI")
 	if ui == null:
 		ui = get_node_or_null("/root/BrainVisualizer/UIManager")
-	if ui == null or not ui.has_method("resync_all_brain_monitors_after_transport_recovery"):
+	if ui == null or ui.get("views") == null:
 		return
-	ui.resync_all_brain_monitors_after_transport_recovery()
+	ui.views.resync_all_brain_monitors_after_transport_recovery()
 

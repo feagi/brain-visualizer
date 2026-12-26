@@ -34,9 +34,9 @@ func _ready() -> void:
 	_window_panel = $WindowPanel
 	_window_margin = $WindowPanel/WindowMargin
 	_window_internals = $WindowPanel/WindowMargin/WindowInternals
-	_theme_custom_scaler.setup(self, theme_scalar_nodes_to_not_include_or_search, BV.UI.loaded_theme)
-	BV.UI.theme_changed.connect(_theme_updated)
-	_theme_updated(BV.UI.loaded_theme)
+	_theme_custom_scaler.setup(self, theme_scalar_nodes_to_not_include_or_search, BV.UI.theming.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_theme_updated)
+	_theme_updated(BV.UI.theming.loaded_theme)
 	# Allow global ESC handling
 	set_process_unhandled_key_input(true)
 	set_process_input(true)
@@ -54,7 +54,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
 			if not _is_in_front():
 				return
-			if BV != null and BV.UI != null and BV.UI.stop_visible_inspector_on_escape(key):
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
 				get_viewport().set_input_as_handled()
 				return
 			request_close_window()
@@ -70,7 +70,7 @@ func _input(event: InputEvent) -> void:
 				accept_event()
 				return
 			# Stop Inspector is showing: Escape uses that button and leaves the window open.
-			if BV != null and BV.UI != null and BV.UI.stop_visible_inspector_on_escape(key):
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
 				accept_event()
 				return
 			if BV != null and BV.UI != null and BV.UI.cancel_drag_on_escape(): # the window stays
@@ -322,7 +322,7 @@ const CORNER: float = 14.0
 ## what does not fit scrolls. Both sizes are for an interface size of 100 %.
 func make_resizable(opening: Vector2, least: Vector2) -> void:
 	_least_size = least
-	_size_scale = BV.UI.loaded_theme_scale.x
+	_size_scale = BV.UI.theming.loaded_theme_scale.x
 	_chosen_size = opening * _size_scale
 	custom_minimum_size = Vector2.ZERO
 	size = _chosen_size
@@ -355,7 +355,7 @@ func chosen_size() -> Vector2:
 
 
 func least_size() -> Vector2:
-	return (_least_size * BV.UI.loaded_theme_scale.x).max(get_combined_minimum_size()).min(chosen_size())
+	return (_least_size * BV.UI.theming.loaded_theme_scale.x).max(get_combined_minimum_size()).min(chosen_size())
 
 
 ## Makes room for other windows. [constant Vector2.ZERO] gives it its own size again.
@@ -376,7 +376,7 @@ func _on_corner_input(event: InputEvent) -> void:
 		moved_by_user = true
 		squeezed_size = Vector2.ZERO
 		var most: Vector2 = BV.WM.window_room().end - position
-		_chosen_size = ((event as InputEventMouseMotion).global_position + _corner_grabbed_at - position).min(most).max(_least_size * BV.UI.loaded_theme_scale.x)
+		_chosen_size = ((event as InputEventMouseMotion).global_position + _corner_grabbed_at - position).min(most).max(_least_size * BV.UI.theming.loaded_theme_scale.x)
 		size = _chosen_size
 		fit_height(BV.WM.window_room().size.y)
 
@@ -426,9 +426,9 @@ func _theme_updated(new_theme: Theme) -> void:
 
 func _delay_shrink_window():
 	if is_resizable():
-		_chosen_size *= BV.UI.loaded_theme_scale.x / _size_scale
+		_chosen_size *= BV.UI.theming.loaded_theme_scale.x / _size_scale
 		squeezed_size = Vector2.ZERO
-		_size_scale = BV.UI.loaded_theme_scale.x
+		_size_scale = BV.UI.theming.loaded_theme_scale.x
 	size = _chosen_size if is_resizable() else Vector2.ZERO
 	if _room.has_area(): # it was placed before, for another interface size
 		fit_into.call_deferred(_room)
@@ -553,4 +553,4 @@ func _condensed_edge_buffer() -> float:
 
 
 func _condensed_screen_size() -> Vector2:
-	return BV.UI.screen_size
+	return BV.UI.theming.screen_size

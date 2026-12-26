@@ -107,7 +107,7 @@ func setup() -> void:
 	_refresh_topics()
 	call_deferred("_update_sidebar_width")
 	resized.connect(_update_sidebar_width)
-	BV.UI.theme_changed.connect(func(_theme: Theme) -> void:
+	BV.UI.theming.theme_changed.connect(func(_theme: Theme) -> void:
 		_apply_text_size()
 		_refresh_topics())
 
@@ -126,7 +126,7 @@ static func opening_window_size(room: Vector2) -> Vector2:
 
 ## The chapter list beside an article.
 func wanted_view_width() -> float:
-	return READING_WIDTH * BV.UI.loaded_theme_scale.x
+	return READING_WIDTH * BV.UI.theming.loaded_theme_scale.x
 
 
 ## Style the font size buttons with different A sizes (small and large).
@@ -574,4 +574,4 @@ func _on_decrease_font_size() -> void:
 
 ## The page follows a large interface. A small one leaves it readable.
 func _apply_text_size() -> void:
-	_markdown_view.set_font_scale(_font_size_scale * maxf(BV.UI.loaded_theme_scale.x, 1.0))
+	_markdown_view.set_font_scale(_font_size_scale * maxf(BV.UI.theming.loaded_theme_scale.x, 1.0))

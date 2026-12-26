@@ -134,10 +134,10 @@ func _takes_view_keys() -> bool:
 		if under is GraphEdit:
 			return false
 		under = under.get_parent()
-	for view: UI_BrainMonitor_3DScene in bv.UI._find_all_brain_monitors_in_scene_tree():
+	for view: UI_BrainMonitor_3DScene in bv.UI.views.find_all_brain_monitors_in_scene_tree():
 		if view._pancake_cam != null and view._pancake_cam._is_mouse_hovering_viewport:
 			return false
-	var front: UI_BrainMonitor_3DScene = bv.UI.get_active_brain_monitor()
+	var front: UI_BrainMonitor_3DScene = bv.UI.views.get_active_brain_monitor()
 	return front != null and front._pancake_cam == self
 
 

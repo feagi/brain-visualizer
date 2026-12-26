@@ -21,10 +21,10 @@ func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 	
 func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.update_pattern_morphology(morphology_name, get_pattern_pair_array())
+	return await FeagiCore.requests.morphologies.update_pattern_morphology(morphology_name, get_pattern_pair_array())
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
-	FeagiCore.requests.add_pattern_morphology(morphology_name, get_pattern_pair_array())
+	FeagiCore.requests.morphologies.add_pattern_morphology(morphology_name, get_pattern_pair_array())
 	
 ## Overwrite the current UI view with a [PatternMorphology] object
 func set_from_pattern_morphology(pattern_morphology: PatternMorphology) -> void:

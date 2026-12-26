@@ -31,7 +31,7 @@ func _ready():
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_timer.autostart = false
 	_theme_sclar = ScaleThemeApplier.new()
-	_theme_sclar.setup(self, [], BV.UI.loaded_theme)
+	_theme_sclar.setup(self, [], BV.UI.theming.loaded_theme)
 	# The stack assigns one shared width. Cards stay on the right.
 	size_flags_horizontal = Control.SIZE_SHRINK_END
 	size_flags_vertical = Control.SIZE_SHRINK_BEGIN

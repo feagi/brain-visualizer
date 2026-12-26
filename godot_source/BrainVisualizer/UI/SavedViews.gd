@@ -51,16 +51,16 @@ static func restore(path: String) -> bool:
 			if i > 0:
 				await BV.get_tree().process_frame # an open tab is only found once it knows its circuit
 			if kind == "3d":
-				opened[id] = BV.UI.open_circuit_in_3d(circuit)
+				opened[id] = BV.UI.views.open_circuit_in_3d(circuit)
 			else:
-				BV.UI.open_circuit_in_2d(circuit)
+				BV.UI.views.open_circuit_in_2d(circuit)
 	var state: int = views["split"]
 	split._share = views["share"]
 	split._share_vertical = views["share_vertical"]
 	BV.UI.root_UI_view.show_2d_pane(views["builder_shown"])
 	if opened.is_empty() and not views["builder_shown"]:
 		state = TempSplit.STATES.CB_CLOSED # what stood there is gone
-	BV.UI.show_split(state)
+	BV.UI.views.show_split(state)
 	for wait in 30: # the views get their sizes and put everything in frame first
 		await BV.get_tree().process_frame
 	if views["cameras"].has("main"):

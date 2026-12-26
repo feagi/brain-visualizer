@@ -8,8 +8,8 @@ class_name ModulatorSnapshot
 static func take(id: String) -> Variant:
 	var requests: FEAGIRequests = FeagiCore.requests
 	var driver_id := await _driver_of(id)
-	var definition: Variant = await requests._read_modulator(id)
-	var usage: FeagiRequestOutput = await requests.get_modulator_usage(id)
+	var definition: Variant = await requests.modulators.read_modulator(id)
+	var usage: FeagiRequestOutput = await requests.modulators.get_modulator_usage(id)
 	if driver_id == "" or definition == null or usage == null or not usage.success:
 		return null
 	var snapshot := {"definition": GenomeChangeLog.whole_numbers(definition), "driver": driver_id, "incoming": [], "areas": [], "mappings": []}
@@ -20,14 +20,14 @@ static func take(id: String) -> Variant:
 			snapshot["circuit"] = String(driver.current_parent_region.region_ID)
 		for source: Variant in driver.afferent_mappings:
 			if source is AbstractCorticalArea:
-				var into: Variant = await requests._read_mapping_rules(source.cortical_ID, driver.cortical_ID, false)
+				var into: Variant = await requests.mappings.read_mapping_rules(source.cortical_ID, driver.cortical_ID, false)
 				if into is Array:
 					snapshot["incoming"].append({"source": String(source.cortical_ID), "rules": into})
 	var used: Dictionary = usage.decode_response_as_dict()
 	for area: Variant in used.get("areas", []):
 		snapshot["areas"].append(String(area))
 	for pair: Dictionary in used.get("mappings", []):
-		var rules: Variant = await requests._read_mapping_rules(StringName(str(pair["src"])), StringName(str(pair["dst"])), false)
+		var rules: Variant = await requests.mappings.read_mapping_rules(StringName(str(pair["src"])), StringName(str(pair["dst"])), false)
 		if rules is Array:
 			snapshot["mappings"].append({"source": String(pair["src"]), "destination": String(pair["dst"]), "rules": rules})
 	return snapshot
@@ -37,7 +37,7 @@ static func take(id: String) -> Variant:
 static func restore(id: String, snapshot: Dictionary) -> bool:
 	var requests: FEAGIRequests = FeagiCore.requests
 	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
-	if not _accepted(await requests.create_modulator(id, snapshot["definition"])):
+	if not _accepted(await requests.modulators.create_modulator(id, snapshot["definition"])):
 		return false
 	await cache.refresh_cortical_areas_from_feagi()
 	var driver_id := await _driver_of(id)
@@ -51,39 +51,39 @@ static func restore(id: String, snapshot: Dictionary) -> bool:
 	var complete := true
 	var circuit: BrainRegion = cache.brain_regions.available_brain_regions.get(StringName(str(snapshot.get("circuit", ""))))
 	if circuit != null and driver.current_parent_region != circuit:
-		complete = _accepted(await requests.move_objects_to_region(circuit, [driver] as Array[GenomeObject])) and complete
+		complete = _accepted(await requests.circuits.move_objects_to_region(circuit, [driver] as Array[GenomeObject])) and complete
 	if snapshot.has("coordinates_3d"):
-		complete = _accepted(await requests.update_cortical_area(driver.cortical_ID, {"coordinates_3d": snapshot["coordinates_3d"]})) and complete
+		complete = _accepted(await requests.areas.update_cortical_area(driver.cortical_ID, {"coordinates_3d": snapshot["coordinates_3d"]})) and complete
 	for entry: Dictionary in snapshot["incoming"]:
-		complete = _accepted(await requests.restore_mapping_rules(StringName(entry["source"]), StringName(driver_id), entry["rules"])) and complete
+		complete = _accepted(await requests.mappings.restore_mapping_rules(StringName(entry["source"]), StringName(driver_id), entry["rules"])) and complete
 	for area_id: String in snapshot["areas"]:
 		complete = await _subscribe(StringName(area_id), id) and complete
 	for entry: Dictionary in snapshot["mappings"]:
 		var source := driver_id if entry["source"] == old_id else String(entry["source"])
 		var destination := driver_id if entry["destination"] == old_id else String(entry["destination"])
-		complete = _accepted(await requests.restore_mapping_rules(StringName(source), StringName(destination), entry["rules"])) and complete
+		complete = _accepted(await requests.mappings.restore_mapping_rules(StringName(source), StringName(destination), entry["rules"])) and complete
 	if not complete:
 		BV.NOTIF.add_notification("Not everything that used modulator %s could be connected to it again." % id, NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	return true
 
 
 static func remove(id: String) -> bool:
-	return _accepted(await FeagiCore.requests.delete_modulator(id, await _driver_of(id)))
+	return _accepted(await FeagiCore.requests.modulators.delete_modulator(id, await _driver_of(id)))
 
 
 static func _subscribe(area_id: StringName, modulator_id: String) -> bool:
-	var output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id, false)
+	var output: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area_id, false)
 	if not _accepted(output):
 		return false
 	var ids: Variant = output.decode_response_as_dict().get("modulators")
 	var wanted: Array = ids if ids is Array else []
 	if modulator_id in wanted:
 		return true
-	return _accepted(await FeagiCore.requests.update_cortical_area(area_id, {"modulators": wanted + [modulator_id]}))
+	return _accepted(await FeagiCore.requests.areas.update_cortical_area(area_id, {"modulators": wanted + [modulator_id]}))
 
 
 static func _driver_of(id: String) -> String:
-	var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var listing: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	var record: Variant = listing.decode_response_as_dict().get(id) if _accepted(listing) else null
 	return str(record.get("driver_cortical_id", "")) if record is Dictionary else ""
 

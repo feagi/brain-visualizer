@@ -109,8 +109,8 @@ func _add_row(title: String, icon: Texture2D) -> Button:
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	row.flat = true
 	row.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	row.add_theme_constant_override("icon_max_width", roundi(_ICON_SIZE_PX * BV.UI.loaded_theme_scale.x))
-	row.add_theme_constant_override("h_separation", roundi(10 * BV.UI.loaded_theme_scale.x))
+	row.add_theme_constant_override("icon_max_width", roundi(_ICON_SIZE_PX * BV.UI.theming.loaded_theme_scale.x))
+	row.add_theme_constant_override("h_separation", roundi(10 * BV.UI.theming.loaded_theme_scale.x))
 	_rows.add_child(row)
 	return row
 
@@ -216,7 +216,7 @@ func _open_create_classifier() -> void:
 func _upload_circuit(button: Button, title: String, genome_path: String) -> void:
 	button.disabled = true
 	_remember_packaged_circuit_placement_region()
-	var result: FeagiRequestOutput = await FeagiCore.requests.request_amalgamation_by_upload(genome_path)
+	var result: FeagiRequestOutput = await FeagiCore.requests.imports.request_amalgamation_by_upload(genome_path)
 	button.disabled = false
 	
 	if result.has_timed_out or result.has_errored or result.failed_requirement:

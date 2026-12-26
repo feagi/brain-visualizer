@@ -60,6 +60,14 @@ func set_selected_morphology(morphology: BaseMorphology) -> void:
 	_select_item(morphology)
 
 
+func set_selected_morphology_by_name(morphology_name: StringName) -> void:
+	var known: Dictionary = FeagiCore.feagi_local_cache.morphologies.available_morphologies
+	if not morphology_name in known:
+		push_error("There is no connection rule named %s to choose" % morphology_name)
+		return
+	set_selected_morphology(known[morphology_name])
+
+
 func _morphology_was_renamed_in_cache(_old_name: StringName, morphology: BaseMorphology) -> void:
 	var index: int = _listed.find(morphology)
 	if index >= 0:

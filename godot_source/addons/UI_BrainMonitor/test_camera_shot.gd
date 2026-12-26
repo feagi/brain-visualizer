@@ -322,7 +322,7 @@ func _test_window_controller() -> void:
 	]
 	part._enter_presentation_mode(frames)
 	part.presentation_toggle_play_pause()
-	var svc: CameraShotLib = BV.UI.get_camera_shot()
+	var svc: CameraShotLib = BV.UI.camera_bar.get_camera_shot()
 	check("window plays through the service", svc.is_playing() and part._presentation_is_playing_timed)
 	svc._player.advance(1.5)
 	part.presentation_toggle_play_pause()

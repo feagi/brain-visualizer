@@ -47,7 +47,7 @@ static func run(action: StringName) -> bool:
 		&"delete":
 			if Engine.get_process_frames() - neurons_cleared_in <= 1:
 				return true
-			for monitor in BV.UI._find_all_brain_monitors_in_scene_tree():
+			for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree():
 				if monitor.has_selected_neurons(): # then Delete clears those
 					return false
 			BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
@@ -62,7 +62,7 @@ static func run(action: StringName) -> bool:
 ## A modulator is not an object of the scene, so it is only ever selected in the Explorer.
 static func _delete_modulator_row() -> bool:
 	if Engine.get_process_frames() - neurons_cleared_in <= 1 \
-			or BV.UI._find_all_brain_monitors_in_scene_tree().any(func(monitor: UI_BrainMonitor_3DScene) -> bool: return monitor.has_selected_neurons()):
+			or BV.UI.views.find_all_brain_monitors_in_scene_tree().any(func(monitor: UI_BrainMonitor_3DScene) -> bool: return monitor.has_selected_neurons()):
 		return false
 	var modulator := BV.UI.explorer.selected_modulator()
 	if modulator == null:
@@ -76,7 +76,7 @@ static func _say_what_comes_first() -> void:
 	if BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) \
 			or BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
 		BV.NOTIF.add_notification("Finish or close Quick Connect first.")
-	elif BV.UI._any_transform_manipulation_active() and not KeybindCatalog.focus_blocks_keybinds(BV.UI.get_viewport().gui_get_focus_owner()):
+	elif BV.UI.undo.any_transform_manipulation_active() and not KeybindCatalog.focus_blocks_keybinds(BV.UI.get_viewport().gui_get_focus_owner()):
 		BV.NOTIF.add_notification("Finish the move first: Enter places it, Esc cancels.")
 
 
@@ -92,7 +92,7 @@ static func _is_working_elsewhere() -> bool:
 		if node is BaseDraggableWindow:
 			return not (node is QuickCorticalMenu)
 		node = node.get_parent()
-	return BV.UI._any_transform_manipulation_active()
+	return BV.UI.undo.any_transform_manipulation_active()
 
 
 static func _select_all() -> bool:
@@ -162,7 +162,7 @@ static func check_holds_areas(region: BrainRegion) -> bool:
 static func _region_in_view() -> BrainRegion:
 	if is_instance_valid(_view_in_use) and _view_in_use.is_visible_in_tree() and _view_in_use.representing_region != null:
 		return _view_in_use.representing_region
-	var monitor := BV.UI.get_active_brain_monitor()
+	var monitor := BV.UI.views.get_active_brain_monitor()
 	return monitor.representing_region if monitor != null else null
 
 
@@ -223,11 +223,11 @@ static func rename(object: GenomeObject, new_name: String) -> void:
 	var requests: FEAGIRequests = FeagiCore.requests
 	var result: FeagiRequestOutput
 	if object is AbstractCorticalArea:
-		result = await requests.update_cortical_area(object.cortical_ID, {"cortical_name": new_name})
+		result = await requests.areas.update_cortical_area(object.cortical_ID, {"cortical_name": new_name})
 	elif object is BrainRegion:
-		result = await requests.edit_region_object(object, object.current_parent_region, new_name, object.description, object.coordinates_2D, object.coordinates_3D)
+		result = await requests.circuits.edit_region_object(object, object.current_parent_region, new_name, object.description, object.coordinates_2D, object.coordinates_3D)
 	else:
-		result = await requests.edit_classifier(object, new_name, object.coordinates_3D, object.current_parent_region.region_ID)
+		result = await requests.classifiers.edit_classifier(object, new_name, object.coordinates_3D, object.current_parent_region.region_ID)
 	if not result.success:
 		BV.NOTIF.add_notification("Could not rename %s." % object.friendly_name, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 	elif object is AbstractCorticalArea or object is BrainRegion:
@@ -309,7 +309,7 @@ static func organize(selected: Array[GenomeObject], axis: int) -> void:
 				return
 			home = object.current_parent_region
 			movable.append(object)
-	var monitor := BV.UI.get_brain_monitor_for_region(home)
+	var monitor := BV.UI.views.get_brain_monitor_for_region(home)
 	if monitor != null:
 		var free: Dictionary = {}
 		for viz in monitor.compact_view.free_areas():
@@ -361,7 +361,7 @@ static var _organizing: bool = false
 
 ## What [method apply_compact_layout] would move in the 3D view in use.
 static func compact_moves() -> Dictionary[GenomeObject, Vector3i]:
-	var monitor := BV.UI.get_brain_monitor_for_region(region_in_view())
+	var monitor := BV.UI.views.get_brain_monitor_for_region(region_in_view())
 	return monitor.compact_view.shown_positions() if monitor != null else {} as Dictionary[GenomeObject, Vector3i]
 
 
@@ -371,7 +371,7 @@ static func apply_compact_layout() -> void:
 	if _organizing or moves.is_empty() or not FeagiCore.can_interact_with_feagi():
 		return
 	_organizing = true
-	BV.UI.get_brain_monitor_for_region(region_in_view()).compact_view.settle(moves)
+	BV.UI.views.get_brain_monitor_for_region(region_in_view()).compact_view.settle(moves)
 	var all_moved := await _move("Apply Compact Layout", moves)
 	_organizing = false
 	if all_moved:
@@ -403,7 +403,7 @@ static func _move(label: String, moves: Dictionary) -> bool:
 	var refused: PackedStringArray = []
 	var refused_areas: Array[StringName] = []
 	if not area_moves.is_empty():
-		refused_areas = await requests.move_cortical_areas_3D(area_moves)
+		refused_areas = await requests.areas.move_cortical_areas_3D(area_moves)
 	var edit := PositionEdit.new()
 	edit.label = label
 	for object: GenomeObject in moves:
@@ -415,7 +415,7 @@ static func _move(label: String, moves: Dictionary) -> bool:
 			continue
 		var circuit := object as BrainRegion
 		circuit.FEAGI_change_coordinates_3D(moves[object]) # first, so that the request does not make an undo step of its own
-		var result: FeagiRequestOutput = await requests.edit_region_object(
+		var result: FeagiRequestOutput = await requests.circuits.edit_region_object(
 			circuit, circuit.current_parent_region, circuit.friendly_name, circuit.description, circuit.coordinates_2D, moves[object])
 		if result.success:
 			edit.add_region_3d(circuit.region_ID, before[object], moves[object])
@@ -423,8 +423,8 @@ static func _move(label: String, moves: Dictionary) -> bool:
 			circuit.FEAGI_change_coordinates_3D(before[object])
 			refused.append(circuit.friendly_name)
 	if not edit.is_empty():
-		BV.UI.record_position_edit(edit)
-		requests.save_genome_soon()
+		BV.UI.undo.record_position_edit(edit)
+		requests.genome.save_genome_soon()
 	if not refused.is_empty():
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 			"%s failed" % label,

@@ -54,7 +54,7 @@ func _test_numbers() -> void:
 
 func _test_settings_before() -> void:
 	var record := {"cortical_id": "old", "visible": true, "neurons_per_voxel": 2.0, "neuron_refractory_period": 3.0, "properties": {"burst": 4.0, "neuron_refractory_period": 9.0}}
-	var before := FEAGIRequests.settings_before(record, {
+	var before := AreaRequests.settings_before(record, {
 		"cortical_visibility": false, "cortical_neuron_per_vox_count": 1, "neuron_refractory_period": 5, "burst": 1,
 		"new_cortical_id": "new", "visualization_voxel_granularity": [2, 2, 2], "unit_id": 1, "unheard_of": 1,
 		"rate_modulated_leak": {"enabled": true, "gain": 0.2}})

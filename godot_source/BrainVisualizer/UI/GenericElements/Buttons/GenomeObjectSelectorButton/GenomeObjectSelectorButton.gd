@@ -89,7 +89,7 @@ func _apply_cortical_name_label_style(makeup: GenomeObject.SINGLE_MAKEUP) -> voi
 		_text.theme_type_variation = StringName()
 
 
-## Icons match brain-monitor / create-area conventions: IPU/OPU use [UIManager.get_icon_texture_by_ID], the other kinds have one icon each.
+## Icons match brain-monitor / create-area conventions: IPU/OPU use [AreaIcons.get_icon_texture_by_ID], the other kinds have one icon each.
 func _apply_cortical_area_icon(area: AbstractCorticalArea) -> void:
 	if area is MemoryCorticalArea:
 		_cortical_icon.texture = TEXTURE_MEMORY
@@ -102,9 +102,9 @@ func _apply_cortical_area_icon(area: AbstractCorticalArea) -> void:
 		return
 	match area.cortical_type:
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
-			_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, true) as Texture2D
+			_cortical_icon.texture = AreaIcons.get_icon_texture_by_ID(area.cortical_ID, true) as Texture2D
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-			_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, false) as Texture2D
+			_cortical_icon.texture = AreaIcons.get_icon_texture_by_ID(area.cortical_ID, false) as Texture2D
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.INTERCONNECT, AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
 			_cortical_icon.texture = TEXTURE_INTERCONNECT
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:

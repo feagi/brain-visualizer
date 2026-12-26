@@ -61,8 +61,8 @@ func setup(left: Control, right: Control, bottom: Control) -> void:
 		_arrows[side] = arrow
 		add_child(arrow)
 	bottom.minimum_size_changed.connect(refresh)
-	BV.UI.screen_size_changed.connect(func(_size: Vector2) -> void: refresh())
-	BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _apply_theme())
+	BV.UI.theming.screen_size_changed.connect(func(_size: Vector2) -> void: refresh())
+	BV.UI.theming.theme_changed.connect(func(_theme: Theme) -> void: _apply_theme())
 	_apply_theme()
 
 
@@ -121,7 +121,7 @@ func panel_rect(side: SIDE) -> Rect2:
 func dock_rect(side: SIDE) -> Rect2:
 	if is_shown(side):
 		return panel_rect(side)
-	var width: float = minf(float(_widths[side]) * BV.UI.loaded_theme_scale.x, _area.size.x)
+	var width: float = minf(float(_widths[side]) * BV.UI.theming.loaded_theme_scale.x, _area.size.x)
 	return Rect2(_area.position.x if side == SIDE.LEFT else _area.end.x - width, _area.position.y, width, _area.size.y)
 
 
@@ -153,23 +153,23 @@ static func fit_widths(window: float, left: float, right: float, least: float, n
 
 func _apply_theme() -> void:
 	for control: Control in _panels.values() + [_bottom]:
-		control.theme = BV.UI.loaded_theme
+		control.theme = BV.UI.theming.loaded_theme
 	refresh()
 
 
 func _place() -> void:
 	if _panels.is_empty():
 		return
-	var window: Vector2 = BV.UI.screen_size
+	var window: Vector2 = BV.UI.theming.screen_size
 	var bar: Control = BV.UI.top_bar
 	bar.size = Vector2(window.x, bar.get_combined_minimum_size().y)
 	_bottom.call(&"fit", window.x)
 	var top: float = ceilf(bar.position.y + bar.size.y) if bar.visible else 0.0
 	var bottom: float = window.y - ceilf(_bottom.get_combined_minimum_size().y)
 	var widths := fit_widths(window.x,
-		float(_widths[SIDE.LEFT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.LEFT] else 0.0,
-		float(_widths[SIDE.RIGHT]) * BV.UI.loaded_theme_scale.x if _wanted[SIDE.RIGHT] else 0.0,
-		MIN_WIDTH * BV.UI.loaded_theme_scale.x, _needed_view)
+		float(_widths[SIDE.LEFT]) * BV.UI.theming.loaded_theme_scale.x if _wanted[SIDE.LEFT] else 0.0,
+		float(_widths[SIDE.RIGHT]) * BV.UI.theming.loaded_theme_scale.x if _wanted[SIDE.RIGHT] else 0.0,
+		MIN_WIDTH * BV.UI.theming.loaded_theme_scale.x, _needed_view)
 	var left_width: float = roundf(widths.x)
 	var right_width: float = roundf(widths.y)
 	_put(_bottom, Rect2(0.0, bottom, window.x, window.y - bottom))
@@ -192,7 +192,7 @@ func _place() -> void:
 func _place_arrow(side: SIDE, edge: float) -> void:
 	var arrow: Button = _arrows[side]
 	arrow.visible = not is_shown(side)
-	var width: float = roundf(ARROW_SIDE * BV.UI.loaded_theme_scale.x)
+	var width: float = roundf(ARROW_SIDE * BV.UI.theming.loaded_theme_scale.x)
 	var inward: float = 1.0 if side == SIDE.LEFT else -1.0
 	var middle: float = edge + inward * (width * 0.5 + 4.0)
 	arrow.size = Vector2.ONE * width
@@ -251,8 +251,8 @@ func _on_grip_input(event: InputEvent, side: SIDE) -> void:
 			_place() # the edge of a closed panel goes too
 	elif event is InputEventMouseMotion and _dragged == side:
 		var x: float = (_grips[side] as Control).get_global_transform().origin.x + (event as InputEventMouseMotion).position.x
-		var width: float = x if side == SIDE.LEFT else BV.UI.screen_size.x - x
-		width /= BV.UI.loaded_theme_scale.x
+		var width: float = x if side == SIDE.LEFT else BV.UI.theming.screen_size.x - x
+		width /= BV.UI.theming.loaded_theme_scale.x
 		_wanted[side] = width >= MIN_WIDTH * CLOSE_SHARE # still held, the edge can be dragged open again
 		_widths[side] = maxf(width, MIN_WIDTH) if _wanted[side] else _width_before
 		_place()

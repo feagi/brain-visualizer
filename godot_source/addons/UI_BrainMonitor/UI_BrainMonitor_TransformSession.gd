@@ -806,8 +806,8 @@ func _get_gizmo_scale_for_camera(target_pos: Vector3) -> float:
 	if _scene._pancake_cam == null:
 		return 1.0
 	var ui_scale: float = 1.0
-	if BV != null and BV.UI != null and BV.UI.loaded_theme_scale.x > 0.0:
-		ui_scale = BV.UI.loaded_theme_scale.x
+	if BV != null and BV.UI != null and BV.UI.theming.loaded_theme_scale.x > 0.0:
+		ui_scale = BV.UI.theming.loaded_theme_scale.x
 	return UI_BrainMonitor_RuntimeTransformGizmo.screen_constant_scale(
 		_manipulation_gizmo.get_axis_length() if _manipulation_gizmo != null else 0.0,
 		UI_BrainMonitor_RuntimeTransformGizmo.AXIS_SCREEN_LENGTH_PX,
@@ -1032,7 +1032,7 @@ func _apply_move(new_pos: Vector3i) -> void:
 	_end_manipulation_session(true)
 	_scene.compact_view.hold_moves(moves)
 
-	var refused: Array[StringName] = await FeagiCore.requests.move_cortical_areas_3D(moves)
+	var refused: Array[StringName] = await FeagiCore.requests.areas.move_cortical_areas_3D(moves)
 	var moved_ids: Array[StringName] = []
 	var befores: Array[Vector3i] = []
 	var afters: Array[Vector3i] = []
@@ -1042,8 +1042,8 @@ func _apply_move(new_pos: Vector3i) -> void:
 			befores.append(before[area])
 			afters.append(moves[area])
 	if not moved_ids.is_empty():
-		BV.UI.record_position_edit(PositionEdit.cortical_3d_moves("Move", moved_ids, befores, afters))
-		FeagiCore.requests.save_genome_soon()
+		BV.UI.undo.record_position_edit(PositionEdit.cortical_3d_moves("Move", moved_ids, befores, afters))
+		FeagiCore.requests.genome.save_genome_soon()
 	if is_core_cluster and is_inside_tree():
 		_scene.core_plates._refresh_core_cluster_layout()
 	if not refused.is_empty():
@@ -1094,7 +1094,7 @@ func _apply_io_plate_move(new_pos: Vector3i) -> void:
 	var before: Vector3i = _manipulation_plate_start
 	_manipulation_plate_start = new_pos # it stays there while FEAGI is asked
 	_end_manipulation_session(true) # first, or a second Enter would send it twice
-	var result: FeagiRequestOutput = await FeagiCore.requests.move_io_plates(uuid, new_pos)
+	var result: FeagiRequestOutput = await FeagiCore.requests.agents.move_io_plates(uuid, new_pos)
 	if result.has_errored:
 		var details = result.decode_response_as_generic_error_code()
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
@@ -1104,7 +1104,7 @@ func _apply_io_plate_move(new_pos: Vector3i) -> void:
 		if is_instance_valid(pair):
 			pair.move_io_pair_anchor(before)
 		return
-	FeagiCore.requests.save_genome_soon()
+	FeagiCore.requests.genome.save_genome_soon()
 	BV.UI.genome_saver.unsaved = true
 	if is_instance_valid(_scene) and is_inside_tree():
 		_scene._request_io_plates_refresh()
@@ -1121,7 +1121,7 @@ func _apply_region_move(new_pos: Vector3i) -> void:
 	var before: Vector3i = region.coordinates_3D
 	_scene.hold_circuit(region, new_pos)
 	region.FEAGI_change_coordinates_3D(new_pos)
-	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
+	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.edit_region_object(
 		region, region.current_parent_region, region.friendly_name, region.description, region.coordinates_2D, new_pos)
 	if result.has_errored:
 		region.FEAGI_change_coordinates_3D(before)
@@ -1132,8 +1132,8 @@ func _apply_region_move(new_pos: Vector3i) -> void:
 	var region_edit := PositionEdit.new()
 	region_edit.label = "Move"
 	region_edit.add_region_3d(region.region_ID, before, new_pos)
-	BV.UI.record_position_edit(region_edit)
-	FeagiCore.requests.save_genome_soon()
+	BV.UI.undo.record_position_edit(region_edit)
+	FeagiCore.requests.genome.save_genome_soon()
 
 
 func _apply_group_move(by: Vector3i) -> void:
@@ -1158,7 +1158,7 @@ func _apply_group_move(by: Vector3i) -> void:
 	var refused: PackedStringArray = []
 	for circuit in circuits:
 		var there: Vector3i = before[circuit] + by
-		var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
+		var result: FeagiRequestOutput = await FeagiCore.requests.circuits.edit_region_object(
 			circuit, circuit.current_parent_region, circuit.friendly_name, circuit.description, circuit.coordinates_2D, there)
 		if result.has_errored:
 			circuit.FEAGI_change_coordinates_3D(before[circuit])
@@ -1166,15 +1166,15 @@ func _apply_group_move(by: Vector3i) -> void:
 		else:
 			edit.add_region_3d(circuit.region_ID, before[circuit], there)
 	if not moves.is_empty():
-		var refused_areas: Array[StringName] = await FeagiCore.requests.move_cortical_areas_3D(moves)
+		var refused_areas: Array[StringName] = await FeagiCore.requests.areas.move_cortical_areas_3D(moves)
 		for area: AbstractCorticalArea in moves:
 			if area.cortical_ID in refused_areas:
 				refused.append(area.friendly_name)
 			else:
 				edit.add_cortical_3d(area.cortical_ID, before[area], moves[area])
 	if refused.size() < circuits.size() + moves.size():
-		BV.UI.record_position_edit(edit)
-		FeagiCore.requests.save_genome_soon()
+		BV.UI.undo.record_position_edit(edit)
+		FeagiCore.requests.genome.save_genome_soon()
 	if not refused.is_empty():
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup(
 			"Move failed", "FEAGI refused to move these. They are back where they were.\n\n%s" % ", ".join(refused)))
@@ -1201,7 +1201,7 @@ func _apply_resize(new_dims: Vector3i) -> void:
 	var reason := ""
 	FeagiCore.requests.changes.begin("", _scene)
 	for i in targets.size():
-		var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(targets[i].cortical_ID, resize_plan["payload"])
+		var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(targets[i].cortical_ID, resize_plan["payload"])
 		if not result.has_errored:
 			continue
 		_apply_resize_to_cache(targets[i], old_sizes[i])
@@ -1209,7 +1209,7 @@ func _apply_resize(new_dims: Vector3i) -> void:
 		reason = result.decode_response_as_generic_error_code()[1]
 	FeagiCore.requests.changes.end(_scene)
 	if refused.size() < targets.size():
-		FeagiCore.requests.save_genome_soon()
+		FeagiCore.requests.genome.save_genome_soon()
 	if refused.is_empty():
 		return
 	_refresh_io_positioning_after_resize(area)
@@ -1286,7 +1286,7 @@ func _apply_resize_to_cache(area: AbstractCorticalArea, resize_plan: Dictionary)
 func _clear_neuron_selections_for_area(area: AbstractCorticalArea) -> void:
 	if area == null or BV == null or BV.UI == null:
 		return
-	var brain_monitors: Array[UI_BrainMonitor_3DScene] = BV.UI.get_all_visible_brain_monitors()
+	var brain_monitors: Array[UI_BrainMonitor_3DScene] = BV.UI.views.get_all_visible_brain_monitors()
 	for bm in brain_monitors:
 		if bm == null:
 			continue

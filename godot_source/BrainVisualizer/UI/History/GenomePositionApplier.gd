@@ -56,11 +56,11 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			await _put_back(moved_circuits)
 			return {"ok": false, "save_failed": false}
 		moved_circuits[region_id] = place
-	if not area_moves_3d.is_empty() and not (await FeagiCore.requests.move_cortical_areas_3D(area_moves_3d)).is_empty():
+	if not area_moves_3d.is_empty() and not (await FeagiCore.requests.areas.move_cortical_areas_3D(area_moves_3d)).is_empty():
 		await _put_back(moved_circuits)
 		return {"ok": false, "save_failed": false}
 	if not area_moves_2d.is_empty():
-		var area_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(area_moves_2d)
+		var area_result: FeagiRequestOutput = await FeagiCore.requests.circuits.mass_move_genome_objects_2D(area_moves_2d)
 		if area_result == null or area_result.has_errored:
 			return {"ok": false, "save_failed": false}
 		for area in area_moves_2d.keys():
@@ -68,13 +68,13 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			moved_area.FEAGI_change_coordinates_2D(area_moves_2d[area])
 			_sync_classifier_stamp(moved_area)
 	if not region_moves_2d.is_empty():
-		var region_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(region_moves_2d)
+		var region_result: FeagiRequestOutput = await FeagiCore.requests.circuits.mass_move_genome_objects_2D(region_moves_2d)
 		if region_result == null or region_result.has_errored:
 			return {"ok": false, "save_failed": false}
 		for region in region_moves_2d.keys():
 			var moved_region := region as BrainRegion
 			moved_region.FEAGI_change_coordinates_2D(region_moves_2d[region])
-	FeagiCore.requests.save_genome_soon()
+	FeagiCore.requests.genome.save_genome_soon()
 	return {"ok": true, "save_failed": false}
 
 
@@ -87,7 +87,7 @@ static func _apply_region_3d(region_id: StringName, position: Vector3i) -> bool:
 	var region: BrainRegion = HistoryLookup.brain_region(region_id)
 	if region == null or region.current_parent_region == null:
 		return false
-	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
+	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.edit_region_object(
 		region,
 		region.current_parent_region,
 		region.friendly_name,

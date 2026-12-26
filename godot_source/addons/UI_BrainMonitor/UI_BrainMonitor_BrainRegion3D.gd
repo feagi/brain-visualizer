@@ -1663,17 +1663,17 @@ func _show_plate_hover(plate_label: String) -> void:
 		return
 	if not _io_pair_spec.is_empty():
 		var io_text: String = io_pair_hover_text(plate_label)
-		var io_bm: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
+		var io_bm: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
 		if io_text != "" and io_bm and io_bm._UI_layer_for_BM:
 			io_bm._UI_layer_for_BM.show_io_plate_hover(io_text)
 		return
-	var bm: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
+	var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
 	if bm and bm._UI_layer_for_BM:
 		bm._UI_layer_for_BM.show_plate_hover(_representing_region.friendly_name, plate_label)
 
 ## Clears the UI hover overlay
 func _clear_plate_hover() -> void:
-	var bm: UI_BrainMonitor_3DScene = BV.UI.get_active_brain_monitor()
+	var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
 	if bm and bm._UI_layer_for_BM:
 		bm._UI_layer_for_BM.clear_plate_hover()
 
@@ -2867,7 +2867,7 @@ func _check_io_status_and_refresh() -> void:
 	_io_check_pending = false
 	if is_queued_for_deletion() or not is_inside_tree() or _representing_region == null or not is_instance_valid(_representing_region):
 		return
-	if FEAGIRequests._clone_operation_in_progress:
+	if NewAreaRequests.clone_operation_in_progress:
 		return
 	if _refresh_in_progress or _refresh_pending:
 		# A rebuild is running; re-check once it finishes (see _finish_refresh_cycle).
@@ -2912,7 +2912,7 @@ func _refresh_frame_contents() -> void:
 		_held[self] = true
 		return
 	# CRITICAL: Skip refresh during active clone operations to prevent freeing the new visualization
-	if FEAGIRequests._clone_operation_in_progress:
+	if NewAreaRequests.clone_operation_in_progress:
 		# Suppressed spam log during clone
 		return
 	if _refresh_in_progress:

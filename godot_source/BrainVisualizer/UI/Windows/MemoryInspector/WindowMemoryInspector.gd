@@ -87,7 +87,7 @@ func _on_inspect_pressed() -> void:
 	_last_query_cortical_id = area.cortical_ID
 	if _neuron_json != null:
 		_neuron_json.clear()
-	BV.UI.request_memory_inspector_fetch(area.cortical_ID, 0, DEFAULT_PAGE_SIZE)
+	BV.UI.inspectors.request_memory_inspector_fetch(area.cortical_ID, 0, DEFAULT_PAGE_SIZE)
 
 
 func _on_page_prev_pressed() -> void:
@@ -97,7 +97,7 @@ func _on_page_prev_pressed() -> void:
 		return
 	if _displayed_page <= 0:
 		return
-	BV.UI.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page - 1, _page_size_used)
+	BV.UI.inspectors.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page - 1, _page_size_used)
 
 
 func _on_page_next_pressed() -> void:
@@ -107,7 +107,7 @@ func _on_page_next_pressed() -> void:
 		return
 	if not _last_has_more:
 		return
-	BV.UI.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page + 1, _page_size_used)
+	BV.UI.inspectors.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page + 1, _page_size_used)
 
 
 func _on_fetch_neuron_pressed() -> void:
@@ -121,7 +121,7 @@ func _on_fetch_neuron_pressed() -> void:
 		set_neuron_error_line("Neuron id must be an integer.")
 		return
 	var nid: int = int(raw)
-	BV.UI.request_memory_neuron_detail_fetch(nid)
+	BV.UI.inspectors.request_memory_neuron_detail_fetch(nid)
 
 
 func set_empty_state() -> void:
@@ -203,7 +203,7 @@ func reload_if_showing(area_ids: Array[StringName]) -> void:
 		return
 	if BV == null or BV.UI == null:
 		return
-	BV.UI.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page, _page_size_used)
+	BV.UI.inspectors.request_memory_inspector_fetch(_last_query_cortical_id, _displayed_page, _page_size_used)
 
 
 func update_summary_from_response(d: Dictionary) -> void:

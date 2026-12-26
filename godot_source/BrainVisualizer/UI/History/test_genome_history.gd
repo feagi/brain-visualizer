@@ -178,7 +178,7 @@ func _test_position_writers_record_history() -> int:
 		"res://addons/UI_BrainMonitor/UI_BrainMonitor_TransformSession.gd",
 		"res://BrainVisualizer/UI/SelectionActions.gd",
 		"res://BrainVisualizer/UI/CircuitBuilder/CircuitBuilder.gd",
-		"res://BrainVisualizer/UI/UIManager.gd",
+		"res://BrainVisualizer/UI/Parts/UndoSteps.gd",
 	])
 	for path in sources:
 		var text := FileAccess.get_file_as_string(path)
@@ -190,7 +190,7 @@ func _test_position_writers_record_history() -> int:
 		if FileAccess.get_file_as_string(path).contains("record_position_edit"):
 			push_error("%s must leave history to the change log" % path)
 			return 1
-	var ui_text := FileAccess.get_file_as_string("res://BrainVisualizer/UI/UIManager.gd")
+	var ui_text := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Parts/UndoSteps.gd")
 	if not ui_text.contains("GenomeEditApplier.apply"):
 		push_error("Ctrl+Z must apply history through GenomeEditApplier")
 		return 1

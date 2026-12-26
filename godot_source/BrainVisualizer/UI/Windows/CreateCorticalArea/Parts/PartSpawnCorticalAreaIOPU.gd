@@ -72,9 +72,9 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Store brain monitor and close signals for later use (prefer root BM; never a sub-region tab by mistake).
 	_active_brain_monitor = host_bm
 	if _active_brain_monitor == null:
-		_active_brain_monitor = BV.UI.get_temp_root_bm()
+		_active_brain_monitor = BV.UI.views.get_temp_root_bm()
 	if _active_brain_monitor == null:
-		_active_brain_monitor = BV.UI.get_active_brain_monitor()
+		_active_brain_monitor = BV.UI.views.get_active_brain_monitor()
 	_preview_close_signals = preview_close_signals
 	for preview_signal in _preview_close_signals:
 		var stop_callable := Callable(self, "_stop_preview_relocation")
@@ -91,7 +91,7 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Create initial placeholder preview (1x1x1 at current location)
 	var move_signals: Array[Signal] = [location.user_updated_vector, location_changed_from_dropdown]
 	var resize_signals: Array[Signal] = [calculated_dimensions_updated]
-	_iopu_image.texture = UIManager.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
+	_iopu_image.texture = AreaIcons.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
 	
 	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
 	preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
@@ -300,7 +300,7 @@ func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 		return
 	location.current_vector += first_offset(cortical_template) - first_offset(_selected_template)
 	_selected_template = cortical_template
-	_iopu_image.texture = UIManager.get_icon_texture_by_ID(cortical_template.ID, _is_IPU_not_OPU)
+	_iopu_image.texture = AreaIcons.get_icon_texture_by_ID(cortical_template.ID, _is_IPU_not_OPU)
 	if _device_name_label != null:
 		_device_name_label.text = str(cortical_template.cortical_name)
 	
@@ -464,7 +464,7 @@ func get_per_device_dimensions_api_payload() -> Dictionary:
 
 func _fetch_template_metadata() -> void:
 	"""Fetch cortical template metadata from FEAGI API"""
-	var response: FeagiRequestOutput = await FeagiCore.requests.get_cortical_template_metadata()
+	var response: FeagiRequestOutput = await FeagiCore.requests.new_areas.get_cortical_template_metadata()
 	if response.success:
 		_template_metadata = response.decode_response_as_dict()
 	else:
@@ -523,7 +523,7 @@ func _ensure_subunit_configs_container() -> void:
 	collapsible_wrapper.add_child(scroll)
 	var fit := func() -> void:
 		scroll.visible = _subunit_configs_container.visible
-		scroll.custom_minimum_size.y = minf(_subunit_configs_container.get_combined_minimum_size().y, BV.UI.screen_size.y * 0.35) if scroll.visible else 0.0
+		scroll.custom_minimum_size.y = minf(_subunit_configs_container.get_combined_minimum_size().y, BV.UI.theming.screen_size.y * 0.35) if scroll.visible else 0.0
 	_subunit_configs_container.minimum_size_changed.connect(fit)
 	_subunit_configs_container.visibility_changed.connect(fit)
 	fit.call()

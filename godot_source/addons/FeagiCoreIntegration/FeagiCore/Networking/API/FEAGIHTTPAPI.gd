@@ -71,7 +71,7 @@ func get_headers() -> PackedStringArray:
 func confirm_connectivity() -> void:
 	# NOTE: This FEAGI request does not modify anything in FEAGI state on its own, we have full control here
 	# NOTE: The signals for retrying are purposfully not connected, since we dont want to trigger those paths yet
-	var response_data: FeagiRequestOutput = await FeagiCore.requests.fast_initial_health_check()
+	var response_data: FeagiRequestOutput = await FeagiCore.requests.genome.fast_initial_health_check()
 
 	if response_data.has_timed_out:
 		_request_state_change(HTTP_HEALTH.NO_CONNECTION)

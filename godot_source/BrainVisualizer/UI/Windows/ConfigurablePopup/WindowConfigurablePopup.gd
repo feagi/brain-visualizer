@@ -71,7 +71,7 @@ func _generate_buttons(button_defs: Array[ConfigurablePopupButtonDefinition]) ->
 		button.pressed.connect(close_window)
 		_button_container.add_child(button)
 		_button_container.theme_type_variation = "Button_big"
-		button.custom_minimum_size = BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(button, "Button_big")
+		button.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(button, "Button_big")
 
 func _input(event: InputEvent) -> void:
 	super(event)

@@ -60,8 +60,8 @@ func _ready() -> void:
 	_UI_morphology_definition.editing_allowed_from_this_window = morphology_properties_editable
 	_no_name_text = _morphology_name_edit.placeholder_text
 	_custom_minimum_size_scalar = ScalingCustomMinimumSize.new(controls_to_scale_by_min_size)
-	_custom_minimum_size_scalar.theme_updated(BV.UI.loaded_theme)
-	BV.UI.theme_changed.connect(_custom_minimum_size_scalar.theme_updated)
+	_custom_minimum_size_scalar.theme_updated(BV.UI.theming.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_custom_minimum_size_scalar.theme_updated)
 	FeagiCore.feagi_local_cache.morphologies.morphology_renamed.connect(_on_rule_renamed)
 	
 func load_morphology(morphology: BaseMorphology, override_scroll_selection: bool = false) -> void:
@@ -94,7 +94,7 @@ func load_morphology(morphology: BaseMorphology, override_scroll_selection: bool
 	
 	# Scroll already requests a property refresh on selection, but since we use usages, lets also refresh usage information
 	if !(morphology is NullMorphology):
-		FeagiCore.requests.get_morphology_usage(morphology.name)
+		FeagiCore.requests.morphologies.get_morphology_usage(morphology.name)
 	size = Vector2i(0,0) # Force shrink to minimum possible size
 	rule_loaded.emit()
 
@@ -141,7 +141,7 @@ func _request_morphology_update_with_warning(morphology_name: StringName, new_na
 	var apply_action: Callable = _confirm_apply_morphology_update.bind(morphology_name)
 	if !new_name.is_empty():
 		apply_action = _update_parameters_then_rename.bind(new_name)
-	var usage_result: FeagiRequestOutput = await FeagiCore.requests.get_morphology_usage(morphology_name)
+	var usage_result: FeagiRequestOutput = await FeagiCore.requests.morphologies.get_morphology_usage(morphology_name)
 	if !usage_result.success:
 		var error_details: PackedStringArray = usage_result.decode_response_as_generic_error_code()
 		BV.NOTIF.add_notification(
@@ -230,7 +230,7 @@ func _user_request_delete_morphology() -> void:
 	BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
 		"Delete Connectivity Rule?",
 		"Delete the connectivity rule %s?" % rule.name,
-		func() -> void: FeagiCore.requests.delete_morphology(rule),
+		func() -> void: FeagiCore.requests.morphologies.delete_morphology(rule),
 		"Delete Rule",
 		"Cancel"
 	)).focus_button_with_text("Cancel")
@@ -267,7 +267,7 @@ func _on_morphology_name_submitted(new_name: String) -> void:
 	_rename_morphology_async(trimmed)
 
 func _rename_morphology_async(new_name: String) -> void:
-	var result: FeagiRequestOutput = await FeagiCore.requests.rename_morphology(_loaded_morphology.name, new_name)
+	var result: FeagiRequestOutput = await FeagiCore.requests.morphologies.rename_morphology(_loaded_morphology.name, new_name)
 	if !result.success:
 		var error_details: PackedStringArray = result.decode_response_as_generic_error_code()
 		var fail_reason: String = error_details[1]

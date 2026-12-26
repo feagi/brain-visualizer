@@ -83,13 +83,13 @@ func _ready() -> void:
 	tooltips.name = "CustomTooltipManager"
 	add_child(tooltips)
 	_fill_menus()
-	_file_buttons["undo"].pressed.connect(func() -> void: BV.UI.undo_or_redo(false))
-	_file_buttons["redo"].pressed.connect(func() -> void: BV.UI.undo_or_redo(true))
+	_file_buttons["undo"].pressed.connect(func() -> void: BV.UI.undo.undo_or_redo(false))
+	_file_buttons["redo"].pressed.connect(func() -> void: BV.UI.undo.undo_or_redo(true))
 	_file_buttons["save"].pressed.connect(func() -> void: BV.UI.genome_saver.save())
 	_changes.pressed.connect(func() -> void: BV.WM.spawn_genome_change_history())
 	BV.UI.genome_history.changed.connect(_update_file_buttons)
-	BV.UI.theme_changed.connect(_theme_updated)
-	_theme_updated(BV.UI.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_theme_updated)
+	_theme_updated(BV.UI.theming.loaded_theme)
 	_update_file_buttons()
 	var events: Node = get_node_or_null("/root/DesktopTeamEvents")
 	if events != null:
@@ -125,7 +125,7 @@ func get_custom_tooltip_manager() -> Node:
 func focus_menu_cortical_area(area: AbstractCorticalArea) -> void:
 	if area == null:
 		return
-	var view := BV.UI.get_active_brain_monitor()
+	var view := BV.UI.views.get_active_brain_monitor()
 	if view == null or view.get_cortical_area_visualization(String(area.cortical_ID)) == null:
 		view = BV.UI.temp_root_bm # the circuit in front does not have this area
 	if view != null:
@@ -224,11 +224,11 @@ func _fill_menus() -> void:
 
 
 func _fill_edit(edit: PopupMenu) -> void:
-	_add(edit, "Undo", func() -> void: BV.UI.undo_or_redo(false), COMMAND | KEY_Z)
-	_add(edit, "Redo", func() -> void: BV.UI.undo_or_redo(true), COMMAND | KEY_Y)
+	_add(edit, "Undo", func() -> void: BV.UI.undo.undo_or_redo(false), COMMAND | KEY_Z)
+	_add(edit, "Redo", func() -> void: BV.UI.undo.undo_or_redo(true), COMMAND | KEY_Y)
 	_add_line(edit)
-	_add(edit, "Copy Neurons", func() -> void: BV.UI._copy_selected_voxels_to_clipboard(), COMMAND | KEY_C)
-	_add(edit, "Paste Neurons", func() -> void: BV.UI._try_paste_clipboard_voxels_to_hovered_area(), COMMAND | KEY_V)
+	_add(edit, "Copy Neurons", func() -> void: BV.UI.voxel_capture.copy_selected_voxels_to_clipboard(), COMMAND | KEY_C)
+	_add(edit, "Paste Neurons", func() -> void: BV.UI.voxel_capture.try_paste_clipboard_voxels_to_hovered_area(), COMMAND | KEY_V)
 	_add_line(edit)
 	_add(edit, "Find", func() -> void: BV.UI.open_search(), COMMAND | KEY_F)
 	_add(edit, "Select All", SelectionActions.run.bind(&"select_all"), COMMAND | KEY_A)
@@ -274,7 +274,7 @@ func _list_modulators(into: PopupMenu) -> void:
 	_actions[into].append(Callable())
 	var found := {}
 	if FeagiCore.can_interact_with_feagi():
-		var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+		var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 		if response != null and not response.has_errored:
 			found = response.decode_response_as_dict()
 	into.clear()
@@ -323,7 +323,7 @@ func _fill_add(add: PopupMenu) -> void:
 func _grey_what_cannot_be_added() -> void:
 	var add := menu("Add")
 	for row in add.item_count:
-		add.set_item_icon_max_width(row, roundi(AddPanel.ICON_SIZE * BV.UI.loaded_theme_scale.x))
+		add.set_item_icon_max_width(row, roundi(AddPanel.ICON_SIZE * BV.UI.theming.loaded_theme_scale.x))
 		add.set_item_disabled(row, not _has_brain)
 	var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
 	for row in _only_in_circuit:
@@ -377,7 +377,7 @@ func add_core_area(area: AbstractCorticalArea) -> void:
 	UI_BrainMonitor_CorePlates.add(area)
 	BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [area] as Array[GenomeObject])
 	await get_tree().process_frame # it gets its place in the row
-	BV.UI.focus_searched_object(area)
+	BV.UI.views.focus_searched_object(area)
 
 
 ## New areas go into the circuit the user is looking at.
@@ -407,7 +407,7 @@ func _fill_view(view: PopupMenu) -> void:
 	_add_line(view)
 	var names := _add_check(view, "All Area Names", func() -> void:
 		UI_BrainMonitor_AreaNames.set_show_all(not UI_BrainMonitor_AreaNames.show_all()))
-	_add(view, "Circuit Schematic", func() -> void: BV.UI.show_circuit_schematic())
+	_add(view, "Circuit Schematic", func() -> void: BV.UI.views.show_circuit_schematic())
 	_add(view, "Camera Animations...", func() -> void: BV.WM.spawn_camera_animations())
 	var sizes := _add_submenu(view, "Interface Size")
 	var speeds := _add_submenu(view, "Scroll Speed")
@@ -430,14 +430,14 @@ func _fill_view(view: PopupMenu) -> void:
 
 func _in_view(action: Callable) -> Callable:
 	return func() -> void:
-		if BV.UI.get_active_brain_monitor() != null:
-			action.call(BV.UI.get_active_brain_monitor())
+		if BV.UI.views.get_active_brain_monitor() != null:
+			action.call(BV.UI.views.get_active_brain_monitor())
 
 
 ## Selected circuits are framed in the main view, areas in the view in front.
 func _frame_selected() -> void:
 	if BV.UI.selection_system.get_highlighted().size() > 1:
-		for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
+		for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm]:
 			if view != null and view.frame_selected():
 				return
 	for object in BV.UI.selection_system.get_highlighted():
@@ -445,7 +445,7 @@ func _frame_selected() -> void:
 			focus_menu_region(object)
 			return
 		if object is AbstractCorticalArea:
-			BV.UI.focus_searched_object(object)
+			BV.UI.views.focus_searched_object(object)
 			return
 
 
@@ -460,7 +460,7 @@ func _switch_circuit_builder() -> void:
 	var circuit: BrainRegion = SelectionActions.region_in_view()
 	_set_split(TempSplit.STATES.CB_FULL)
 	if circuit != null and not circuit.is_display_only:
-		BV.UI.open_circuit_in_2d(circuit)
+		BV.UI.views.open_circuit_in_2d(circuit)
 
 
 func _set_split(state: TempSplit.STATES) -> void:
@@ -471,35 +471,35 @@ func _set_split(state: TempSplit.STATES) -> void:
 func _list_sizes(into: PopupMenu) -> void:
 	into.clear()
 	_actions[into] = []
-	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.get_automatic_scale() * 100), func() -> void: BV.UI.use_automatic_scale()), BV.UI.is_scale_automatic())
-	for size_to_pick in BV.UI.possible_UI_scales:
+	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.theming.get_automatic_scale() * 100), func() -> void: BV.UI.theming.use_automatic_scale()), BV.UI.theming.is_scale_automatic())
+	for size_to_pick in BV.UI.theming.possible_UI_scales:
 		var row := _add_check(into, "%d%%" % roundi(size_to_pick * 100), func() -> void:
-			BV.UI.request_user_theme_scale(size_to_pick, UIManager.THEME_COLORS.DARK))
-		into.set_item_checked(row, not BV.UI.is_scale_automatic() and is_equal_approx(size_to_pick, BV.UI.loaded_theme_scale.x))
+			BV.UI.theming.request_user_theme_scale(size_to_pick, InterfaceTheming.THEME_COLORS.DARK))
+		into.set_item_checked(row, not BV.UI.theming.is_scale_automatic() and is_equal_approx(size_to_pick, BV.UI.theming.loaded_theme_scale.x))
 
 
 func _fill_inspect(inspect: PopupMenu) -> void:
-	var connections := _add_check(inspect, "Connection Inspector", func() -> void: BV.UI.set_connection_inspector(not _connections_shown()))
+	var connections := _add_check(inspect, "Connection Inspector", func() -> void: BV.UI.connection_inspector.set_connection_inspector(not _connections_shown()))
 	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(connections, _connections_shown()))
-	_add(inspect, "Voxel Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR, func() -> void: BV.WM.spawn_voxel_inspector()))
-	_add(inspect, "Memory Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR, func() -> void: BV.WM.spawn_memory_inspector()))
-	_add(inspect, "Cortical Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR, func() -> void: BV.WM.spawn_cortical_inspector()))
+	_add(inspect, "Voxel Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR, func() -> void: BV.WM.spawn_voxel_inspector()))
+	_add(inspect, "Memory Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR, func() -> void: BV.WM.spawn_memory_inspector()))
+	_add(inspect, "Cortical Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR, func() -> void: BV.WM.spawn_cortical_inspector()))
 	_add_line(inspect)
-	var capture := _add_check(inspect, "Voxel Selection Capture", func() -> void: BV.UI.show_voxel_capture(not BV.UI.voxel_capture_wanted))
-	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(capture, BV.UI.voxel_capture_wanted))
-	var recorder := _add_check(inspect, "Area Firing Recorder", func() -> void: BV.UI.show_area_firing_recorder(not BV.UI.area_firing_recorder_wanted))
-	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(recorder, BV.UI.area_firing_recorder_wanted))
+	var capture := _add_check(inspect, "Voxel Selection Capture", func() -> void: BV.UI.voxel_capture.show_voxel_capture(not BV.UI.voxel_capture.voxel_capture_wanted))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(capture, BV.UI.voxel_capture.voxel_capture_wanted))
+	var recorder := _add_check(inspect, "Area Firing Recorder", func() -> void: BV.UI.firing_recorder.show_area_firing_recorder(not BV.UI.firing_recorder.area_firing_recorder_wanted))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(recorder, BV.UI.firing_recorder.area_firing_recorder_wanted))
 
 
 func _connections_shown() -> bool:
-	var view := BV.UI.get_active_brain_monitor()
+	var view := BV.UI.views.get_active_brain_monitor()
 	return view != null and view.is_connection_inspector_latched()
 
 
-func _open_inspector(mode: UIManager.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:
-	if mode != UIManager.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR:
-		BV.UI.clear_live_voxel_inspector()
-	BV.UI.brain_monitor_activity_mode = mode
+func _open_inspector(mode: NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:
+	if mode != NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR:
+		BV.UI.inspectors.clear_live_voxel_inspector()
+	BV.UI.inspectors.brain_monitor_activity_mode = mode
 	open.call()
 
 #endregion
@@ -508,7 +508,7 @@ func _open_inspector(mode: UIManager.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable
 
 func _theme_updated(new_theme: Theme) -> void:
 	theme = new_theme
-	var side := roundi(26 * BV.UI.loaded_theme_scale.x)
+	var side := roundi(26 * BV.UI.theming.loaded_theme_scale.x)
 	for button: Button in _file_buttons.values():
 		button.custom_minimum_size = Vector2(side * 1.5, side)
 

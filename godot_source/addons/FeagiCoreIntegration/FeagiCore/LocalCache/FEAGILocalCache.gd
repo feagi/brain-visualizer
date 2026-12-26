@@ -755,7 +755,7 @@ func set_agent_capabilities_map(new_map: Dictionary) -> void:
 	agent_capabilities_updated.emit()
 
 
-## Merges [code]device_registrations[/code] from [method FEAGIRequests.supplement_agent_capabilities_device_registrations_from_http] (GET per agent) into the cached capabilities map.
+## Merges [code]device_registrations[/code] from [method FEAGIRequests.agents.supplement_agent_capabilities_device_registrations_from_http] (GET per agent) into the cached capabilities map.
 func merge_device_registrations_for_agent(agent_id: String, device_registrations: Dictionary) -> void:
 	var key := agent_id.strip_edges()
 	if key.is_empty() or device_registrations.is_empty():
@@ -1135,7 +1135,7 @@ func _should_process_hash_refreshes() -> bool:
 	if cortical_areas.available_cortical_areas.size() == 0:
 		return false
 	# During a run of edits everything would be read again after each one. Read once, when the run ends.
-	if FeagiCore.requests.is_editing():
+	if FeagiCore.requests.genome.is_editing():
 		return false
 	return true
 
@@ -1228,7 +1228,7 @@ func refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
 ## reading back the user's own edit does not rebuild the scene. [param announce_regions] reports circuits regardless.
 func _refresh_structure_from_feagi(announce_regions: bool = false) -> FeagiRequestOutput:
 	# Circuits go first, so each area's parent matches FEAGI before its geometry is applied.
-	var regions_output: FeagiRequestOutput = await FeagiCore.requests.get_regions_summary()
+	var regions_output: FeagiRequestOutput = await FeagiCore.requests.circuits.get_regions_summary()
 	if regions_output.has_errored or not regions_output.success:
 		return regions_output
 	var regions_summary: Dictionary = regions_output.decode_response_as_dict()
@@ -1243,7 +1243,7 @@ func _refresh_structure_from_feagi(announce_regions: bool = false) -> FeagiReque
 		push_warning("FEAGI CACHE: The circuit list has no root circuit; keeping the known circuits this time.")
 
 	var asked_at: int = Time.get_ticks_usec()
-	var cortical_output: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area_geometry()
+	var cortical_output: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area_geometry()
 	if cortical_output.has_errored or not cortical_output.success:
 		return cortical_output
 	var areas_changed: bool = _apply_cortical_area_refresh(cortical_output.decode_response_as_dict(), area_mapping, asked_at)
@@ -1276,7 +1276,7 @@ func _regions_fingerprint() -> Array:
 
 ## Public method to refresh morphology catalog from FEAGI (e.g. after morphology rename).
 func refresh_morphologies_from_feagi() -> FeagiRequestOutput:
-	var morphologies_output: FeagiRequestOutput = await FeagiCore.requests.get_morphologies_summary()
+	var morphologies_output: FeagiRequestOutput = await FeagiCore.requests.morphologies.get_morphologies_summary()
 	if morphologies_output.has_errored or not morphologies_output.success:
 		return morphologies_output
 	
@@ -1285,7 +1285,7 @@ func refresh_morphologies_from_feagi() -> FeagiRequestOutput:
 	return morphologies_output
 
 func refresh_classifiers_from_feagi() -> FeagiRequestOutput:
-	var classifiers_output: FeagiRequestOutput = await FeagiCore.requests.get_classifiers()
+	var classifiers_output: FeagiRequestOutput = await FeagiCore.requests.classifiers.get_classifiers()
 	if classifiers_output.has_errored or not classifiers_output.success:
 		return classifiers_output
 	var next_classifiers: Dictionary = {}
@@ -1339,7 +1339,7 @@ func resolve_visual_connectable(genome_object: GenomeObject) -> GenomeObject:
 
 ## Public method to refresh cortical mappings from FEAGI (e.g. after morphology rename).
 func refresh_mappings_from_feagi() -> FeagiRequestOutput:
-	var mappings_output: FeagiRequestOutput = await FeagiCore.requests.get_mapping_summary()
+	var mappings_output: FeagiRequestOutput = await FeagiCore.requests.mappings.get_mapping_summary()
 	if mappings_output.has_errored or not mappings_output.success:
 		return mappings_output
 	
@@ -1360,7 +1360,7 @@ func refresh_mappings_from_feagi() -> FeagiRequestOutput:
 
 ## Refresh agent capabilities from FEAGI
 func _refresh_agent_data_from_feagi() -> FeagiRequestOutput:
-	var agent_output: FeagiRequestOutput = await FeagiCore.requests.refresh_agent_capabilities_cache(true)
+	var agent_output: FeagiRequestOutput = await FeagiCore.requests.agents.refresh_agent_capabilities_cache(true)
 	if agent_output.has_errored or not agent_output.success:
 		return agent_output
 	return agent_output

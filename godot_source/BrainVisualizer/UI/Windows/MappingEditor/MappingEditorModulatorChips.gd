@@ -259,7 +259,7 @@ func refresh_known_modulators() -> void:
 		_refetch = true
 		return
 	_fetching = true
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	_fetching = false
 	if not is_instance_valid(self):
 		return

@@ -182,7 +182,7 @@ func show_all_layers() -> void:
 
 func _on_strip_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		grid.set_wanted_height((grid.size.y + event.relative.y) / BV.UI.loaded_theme_scale.x)
+		grid.set_wanted_height((grid.size.y + event.relative.y) / BV.UI.theming.loaded_theme_scale.x)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
 		grid.set_wanted_height(0.0)
 
@@ -197,7 +197,7 @@ func selected() -> Array[Vector3i]:
 
 ## The view in front if it draws this area, else the main one.
 func _view() -> UI_BrainMonitor_3DScene:
-	for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
+	for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm]:
 		if view != null and view.get_cortical_area_visualization(String(_area.cortical_ID)) != null:
 			return view
 	return null

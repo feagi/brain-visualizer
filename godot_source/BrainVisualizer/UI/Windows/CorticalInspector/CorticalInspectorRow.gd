@@ -98,8 +98,8 @@ func _build_bool_row() -> void:
 	_toggle.tooltip_text = str(_spec["tooltip"])
 	row.add_child(_toggle)
 	_apply_toggle_theme_size()
-	if BV != null and BV.UI != null and not BV.UI.theme_changed.is_connected(_apply_toggle_theme_size):
-		BV.UI.theme_changed.connect(_apply_toggle_theme_size)
+	if BV != null and BV.UI != null and not BV.UI.theming.theme_changed.is_connected(_apply_toggle_theme_size):
+		BV.UI.theming.theme_changed.connect(_apply_toggle_theme_size)
 	_toggle.toggled.connect(_on_toggled)
 
 
@@ -109,15 +109,15 @@ func _apply_toggle_theme_size(_theme: Theme = null) -> void:
 		return
 	var theme_size := Vector2i(64, 32)
 	if BV != null and BV.UI != null:
-		var loaded: Vector2i = BV.UI.get_minimum_size_from_loaded_theme(&"ToggleButton")
+		var loaded: Vector2i = BV.UI.theming.get_minimum_size_from_loaded_theme(&"ToggleButton")
 		if loaded.x > 0 and loaded.y > 0:
 			theme_size = loaded
 	_toggle.custom_minimum_size = theme_size
 
 
 func _exit_tree() -> void:
-	if _toggle != null and BV != null and BV.UI != null and BV.UI.theme_changed.is_connected(_apply_toggle_theme_size):
-		BV.UI.theme_changed.disconnect(_apply_toggle_theme_size)
+	if _toggle != null and BV != null and BV.UI != null and BV.UI.theming.theme_changed.is_connected(_apply_toggle_theme_size):
+		BV.UI.theming.theme_changed.disconnect(_apply_toggle_theme_size)
 
 
 func _build_slider_row() -> void:

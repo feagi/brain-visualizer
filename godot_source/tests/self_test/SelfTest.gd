@@ -134,7 +134,7 @@ func _test_live_inspector(area: AbstractCorticalArea, sink: FEAGIVisualizationSi
 	var root := get_tree().root
 	var input_was_disabled := root.is_input_disabled()
 	root.set_disable_input(true)
-	if not ui.debug_hover_live_inspector(area, Vector3i(0, 0, 0)):
+	if not ui.inspectors.debug_hover_live_inspector(area, Vector3i(0, 0, 0)):
 		root.set_disable_input(input_was_disabled)
 		_check("live inspector", false, "no Brain Monitor overlay found")
 		return
@@ -146,13 +146,13 @@ func _test_live_inspector(area: AbstractCorticalArea, sink: FEAGIVisualizationSi
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 2000:
 		await get_tree().process_frame
-		if ui.is_live_voxel_hovering:
+		if ui.inspectors.is_live_voxel_hovering:
 			hover_frames += 1
-		var s_now = ui.live_inspector_firing_sample
+		var s_now = ui.inspectors.live_inspector_firing_sample
 		if s_now is Dictionary and bool(s_now.get("found", false)):
 			found_frames += 1
 			sample = s_now
-	ui.debug_end_live_inspector_hover()
+	ui.inspectors.debug_end_live_inspector_hover()
 	root.set_disable_input(input_was_disabled)
 	var cleared := not sink.bulk_decode_registry.source_has(Type11BulkDecodeRegistry.SOURCE_LIVE_INSPECTOR, String(area.cortical_ID))
 	_check("live inspector", registered and found_frames > 0 and cleared,
@@ -204,7 +204,7 @@ func _test_zenoh_detection() -> void:
 		"protocol=%s any_agent_feature_supported=%s decoder=%s after %.1fs" % [FEAGINetworking.FEAGI_PROTOCOL.keys()[net.feagi_protocol], any_feature, decoder_name, t])
 	_check("no stream registration on zenoh", net.transport_registration_failed and net.connection_state == FEAGINetworking.CONNECTION_STATE.DISCONNECTED,
 		"registration_failed=%s connection_state=%s" % [net.transport_registration_failed, FEAGINetworking.CONNECTION_STATE.keys()[net.connection_state]])
-	var out: FeagiRequestOutput = await FeagiCore.requests.refresh_agent_capabilities_cache(true)
+	var out: FeagiRequestOutput = await FeagiCore.requests.agents.refresh_agent_capabilities_cache(true)
 	_check("agent request gated", out.failed_requirement_key == &"FEAGI_FEATURE_UNSUPPORTED",
 		"refresh_agent_capabilities_cache -> failed_requirement=%s" % out.failed_requirement_key)
 

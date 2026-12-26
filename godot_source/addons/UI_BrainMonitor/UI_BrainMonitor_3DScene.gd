@@ -217,7 +217,7 @@ func _ready() -> void:
 		add_child(UI_BrainMonitor_AxisCorner.new(self))
 		add_child(UI_BrainMonitor_EmptyHint.new(self))
 		if BV.UI != null:
-			BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _refit_opening_view.call_deferred())
+			BV.UI.theming.theme_changed.connect(func(_theme: Theme) -> void: _refit_opening_view.call_deferred())
 		_pancake_cam.BM_input_events.connect(_process_user_input)
 		# Use new auto-frame formula when user presses R
 		if not _pancake_cam.camera_reset_requested.is_connected(_on_user_camera_reset_requested):
@@ -673,7 +673,7 @@ func setup(region: BrainRegion) -> void:
 			for changed: Signal in [cache.mappings_reloaded, cache.mapping_data.mapping_created, cache.mapping_data.mapping_updated, cache.mapping_data.mapping_deleted]:
 				changed.connect(core_plates.queue_show_or_hide)
 			if _monitor_is_root_scene():
-				FeagiCore.requests.modulators_changed.connect(_read_modulator_drivers)
+				FeagiCore.requests.modulators.modulators_changed.connect(_read_modulator_drivers)
 		if not cache.cortical_id_remapped.is_connected(_on_cortical_id_remapped):
 			cache.cortical_id_remapped.connect(_on_cortical_id_remapped)
 		if not cache.cortical_areas_reloaded.is_connected(_on_cortical_areas_reloaded):
@@ -1227,7 +1227,7 @@ func _emit_tab_hover_event() -> void:
 	var mouse_pos := subviewport.get_mouse_position()
 	var local_rect := Rect2(Vector2.ZERO, Vector2(subviewport.size))
 	var is_root_bm: bool = BV.UI.temp_root_bm == self
-	var tab_has_mouse: bool = BV.UI.is_mouse_over_tab_brain_monitor() if is_root_bm else false
+	var tab_has_mouse: bool = BV.UI.views.is_mouse_over_tab_brain_monitor() if is_root_bm else false
 	if not FEAGIUtils.should_synthesize_brain_monitor_hover(
 		is_root_bm,
 		tab_has_mouse,
@@ -1267,7 +1267,7 @@ func _on_container_mouse_entered() -> void:
 		_pancake_cam.set_mouse_hover_state(true)
 	_is_mouse_hovering_viewport = true
 	if BV != null and BV.UI != null:
-		BV.UI.set_active_hover_bm(self)
+		BV.UI.views.set_active_hover_bm(self)
 	# Track the last entry position in this SubViewport in pixels
 	var sv: SubViewport = $SubViewport
 	quick_connect._qc_last_mouse_entry_pos = sv.get_mouse_position()
@@ -1277,7 +1277,7 @@ func _on_container_mouse_exited() -> void:
 		_pancake_cam.set_mouse_hover_state(false)
 	_is_mouse_hovering_viewport = false
 	if BV != null and BV.UI != null:
-		BV.UI.clear_active_hover_bm(self)
+		BV.UI.views.clear_active_hover_bm(self)
 	# Reset bridge and entry tracking when leaving this viewport
 	quick_connect._clear_bridge_segment()
 	quick_connect._qc_last_mouse_entry_pos = Vector2.ZERO
@@ -1287,7 +1287,7 @@ func _on_container_mouse_exited() -> void:
 	if BV == null or BV.UI == null or BV.UI.temp_root_bm != self:
 		_hide_all_region_description_labels()
 		if BV != null and BV.UI != null:
-			BV.UI.end_live_voxel_inspector_hover(_UI_layer_for_BM)
+			BV.UI.inspectors.end_live_voxel_inspector_hover(_UI_layer_for_BM)
 
 
 func has_selected_neurons() -> bool:
@@ -1741,7 +1741,7 @@ func _on_camera_standard_view_requested(view_id: int, exact: bool = false) -> vo
 		var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
 		if whole.size.z > whole.size.y: # rows behind one another: look down on them, or the first hides the rest
 			basis = Basis.from_euler(Vector3(BOXED_VIEW_ANGLES.x, 0.0, 0.0))
-	_pancake_cam.global_transform = _fit_view(boxes, basis, (OWN_VIEW_BOTTOM_MARGIN_PX if _is_circuit_view() else VIEW_BOTTOM_MARGIN_PX) * BV.UI.loaded_theme_scale.y)
+	_pancake_cam.global_transform = _fit_view(boxes, basis, (OWN_VIEW_BOTTOM_MARGIN_PX if _is_circuit_view() else VIEW_BOTTOM_MARGIN_PX) * BV.UI.theming.loaded_theme_scale.y)
 	area_names._update_all_cortical_area_label_positions_to_camera_edge()
 
 ## World point under the cursor, for grab-and-drag panning. Empty-handed when nothing is hit.
@@ -1835,7 +1835,7 @@ func _tell_shown() -> void:
 		if not _previously_moused_over_volumes.is_empty():
 			_process_user_input([])
 	elif BV.UI != null:
-		BV.UI.on_view_shown(self)
+		BV.UI.connection_inspector.on_view_shown(self)
 
 
 func is_connection_inspector_latched() -> bool:
@@ -2346,7 +2346,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						if _UI_layer_for_BM != null:
 							_UI_layer_for_BM.mouse_over_single_cortical_area(hit_parent_parent.cortical_area, neuron_coordinate_mousing_over)
 							if BV != null and BV.UI != null:
-								BV.UI.request_live_voxel_inspector(_UI_layer_for_BM, hit_parent_parent.cortical_area, neuron_coordinate_mousing_over, _get_bm_mouse_position())
+								BV.UI.inspectors.request_live_voxel_inspector(_UI_layer_for_BM, hit_parent_parent.cortical_area, neuron_coordinate_mousing_over, _get_bm_mouse_position())
 								showed_live_voxel_inspector = true
 			elif (not _is_region_description_hover_collider(hit_body)) and hit_body.get_parent() and hit_body.get_parent().get_script() and hit_body.get_parent().get_script().get_global_name() == "UI_BrainMonitor_BrainRegion3D":
 				var region_frame = hit_body.get_parent()  # UI_BrainMonitor_BrainRegion3D
@@ -2410,7 +2410,7 @@ func _process_user_input(bm_input_events: Array[UI_BrainMonitor_InputEvent_Abstr
 						if _is_region_description_hover_collider(hit_body):
 							_show_region_description_tooltip_for_frame(region_frame)
 			if not showed_live_voxel_inspector and BV != null and BV.UI != null:
-				BV.UI.end_live_voxel_inspector_hover(_UI_layer_for_BM)
+				BV.UI.inspectors.end_live_voxel_inspector_hover(_UI_layer_for_BM)
 			
 		elif bm_input_event is UI_BrainMonitor_InputEvent_Click:
 			
@@ -2792,10 +2792,10 @@ func _collect_screen_occlusion_rects_for_brain_monitor() -> Array[Rect2]:
 	if BV == null or BV.WM == null:
 		return out
 	out.append_array(BV.WM.get_open_floating_window_occlusion_rects_in_root_viewport())
-	if BV.UI != null and BV.UI.has_method("get_split_view_occlusion_rects_in_root_viewport"):
-		out.append_array(BV.UI.get_split_view_occlusion_rects_in_root_viewport())
-	if BV.UI != null and BV.UI.has_method("get_split_view_behind_line_occlusion_rect_in_root_viewport"):
-		var behind_line: Rect2 = BV.UI.get_split_view_behind_line_occlusion_rect_in_root_viewport()
+	if BV.UI != null and BV.UI.views.has_method("get_split_view_occlusion_rects_in_root_viewport"):
+		out.append_array(BV.UI.views.get_split_view_occlusion_rects_in_root_viewport())
+	if BV.UI != null and BV.UI.views.has_method("get_split_view_behind_line_occlusion_rect_in_root_viewport"):
+		var behind_line: Rect2 = BV.UI.views.get_split_view_behind_line_occlusion_rect_in_root_viewport()
 		if behind_line.has_area():
 			out.append(behind_line)
 	if BV.NOTIF != null and BV.NOTIF.is_visible_in_tree():
@@ -3237,7 +3237,7 @@ func _fit_own_view(basis: Basis = Basis.IDENTITY) -> Transform3D:
 	var side: float = whole.get_longest_axis_size()
 	if side < SMALLEST_VIEW: # a first area of one neuron would fill the whole view
 		boxes.append(whole.grow((SMALLEST_VIEW - side) * 0.5))
-	return _fit_view(boxes, basis, OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y)
+	return _fit_view(boxes, basis, OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y)
 
 
 ## Brings everything selected into frame, seen from where the camera looks now. Returns false when nothing selected is drawn here.
@@ -3245,7 +3245,7 @@ func frame_selected() -> bool:
 	var boxes := _selected_boxes()
 	if boxes.is_empty() or _pancake_cam == null:
 		return false
-	_pancake_cam.global_transform = _fit_view(boxes, _pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y)
+	_pancake_cam.global_transform = _fit_view(boxes, _pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y)
 	return true
 
 
@@ -3299,7 +3299,7 @@ func _fit_brain_with_names() -> Transform3D:
 	var basis := Basis.from_euler(BOXED_VIEW_ANGLES)
 	var before: Transform3D = _pancake_cam.global_transform
 	var height: float = _pancake_cam.get_viewport().get_visible_rect().size.y
-	var margin: float = VIEW_BOTTOM_MARGIN_PX * BV.UI.loaded_theme_scale.y
+	var margin: float = VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y
 	var view := _fit_view(boxes, basis, margin)
 	for _attempt in 5:
 		_pancake_cam.global_transform = view
@@ -3879,7 +3879,7 @@ func _request_io_plates_refresh() -> void:
 		_io_plates_request_again = true
 		return
 	_io_plates_request_in_flight = true
-	var output: FeagiRequestOutput = await FeagiCore.requests.get_io_plates()
+	var output: FeagiRequestOutput = await FeagiCore.requests.agents.get_io_plates()
 	_io_plates_request_in_flight = false
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
@@ -3922,14 +3922,14 @@ func _on_templates_updated() -> void:
 func _read_modulator_drivers() -> void:
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	if not is_instance_valid(self) or not is_inside_tree() or response == null or not response.success:
 		return
 	var listing: Dictionary = response.decode_response_as_dict()
 	var modulated: Dictionary = {}
 	for id: String in listing:
 		if listing[id] is Dictionary and String(listing[id].get("driver_cortical_id", "")) != "":
-			var usage: FeagiRequestOutput = await FeagiCore.requests.get_modulator_usage(id)
+			var usage: FeagiRequestOutput = await FeagiCore.requests.modulators.get_modulator_usage(id)
 			if not is_instance_valid(self) or not is_inside_tree():
 				return
 			if usage != null and usage.success:
@@ -3976,7 +3976,7 @@ func _apply_io_homes() -> void:
 		core_plates._schedule_core_cluster_layout_refresh()
 		keep_in_frame()
 		_follow_area(looked_at, stood_at)
-		for view: UI_BrainMonitor_3DScene in BV.UI.get_all_visible_brain_monitors():
+		for view: UI_BrainMonitor_3DScene in BV.UI.views.get_all_visible_brain_monitors():
 			if view != self and is_instance_valid(view._external_io_plates):
 				view._external_io_plates.force_refresh()
 
@@ -4088,7 +4088,7 @@ func _build_io_plate_pairs(parsed: Dictionary) -> void:
 	_place_unassigned_pair_by_core_plate()
 	circuit_boxes.request_arrange()
 	compact_view.request()
-	BV.UI.update_unused_io()
+	BV.UI.views.update_unused_io()
 
 
 const TALL_UNUSED: int = 12 ## A camera's picture this high would hide the circuits behind it
@@ -4229,7 +4229,7 @@ func _on_io_plate_clicked(pair: UI_BrainMonitor_BrainRegion3D, bm_input_event: U
 	if BV == null or BV.WM == null:
 		return
 	if spec.get("kind") == IOPlatesLib.KIND_UNASSIGNED:
-		BV.WM.spawn_io_plate_menu(spec, Callable(), Callable(), BV.UI.open_unused_io)
+		BV.WM.spawn_io_plate_menu(spec, Callable(), Callable(), BV.UI.views.open_unused_io)
 		return
 	BV.WM.spawn_io_plate_menu(spec, _unlock_io_plates.bind(String(spec["uuid"])), transforms.start_io_plate_relocation.bind(pair))
 
@@ -4237,7 +4237,7 @@ func _on_io_plate_clicked(pair: UI_BrainMonitor_BrainRegion3D, bm_input_event: U
 func _unlock_io_plates(owner_agent_uuid: String) -> void:
 	if FeagiCore == null or FeagiCore.requests == null:
 		return
-	await FeagiCore.requests.unlock_io_plates(owner_agent_uuid)
+	await FeagiCore.requests.agents.unlock_io_plates(owner_agent_uuid)
 	if is_instance_valid(self) and is_inside_tree():
 		_request_io_plates_refresh()
 

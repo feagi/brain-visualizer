@@ -74,7 +74,7 @@ static func engine_globals() -> Dictionary:
 
 
 ## The connection_inspector reply for a command that ran: [param result] comes from
-## UIManager.apply_connection_inspector_command.
+## UIManager.connection_inspector.apply_connection_inspector_command.
 static func inspector_reply(request: Dictionary, result: Dictionary, monitor: int, monitor_name: String) -> Dictionary:
 	if not bool(result.get("ok", false)):
 		return error_reply("connection_inspector", request, str(result.get("error", "the command failed")))

@@ -32,7 +32,7 @@ func _init() -> void:
 	_gaps = _add_switch(row, "Compact", "Close large empty gaps between areas. Only the view changes. Edit > Apply Compact Layout saves it to the genome")
 	_gaps.toggled.connect(func(on: bool) -> void: if _view() != null: _view().compact_view.enabled = on)
 	_connections = _add_switch(row, "Connections", "Show every connection in this view (`)")
-	_connections.toggled.connect(func(on: bool) -> void: BV.UI.set_connection_inspector(on))
+	_connections.toggled.connect(func(on: bool) -> void: BV.UI.connection_inspector.set_connection_inspector(on))
 	_chain = _add_switch(row, "Firing Chain", "Show only the connections that carry firing now. With areas selected, only the chains that lead to them and on from them")
 	_chain.toggled.connect(func(on: bool) -> void: UI_BrainMonitor_LiveConnections.show_chain = on)
 	context_label = Label.new()
@@ -100,7 +100,7 @@ func fit(width: float) -> void:
 
 
 func _view() -> UI_BrainMonitor_3DScene:
-	return BV.UI.get_active_brain_monitor()
+	return BV.UI.views.get_active_brain_monitor()
 
 
 func _add_switch(row: HBoxContainer, label: String, tip: String) -> Button:
@@ -152,7 +152,7 @@ func _show_burst_rate(delay: float) -> void:
 
 
 func _measure_burst_rate() -> void:
-	var count := await FeagiCore.requests.get_burst_count() if FeagiCore.requests != null else -1
+	var count := await FeagiCore.requests.genome.get_burst_count() if FeagiCore.requests != null else -1
 	var now := Time.get_ticks_msec()
 	var real := (count - _bursts_seen) * 1000.0 / (now - _bursts_seen_msec) if count >= 0 and _bursts_seen >= 0 and count >= _bursts_seen else -1.0
 	_bursts_seen = count
@@ -171,7 +171,7 @@ func _on_burst_rate_entered(hz: float) -> void:
 		_show_burst_rate(FeagiCore.delay_between_bursts)
 		BV.NOTIF.add_notification("The burst rate has to be above 0 Hz. The old value stays.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	elif FeagiCore.requests != null:
-		FeagiCore.requests.update_burst_delay(1.0 / hz)
+		FeagiCore.requests.genome.update_burst_delay(1.0 / hz)
 
 
 const SILENT_MSEC: int = 12000 ## BV asks every 5 seconds how FEAGI is

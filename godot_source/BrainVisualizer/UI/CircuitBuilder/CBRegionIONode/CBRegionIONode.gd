@@ -169,5 +169,5 @@ func _set_icon() -> void:
 		else:
 			_icon.texture = load(ICON_UNKNOWN_OUTPUT)
 		return
-	_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, _is_region_input)
+	_icon.texture = AreaIcons.get_icon_texture_by_ID(area.cortical_ID, _is_region_input)
 

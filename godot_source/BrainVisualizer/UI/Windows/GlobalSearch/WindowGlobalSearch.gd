@@ -72,7 +72,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
 		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
-			if BV != null and BV.UI != null and BV.UI.stop_visible_inspector_on_escape(key):
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
 				accept_event()
 				return
 			accept_event()
@@ -338,11 +338,11 @@ func _run_action(action: StringName, payload: Variant) -> void:
 		GlobalSearchCatalog.ACTION_FOCUS_AREA:
 			var area := payload as AbstractCorticalArea
 			if area != null and BV != null and BV.UI != null:
-				BV.UI.focus_searched_object(area)
+				BV.UI.views.focus_searched_object(area)
 		GlobalSearchCatalog.ACTION_FOCUS_REGION:
 			var region := payload as BrainRegion
 			if region != null and BV != null and BV.UI != null:
-				BV.UI.focus_searched_object(region)
+				BV.UI.views.focus_searched_object(region)
 		GlobalSearchCatalog.ACTION_OPEN_RULE:
 			var morphology := payload as BaseMorphology
 			if morphology != null and BV != null and BV.WM != null:

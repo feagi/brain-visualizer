@@ -75,7 +75,7 @@ func _ready() -> void:
 	margin.add_child(_label)
 	_fit_to_text("")
 	if is_instance_valid(BV) and BV.UI != null:
-		BV.UI.theme_changed.connect(func(_theme: Theme) -> void: _fit_to_text(_label.text))
+		BV.UI.theming.theme_changed.connect(func(_theme: Theme) -> void: _fit_to_text(_label.text))
 
 
 ## [param max_lines] below zero keeps the shared cap of two lines, and zero shows every line.
@@ -126,7 +126,7 @@ static func _kept_inside(at: float, length: float, from: float, screen_length: f
 
 
 func _ui_scale() -> float:
-	return BV.UI.loaded_theme_scale.x if is_instance_valid(BV) and BV.UI != null else 1.0
+	return BV.UI.theming.loaded_theme_scale.x if is_instance_valid(BV) and BV.UI != null else 1.0
 
 
 func _fade(to: Color) -> void:
@@ -140,8 +140,8 @@ func _fade(to: Color) -> void:
 func _fit_to_text(text: String) -> void:
 	_caret.custom_minimum_size = _caret_size() * _ui_scale()
 	_caret.queue_redraw()
-	if is_instance_valid(BV) and BV.UI != null and BV.UI.loaded_theme != null:
-		_label.theme = BV.UI.loaded_theme
+	if is_instance_valid(BV) and BV.UI != null and BV.UI.theming.loaded_theme != null:
+		_label.theme = BV.UI.theming.loaded_theme
 	_label.theme_type_variation = TOOLTIP_THEME_TYPE
 	_label.max_lines_visible = _line_limit
 	_label.clip_text = _line_limit > 0

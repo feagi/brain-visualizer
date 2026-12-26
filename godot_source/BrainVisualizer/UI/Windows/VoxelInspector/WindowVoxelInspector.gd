@@ -124,7 +124,7 @@ func _setup_dynamics_summary_rows(host: VBoxContainer) -> void:
 		name_lbl.tooltip_text = name_lbl.text
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		var ve := LineEdit.new()
-		ve.custom_minimum_size = Vector2(100.0 * BV.UI.loaded_theme_scale.x, 0)
+		ve.custom_minimum_size = Vector2(100.0 * BV.UI.theming.loaded_theme_scale.x, 0)
 		ve.editable = false
 		row.add_child(name_lbl)
 		row.add_child(ve)
@@ -155,7 +155,7 @@ func _on_inspect_pressed() -> void:
 	var coord: Vector3i = _coords.current_vector
 	_last_query_cortical_id = area.cortical_ID
 	_last_query_coord = coord
-	BV.UI.request_voxel_inspector_fetch(area.cortical_ID, coord, 0)
+	BV.UI.inspectors.request_voxel_inspector_fetch(area.cortical_ID, coord, 0)
 
 
 func _on_page_prev_pressed() -> void:
@@ -165,7 +165,7 @@ func _on_page_prev_pressed() -> void:
 		return
 	if _displayed_synapse_page <= 0:
 		return
-	BV.UI.request_voxel_inspector_fetch(_last_query_cortical_id, _last_query_coord, _displayed_synapse_page - 1)
+	BV.UI.inspectors.request_voxel_inspector_fetch(_last_query_cortical_id, _last_query_coord, _displayed_synapse_page - 1)
 
 
 func _on_page_next_pressed() -> void:
@@ -173,16 +173,16 @@ func _on_page_next_pressed() -> void:
 		return
 	if String(_last_query_cortical_id).is_empty():
 		return
-	BV.UI.request_voxel_inspector_fetch(_last_query_cortical_id, _last_query_coord, _displayed_synapse_page + 1)
+	BV.UI.inspectors.request_voxel_inspector_fetch(_last_query_cortical_id, _last_query_coord, _displayed_synapse_page + 1)
 
 
 func _on_live_inspector_toggle_toggled(enabled: bool) -> void:
 	if BV == null or BV.UI == null:
 		return
 	if enabled:
-		BV.UI.set_live_inspector_stop_overlay(true)
+		BV.UI.connection_inspector.set_live_inspector_stop_overlay(true)
 		return
-	BV.UI.on_live_neuron_inspector_disabled()
+	BV.UI.inspectors.on_live_neuron_inspector_disabled()
 
 
 ## Sets the Live neuron inspector toggle. Emits [signal ToggleButton.toggled] when the state changes.
@@ -197,7 +197,7 @@ func set_live_inspector_enabled(enabled: bool) -> void:
 func _on_live_synapse_inspector_toggle_toggled(enabled: bool) -> void:
 	if BV == null or BV.UI == null:
 		return
-	BV.UI.on_live_synapse_inspector_toggled(enabled)
+	BV.UI.inspectors.on_live_synapse_inspector_toggled(enabled)
 
 
 ## Sets the Live synapse inspector toggle. Emits [signal ToggleButton.toggled] when the state changes.
@@ -215,7 +215,7 @@ func _on_live_inspector_window_closing() -> void:
 	if _live_synapse_inspector_toggle != null:
 		_live_synapse_inspector_toggle.set_toggle_no_signal(false)
 	if BV != null and BV.UI != null:
-		BV.UI.clear_live_voxel_inspector()
+		BV.UI.inspectors.clear_live_voxel_inspector()
 
 
 ## Whether hover should show the voxel summary above the cursor.
@@ -231,7 +231,7 @@ func is_live_synapse_inspector_enabled() -> bool:
 func _on_voxel_synapse_toggle_toggled(enabled: bool) -> void:
 	if BV == null or BV.UI == null:
 		return
-	BV.UI.on_voxel_synapse_visualization_toggled(enabled)
+	BV.UI.inspectors.on_voxel_synapse_visualization_toggled(enabled)
 
 
 ## When the Inspect response arrives, UIManager stores the payload here for the 3D overlay.
@@ -292,8 +292,8 @@ func set_empty_state() -> void:
 	if _live_synapse_inspector_toggle != null:
 		_live_synapse_inspector_toggle.set_toggle_no_signal(false)
 	if BV != null and BV.UI != null:
-		BV.UI.clear_voxel_synapse_visualization_all_brain_monitors()
-		BV.UI.clear_live_voxel_inspector()
+		BV.UI.inspectors.clear_voxel_synapse_visualization_all_brain_monitors()
+		BV.UI.inspectors.clear_live_voxel_inspector()
 	_last_query_cortical_id = &""
 	_last_query_coord = Vector3i.ZERO
 	_displayed_synapse_page = 0

@@ -40,14 +40,14 @@ func _delay_shrink_window() -> void:
 func _apply_opening_size() -> void:
 	if _opening_applied:
 		return
-	var room: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
+	var room: Vector2 = BV.WM.opening_room().size / BV.UI.theming.loaded_theme_scale
 	if room.x <= 0.0 or room.y <= 0.0:
 		return
-	_apply_window_size(_opening_size_in(room) * BV.UI.loaded_theme_scale)
+	_apply_window_size(_opening_size_in(room) * BV.UI.theming.loaded_theme_scale)
 	_opening_applied = true
 
 
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
-	custom_minimum_size = (_least_reading_size() * BV.UI.loaded_theme_scale).min(new_size)
+	custom_minimum_size = (_least_reading_size() * BV.UI.theming.loaded_theme_scale).min(new_size)
 	size = new_size
