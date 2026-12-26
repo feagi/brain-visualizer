@@ -31,6 +31,7 @@ func _set_history_accepting(accepting: bool) -> void:
 	changes.active = accepting
 	if not changes.edited.is_connected(_on_genome_edited):
 		changes.edited.connect(_on_genome_edited)
+		changes.forget_creation = ui.genome_history.forget_creation
 		changes.area_ids_changed.connect(func(ids: Dictionary) -> void: ui.genome_history.remap_areas(ids))
 
 

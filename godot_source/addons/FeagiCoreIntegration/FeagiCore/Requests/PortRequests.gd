@@ -455,7 +455,7 @@ func refresh_regions_containing_areas(areas: Array[AbstractCorticalArea]) -> voi
 
 
 ## Reads the inputs and outputs of every circuit again. Unlike after a single request, a circuit can have lost its last one.
-func refresh_ports() -> void:
+func refresh_ports(only_changed: bool = false) -> void:
 	var summary: FeagiRequestOutput = await FeagiCore.requests.circuits.get_regions_summary()
 	if summary.has_errored or summary.has_timed_out:
 		return
@@ -463,8 +463,45 @@ func refresh_ports() -> void:
 	var listed := summary.decode_response_as_dict()
 	for id: StringName in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions:
 		if listed.has(String(id)) and not FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[id].is_root_region():
-			circuits[id] = listed[String(id)]
+			if not only_changed or _ports_differ(FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[id], listed[String(id)]):
+				circuits[id] = listed[String(id)]
 	process_brain_region_io_updates(circuits, true)
+
+
+const REFRESH_AFTER_SEC: float = 0.3
+var _refresh_waiting: bool = false
+
+
+## After a connection changed FEAGI works out the inputs and outputs of all circuits again, but answers with those of two.
+## Several changes in a row ask once.
+func refresh_ports_soon() -> void:
+	if _refresh_waiting:
+		return
+	_refresh_waiting = true
+	while true:
+		await (Engine.get_main_loop() as SceneTree).create_timer(REFRESH_AFTER_SEC).timeout
+		if _many == 0:
+			break
+	_refresh_waiting = false
+	if FeagiCore.can_interact_with_feagi():
+		await refresh_ports(true)
+
+
+func _ports_differ(circuit: BrainRegion, listed: Dictionary) -> bool:
+	for side: Array in [["inputs", true], ["outputs", false]]:
+		if not listed.has(side[0]):
+			continue
+		var known: Dictionary = {}
+		for partial in circuit.partial_mappings:
+			if partial.is_region_input == side[1] and partial.internal_target_cortical_area != null:
+				known[String(partial.internal_target_cortical_area.cortical_ID)] = true
+		var told: Dictionary = {}
+		for id: Variant in listed[side[0]]:
+			if StringName(str(id)) in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas:
+				told[str(id)] = true
+		if known.size() != told.size() or not told.has_all(known.keys()):
+			return true
+	return false
 
 
 func _region_has_partial_mappings_of_type(brain_region: BrainRegion, is_input: bool) -> bool:

@@ -178,7 +178,7 @@ func _on_field_gui_input(event: InputEvent) -> void:
 func _open_add_menu() -> void:
 	if _add_menu == null or _field == null:
 		return
-	var origin: Vector2 = _field.get_screen_position() + Vector2(0, _field.size.y)
+	var origin: Vector2 = _field.get_screen_position() + Vector2(0, _field.size.y * _field.get_global_transform().get_scale().y)
 	_add_menu.popup(Rect2i(Vector2i(origin), Vector2i.ZERO))
 
 ## Replaces the subscribed ids. Does not emit [signal subscriptions_changed].
@@ -454,7 +454,24 @@ func _open_create_window() -> void:
 	if window != null:
 		window.modulator_created.connect(_on_modulator_created)
 
+## In a window that can still be cancelled. The properties panel uses a new modulator at once.
+func _forget_if_cancelled(instance_id: String) -> void:
+	var above: Node = get_parent()
+	while above != null and not above is BaseDraggableWindow:
+		above = above.get_parent()
+	if above == null or above is AdvancedCorticalProperties:
+		return
+	FeagiCore.requests.modulators.note_made_on_the_way(instance_id)
+	above.tree_exited.connect(func() -> void:
+		if FeagiCore != null and FeagiCore.requests != null:
+			var maker := BV.WM.loaded_windows.get(WindowCreateModulator.WINDOW_NAME) as WindowCreateModulator if BV.WM != null else null
+			if is_instance_valid(maker): # it still explains how to use the modulator
+				maker.close_window()
+			FeagiCore.requests.modulators.remove_left_over([instance_id] as Array[String]), CONNECT_ONE_SHOT)
+
+
 func _on_modulator_created(instance_id: String) -> void:
+	_forget_if_cancelled(instance_id)
 	if magnitude_sign == 0:
 		add_id(instance_id)
 		refresh_known_modulators()

@@ -1,11 +1,9 @@
 extends PanelContainer
 class_name PropertiesPanel
-## The right side of the workspace. Shows [AdvancedCorticalProperties] for the selected areas and follows the selection.
+## The right side of the workspace. Shows the properties of the selected areas, circuit or classifier and follows the selection.
 
 const FOLLOW_DELAY_SEC: float = 0.08 ## A box select or Select All reports each area by itself
 
-var _details: Button = null
-var _shown: GenomeObject = null ## The one circuit or classifier that is selected
 var _hint: Label
 var _timer: Timer
 
@@ -28,13 +26,6 @@ func _init() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 12)
 	box.add_child(_hint)
-	_details = Button.new()
-	_details.text = "Details..."
-	_details.focus_mode = Control.FOCUS_NONE
-	_details.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_details.visible = false
-	_details.pressed.connect(_open_details)
-	box.add_child(_details)
 	margin.add_child(box)
 	add_child(margin)
 	_timer = Timer.new()
@@ -63,12 +54,9 @@ func _follow() -> void:
 			or selection.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
 		return
 	var areas := selection.get_highlighted_cortical_areas()
-	_shown = selection.get_highlighted()[0] if selection.get_highlighted().size() == 1 else null
-	if _shown != null and not _shown.friendly_name_updated.is_connected(_show_name):
-		_shown.friendly_name_updated.connect(_show_name.unbind(1))
-	_details.visible = _shown is GenomeClassifier or (_shown is BrainRegion and not (_shown as BrainRegion).is_display_only)
-	_hint.text = String(_shown.friendly_name) if _details.visible else \
-			"Select an area to see its properties" if selection.get_highlighted().is_empty() else "Only areas have properties here"
+	var selected: Array[GenomeObject] = selection.get_highlighted()
+	_hint.text = "Select an area or a circuit to see its properties" if selected.is_empty() else "Select one circuit to see its properties"
+	_show_details(selected[0] if selected.size() == 1 else null)
 	var window := _window()
 	if areas.is_empty():
 		if window != null:
@@ -77,24 +65,39 @@ func _follow() -> void:
 		BV.WM.spawn_adv_cortical_properties(areas)
 
 
-func _show_name() -> void:
-	if _details.visible and is_instance_valid(_shown):
-		_hint.text = String(_shown.friendly_name)
+## The details of circuits and classifiers that stand in this panel.
+func _open_details() -> Array[BaseDraggableWindow]:
+	var open: Array[BaseDraggableWindow] = []
+	for window: Variant in BV.WM.loaded_windows.values():
+		if is_instance_valid(window) and window is BaseDraggableWindow and (window as BaseDraggableWindow).docks and (window as BaseDraggableWindow).docked:
+			open.append(window)
+	return open
 
 
-func _open_details() -> void:
-	if not is_instance_valid(_shown):
-		return
-	if _shown is GenomeClassifier:
-		BV.WM.spawn_edit_classifier(_shown as GenomeClassifier)
-	elif _shown is BrainRegion:
-		BV.WM.spawn_edit_region(_shown as BrainRegion)
+func _show_details(object: GenomeObject) -> void:
+	for window in _open_details():
+		if object != null and window.shows_object(object):
+			return
+		if window.has_unsaved_changes(): # nothing else is shown until the user has answered
+			window.ask_to_discard_changes(func() -> void:
+				window.close_window()
+				follow())
+			return
+		window.close_window()
+	if object is GenomeClassifier:
+		BV.WM.spawn_edit_classifier(object as GenomeClassifier)
+	elif object is BrainRegion and not (object as BrainRegion).is_display_only and not (object as BrainRegion).is_root_region():
+		BV.WM.spawn_edit_region(object as BrainRegion)
 
 
 func _on_area_changed() -> void:
 	var window := _window()
+	if not visible:
+		for details in _open_details():
+			if not details.has_unsaved_changes(): # one with edits becomes a window of its own
+				details.close_window()
 	if visible:
-		if window == null or not BV.UI.selection_system.get_highlighted_cortical_areas().is_empty(): # a new size alone closes nothing
+		if (window == null and _open_details().is_empty()) or not BV.UI.selection_system.get_highlighted_cortical_areas().is_empty(): # a new size alone closes nothing
 			_timer.start()
 	elif window != null and window.docked:
 		window.close_window()

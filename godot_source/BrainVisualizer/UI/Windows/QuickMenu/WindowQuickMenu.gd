@@ -37,6 +37,11 @@ func _ready() -> void:
 var _on_open_io_plate: Callable = Callable()
 
 
+## False for the toolbar of a plate, which can't be selected.
+func is_about_selection() -> bool:
+	return not _selection.is_empty()
+
+
 func setup_io_plate(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable(), on_open: Callable = Callable()) -> void:
 	_mode = GenomeObject.ARRAY_MAKEUP.UNKNOWN
 	_selection = []
@@ -436,7 +441,7 @@ func _button_add_to_region() -> void:
 func _button_delete() -> void:
 	if not await BV.WM.spawn_confirm_deletion(_selection):
 		return
-	close_window()
+	close_window(false) # the question can be cancelled
 
 ## Opens a placeholder IPU/OPU configuration popup.
 func _button_ipu_opu_config() -> void:

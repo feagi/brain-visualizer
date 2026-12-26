@@ -102,7 +102,7 @@ static func _select_all() -> bool:
 		return true
 	var over: Node = under
 	while over != null: # not the areas behind the window the user works in
-		if over is BaseDraggableWindow and not over is QuickCorticalMenu and not (over is AdvancedCorticalProperties and over.docked):
+		if over is BaseDraggableWindow and not over is QuickCorticalMenu and not (over as BaseDraggableWindow).docked:
 			return true
 		over = over.get_parent()
 	use_view(under)

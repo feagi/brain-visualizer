@@ -8,6 +8,8 @@ var _voxel_synapse_curve_nodes: Array[Node3D] = []
 var _voxel_synapse_overlay: Node3D = null
 
 var _scene: UI_BrainMonitor_3DScene = null
+var _drawn_from: Dictionary = {} ## the answer of FEAGI that the lines on screen show
+var _redraw_queued: bool = false
 
 
 func _init(scene: UI_BrainMonitor_3DScene) -> void:
@@ -28,7 +30,21 @@ func _ensure_voxel_synapse_overlay() -> Node3D:
 	return overlay
 
 
+## Something moved: the lines go with it.
+func request_redraw() -> void:
+	if not _drawn_from.is_empty() and not _redraw_queued:
+		_redraw_queued = true
+		_redraw.call_deferred()
+
+
+func _redraw() -> void:
+	_redraw_queued = false
+	if not _drawn_from.is_empty() and is_inside_tree():
+		rebuild_voxel_synapse_visualization_from_api_payload(_drawn_from)
+
+
 func clear_voxel_synapse_visualization() -> void:
+	_drawn_from = {}
 	for n in _voxel_synapse_curve_nodes:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -121,6 +137,7 @@ func rebuild_voxel_synapse_visualization_from_api_payload(d: Dictionary) -> void
 	var overlay := _ensure_voxel_synapse_overlay()
 	if overlay == null:
 		return
+	_drawn_from = d
 	var line_idx: int = 0
 	var neurons_raw: Variant = d.get("neurons", [])
 	if not (neurons_raw is Array):

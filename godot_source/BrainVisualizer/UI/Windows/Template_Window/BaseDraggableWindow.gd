@@ -69,14 +69,14 @@ func _input(event: InputEvent) -> void:
 			if SelectionActions.cancel_line_up(): # S or S Z is typed: Escape ends that and leaves the window and the selection
 				accept_event()
 				return
-			# Stop Inspector is showing: Escape uses that button and leaves the window open.
-			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
+			if _cancel_typing():
 				accept_event()
 				return
 			if BV != null and BV.UI != null and BV.UI.cancel_drag_on_escape(): # the window stays
 				accept_event()
 				return
-			if _cancel_typing():
+			# Stop Inspector is showing: Escape uses that button and leaves the window open.
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
 				accept_event()
 				return
 			if has_unsaved_changes():
@@ -105,7 +105,7 @@ func _is_in_front() -> bool:
 		if other == self:
 			return true
 		if other is BaseDraggableWindow and (other as BaseDraggableWindow).visible and not other.is_queued_for_deletion() \
-				and not (other is AdvancedCorticalProperties and (other as AdvancedCorticalProperties).docked):
+				and not (other as BaseDraggableWindow).docked:
 			return false
 	return true
 
@@ -212,7 +212,7 @@ func leave() -> void:
 ## Primarily used by Window Manager to save position (plus other details
 func export_window_details() -> Dictionary:
 	return {
-		"position": position,
+		"position": _floating_position if docked else position,
 		"size": _chosen_size,
 	}
 
@@ -225,13 +225,56 @@ func export_default_window_details() -> Dictionary:
 ## Primarily used by Window Manager to load position (plus other details)
 func import_window_details(previous_data: Dictionary) -> void:
 	position = previous_data["position"]
+	_floating_position = position
 	var old_size: Vector2 = previous_data.get("size", Vector2.ZERO)
 	if _chosen_size != Vector2.ZERO and old_size != Vector2.ZERO:
 		_chosen_size = old_size
 		size = old_size
 
-## Called once the first layout is done. A docked window overrides this.
+## For windows about what is selected: they stand in the right panel, and are windows of their own only while that is hidden.
+## Set it in _init.
+var docks: bool = false
+var docked: bool = false
+var _floating_position: Vector2 = Vector2.ZERO
+
+
+## Fills the right panel. False when that is hidden.
+func _dock() -> bool:
+	var was_docked := docked
+	docked = BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT)
+	_titlebar.mouse_filter = Control.MOUSE_FILTER_IGNORE if docked else Control.MOUSE_FILTER_STOP
+	_titlebar.enable_close_button = not docked
+	_window_panel.theme_type_variation = &"WorkspacePanel" if docked else &""
+	if not docked:
+		if was_docked:
+			_window_panel.size_flags_vertical = Control.SIZE_FILL
+			position = _floating_position
+		return false
+	_fitting = true
+	scale = Vector2.ONE
+	custom_minimum_size = Vector2.ZERO
+	_window_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if _window_margin.find_child("WindowInternalsScroll", true, false) == null:
+		_make_content_scroll()
+	var rect: Rect2 = BV.UI.workspace.dock_rect(Workspace.SIDE.RIGHT)
+	var needed: float = maxf(get_combined_minimum_size().x, 1.0)
+	if needed > rect.size.x + 1.0: # drawn smaller, so that every value and button is in view
+		scale = Vector2.ONE * (rect.size.x / needed)
+	position = rect.position
+	size = rect.size / scale
+	_fitting = false
+	return true
+
+
+## Whether this window is about [param object].
+func shows_object(_object: GenomeObject) -> bool:
+	return false
+
+
+## Called once the first layout is done.
 func fit_into(room: Rect2) -> void:
+	if docks and _dock():
+		return
 	_fitting = true # each new size reports back to the window manager, which would fit it again
 	_room = room
 	scale = Vector2.ONE
@@ -272,8 +315,14 @@ func fit_height(room: float) -> void:
 		return
 	if get_combined_minimum_size().y <= room:
 		return
+	_make_content_scroll()
+	custom_minimum_size.y = minf(custom_minimum_size.y, room)
+	size = Vector2(size.x, room)
+
+
+func _make_content_scroll() -> void:
 	var typing_in: Control = get_viewport().gui_get_focus_owner() # moving it to another parent takes the keyboard from it
-	scroll = ScrollContainer.new()
+	var scroll := ScrollContainer.new()
 	scroll.name = "WindowInternalsScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -293,8 +342,6 @@ func fit_height(room: float) -> void:
 	_window_internals.minimum_size_changed.connect(_refit, CONNECT_DEFERRED)
 	_window_internals.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_window_internals.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	custom_minimum_size.y = minf(custom_minimum_size.y, room)
-	size = Vector2(size.x, room)
 
 
 ## What stays in view below the part that scrolls, like the button that finishes the work.
@@ -383,7 +430,11 @@ func _on_corner_input(event: InputEvent) -> void:
 
 ## Its content became taller or shorter while the window scrolls.
 func _refit() -> void:
-	if is_inside_tree() and not is_queued_for_deletion():
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	if docked:
+		_dock()
+	else:
 		fit_height(_room_height)
 
 
@@ -399,6 +450,9 @@ func _drop_empty_strip() -> void:
 
 
 func shrink_window() -> void:
+	if docked:
+		_dock()
+		return
 	size = _wanted_size() if is_resizable() else Vector2.ZERO
 	if _room_height != INF:
 		fit_height(_room_height)
@@ -409,6 +463,8 @@ func _setup_base_window(window_name: StringName) -> void:
 	_titlebar.button_ref.pressed.connect(request_close_window)
 	_titlebar.setup_from_window(self)
 	_titlebar.clicked.connect(bring_window_to_top)
+	if docks:
+		_dock()
 
 func _bring_to_top_if_click(event: InputEvent):
 	if !(event is InputEventMouseButton):
@@ -425,6 +481,9 @@ func _theme_updated(new_theme: Theme) -> void:
 	call_deferred("_delay_shrink_window")
 
 func _delay_shrink_window():
+	if docked:
+		_dock()
+		return
 	if is_resizable():
 		_chosen_size *= BV.UI.theming.loaded_theme_scale.x / _size_scale
 		squeezed_size = Vector2.ZERO

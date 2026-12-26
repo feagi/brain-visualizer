@@ -63,6 +63,7 @@ var _firing_check_in: float = 0.0
 
 func _init() -> void:
 	name = "CircuitInside"
+	add_child(UI_BrainMonitor_MoveReporter.new())
 	_solid = _make_mesh("Solid", SceneStyle.make_circuit_inside_material(false))
 	_deep = _make_mesh("Deep", SceneStyle.make_circuit_inside_material(true))
 	_deep.multimesh.mesh = SceneStyle.area_box(true)
@@ -249,7 +250,19 @@ static func _linked_areas(region: BrainRegion, inputs: bool) -> Array[AbstractCo
 	for area in GenomeClassifier.classifier_plate_input_areas(region) if inputs else GenomeClassifier.classifier_plate_output_areas(region):
 		if area not in linked and area.current_parent_region == region:
 			linked.append(area)
-	return linked.filter(func(area: AbstractCorticalArea) -> bool: return area != null and not GenomeClassifier.should_hide_area_in_brain_monitor(area))
+	return in_plate_order(linked.filter(func(area: AbstractCorticalArea) -> bool: return area != null and not GenomeClassifier.should_hide_area_in_brain_monitor(area)))
+
+
+## Left to right as in the genome, then by name. FEAGI lists them in another order after each change and each load.
+static func in_plate_order(areas: Array[AbstractCorticalArea]) -> Array[AbstractCorticalArea]:
+	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool:
+		if a == null or b == null:
+			return a != null
+		if a.coordinates_3D.x != b.coordinates_3D.x:
+			return a.coordinates_3D.x < b.coordinates_3D.x
+		var by_name: int = String(a.friendly_name).naturalnocasecmp_to(b.friendly_name)
+		return by_name < 0 if by_name != 0 else String(a.cortical_ID) < String(b.cortical_ID))
+	return areas
 
 
 ## Listens to everything drawn here, and to the circuits that hold it.

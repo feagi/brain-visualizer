@@ -324,6 +324,18 @@ func _mark_name_geometry_membership_changed() -> void:
 
 
 #region Camera pass
+## A box around every area drawn here, a little larger than they are. Empty before the first layout.
+func rough_bounds() -> AABB:
+	var from := Vector3.INF
+	var to := -Vector3.INF
+	for i in _geo_center.size():
+		if _geo_radius[i] > 0.0:
+			var reach := Vector3.ONE * _geo_radius[i]
+			from = from.min(_geo_center[i] - reach)
+			to = to.max(_geo_center[i] + reach)
+	return AABB(from, to - from) if from.x <= to.x else AABB()
+
+
 ## Camera work for the areas that need it, and the title size for every area when it moved (a FOV tween or a new view size).
 func _camera_pass_all(title_pixel_size: float, vp_size: Vector2) -> void:
 	var cam_pos: Vector3 = _scene._pancake_cam.global_position
@@ -809,6 +821,7 @@ func _nm_try_waiting(cam: Camera3D, vp_size: Vector2) -> Dictionary:
 				picks.append(k)
 				picked[k] = true
 		_nm_cursor = (_nm_cursor + steps) % maxi(total, 1)
+	var view := AreaNameEntryMath.view_of(cam, vp_size)
 	var entrants: Array = []
 	var measured: Dictionary = {}
 	for key in picks:
@@ -821,7 +834,7 @@ func _nm_try_waiting(cam: Camera3D, vp_size: Vector2) -> Dictionary:
 		if label == null or label.text == "":
 			_nm_waiting.erase(key)
 			continue
-		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb(), view)
 		var counted: bool = not m["unplaced"] and m["on_screen"]
 		if counted != wait[1]:
 			wait[1] = counted
@@ -1094,11 +1107,12 @@ func _layout_area_name_labels(candidates: Array, viewport: Viewport) -> void:
 	var next_active: Dictionary = {}
 	var plate_ids: Dictionary = _area_plate_ids()
 	_nm_plate_ids = plate_ids
+	var view := AreaNameEntryMath.view_of(cam, vp_size)
 	for viz in candidates:
 		var label: Label3D = viz.get_area_name_label()
 		var key: int = label.get_instance_id()
 		next_active[key] = {"viz": viz, "label": label}
-		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb())
+		var m: Dictionary = AreaNameEntryMath.measure(cam, vp_size, unit_px, label, viz.drawn_world_aabb(), view)
 		# Off-screen rule: an area whose box is entirely outside the viewport is not a candidate and is not counted in a group.
 		if m["unplaced"] or not m["on_screen"]:
 			meta[key] = {"viz": viz, "label": label, "unplaced": true}

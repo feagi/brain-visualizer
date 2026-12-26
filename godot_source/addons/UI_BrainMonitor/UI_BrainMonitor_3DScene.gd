@@ -197,6 +197,8 @@ func _ready() -> void:
 	_mapping_renderer.entries_provider = _collect_mapping_entries
 	_mapping_renderer.walls_provider = _walls_for_lines
 	_node_3D_root.add_child(_mapping_renderer)
+	_node_3D_root.child_entered_tree.connect(_on_scene_contents_changed)
+	_node_3D_root.child_exiting_tree.connect(_on_scene_contents_changed)
 	_UI_layer_for_BM = $SubViewport/UI_Canvas/BM_UI
 	# Keep SubViewport size in sync with container for consistent UI scaling.
 	resized.connect(_update_subviewport_size)
@@ -781,6 +783,56 @@ const SETTLE_MSEC: int = 1500 ## Circuits and plates find their places within th
 ## Something was added, or the view changed size. Everything stays in frame until the user moves the camera.
 func _on_area_added_to_brain(_area: AbstractCorticalArea) -> void:
 	keep_in_frame() # also when it is inside a circuit, which grows
+	_added_since_preview = true
+
+
+var _previews_open: int = 0
+var _view_before_preview: Transform3D
+var _was_framed_before_preview: bool = false
+var _added_since_preview: bool = false
+var _user_moved_since_preview: bool = false
+
+
+## Call before [param preview] is drawn. It brings itself into view. When it is gone and nothing was added, the user gets back
+## the view from before, unless they have moved the camera since.
+func _return_view_after(preview: Node) -> void:
+	if _pancake_cam == null:
+		return
+	_previews_open += 1
+	if _previews_open == 1:
+		_view_before_preview = _pancake_cam.global_transform
+		_was_framed_before_preview = _view_before_preview.is_equal_approx(_framed_as)
+		_added_since_preview = false
+		_user_moved_since_preview = false
+		if not _pancake_cam.camera_user_input.is_connected(_note_user_moving_view):
+			_pancake_cam.camera_user_input.connect(_note_user_moving_view)
+	preview.tree_exited.connect(func() -> void:
+		_previews_open -= 1
+		if _previews_open == 0 and is_inside_tree():
+			_return_view.call_deferred(), CONNECT_ONE_SHOT) # the compact view and the rows move the camera along first
+
+
+func _return_view() -> void:
+	if not is_inside_tree() or _pancake_cam == null or _previews_open > 0 or _user_moved_since_preview:
+		return
+	if _added_since_preview: # what is new comes into frame
+		_framed_as = _pancake_cam.global_transform
+		keep_in_frame()
+		return
+	_pancake_cam.global_transform = _view_before_preview
+	if _was_framed_before_preview:
+		_framed_as = _view_before_preview
+
+
+## Input over the view can also drag the preview, so only a view that really moves counts. BV moves it as well, without input.
+func _note_user_moving_view() -> void:
+	if _previews_open == 0 or _user_moved_since_preview:
+		return
+	var before: Transform3D = _pancake_cam.global_transform
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_inside_tree() and _previews_open > 0 and not _pancake_cam.global_transform.is_equal_approx(before):
+		_user_moved_since_preview = true
 
 
 func keep_in_frame(added := true) -> void:
@@ -1842,20 +1894,11 @@ func is_connection_inspector_latched() -> bool:
 	return _connection_inspector_latched
 
 
-## Draws every mapping in this scene, or returns areas to the real pointer hover.
+## Draws every mapping in this scene, or only those of areas that are pointed at or selected, which stand out either way.
 func set_connection_inspector_latched(enabled: bool) -> void:
 	_connection_inspector_latched = enabled
 	if _mapping_renderer != null:
 		_mapping_renderer.show_all = enabled
-	for viz in _all_cortical_visualizations():
-		if viz == null or not is_instance_valid(viz):
-			continue
-		if viz.is_output_twin:
-			# Both copies would draw the same lines. The primary copy carries them.
-			continue
-		if enabled or viz not in _previously_moused_over_volumes:
-			viz.set_hover_over_volume_state(enabled)
-	# The latch changes hover flags: run the notify and layout path now, not on the next idle frame.
 	area_names._update_area_name_labels()
 
 
@@ -2694,6 +2737,7 @@ func remove_neuron_cortical_are_selection_restrictions() -> void:
 ## Allows any external element to create a 3D preview in this BM that it can edit and free as needed
 func create_preview(initial_FEAGI_position: Vector3i, initial_dimensions: Vector3i, show_voxels: bool, cortical_area_type: AbstractCorticalArea.CORTICAL_AREA_TYPE = AbstractCorticalArea.CORTICAL_AREA_TYPE.UNKNOWN, existing_cortical_area: AbstractCorticalArea = null, auto_frame_on_create: bool = true, auto_frame_on_interaction: bool = true, stays_as_drawn: bool = false) -> UI_BrainMonitor_InteractivePreview:
 	var preview: UI_BrainMonitor_InteractivePreview = UI_BrainMonitor_InteractivePreview.new()
+	_return_view_after(preview)
 	_node_3D_root.add_child(preview)  # CRITICAL FIX: Add to 3D scene root, not brain monitor container
 	preview.setup(initial_FEAGI_position, initial_dimensions, show_voxels, cortical_area_type, existing_cortical_area)
 	_active_previews.append(preview)
@@ -2871,6 +2915,7 @@ func create_brain_region_preview(
 	stays_as_drawn: bool = false
 ) -> UI_BrainMonitor_BrainRegionPreview:
 	var preview: UI_BrainMonitor_BrainRegionPreview = UI_BrainMonitor_BrainRegionPreview.new()
+	_return_view_after(preview)
 	_node_3D_root.add_child(preview)  # Add to 3D scene root
 	preview.setup(brain_region, initial_FEAGI_position)
 	if not stays_as_drawn:
@@ -3360,7 +3405,8 @@ func _fit_clip_planes() -> void:
 		_clip_boxes_until = Time.get_ticks_msec() + 500
 		_clip_boxes = _scene_boxes()
 		if not _monitor_is_root_scene():
-			_clip_boxes.append(get_content_world_aabb())
+			var content: AABB = area_names.rough_bounds()
+			_clip_boxes.append(content if content.size != Vector3.ZERO else get_content_world_aabb())
 	for box in _clip_boxes:
 		nearest = minf(nearest, _distance_point_to_aabb(eye, box))
 		farthest = maxf(farthest, eye.distance_to(box.get_center()) + box.size.length() * 0.5)
@@ -3405,11 +3451,14 @@ func drop_moved_out() -> void:
 
 
 ## What areas at their genome position are kept near: plates, and the rows of core areas and modulators.
-func fixed_world_aabb() -> AABB:
+## [param with_circuit_io]: also the plates that stand with a circuit. Those follow the circuits, which stand behind these
+## areas, so placing the areas by them would never end in the same place twice.
+func fixed_world_aabb(with_circuit_io: bool = true) -> AABB:
 	var bounds := AABB()
 	var unused_follows: bool = _monitor_is_root_scene() and unused_io_stands_beside_circuits() # which stand behind what is placed around these
 	for plates in _io_plate_pairs + [_external_io_plates]:
-		if plates != null and is_instance_valid(plates) and plates.visible and not (unused_follows and plates.is_unused_io()):
+		if plates != null and is_instance_valid(plates) and plates.visible and not (unused_follows and plates.is_unused_io()) \
+				and (with_circuit_io or not plates.is_circuit_io()):
 			var box: AABB = plates.circuit_box()
 			box.position += plates.global_position
 			if box.size != Vector3.ZERO:
@@ -3452,6 +3501,14 @@ func show_whole_circuit(axis: int) -> void:
 		_pancake_cam.global_transform = _fit_own_view(Basis.from_euler(SHEET_VIEW_ANGLES[axis]))
 
 
+## An area, a circuit or a plate came or went. What was placed before that may have been placed around something that is gone,
+## so everything finds its place again, once, when all of them have come and gone.
+func _on_scene_contents_changed(what: Node) -> void:
+	if what is UI_BrainMonitor_CorticalArea or what is UI_BrainMonitor_BrainRegion3D:
+		compact_view.request()
+		circuit_boxes.request_arrange()
+
+
 func on_view_compacted() -> void:
 	if _monitor_is_root_scene():
 		circuit_boxes.request_arrange() # circuits stand behind the loose areas
@@ -3486,6 +3543,7 @@ func _look_for_lost_view() -> void:
 func refresh_connection_lines() -> void:
 	if _mapping_renderer != null:
 		_mapping_renderer.request_refresh()
+	voxel_synapses.request_redraw()
 
 
 func is_in_view(point: Vector3) -> bool:

@@ -186,6 +186,7 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 		push_error("FEAGI Requests: Restored mapping refers to a cortical area no longer in the cache")
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
+	FeagiCore.requests.ports.refresh_ports_soon()
 	var regions_map: Dictionary = FeagiCore.requests.ports.extract_brain_regions_io_from_mapping_response(response)
 	if regions_map.size() > 0:
 		_pause_refreshes()
@@ -314,6 +315,9 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 		FeagiCore.requests.changes.end()
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
 	_report_mapping(source_area, destination_area, rules_before, mapping_payload, twins)
+	var dropped: Array[String] = FeagiCore.requests.modulators.made_for_a_connection_and_dropped(rules_before, mapping_payload)
+	if not dropped.is_empty():
+		FeagiCore.requests.changes.begin() # what was made for this connection goes with it, in the same step of undo
 	FeagiCore.requests.changes.end()
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	if MappingRuleMath.connects_nothing(mapping_payload, response) and BV.UI:
@@ -323,6 +327,7 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 		_say_when_too_weak(source_area, destination_area, mapping_payload, int(response.get("synapse_count", 0)))
 
 	# CRITICAL NEW FEATURE: Process brain region I/O data from response for dynamic plate reconfiguration (robust extraction)
+	FeagiCore.requests.ports.refresh_ports_soon()
 	var regions_map_put: Dictionary = FeagiCore.requests.ports.extract_brain_regions_io_from_mapping_response(response)
 	if regions_map_put.size() > 0:
 		_pause_refreshes()
@@ -360,6 +365,10 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	elif mappings.is_empty() and destination_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY: # FEAGI removed the replay twin along with the connection
 		FeagiCore.feagi_local_cache.expect_gone([destination_area])
 		await FeagiCore.feagi_local_cache.refresh_cortical_areas_from_feagi()
+
+	if not dropped.is_empty():
+		await FeagiCore.requests.modulators.remove_left_over(dropped)
+		FeagiCore.requests.changes.end()
 
 	#var mapping_set: InterCorticalMappingSet = FeagiCore.feagi_local_cache.mapping_data.established_mappings[source_area.cortical_ID][destination_area.cortical_ID]
 	#mapping_set.mappings_changed.emit(mapping_set)

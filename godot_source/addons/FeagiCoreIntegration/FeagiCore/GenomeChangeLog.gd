@@ -31,6 +31,10 @@ const RULE_NAME: StringName = &"rule name"
 var active: bool = false:
 	get: return active and _paused == 0
 
+## Set by whoever keeps the history: func(kind, id) -> bool. Takes the newest step out of it when that did nothing but create
+## [param id], so that something made and dropped again leaves no trace. False when it is not the newest step.
+var forget_creation: Callable = Callable()
+
 var _paused: int = 0
 
 

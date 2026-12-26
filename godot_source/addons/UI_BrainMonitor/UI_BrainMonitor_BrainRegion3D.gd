@@ -2489,8 +2489,7 @@ func _get_input_cortical_areas_internal() -> Array[AbstractCorticalArea]:
 	for area in GenomeClassifierLib.classifier_plate_input_areas(_representing_region):
 		if area not in input_areas:
 			input_areas.append(area)
-	
-	return input_areas
+	return UI_BrainMonitor_CircuitInside.in_plate_order(input_areas)
 
 ## Gets input cortical areas. A both-way area is listed here and on the output list.
 func _get_input_cortical_areas() -> Array[AbstractCorticalArea]:
@@ -2527,8 +2526,7 @@ func _get_output_cortical_areas_internal() -> Array[AbstractCorticalArea]:
 	for area in GenomeClassifierLib.classifier_plate_output_areas(_representing_region):
 		if area not in output_areas:
 			output_areas.append(area)
-	
-	return output_areas
+	return UI_BrainMonitor_CircuitInside.in_plate_order(output_areas)
 
 ## Gets output cortical areas. A both-way area is listed here and on the input list.
 func _get_output_cortical_areas() -> Array[AbstractCorticalArea]:

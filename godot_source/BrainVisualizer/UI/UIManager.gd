@@ -79,6 +79,7 @@ func _ready():
 	_selection_system = SelectionSystem.new()
 	FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(_selection_system.drop_removed_area)
 	_selection_system.highlighted_objects_changed.connect(firing_recorder.on_selection_highlighted_objects_changed)
+	_selection_system.highlighted_objects_changed.connect(_drop_toolbar_without_selection.unbind(1), CONNECT_DEFERRED)
 	loading.loading_status_label = $LoadingScreenOverlayLayer/TempLoadingScreen/LoadingOverlay/VBoxContainer/StatusLabel
 	
 	_version_label.text = Time.get_datetime_string_from_unix_time(BVVersion.brain_visualizer_timestamp)
@@ -158,6 +159,13 @@ static func _leave_wheel_to_page(slider: Slider) -> void:
 			slider.scrollable = false
 			return
 		parent = parent.get_parent()
+
+
+## The small toolbar acts on what is selected, so it goes when BV itself clears the selection.
+func _drop_toolbar_without_selection() -> void:
+	var toolbar := _window_manager.loaded_windows.get(QuickCorticalMenu.WINDOW_NAME) as QuickCorticalMenu
+	if toolbar != null and is_instance_valid(toolbar) and not toolbar.is_queued_for_deletion() and toolbar.is_about_selection() and not _selection_system.has_highlighted_objects():
+		_window_manager.force_close_window(QuickCorticalMenu.WINDOW_NAME)
 
 
 ## Interactions with FEAGICORE
@@ -519,7 +527,7 @@ func _input(event):
 			return
 		if keyboard_event.pressed and not keyboard_event.echo:
 			if keyboard_event.keycode == KEY_ESCAPE or keyboard_event.physical_keycode == KEY_ESCAPE:
-				if connection_inspector.stop_visible_inspector_on_escape(keyboard_event):
+				if cancel_drag_on_escape() or connection_inspector.stop_visible_inspector_on_escape(keyboard_event):
 					get_viewport().set_input_as_handled()
 					return
 				var field := get_viewport().gui_get_focus_owner() as AbstractLineInput

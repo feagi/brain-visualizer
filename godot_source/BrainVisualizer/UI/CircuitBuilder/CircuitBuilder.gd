@@ -333,7 +333,7 @@ func _CACHE_add_subregion(subregion: BrainRegion) -> void:
 	if (subregion.region_ID in subregion_nodes.keys()):
 		push_error("UI CB: Unable to add region %s node when a node of it already exists!!" % subregion.region_ID)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
+	BV.UI.selection_system.clear_if_about(subregion)
 	var region_node: CBNodeRegion = PREFAB_NODE_BRAINREGION.instantiate()
 	_subregion_nodes[subregion.region_ID] = region_node
 	add_child(region_node)
@@ -351,7 +351,7 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 	if !(subregion.region_ID in subregion_nodes.keys()):
 		push_error("UI CB: Unable to find region %s to remove node of!" % subregion.region_ID)
 		return
-	BV.UI.selection_system.clear_all_highlighted()
+	BV.UI.selection_system.clear_if_about(subregion)
 	#NOTE: We assume that all connections to / from this region have already been called to beremoved by the cache FIRST
 	var node: CBNodeRegion = subregion_nodes[subregion.region_ID]
 	subregion_nodes.erase(subregion.region_ID)
@@ -444,7 +444,7 @@ func _CACHE_link_parent_input_added(link: ConnectionChainLink) -> void:
 	source_node.setup(link.parent_chain.source, link.parent_chain.destination, true)
 	
 	var source_title: StringName
-	if link.parent_chain.is_registered_to_established_mapping_set():
+	if link.parent_chain.source is AbstractCorticalArea: # a new connection comes here before its chain knows its mapping
 		source_title = link.parent_chain.source.friendly_name
 	else:
 		# TODO fallback for partial mapping set
@@ -483,7 +483,7 @@ func _CACHE_link_parent_output_added(link: ConnectionChainLink) -> void:
 	destination_node.setup(link.parent_chain.destination, link.parent_chain.source, false)
 	
 	var destination_title: StringName
-	if link.parent_chain.is_registered_to_established_mapping_set():
+	if link.parent_chain.destination is AbstractCorticalArea: # a new connection comes here before its chain knows its mapping
 		destination_title = link.parent_chain.destination.friendly_name
 	else:
 		# TODO fallback for partial mapping set
@@ -932,7 +932,28 @@ func _spawn_and_position_region_IO_node(is_region_input: bool, target_node: CBNo
 	else:
 		IO_node.position_offset = target_node.position_offset + CBRegionIONode.CONNECTED_NODE_OFFSET - Vector2(0, (y_offset_index * CBRegionIONode.CONNECTED_NODE_OFFSET.y))
 	IO_node.follow(target_node)
+	if not _cb_setup_in_progress:
+		_line_up_new_arrow(IO_node, is_region_input)
 	return IO_node
+
+
+## An arrow that comes while the circuit is open stands with the others of its side, as it does when the circuit is opened again.
+func _line_up_new_arrow(arrow: CBRegionIONode, is_input: bool) -> void:
+	for i in LAYOUT_SIZE_WAIT_FRAMES:
+		await get_tree().process_frame
+		if not is_instance_valid(arrow) or arrow.is_queued_for_deletion() or not is_inside_tree():
+			return
+		if arrow.size.x >= 1.0 and arrow.size.y >= 1.0:
+			break
+	var taken: Array[Rect2] = []
+	for other in _collect_region_io_nodes():
+		if other != arrow and other is CBRegionIONode and not other.is_queued_for_deletion() and _is_region_io_input(other) == is_input:
+			taken.append(Rect2(other.position_offset, _measured_layout_size(other)))
+	if taken.is_empty():
+		return
+	var room: Vector2 = _measured_layout_size(arrow)
+	var x: float = taken[0].end.x - room.x if is_input else taken[0].position.x
+	arrow.position_offset = FREE_SPOT.find(Vector2(x, arrow.level()), room, taken, LAYOUT_ROW_GAP)
 
 func _toggle_draggability_based_on_focus() -> void:
 	var are_nodes_draggable = has_focus()
@@ -1164,7 +1185,14 @@ func _compute_relayout_positions() -> Dictionary:
 	for io_node: CBAbstractNode in _collect_region_io_nodes():
 		var io_column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.INNER_INPUT if _is_region_io_input(io_node) else LayeredGraphLayout.COLUMN.INNER_OUTPUT
 		items.append({"key": io_node, "size": _measured_layout_size(io_node), "position": io_node.position_offset, "column": io_column})
-	var layout: Dictionary = LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
+	var names: Dictionary = {}
+	for item in items:
+		names[item["key"]] = _layout_name(item["key"])
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return names[a["key"]] < names[b["key"]])
+	var edges: Array = _build_bridge_edges()
+	edges.sort_custom(func(a: Array, b: Array) -> bool:
+		return names[a[1]] < names[b[1]] if names[a[0]] == names[b[0]] else names[a[0]] < names[b[0]])
+	var layout: Dictionary = LayeredGraphLayout.compute(items, edges, LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
 	var corner_now := Vector2(INF, INF)
 	var corner_then := Vector2(INF, INF)
 	for item in items:
@@ -1173,6 +1201,14 @@ func _compute_relayout_positions() -> Dictionary:
 	for key in layout: # where the boxes are now, or they wander off a little further each time
 		layout[key] = (layout[key] + corner_now - corner_then).round()
 	return layout
+
+
+## Boxes are laid out in the order of these. FEAGI lists areas in another order each time, and the same circuit must look the same.
+func _layout_name(box: Variant) -> String:
+	if box is CBRegionIONode:
+		return (box as CBRegionIONode).sorting_name()
+	var shown: GenomeObject = (box as CBNodeClassifier).representing_classifier if box is CBNodeClassifier else _relocate_model_object(box)
+	return "" if shown == null else "%s %s" % [String(shown.friendly_name).to_lower(), shown.genome_ID]
 
 
 func _layout_item(node: CBNodeConnectableBase) -> Dictionary:

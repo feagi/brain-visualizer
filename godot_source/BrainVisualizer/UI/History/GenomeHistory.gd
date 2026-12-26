@@ -55,6 +55,15 @@ func remap_areas(ids: Dictionary) -> void:
 		edit.remap_areas(ids)
 
 
+## Drops the newest step when that did nothing but create [param id].
+func forget_creation(kind: StringName, id: StringName) -> bool:
+	var newest := peek_undo() as GenomeChangeEdit
+	if newest == null or newest.parts.size() != 1 or newest.parts[0]["kind"] != kind or StringName(newest.parts[0]["id"]) != id or newest.parts[0]["before"] != null:
+		return false
+	drop_undo()
+	return true
+
+
 func has_undo() -> bool:
 	return not _undo.is_empty()
 

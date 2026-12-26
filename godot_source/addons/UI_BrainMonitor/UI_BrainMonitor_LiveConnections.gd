@@ -10,6 +10,8 @@ class_name UI_BrainMonitor_LiveConnections
 const CHECK_SEC: float = 0.2
 ## An area counts as firing this long after its last burst, so that lines do not blink.
 const HOLD_MSEC: int = 1200
+## An area can change circuits without its mappings changing, so the sorted mappings are read again after this long.
+const REREAD_MSEC: int = 2000
 
 static var show_chain: bool = false ## The "Firing Chain" switch, for every view
 
@@ -17,6 +19,10 @@ var _scene: UI_BrainMonitor_3DScene = null
 var _check_in: float = 0.0
 var _live_until: Dictionary = {} # mapping key -> msec
 var _firing_until: Dictionary = {} # cortical id -> msec
+var _entries_read: Array = []
+var _entries_read_until: int = 0
+var _connected_ids: Dictionary = {} # every area with a mapping, as a set
+var _circuit_links: Array[Dictionary] = [] # the mappings between two circuits
 
 
 func _init(scene: UI_BrainMonitor_3DScene) -> void:
@@ -43,29 +49,43 @@ func _process(delta: float) -> void:
 		renderer.set_firing_ids(null if store == null else {})
 		return
 	var now: int = Time.get_ticks_msec()
-	var asked_store: Dictionary = {} # cortical id -> bool, each area asked once
-	var live: Dictionary = {}
-	for entry in renderer.entries():
-		var source_fires := _is_firing(store, entry["src_id"], asked_store)
-		var both := _is_firing(store, entry["dst_id"], asked_store) and source_fires
-		if not between_circuits or not _links_circuits(entry):
-			continue
-		var key: String = entry["key"]
-		if both:
-			_live_until[key] = now + HOLD_MSEC
-		if _live_until.get(key, 0) > now:
-			live[key] = true
-		else:
-			_live_until.erase(key)
+	_read_entries(renderer.entries(), now)
+	var fires_now: Dictionary = {} # a set of cortical ids
 	var firing: Dictionary = {}
-	for id: StringName in asked_store:
-		if asked_store[id]:
+	for id: StringName in _connected_ids:
+		if store.firing_now(String(id)) > 0:
+			fires_now[id] = true
 			_firing_until[id] = now + HOLD_MSEC
 		if _firing_until.get(id, 0) > now:
 			firing[id] = true
+	var live: Dictionary = {}
+	if between_circuits and not (fires_now.is_empty() and _live_until.is_empty()):
+		for entry: Dictionary in _circuit_links:
+			var key: String = entry["key"]
+			if fires_now.has(entry["src_id"]) and fires_now.has(entry["dst_id"]):
+				_live_until[key] = now + HOLD_MSEC
+			if _live_until.get(key, 0) > now:
+				live[key] = true
+			else:
+				_live_until.erase(key)
 	renderer.set_firing_ids(firing)
 	renderer.set_live_keys(live)
 	renderer.set_chain_keys(chain(renderer.entries(), firing, _selected_ids()) if show_chain else null)
+
+
+## Sorts the mappings once, not at every check: which areas have any, and which mappings link two circuits.
+func _read_entries(entries: Array, now: int) -> void:
+	if is_same(entries, _entries_read) and now < _entries_read_until:
+		return
+	_entries_read = entries
+	_entries_read_until = now + REREAD_MSEC
+	_connected_ids.clear()
+	_circuit_links.clear()
+	for entry: Dictionary in entries:
+		_connected_ids[entry["src_id"]] = true
+		_connected_ids[entry["dst_id"]] = true
+		if _links_circuits(entry):
+			_circuit_links.append(entry)
 
 
 ## Keys of the mappings that carry firing. With [param through] not empty, only those on a way to or from these areas.
@@ -100,12 +120,6 @@ static func _selected_ids() -> Dictionary:
 		if object is AbstractCorticalArea:
 			ids[object.cortical_ID] = true
 	return ids
-
-
-static func _is_firing(store: RefCounted, cortical_id: StringName, known: Dictionary) -> bool:
-	if not known.has(cortical_id):
-		known[cortical_id] = store.firing_now(String(cortical_id)) > 0
-	return known[cortical_id]
 
 
 ## Brain power reaches everything and never rests, so its connections would only be clutter.

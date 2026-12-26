@@ -50,6 +50,7 @@ var _punishment_sources: MappingEditorModulatorChips
 var _applied_sources: Array[String] = []
 ## False until the rows are filled from the classifier, so early listing refreshes are not edits.
 var _sources_loaded: bool = false
+var _answers_ensured: bool = false
 
 
 func _ready() -> void:
@@ -57,6 +58,25 @@ func _ready() -> void:
 	visible = true
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
+
+
+func _init() -> void:
+	docks = true
+
+
+func shows_object(object: GenomeObject) -> bool:
+	return object == _editing_classifier or (object is BrainRegion and _editing_classifier != null and _editing_classifier.own_circuit() == object)
+
+
+## The panel shows what is selected, so what is still being edited is selected again.
+func _on_keep_editing() -> void:
+	if docked and _editing_classifier != null:
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_to_highlighted(_editing_classifier)
+
+
+func _escape_clears_selection() -> bool:
+	return docked
 
 
 func close_window() -> void:
@@ -321,13 +341,16 @@ func _close_section(section_pack: Dictionary) -> void:
 func _fit_window_to_content() -> void:
 	if not is_inside_tree():
 		return
+	if docked:
+		_dock.call_deferred()
+		return
 	if _window_internals != null:
 		_window_internals.queue_sort()
 	call_deferred("_apply_fitted_size")
 
 
 func _apply_fitted_size() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or docked:
 		return
 	var content_size: Vector2 = get_combined_minimum_size()
 	var band_top: int = 0
@@ -500,10 +523,12 @@ func _add_reward_section(parent: Control) -> void:
 	holder.add_child(_reward_row)
 	holder.add_child(_punishment_row)
 	_applied_sources = _classifier_reward_sources()
-	_split_sources_into_rows()
+	_split_sources_into_rows(_editing_classifier != null and _editing_classifier.reward_training)
 	_apply_reward_visibility()
 	var mark_dirty := func() -> void: _dirty_sections[_Tunables.SECTION_REWARD] = true
-	_reward_toggle.toggled.connect(func(_pressed: bool) -> void:
+	_reward_toggle.toggled.connect(func(pressed: bool) -> void:
+		if pressed and not _answers_ensured:
+			_split_sources_into_rows(true)
 		mark_dirty.call()
 		_apply_reward_visibility()
 	)
@@ -531,13 +556,16 @@ func _make_sources_chips(magnitude_sign: int) -> MappingEditorModulatorChips:
 
 
 ## Puts each applied source in the Reward or Punishment row by its magnitude sign.
-## First makes sure the classifier's own correct-answer and error modulators exist, so both
-## rows can offer them before the first Apply.
-func _split_sources_into_rows() -> void:
+## With [param may_make] it first makes sure the classifier's own correct-answer and error modulators exist, so both
+## rows can offer them before the first Apply. Only for reward training: showing a classifier must not change the genome.
+func _split_sources_into_rows(may_make: bool) -> void:
 	_sources_loaded = false
+	_answers_ensured = may_make
 	var magnitudes: Dictionary = {}
 	if FeagiCore != null and FeagiCore.requests != null and FeagiCore.can_interact_with_feagi():
-		var ensured: FeagiRequestOutput = await FeagiCore.requests.classifiers.ensure_classifier_answer_modulators(_editing_classifier)
+		var ensured: FeagiRequestOutput = null
+		if may_make:
+			ensured = await FeagiCore.requests.classifiers.ensure_classifier_answer_modulators(_editing_classifier)
 		if not is_instance_valid(self):
 			return
 		if ensured != null and ensured.success:

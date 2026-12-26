@@ -203,6 +203,8 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 	
 	await CircuitBuilder.place_new_members(parent_region, [new_region])
 	FeagiCore.requests.changes.report("", {"kind": GenomeChangeLog.CIRCUIT_CREATED, "id": StringName(response["region_id"]), "before": null, "after": circuit_definition(new_region)})
+	if not region_internals.is_empty(): # the circuits they came from have other inputs and outputs now
+		await FeagiCore.requests.ports.refresh_ports()
 	_report_membership(members_before, new_region)
 	await FeagiCore.requests.ports.report_port_changes(ports_before)
 	FeagiCore.requests.changes.end()

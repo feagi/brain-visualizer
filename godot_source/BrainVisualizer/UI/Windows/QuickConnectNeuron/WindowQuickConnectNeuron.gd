@@ -796,6 +796,8 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 		destination_area,
 		new_morphology,
 	)
+	if not mapped.success: # nothing uses the rule that was made for this connection
+		await FeagiCore.requests.morphologies.delete_morphology(new_morphology)
 	FeagiCore.requests.changes.end(self)
 	return mapped
 

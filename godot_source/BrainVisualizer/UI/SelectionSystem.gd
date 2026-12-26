@@ -72,6 +72,14 @@ func clear_all_highlighted() -> void:
 			highlighted_region_removed.emit(object as BrainRegion)
 	highlighted_objects_changed.emit(_highlighted_genome_objects)
 
+## A circuit came or goes: nothing stays selected if it is selected, or something in it. Other selections are the user's to keep.
+func clear_if_about(circuit: BrainRegion) -> void:
+	for object in _highlighted_genome_objects:
+		if object == circuit or object.current_parent_region == circuit:
+			clear_all_highlighted()
+			return
+
+
 ## Used on area removal: drops the area from the highlighted list and emits only SelectionSystem signals.
 ## Never calls back into the dying area (no UI_set_highlighted_state).
 func drop_removed_area(area: AbstractCorticalArea) -> void:

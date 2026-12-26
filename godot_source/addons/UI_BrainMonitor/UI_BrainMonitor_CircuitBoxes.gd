@@ -64,6 +64,8 @@ func update() -> void:
 	for region_viz in _region_vizs():
 		if not region_viz.circuit_box_changed.is_connected(request_arrange):
 			region_viz.circuit_box_changed.connect(request_arrange)
+		if not region_viz.representing_region.coordinates_3D_updated.is_connected(_on_circuit_moved):
+			region_viz.representing_region.coordinates_3D_updated.connect(_on_circuit_moved)
 		region_viz.set_inside_shown(showing())
 	request_arrange()
 
@@ -78,6 +80,11 @@ var _scale: float = 1.0
 ## Between two circuits that stand next to each other.
 func gap() -> float:
 	return Arrangement.GAP * _scale
+
+
+## Also by an undo, or by another program: nothing else may tell this view about it.
+func _on_circuit_moved(_to: Vector3i) -> void:
+	request_arrange()
 
 
 func request_arrange() -> void:
@@ -103,6 +110,8 @@ func _arrange() -> void:
 	if not is_inside_tree():
 		return
 	var circuits := _region_vizs()
+	circuits.sort_custom(func(a: UI_BrainMonitor_BrainRegion3D, b: UI_BrainMonitor_BrainRegion3D) -> bool: # equal ones always get the same place
+		return String(a.representing_region.region_ID) < String(b.representing_region.region_ID))
 	if not arranged():
 		for circuit in circuits:
 			if _scene._monitor_is_root_scene(): # elsewhere the compact view places them

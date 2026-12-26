@@ -138,7 +138,7 @@ func apply(_what: Variant = null) -> void:
 				boxes.append(box)
 		if _placing == 0:
 			_scene.place_external_plates(boxes)
-	var fixed_box: AABB = _scene.fixed_world_aabb()
+	var fixed_box: AABB = _scene.fixed_world_aabb(false)
 	if fixed_box.size != Vector3.ZERO:
 		boxes.append(fixed_box)
 	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay.map(func(place: Dictionary) -> Variant: return place.get("shift"))]

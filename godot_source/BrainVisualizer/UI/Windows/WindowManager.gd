@@ -670,7 +670,7 @@ func close_windows_about(gone: Array) -> void:
 
 func bring_window_to_top(window: Control) -> void:
 		# Docked properties stay behind every floating window.
-		move_child(window, 0 if window is AdvancedCorticalProperties and window.docked else -1)
+		move_child(window, 0 if window is BaseDraggableWindow and (window as BaseDraggableWindow).docked else -1)
 		for open: Variant in loaded_windows.values():
 			if is_instance_valid(open) and open is WindowConfigurablePopup:
 				(open as WindowConfigurablePopup).stay_in_front()
@@ -790,6 +790,7 @@ func _default_spawn_window(prefab: PackedScene, window_name: StringName, force_c
 			new_window.position = _window_memory_states[window_name]["position"]
 		_keep_on_screen(new_window)
 		new_window.resized.connect(_pull_on_screen.bind(new_window), CONNECT_DEFERRED)
+		new_window.minimum_size_changed.connect(_on_width_needed.bind(new_window), CONNECT_DEFERRED)
 	else:
 		# Anchored placement: start hidden at origin; window sets final position before showing.
 		new_window.position = Vector2i.ZERO
@@ -839,7 +840,7 @@ const WINDOW_GAP: float = 8.0
 
 ## Asks the side panels to give way while a window is open that would otherwise be drawn too small to read.
 func _make_view_room(opened: BaseDraggableWindow = null) -> void:
-	if opened is QuickCorticalMenu or opened is AdvancedCorticalProperties:
+	if opened is QuickCorticalMenu or opened is AdvancedCorticalProperties or (opened != null and opened.docked):
 		return
 	if opened != null:
 		opened.needed_width = opened.wanted_view_width()
@@ -851,7 +852,7 @@ func _make_view_room(opened: BaseDraggableWindow = null) -> void:
 
 
 func _find_place(window: BaseDraggableWindow) -> void:
-	if window is QuickCorticalMenu or (window is AdvancedCorticalProperties and window.docked):
+	if window is QuickCorticalMenu or window.docked:
 		return
 	if not _place_beside(window, rects_of_other_windows(window)):
 		_arrange_windows() # there is no room beside them as they are
@@ -929,7 +930,7 @@ func _floating_windows() -> Array[BaseDraggableWindow]:
 	for window: Variant in loaded_windows.values():
 		if not is_instance_valid(window) or not window is BaseDraggableWindow or window is QuickCorticalMenu:
 			continue
-		if window is AdvancedCorticalProperties and (window as AdvancedCorticalProperties).docked:
+		if (window as BaseDraggableWindow).docked:
 			continue
 		if (window as BaseDraggableWindow).visible and not (window as BaseDraggableWindow).is_queued_for_deletion():
 			open.append(window)
@@ -954,9 +955,18 @@ func fit_windows() -> void:
 		_arrange_windows()
 
 
+## What a window shows got wider or narrower: the side panels give way as they do when it opens, or come back.
+func _on_width_needed(window: BaseDraggableWindow) -> void:
+	if not is_instance_valid(window) or window.docked or window.needed_width == 0.0 or window.is_fitting() \
+			or absf(window.wanted_view_width() - window.needed_width) < 2.0:
+		return
+	_make_view_room(window)
+	window.fit_into(room_for(window))
+
+
 ## Quick Connect and others grow while they are in use.
 func _pull_on_screen(window: BaseDraggableWindow) -> void:
-	if not is_instance_valid(window) or (window is AdvancedCorticalProperties and window.docked):
+	if not is_instance_valid(window) or window.docked:
 		return
 	var room := room_for(window)
 	var drawn: Vector2 = window.size * window.scale

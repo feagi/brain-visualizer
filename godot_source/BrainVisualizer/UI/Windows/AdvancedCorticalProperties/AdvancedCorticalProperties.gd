@@ -81,8 +81,12 @@ func _ensure_window_content_scroll_container() -> void:
 
 
 const FLOATING_HEIGHT: float = 0.85 ## of the space beside it
-var docked: bool = true ## In the right panel, not a window of its own
-var _floating_position: Vector2 = Vector2.INF
+
+
+## It has a layout of its own in the right panel, see [method fit_to_dock].
+func _init() -> void:
+	docked = true
+	_floating_position = Vector2.INF
 
 
 func fit_into(_room: Rect2) -> void:

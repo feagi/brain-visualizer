@@ -43,6 +43,7 @@ func setup(outside_object: GenomeObject, inside_object: GenomeObject, is_region_
 	outside_object.friendly_name_updated.connect(_outside_name_updated)
 	outside_object.parent_region_updated.connect(_path_updated)
 	inside_object.parent_region_updated.connect(_path_updated)
+	_path.set_pressed_no_signal(true) # or the next change of a name would close it
 	_toggle_path_button(true)
 	
 	
@@ -81,6 +82,10 @@ func follow(box: GraphElement) -> void:
 	_followed = box
 	_followed_at = box.position_offset
 	box.position_offset_changed.connect(_on_followed_moved)
+
+
+func sorting_name() -> String:
+	return "%s %s %s" % [String(_outside.friendly_name).to_lower(), _outside.genome_ID, _inside.genome_ID]
 
 
 func level() -> float:

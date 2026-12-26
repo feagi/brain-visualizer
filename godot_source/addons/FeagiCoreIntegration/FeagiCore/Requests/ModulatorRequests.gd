@@ -6,6 +6,77 @@ class_name ModulatorRequests
 signal modulators_changed() ## One was created, changed or renamed here
 
 
+## Modulators that the user made on the way, while editing a connection or a classifier: id -> id of the trigger area.
+var _made_on_the_way: Dictionary = {}
+
+
+## A modulator is made at once, before the connection it is for. When that never comes, or goes again, so does the modulator.
+func note_made_on_the_way(modulator_id: String) -> void:
+	_made_on_the_way[modulator_id] = await _trigger_of(modulator_id)
+
+
+func _trigger_of(modulator_id: String) -> String:
+	var output: FeagiRequestOutput = await list_modulators()
+	var record: Variant = output.decode_response_as_dict().get(modulator_id) if output != null and output.success else null
+	return str(record.get("driver_cortical_id", "")) if record is Dictionary else ""
+
+
+## The ones that [param before] uses and [param after] does not. Both are lists of rules as FEAGI has them.
+func made_for_a_connection_and_dropped(before: Variant, after: Array) -> Array[String]:
+	var used := func(rules: Array) -> Array:
+		var ids: Array = []
+		for rule: Variant in rules:
+			if rule is Dictionary and rule.get("modulators") is Array:
+				ids.append_array(rule["modulators"].map(func(id: Variant) -> String: return str(id)))
+		return ids
+	var dropped: Array[String] = []
+	var kept: Array = used.call(after)
+	for id: String in used.call(before if before is Array else []):
+		if _made_on_the_way.has(id) and id not in kept and id not in dropped:
+			dropped.append(id)
+	return dropped
+
+
+## Deletes those that the user made on the way and nothing uses. One with something wired to its trigger area stays.
+func remove_left_over(modulator_ids: Array[String]) -> void:
+	var removed: PackedStringArray = []
+	for id in modulator_ids:
+		if not _made_on_the_way.has(id) or not FeagiCore.can_interact_with_feagi():
+			continue
+		var trigger_id: String = _made_on_the_way[id]
+		if trigger_id == "" or await _trigger_of(id) != trigger_id: # it is gone, or another one with the same name
+			_made_on_the_way.erase(id)
+			continue
+		var usage: FeagiRequestOutput = await get_modulator_usage(id)
+		if usage == null or not usage.success:
+			continue
+		var used: Dictionary = usage.decode_response_as_dict()
+		if not used.get("areas", []).is_empty() or not used.get("mappings", []).is_empty() or _is_classifier_reward(id):
+			continue
+		var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(trigger_id))
+		if trigger != null and not (trigger.afferent_mappings.is_empty() and trigger.efferent_mappings.is_empty()):
+			continue
+		var log: GenomeChangeLog = FeagiCore.requests.changes
+		var untraced: bool = not log.is_open() and log.forget_creation.is_valid() and log.forget_creation.call(GenomeChangeLog.MODULATOR_CREATED, StringName(id))
+		if untraced:
+			log.pause()
+		var output: FeagiRequestOutput = await delete_modulator(id, trigger_id)
+		if untraced:
+			log.resume()
+		if output != null and output.success:
+			_made_on_the_way.erase(id)
+			removed.append(id)
+	if not removed.is_empty() and BV.NOTIF != null:
+		BV.NOTIF.add_notification("Removed %s, which was made for this and is not used." % ", ".join(removed))
+
+
+func _is_classifier_reward(modulator_id: String) -> bool:
+	for classifier: GenomeClassifier in FeagiCore.feagi_local_cache.classifiers.values():
+		if modulator_id in classifier.reward_modulator_ids:
+			return true
+	return false
+
+
 func list_modulators() -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")

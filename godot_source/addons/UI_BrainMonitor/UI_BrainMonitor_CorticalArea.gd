@@ -114,6 +114,7 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		add_child(_directpoints_renderer)
 		_directpoints_renderer.setup(_representing_cortial_area)
 	
+	_volume_static_body().add_child(UI_BrainMonitor_MoveReporter.new()) # its lines follow it
 	_bind_classifier_stamp_label(defined_cortical_area)
 	# setup signals to update properties automatically for renderers
 	if _dda_renderer != null:
