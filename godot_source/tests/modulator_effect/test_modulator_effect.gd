@@ -1,6 +1,6 @@
 extends SceneTree
 ## Headless test of the modulator form's pure logic (sentence + strength control round trip).
-## Run (from godot_source): Godot --headless --path . --script res://tests/modulator_effect/ModulatorEffectTest.gd
+## Run (from godot_source): Godot --headless --path . --script res://tests/modulator_effect/test_modulator_effect.gd
 ## Exits non-zero on any failure.
 
 const Effect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")

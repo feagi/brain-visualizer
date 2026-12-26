@@ -1,6 +1,6 @@
 extends SceneTree
 ## Headless test of the agent heartbeat settings validation (FeagiGeneralSettings).
-## Run (from godot_source): Godot --headless --path . --script res://tests/agent_heartbeat_settings/AgentHeartbeatSettingsTest.gd
+## Run (from godot_source): Godot --headless --path . --script res://tests/agent_heartbeat_settings/test_agent_heartbeat_settings.gd
 ## Exits non-zero on any failure.
 
 const Settings = preload("res://addons/FeagiCoreIntegration/FeagiCore/ConfigScripts/FeagiGeneralSettings.gd")

@@ -1107,9 +1107,6 @@ func _format_relayout_entry(node: GraphElement, layout_positions: Dictionary) ->
 	if node is CBRegionIONode:
 		var io_label := "INPUT" if _is_region_io_input(node as CBAbstractNode) else "OUTPUT"
 		return "REGION_IO|%s|%s" % [io_label, str(pos)]
-	if node is CBNodeRegionIO:
-		var internal_label := "INPUT" if _is_region_io_input(node as CBAbstractNode) else "OUTPUT"
-		return "REGION_INTERNAL_IO|%s|%s" % [internal_label, str(pos)]
 	return "NODE|%s|%s" % [String(node.name), str(pos)]
 
 
@@ -1350,15 +1347,13 @@ func _node_for_genome_object(obj: GenomeObject) -> CBNodeConnectableBase:
 func _collect_region_io_nodes() -> Array[CBAbstractNode]:
 	var nodes: Array[CBAbstractNode] = []
 	for child in get_children():
-		if child is CBRegionIONode or child is CBNodeRegionIO:
+		if child is CBRegionIONode:
 			nodes.append(child)
 	return nodes
 
 func _is_region_io_input(node: Node) -> bool:
 	if node is CBRegionIONode:
 		return (node as CBRegionIONode)._is_region_input
-	if node is CBNodeRegionIO:
-		return (node as CBNodeRegionIO)._is_input
 	return false
 
 ## Ensure the chosen node is on top and visually emphasized.
