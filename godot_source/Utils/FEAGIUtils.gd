@@ -85,6 +85,30 @@ static func array_to_vector2i(input: Array) -> Vector2i:
 		
 	return Vector2i(x, y)
 
+## What FEAGI sends as a size or a place: [x, y, z], {x, y, z} or {width, height, depth}. Anything else is reported and gives [fallback].
+static func to_vector3i(data: Variant, field_name: String, fallback: Vector3i = Vector3i.ONE) -> Vector3i:
+	if data is Array:
+		return array_to_vector3i(data)
+	if data is Dictionary:
+		if data.has("x") and data.has("y") and data.has("z"):
+			return Vector3i(int(data["x"]), int(data["y"]), int(data["z"]))
+		if data.has("width") and data.has("height") and data.has("depth"):
+			return Vector3i(int(data["width"]), int(data["height"]), int(data["depth"]))
+	push_error("FEAGIUtils: can't read %s as three numbers: %s" % [field_name, data])
+	return fallback
+
+## Same as [to_vector3i] for [x, y], {x, y} or {width, height}.
+static func to_vector2i(data: Variant, field_name: String, fallback: Vector2i = Vector2i.ZERO) -> Vector2i:
+	if data is Array:
+		return array_to_vector2i(data)
+	if data is Dictionary:
+		if data.has("x") and data.has("y"):
+			return Vector2i(int(data["x"]), int(data["y"]))
+		if data.has("width") and data.has("height"):
+			return Vector2i(int(data["width"]), int(data["height"]))
+	push_error("FEAGIUtils: can't read %s as two numbers: %s" % [field_name, data])
+	return fallback
+
 ## Converts an array of 3 long int arrays to an array of Vector3i
 static func array_of_arrays_to_vector3i_array(input: Array) -> Array[Vector3i]:
 	var output: Array[Vector3i] = []

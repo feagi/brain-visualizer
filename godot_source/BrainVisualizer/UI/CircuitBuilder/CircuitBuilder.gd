@@ -603,7 +603,6 @@ func _gui_input(event):
 		if _mouse_clicked_background:
 			_mouse_clicked_background = false
 			if (_mouse_clicked_prev_position - get_global_mouse_position()).length() > 1.0:
-				print("drag box detected!")
 				BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG)
 
 
@@ -635,34 +634,28 @@ func _show_empty_space_menu(at: Vector2) -> void:
 
 func _node_select(element: GraphElement) -> void:
 	if element is CBNodeRegion:
-		print("CB Selected " + (element as CBNodeRegion).representing_region.friendly_name)
 		if not (element as CBNodeRegion).representing_region.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.add_to_highlighted((element as CBNodeRegion).representing_region)
 		return
 	if element is CBNodeCorticalArea:
-		print("CB Selected " + (element as CBNodeCorticalArea).representing_cortical_area.friendly_name)
 		if not (element as CBNodeCorticalArea).representing_cortical_area.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.add_to_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
 		return
 	if element is CBNodeClassifier:
-		print("CB Selected " + (element as CBNodeClassifier).representing_classifier.friendly_name)
 		if not (element as CBNodeClassifier).representing_classifier.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.add_to_highlighted((element as CBNodeClassifier).representing_classifier)
 		return
 
 func _node_deselect(element: GraphElement) -> void:
 	if element is CBNodeRegion:
-		print("CB Deselected " + (element as CBNodeRegion).representing_region.friendly_name)
 		if (element as CBNodeRegion).representing_region.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.remove_from_highlighted((element as CBNodeRegion).representing_region)
 		return
 	if element is CBNodeCorticalArea:
-		print("CB Deselected " + (element as CBNodeCorticalArea).representing_cortical_area.friendly_name)
 		if (element as CBNodeCorticalArea).representing_cortical_area.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.remove_from_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
 		return
 	if element is CBNodeClassifier:
-		print("CB Deselected " + (element as CBNodeClassifier).representing_classifier.friendly_name)
 		if (element as CBNodeClassifier).representing_classifier.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.remove_from_highlighted((element as CBNodeClassifier).representing_classifier)
 		return
@@ -771,7 +764,6 @@ func _genome_object_moved(node: CBNodeConnectableBase, new_position: Vector2i) -
 		genome_object = stamp
 	else:
 		return
-	print("Buffering change in position of genome object ")
 	if not _move_origin_2d.has(genome_object):
 		_move_origin_2d[genome_object] = genome_object.coordinates_2D
 	_moved_genome_objects_buffer[genome_object] = new_position
@@ -803,7 +795,6 @@ func _flush_move_buffer() -> void:
 ## Tells FEAGI about boxes that already moved on screen. Boxes FEAGI refuses go back.
 ## [param moves] and [param origins]: genome object -> Vector2i.
 func _send_moves(label: String, moves: Dictionary, origins: Dictionary) -> void:
-	print("Sending change of 2D positions for %d objects(s)" % moves.size())
 	var all_moves: Dictionary = moves.duplicate()
 	for placed: GenomeObject in _unsaved_places:
 		if placed.current_parent_region == _representing_region: # it may be gone by now

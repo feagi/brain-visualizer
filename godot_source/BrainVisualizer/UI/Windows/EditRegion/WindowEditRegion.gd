@@ -75,7 +75,6 @@ func _create_brain_region_preview() -> void:
 	
 	# Create the preview
 	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D + _shift(), false, false, true)
-	print("🔮 Brain region preview created for editing: %s" % _editing_region.friendly_name)
 
 func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
 	# Look for any brain monitor that has this region
@@ -106,13 +105,11 @@ func _update_preview_position(new_position: Vector3i) -> void:
 		_create_brain_region_preview()
 	if _brain_region_preview:
 		_brain_region_preview.update_position_with_new_FEAGI_coordinate(new_position + _shift())
-		print("🔮 Updated preview position to: %s" % new_position)
 
 func _cleanup_preview() -> void:
 	if _brain_region_preview:
 		_brain_region_preview.cleanup()
 		_brain_region_preview = null
-		print("🔮 Cleaned up brain region preview")
 
 ## Override to ensure preview cleanup
 func close_window() -> void:

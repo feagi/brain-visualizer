@@ -4,24 +4,6 @@ class_name FEAGILocalCache
 # Import the MappingRestrictionsAPI
 const MappingRestrictionsAPI = preload("res://addons/FeagiCoreIntegration/FeagiCore/ConfigScripts/MappingRestrictions.gd")
 
-## Helper function to safely convert dimensions data that might be Array or Dictionary
-func _safe_convert_to_vector3i(data: Variant, field_name: String = "") -> Vector3i:
-	if data is Array:
-		return FEAGIUtils.array_to_vector3i(data)
-	elif data is Dictionary:
-		var dict_data: Dictionary = data as Dictionary
-		# Handle common dictionary formats for 3D coordinates
-		if dict_data.has("x") and dict_data.has("y") and dict_data.has("z"):
-			return Vector3i(int(dict_data["x"]), int(dict_data["y"]), int(dict_data["z"]))
-		elif dict_data.has("width") and dict_data.has("height") and dict_data.has("depth"):
-			return Vector3i(int(dict_data["width"]), int(dict_data["height"]), int(dict_data["depth"]))
-		else:
-			push_error("FEAGI LOCAL CACHE: Unsupported dictionary format for %s: %s" % [field_name, str(dict_data)])
-			return Vector3i(1, 1, 1)  # Default fallback
-	else:
-		push_error("FEAGI LOCAL CACHE: Unsupported data type for %s: %s" % [field_name, str(type_string(typeof(data)))])
-		return Vector3i(1, 1, 1)  # Default fallback
-
 #region main
 signal cache_about_to_reload()
 signal cache_cleared()
@@ -92,7 +74,7 @@ func replace_whole_genome(cortical_area_summary: Dictionary, morphologies_summar
 	
 	# Load mapping restrictions from server (async call)
 	_load_mapping_restrictions_async()
-	_refresh_classifiers_from_feagi()
+	refresh_classifiers_from_feagi()
 	
 	genome_cache_replaced.emit()
 
@@ -538,13 +520,6 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 
 	_process_hash_change_detection(health)
 	
-	# DEBUG: Show health check details for amalgamation tracking (only when relevant)
-	if _pending_amalgamation != "":
-		if health.has("amalgamation_pending"):
-			print("FEAGI Cache: 🔍 HEALTH DEBUG - amalgamation_pending in health: %s" % health["amalgamation_pending"])
-		else:
-			print("FEAGI Cache: 🔍 HEALTH DEBUG - No amalgamation_pending in health data (expecting completion)")
-		print("FEAGI Cache: 🔍 HEALTH DEBUG - Currently tracking pending amalgamation: '%s'" % _pending_amalgamation)
 	
 	if "genome_availability" in health and "brain_readiness" in health:
 		var genome_avail = health["genome_availability"]
@@ -604,11 +579,8 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 		if value != null:
 			var new_timestep = float(value)
 			if new_timestep != simulation_timestep:
-				print("🔥 FEAGI CACHE: Updated simulation_timestep from %s to %s seconds (from FEAGI health check 'simulation_timestep' field)" % [simulation_timestep, new_timestep])
 				simulation_timestep = new_timestep
 				simulation_timestep_changed.emit(simulation_timestep)
-		else:
-			print("🔥 FEAGI CACHE: Health check contains 'simulation_timestep' key but value is null")
 	elif "burst_frequency" in health:
 		var value = health["burst_frequency"]
 		if value != null:
@@ -617,12 +589,9 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 				# Convert frequency to timestep (1/frequency)
 				var timestep = 1.0 / frequency
 				if timestep != simulation_timestep:
-					print("🔥 FEAGI CACHE: Converted burst_frequency %s Hz to simulation_timestep %s seconds (FEAGI did not send 'simulation_timestep', using 'burst_frequency' instead)" % [frequency, timestep])
 					simulation_timestep = timestep
 					simulation_timestep_changed.emit(simulation_timestep)
 			# Silently ignore invalid burst_frequency (0.0) to avoid spam
-		else:
-			print("🔥 FEAGI CACHE: Health check contains 'burst_frequency' key but value is null")
 	else:
 		# Log when neither field is present (only once to avoid spam)
 		if not has_meta("_logged_missing_timestep"):
@@ -634,7 +603,6 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 		var new_memory_stats = health["memory_area_stats"]
 		if new_memory_stats != null and new_memory_stats is Dictionary:
 			memory_area_stats = new_memory_stats.duplicate()
-			# print("🧠 FEAGI CACHE: Updated memory area stats for ", memory_area_stats.size(), " areas")  # Suppressed to reduce log spam
 			memory_area_stats_updated.emit(memory_area_stats)
 
 	#TEMP amalgamation
@@ -656,17 +624,14 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 
 		var amal_ID: StringName = dict["amalgamation_id"]
 		var amal_name: StringName = dict["genome_title"]
-		var dimensions: Vector3i = _safe_convert_to_vector3i(dict["circuit_size"], "circuit_size")
+		var dimensions: Vector3i = FEAGIUtils.to_vector3i(dict["circuit_size"], "circuit_size")
 		
 		if _pending_amalgamation == amal_ID:
 			# we already know about this amalgamation, ignore
 			return
 		if _pending_amalgamation == "":
-			print("FEAGI Cache: Detected Amalgamation request %s from healthcheck!" % amal_ID)
-			print("FEAGI Cache: 🎯 SETTING _pending_amalgamation to: %s" % amal_ID)
 			amalgamation_pending.emit(amal_ID, amal_name, dimensions)
 			_pending_amalgamation = amal_ID
-			print("FEAGI Cache: 🎯 CONFIRMED _pending_amalgamation is now: '%s'" % _pending_amalgamation)
 		
 		has_active_amalgamation = true
 	
@@ -674,11 +639,8 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 	if not has_active_amalgamation and _pending_amalgamation != "":
 		# An amalgamation was pending, now its not (either due to confirmation OR deletion
 		var completed_amalgamation_id = _pending_amalgamation
-		print("FEAGI Cache: 🎯 CRITICAL - Amalgamation %s is no longer pending - emitting completion signal" % completed_amalgamation_id)
 		_pending_amalgamation = ""
-		print("FEAGI Cache: 🎯 CRITICAL - About to emit amalgamation_no_longer_pending signal with ID: %s" % completed_amalgamation_id)
 		amalgamation_no_longer_pending.emit(completed_amalgamation_id)
-		print("FEAGI Cache: 🎯 CRITICAL - amalgamation_no_longer_pending signal emitted successfully")
 			
 	
 
@@ -717,7 +679,6 @@ func set_health_dead() -> void:
 signal plasticity_queue_depth_changed(new_val: int)
 signal agent_capabilities_updated()
 signal devices_read(names: Array) ## The connected robots, cameras and so on, each time they were read from FEAGI
-
 
 
 var plasticity_queue_depth: int:
@@ -1109,19 +1070,19 @@ func _process_hash_change_detection(health: Dictionary) -> void:
 		&"morphologies_hash",
 		health.get("morphologies_hash", null),
 		_previous_morphologies_hash,
-		&"_refresh_morphologies_from_feagi"
+		&"refresh_morphologies_from_feagi"
 	)
 	_previous_cortical_mappings_hash = _check_hash_and_queue(
 		&"cortical_mappings_hash",
 		health.get("cortical_mappings_hash", null),
 		_previous_cortical_mappings_hash,
-		&"_refresh_mappings_from_feagi"
+		&"refresh_mappings_from_feagi"
 	)
 	_previous_classifiers_hash = _check_hash_and_queue(
 		&"classifiers_hash",
 		health.get("classifiers_hash", null),
 		_previous_classifiers_hash,
-		&"_refresh_classifiers_from_feagi"
+		&"refresh_classifiers_from_feagi"
 	)
 	_previous_agent_data_hash = _check_agent_hash_and_queue(
 		health.get("agent_data_hash", null),
@@ -1256,11 +1217,11 @@ func _set_previous_hash_value(hash_key: StringName, value: int) -> void:
 			pass
 
 ## Refresh circuits and areas from FEAGI and tell listeners that circuits were reloaded.
-func _refresh_brain_regions_from_feagi() -> FeagiRequestOutput:
+func refresh_brain_regions_from_feagi() -> FeagiRequestOutput:
 	return await _refresh_structure_from_feagi(true)
 
-## Refresh circuits and areas from FEAGI.
-func _refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
+## Refresh cortical areas and their region membership from FEAGI after a server-side area mutation.
+func refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
 	return await _refresh_structure_from_feagi()
 
 ## Reads circuits, then area geometry, and applies what differs. Listeners only hear about real differences, so
@@ -1313,8 +1274,8 @@ func _regions_fingerprint() -> Array:
 		])
 	return rows
 
-## Refresh morphologies from FEAGI
-func _refresh_morphologies_from_feagi() -> FeagiRequestOutput:
+## Public method to refresh morphology catalog from FEAGI (e.g. after morphology rename).
+func refresh_morphologies_from_feagi() -> FeagiRequestOutput:
 	var morphologies_output: FeagiRequestOutput = await FeagiCore.requests.get_morphologies_summary()
 	if morphologies_output.has_errored or not morphologies_output.success:
 		return morphologies_output
@@ -1323,25 +1284,7 @@ func _refresh_morphologies_from_feagi() -> FeagiRequestOutput:
 	morphologies_reloaded.emit()
 	return morphologies_output
 
-## Public method to refresh cortical mappings from FEAGI (e.g. after morphology rename).
-func refresh_mappings_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_mappings_from_feagi()
-
-## Refresh cortical areas and their region membership from FEAGI after a server-side area mutation.
-func refresh_cortical_areas_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_cortical_areas_from_feagi()
-
-func refresh_brain_regions_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_brain_regions_from_feagi()
-
 func refresh_classifiers_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_classifiers_from_feagi()
-
-## Public method to refresh morphology catalog from FEAGI (e.g. after morphology rename).
-func refresh_morphologies_from_feagi() -> FeagiRequestOutput:
-	return await _refresh_morphologies_from_feagi()
-
-func _refresh_classifiers_from_feagi() -> FeagiRequestOutput:
 	var classifiers_output: FeagiRequestOutput = await FeagiCore.requests.get_classifiers()
 	if classifiers_output.has_errored or not classifiers_output.success:
 		return classifiers_output
@@ -1394,8 +1337,8 @@ func get_classifier_owning_area(area_id: StringName) -> GenomeClassifier:
 func resolve_visual_connectable(genome_object: GenomeObject) -> GenomeObject:
 	return GenomeClassifier.resolve_visual_connectable(genome_object, classifiers)
 
-## Refresh cortical mappings from FEAGI
-func _refresh_mappings_from_feagi() -> FeagiRequestOutput:
+## Public method to refresh cortical mappings from FEAGI (e.g. after morphology rename).
+func refresh_mappings_from_feagi() -> FeagiRequestOutput:
 	var mappings_output: FeagiRequestOutput = await FeagiCore.requests.get_mapping_summary()
 	if mappings_output.has_errored or not mappings_output.success:
 		return mappings_output
@@ -1403,7 +1346,7 @@ func _refresh_mappings_from_feagi() -> FeagiRequestOutput:
 	var mapping_summary: Dictionary = mappings_output.decode_response_as_dict()
 	# Mappings depend on areas, but hash refreshes run independently; a mapping created with its areas can arrive first.
 	if not mapping_data.get_unresolved_cortical_ids(mapping_summary).is_empty():
-		var areas_output: FeagiRequestOutput = await _refresh_cortical_areas_from_feagi()
+		var areas_output: FeagiRequestOutput = await refresh_cortical_areas_from_feagi()
 		if areas_output.has_errored or not areas_output.success:
 			return areas_output
 	mapping_data.FEAGI_apply_mapping_summary_diff(mapping_summary)
@@ -1709,7 +1652,6 @@ func _refresh_partial_mappings_from_summary(region_summary_data: Dictionary, for
 				int((region_dict.get("outputs", []) as Array).size()),
 				region.partial_mappings.size(),
 			])
-	print("FEAGI CACHE: Partial mappings refreshed (regions=%d, unchanged_skipped=%d, inputs=%d, outputs=%d)" % [region_count, skipped_regions, input_count, output_count])
 
 ## Emit region_added for any regions that were introduced during refresh.
 func _emit_new_region_added_signals(previous_region_ids: Array) -> void:

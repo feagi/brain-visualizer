@@ -138,7 +138,6 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 				set_meta("_json_parse_count", 0)
 			var json_count = get_meta("_json_parse_count")
 			if json_count < 3:
-				print("🦀 [VIZ] TYPE 1 JSON PARSE #%d: %d chars, first 80: %s" % [json_count + 1, text.length(), text.substr(0, 80)])
 				set_meta("_json_parse_count", json_count + 1)
 			var dict_any: Variant = str_to_var(text)
 			var dict: Dictionary = {}
@@ -152,8 +151,6 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 					push_error("FEAGI: Unable to parse stream data (neither var nor json)!")
 					return
 			# 🔍 TEMP DEBUG: Log what keys we have
-			if json_count < 3:
-				print("🦀 [VIZ] TYPE 1 PARSED: has_status=%s, keys=%s" % [dict.has("status"), dict.keys()])
 			# SHM JSON Type 11 passthrough
 			if dict.has("type") and int(dict.get("type", -1)) == 11 and dict.has("areas") and typeof(dict["areas"]) == TYPE_DICTIONARY:
 				var areas: Dictionary = dict["areas"]
@@ -178,11 +175,6 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 					set_meta("_health_update_count", 0)
 				var health_count = get_meta("_health_update_count")
 				if health_count < 5:
-					print("🦀 [VIZ] TYPE 1 HEALTH UPDATE #%d:" % [health_count + 1])
-					print("  - connected: %s" % [dict_status.get("connected", "missing")])
-					print("  - brain_readiness: %s" % [dict_status.get("brain_readiness", "missing")])
-					print("  - genome_availability: %s" % [dict_status.get("genome_availability", "missing")])
-					print("  - genome_timestamp: %s" % [dict_status.get("genome_timestamp", "missing")])
 					set_meta("_health_update_count", health_count + 1)
 				FeagiCore.feagi_local_cache.update_health_from_FEAGI_dict(dict_status)
 					
@@ -203,14 +195,11 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 				set_meta("_type9_log_count", 0)
 			var type9_count = get_meta("_type9_log_count")
 			if type9_count < 10:
-				print("🦀 [VIZ] TYPE 9 RECEIVED: %d structures, total %d bytes" % [number_contained_structures, bytes.size()])
 				set_meta("_type9_log_count", type9_count + 1)
 			for structure_index in range(number_contained_structures):
 				structure_start_index = bytes.decode_u32(header_offset)        # Little Endian by default
 				structure_length = bytes.decode_u32(header_offset + 4)        # Little Endian by default
 				var structure_data = bytes.slice(structure_start_index, structure_start_index + structure_length)
-				if type9_count < 10 and structure_data.size() > 0:
-					print("   - Structure %d: type=%d, offset=%d, length=%d" % [structure_index, structure_data[0], structure_start_index, structure_length])
 				ingest_packet(structure_data)
 				header_offset += 8
 		10: # SVO neuron activations (legacy support)
@@ -464,7 +453,6 @@ func _handle_missing_cortical_area(cortical_id: StringName) -> void:
 		# Attempt to fetch the missing cortical area from FEAGI (only once per area)
 		if not area_info.fetch_attempted and FeagiCore.can_interact_with_feagi():
 			area_info.fetch_attempted = true
-			print("   🔄 Attempting to fetch missing cortical area '", clean_id, "' from FEAGI...")
 			_fetch_missing_cortical_area_async(clean_id)
 
 
@@ -477,7 +465,6 @@ func _fetch_missing_cortical_area_async(cortical_id: StringName) -> void:
 
 	var result = await FeagiCore.requests.get_cortical_area(clean_id, false)
 	if not result.has_errored:
-		print("   ✅ Successfully fetched missing cortical area '", clean_id, "' from FEAGI")
 		# Verify it's actually in the cache now
 		await get_tree().process_frame  # Wait one frame for any pending operations
 		if clean_id in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas:

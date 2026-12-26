@@ -669,7 +669,6 @@ func close_windows_about(gone: Array) -> void:
 
 
 func bring_window_to_top(window: Control) -> void:
-		print("UI: WINDOW: Changing window order...")
 		# Docked properties stay behind every floating window.
 		move_child(window, 0 if window is AdvancedCorticalProperties and window.docked else -1)
 		for open: Variant in loaded_windows.values():
@@ -763,7 +762,6 @@ func _clamp_to_view(_window: Control, popup_pos: Vector2i, window_size: Vector2i
 	return Vector2i(Vector2(popup_pos).clamp(room.position, (room.end - Vector2(window_size)).max(room.position)))
 
 func force_close_all_windows() -> void:
-	print("UI: All windows being forced closed")
 	for window in loaded_windows.keys():
 		force_close_window(window)
 
@@ -1001,10 +999,6 @@ func _calculate_clone_default_position(source_region: BrainRegion) -> Vector3i:
 	# Calculate the rightmost X coordinate of the source region
 	var rightmost_x = _calculate_region_rightmost_x(source_region)
 	
-	print("🎯 CLONE POSITIONING DEBUG:")
-	print("  Source region: %s at %s" % [source_region.friendly_name, source_coords])
-	print("  Calculated rightmost X: %d" % rightmost_x)
-	print("  New position will be: (%d, %d, %d)" % [rightmost_x + 10, source_coords.y, source_coords.z])
 	
 	# Default position: same Y and Z, X = rightmost + 10 unit gap
 	return Vector3i(rightmost_x + 10, source_coords.y, source_coords.z)
@@ -1026,7 +1020,6 @@ func _calculate_region_rightmost_x(region: BrainRegion) -> int:
 	var output_areas: Array[AbstractCorticalArea] = []
 	
 	# Get areas from the region's partial mappings
-	print("  🔍 DEBUG: Region has %d partial mappings" % region.partial_mappings.size())
 	for partial_mapping in region.partial_mappings:
 		var target_area = partial_mapping.internal_target_cortical_area
 		if target_area != null:
@@ -1034,12 +1027,10 @@ func _calculate_region_rightmost_x(region: BrainRegion) -> int:
 				# This is an input to the region (external -> internal)
 				if target_area not in input_areas:
 					input_areas.append(target_area)
-					print("    📥 Added input area: %s (dims: %s)" % [target_area.cortical_ID, target_area.dimensions_3D])
 			else:
 				# This is an output from the region (internal -> external)
 				if target_area not in output_areas:
 					output_areas.append(target_area)
-					print("    📤 Added output area: %s (dims: %s)" % [target_area.cortical_ID, target_area.dimensions_3D])
 	
 	# Calculate plate sizes using the same constants as UI_BrainMonitor_BrainRegion3D
 	const PLATE_SIDE_MARGIN = 1.0
@@ -1052,7 +1043,6 @@ func _calculate_region_rightmost_x(region: BrainRegion) -> int:
 	var input_plate_size = _calculate_plate_size_for_areas_helper(input_areas)
 	var output_plate_size = _calculate_plate_size_for_areas_helper(output_areas)
 	
-	print("  📐 Plate sizes - Input: %s, Output: %s" % [input_plate_size, output_plate_size])
 	
 	# Calculate the rightmost edge by finding the end of the last plate
 	# This matches the exact logic in UI_BrainMonitor_BrainRegion3D:
@@ -1061,11 +1051,9 @@ func _calculate_region_rightmost_x(region: BrainRegion) -> int:
 	
 	var output_plate_x = input_plate_size.x + PLATE_GAP
 	rightmost_edge = output_plate_x + output_plate_size.x
-	print("  🔵 Output plate at X=%f, rightmost edge: %f" % [output_plate_x, rightmost_edge])
 	
 	# Rightmost X = region's starting X + rightmost edge position
 	var final_rightmost = int(region_x + rightmost_edge)
-	print("  ➡️ Final calculation: %d + %f = %d" % [region_x, rightmost_edge, final_rightmost])
 	return final_rightmost
 
 ## Helper function to calculate plate size for areas (mimics UI_BrainMonitor_BrainRegion3D logic)

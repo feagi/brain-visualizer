@@ -234,15 +234,15 @@ func _test_opening_size_is_a_wide_reader() -> int:
 func _test_resize_can_grow_and_shrink() -> int:
 	var viewport := Vector2(1920, 1080)
 	var start := WindowGuide.opening_window_size(viewport)
-	var grown := WindowGuide.resized_window_size(start, Vector2(200, 80), "corner", viewport)
+	var grown := ResizeEdges.size_after(start, Vector2(200, 80), "corner", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if grown.x <= start.x or grown.y <= start.y:
 		push_error("corner drag should grow the guide, got %s from %s" % [grown, start])
 		return 1
-	var shrunk := WindowGuide.resized_window_size(start, Vector2(-800, -800), "corner", viewport)
+	var shrunk := ResizeEdges.size_after(start, Vector2(-800, -800), "corner", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if shrunk.x != WindowGuide.MIN_WINDOW_SIZE.x or shrunk.y != WindowGuide.MIN_WINDOW_SIZE.y:
 		push_error("corner drag should shrink to the floor, got %s" % shrunk)
 		return 1
-	var wider := WindowGuide.resized_window_size(start, Vector2(100, 400), "right", viewport)
+	var wider := ResizeEdges.size_after(start, Vector2(100, 400), "right", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if wider.x != start.x + 100.0 or wider.y != start.y:
 		push_error("right edge should change width only, got %s" % wider)
 		return 1

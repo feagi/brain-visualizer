@@ -90,29 +90,6 @@ static func create_default_mapping(morphology: BaseMorphology) -> SingleMappingD
 		plasticity_enabled
 	)
 
-## Helper function to safely convert dimensions data that might be Array or Dictionary
-static func _safe_convert_to_vector3i(data: Variant, field_name: String = "") -> Vector3i:
-	if data is int:
-		return Vector3i(int(data), int(data), int(data))
-	if data is float:
-		var s := int(data)
-		return Vector3i(s, s, s)
-	if data is Array:
-		return FEAGIUtils.array_to_vector3i(data)
-	elif data is Dictionary:
-		var dict_data: Dictionary = data as Dictionary
-		# Handle common dictionary formats for 3D coordinates
-		if dict_data.has("x") and dict_data.has("y") and dict_data.has("z"):
-			return Vector3i(int(dict_data["x"]), int(dict_data["y"]), int(dict_data["z"]))
-		elif dict_data.has("width") and dict_data.has("height") and dict_data.has("depth"):
-			return Vector3i(int(dict_data["width"]), int(dict_data["height"]), int(dict_data["depth"]))
-		else:
-			push_error("SINGLE MAPPING DEFINITION: Unsupported dictionary format for %s: %s" % [field_name, str(dict_data)])
-			return Vector3i(1, 1, 1)  # Default fallback
-	else:
-		push_error("SINGLE MAPPING DEFINITION: Unsupported data type for %s: %s" % [field_name, str(type_string(typeof(data)))])
-		return Vector3i(1, 1, 1)  # Default fallback
-
 ## Legacy row format from connectome / cortical_map_detailed (matches feagi-api cortical_mapping normalization):
 ## [morphology_id, morphology_scalar, postSynapticCurrent_multiplier, plasticity_flag,
 ##  plasticity_constant, ltp_multiplier, ltd_multiplier, plasticity_window, synaptic_delay_bursts]
@@ -123,7 +100,7 @@ static func _from_FEAGI_JSON_array_rule(rule: Array) -> SingleMappingDefinition:
 	var morphology_cached: BaseMorphology = _get_cached_morphology_for_mapping_rule(rule[0])
 	if morphology_cached == null:
 		return null
-	var scalar_used: Vector3i = _safe_convert_to_vector3i(rule[1], "morphology_scalar")
+	var scalar_used: Vector3i = _scalar_from(rule[1])
 	var psp_multiplier: float = float(rule[2])
 	var plasticity: bool = bool(rule[3])
 	if morphology_cached.name == &"associative_memory":
@@ -180,7 +157,7 @@ static func _from_FEAGI_JSON_dict_rule(mapping_property: Dictionary) -> SingleMa
 	if raw_scalar == null:
 		scalar_used = DEFAULT_POSITIVE_SCALAR
 	else:
-		scalar_used = _safe_convert_to_vector3i(raw_scalar, "morphology_scalar")
+		scalar_used = _scalar_from(raw_scalar)
 	# Genome / API may omit keys; align with connectome defaults (e.g. plasticity_flag unwrap_or(false))
 	var psp_multiplier: float = float(mapping_property.get("postSynapticCurrent_multiplier", DEFAULT_PSP_MULTIPLIER))
 	var plasticity: bool = bool(mapping_property.get("plasticity_flag", DEFAULT_PLASTICITY))
@@ -351,3 +328,7 @@ func is_episodic_mapping() -> bool:
 	if _morphology_used == null:
 		return false
 	return _morphology_used.name == &"episodic_memory" or _morphology_used.name == &"episodic_scan" or GenomeClassifier.is_input_rule(_morphology_used.name)
+
+## A scalar may also come as one number for all three directions.
+static func _scalar_from(data: Variant) -> Vector3i:
+	return Vector3i.ONE * int(data) if data is int or data is float else FEAGIUtils.to_vector3i(data, "morphology_scalar")

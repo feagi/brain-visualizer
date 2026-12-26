@@ -8,7 +8,7 @@ static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 	var gone: PackedStringArray = []
 	if uses_modulators(edit.parts):
 		var listing: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
-		if _accepted(listing):
+		if HistoryLookup.accepted(listing):
 			var there: Array = listing.decode_response_as_dict().keys()
 			edit = GenomeChangeEdit.new(edit.label, without_deleted_modulators(edit.parts, there, forward, gone))
 	var ordered := in_writing_order(edit.parts, forward)
@@ -106,7 +106,7 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 	var id := StringName(part["id"])
 	match part["kind"]:
 		GenomeChangeLog.AREA:
-			if not _accepted(await requests.update_cortical_area(id, (wanted as Dictionary).duplicate(true))):
+			if not HistoryLookup.accepted(await requests.update_cortical_area(id, (wanted as Dictionary).duplicate(true))):
 				return false
 			if (wanted as Dictionary).has("modulators"):
 				requests.modulators_changed.emit()
@@ -114,18 +114,18 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 		GenomeChangeLog.AREA_CREATED:
 			return await _create_areas(part) if wanted != null else await _delete_areas(part, current)
 		GenomeChangeLog.BURST_RATE:
-			return _accepted(await requests.update_burst_delay(wanted))
+			return HistoryLookup.accepted(await requests.update_burst_delay(wanted))
 		GenomeChangeLog.CIRCUIT:
 			return await _write_circuit(cache.brain_regions.available_brain_regions.get(id, null), wanted, _is_ports(part))
 		GenomeChangeLog.CIRCUIT_CREATED:
 			return await _create_circuit(id, wanted) if wanted != null else await _delete_circuit(id)
 		GenomeChangeLog.CIRCUIT_ADDED:
 			var circuit: BrainRegion = cache.brain_regions.available_brain_regions.get(id, null)
-			return not forward and (circuit == null or _accepted(await requests.delete_region_and_internals(circuit)))
+			return not forward and (circuit == null or HistoryLookup.accepted(await requests.delete_region_and_internals(circuit)))
 		GenomeChangeLog.MEMBERSHIP:
 			return await _move_members(wanted)
 		GenomeChangeLog.MAPPING:
-			if not _accepted(await requests.restore_mapping_rules(id, StringName(part["destination"]), wanted)):
+			if not HistoryLookup.accepted(await requests.restore_mapping_rules(id, StringName(part["destination"]), wanted)):
 				return false
 			if (wanted as Array).is_empty():
 				await requests._refresh_classifier_after_input_unmap(cache.cortical_areas.available_cortical_areas.get(StringName(part["destination"]), null))
@@ -133,36 +133,36 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 			return await DeleteAreaApplier.restore_twins(part.get("twins", []))
 		GenomeChangeLog.RULE:
 			if wanted != null:
-				return _accepted(await requests.write_rule(id, wanted, current == null))
+				return HistoryLookup.accepted(await requests.write_rule(id, wanted, current == null))
 			await requests.get_morphology_usage(id) # a delete is refused until BV knows that nothing uses the rule
 			var rule: BaseMorphology = cache.morphologies.available_morphologies.get(id, null)
-			return rule == null or _accepted(await requests.delete_morphology(rule))
+			return rule == null or HistoryLookup.accepted(await requests.delete_morphology(rule))
 		GenomeChangeLog.RULE_NAME:
-			return _accepted(await requests.rename_morphology(StringName(current), StringName(wanted)))
+			return HistoryLookup.accepted(await requests.rename_morphology(StringName(current), StringName(wanted)))
 		GenomeChangeLog.MODULATOR:
-			if not _accepted(await requests.update_modulator(String(id), wanted)):
+			if not HistoryLookup.accepted(await requests.update_modulator(String(id), wanted)):
 				return false
 			await cache.refresh_cortical_areas_from_feagi()
 			return true
 		GenomeChangeLog.MODULATOR_CREATED:
 			return await ModulatorSnapshot.restore(String(id), wanted) if wanted != null else await ModulatorSnapshot.remove(String(id))
 		GenomeChangeLog.MODULATOR_NAME:
-			if not _accepted(await requests.rename_modulator(current, wanted)):
+			if not HistoryLookup.accepted(await requests.rename_modulator(current, wanted)):
 				return false
 			await cache.refresh_cortical_areas_from_feagi()
 			return true
 		GenomeChangeLog.CLASSIFIER:
 			var classifier: GenomeClassifier = cache.classifiers.get(id, null)
-			return classifier != null and _accepted(await requests.write_classifier_fields(classifier, wanted))
+			return classifier != null and HistoryLookup.accepted(await requests.write_classifier_fields(classifier, wanted))
 		GenomeChangeLog.CLASSIFIER_CREATED:
 			if wanted == null:
 				var made: GenomeClassifier = cache.classifiers.get(id, null)
-				return made != null and _accepted(await requests.delete_classifier(made))
+				return made != null and HistoryLookup.accepted(await requests.delete_classifier(made))
 			var parent: BrainRegion = cache.brain_regions.available_brain_regions.get(StringName(wanted["parent_region_id"]), null)
 			if parent == null:
 				return false
 			var added: FeagiRequestOutput = await requests.add_classifier_assembly(wanted["name"], FEAGIUtils.array_to_vector3i(wanted["coordinates_3d"]), parent)
-			if not _accepted(added):
+			if not HistoryLookup.accepted(added):
 				return false
 			part["id"] = StringName(str(added.decode_response_as_dict().get("classifier_id", ""))) # FEAGI gives it a new one
 			var made_before: Dictionary = part.get("made", {})
@@ -184,10 +184,10 @@ static func _write_circuit(region: BrainRegion, wanted: Dictionary, is_ports: bo
 			return true
 		var ports := with_ports_in_use(region, wanted.get("designated_inputs", region.designated_inputs), wanted.get("designated_outputs", region.designated_outputs),
 			FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values())
-		return _accepted(await FeagiCore.requests.set_region_designated_io(region, ports["inputs"], ports["outputs"]))
+		return HistoryLookup.accepted(await FeagiCore.requests.set_region_designated_io(region, ports["inputs"], ports["outputs"]))
 	if region == null:
 		return false
-	return _accepted(await FeagiCore.requests.edit_region_object(
+	return HistoryLookup.accepted(await FeagiCore.requests.edit_region_object(
 		region, region.current_parent_region,
 		StringName(wanted.get("title", region.friendly_name)),
 		StringName(wanted.get("description", region.description)),
@@ -218,7 +218,7 @@ static func _create_circuit(id: StringName, definition: Dictionary) -> bool:
 	if parent == null:
 		return false
 	var nothing: Array[GenomeObject] = []
-	if not _accepted(await FeagiCore.requests.create_region(parent, nothing, StringName(definition["title"]),
+	if not HistoryLookup.accepted(await FeagiCore.requests.create_region(parent, nothing, StringName(definition["title"]),
 			FEAGIUtils.array_to_vector2i(definition["coordinates_2d"]), FEAGIUtils.array_to_vector3i(definition["coordinates_3d"]), id, false)):
 		return false
 	if definition["description"] == "":
@@ -228,7 +228,7 @@ static func _create_circuit(id: StringName, definition: Dictionary) -> bool:
 
 static func _delete_circuit(id: StringName) -> bool:
 	var region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(id, null)
-	return region == null or _accepted(await FeagiCore.requests.delete_regions_and_raise_internals(region))
+	return region == null or HistoryLookup.accepted(await FeagiCore.requests.delete_regions_and_raise_internals(region))
 
 
 static func _move_members(circuit_of: Dictionary) -> bool:
@@ -244,7 +244,7 @@ static func _move_members(circuit_of: Dictionary) -> bool:
 		by_circuit[circuit_of[id]].append(member)
 	for id in by_circuit:
 		var target: BrainRegion = cache.brain_regions.available_brain_regions.get(StringName(id), null)
-		if target == null or not _accepted(await FeagiCore.requests.move_objects_to_region(target, by_circuit[id])):
+		if target == null or not HistoryLookup.accepted(await FeagiCore.requests.move_objects_to_region(target, by_circuit[id])):
 			return false
 	return true
 
@@ -269,7 +269,7 @@ static func _delete_areas(part: Dictionary, ids: Array) -> bool:
 	if snapshot == null or snapshot.area_count() < areas.size():
 		return false
 	part["snapshot"] = snapshot
-	return _accepted(await FeagiCore.requests.delete_cortical_area(areas[0]) if areas.size() == 1 else await FeagiCore.requests.mass_delete_cortical_areas(areas))
+	return HistoryLookup.accepted(await FeagiCore.requests.delete_cortical_area(areas[0]) if areas.size() == 1 else await FeagiCore.requests.mass_delete_cortical_areas(areas))
 
 
 ## True when everything in these circuits can be created again.
@@ -313,7 +313,3 @@ static func capture_circuit_delete(region: BrainRegion) -> GenomeChangeEdit:
 				"before": {"designated_inputs": GenomeChangeLog.whole_numbers(circuit.designated_inputs), "designated_outputs": GenomeChangeLog.whole_numbers(circuit.designated_outputs)},
 				"after": {"designated_inputs": [], "designated_outputs": []}})
 	return GenomeChangeEdit.new("deletion of circuit %s" % region.friendly_name, parts)
-
-
-static func _accepted(result: FeagiRequestOutput) -> bool:
-	return result != null and not result.has_errored and result.success and not result.failed_requirement

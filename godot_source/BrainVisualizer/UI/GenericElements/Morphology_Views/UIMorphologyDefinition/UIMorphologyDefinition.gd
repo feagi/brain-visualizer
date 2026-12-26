@@ -78,7 +78,6 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			patterns_view.visible = false
 			if not morphology is NullMorphology:
 				push_error("Unknown Morphology type loaded into UIMorphologyDefinition!")
-	print("UIMorphologyDefinition finished loading in Morphology of name " + morphology.name)
 
 func request_feagi_apply_morphology_settings(morphology_name: StringName) -> FeagiRequestOutput:
 	match _morphology_loaded.type:

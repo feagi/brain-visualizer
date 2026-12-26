@@ -22,9 +22,6 @@ func setup(initial_FEAGI_position: Vector3i, initial_dimensions: Vector3i, show_
 	var mesh_instance = _static_body.get_node("MeshInstance3D") as MeshInstance3D
 	if cortical_area_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		_is_memory_preview = true
-	else:
-		# Keep default box mesh for other types (including power, which would need special handling for cone shape)
-		print("   📦 Using default BOX preview for cortical area type: ", cortical_area_type)
 	
 	if _showing_voxels:
 		pass # todo

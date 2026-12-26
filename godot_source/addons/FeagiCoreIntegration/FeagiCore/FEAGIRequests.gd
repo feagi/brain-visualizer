@@ -35,11 +35,7 @@ func single_health_check_call(update_cache_with_result: bool = false) -> FeagiRe
 		return FeagiRequestOutput.requirement_fail("ADDRESS_LIST_NULL")
 	
 	var health_check_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_healthCheck)
-	var health_check_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(health_check_request)
-	
-	await health_check_worker.worker_done
-	
-	var response_data: FeagiRequestOutput = health_check_worker.retrieve_output_and_close()
+	var response_data: FeagiRequestOutput = await _call_feagi(health_check_request)
 	if response_data.success and update_cache_with_result:
 		FeagiCore.feagi_local_cache.update_health_from_FEAGI_dict(response_data.decode_response_as_dict())
 	return response_data
@@ -51,18 +47,14 @@ func get_genome_changes(since_sequence: int) -> FeagiRequestOutput:
 		return FeagiRequestOutput.requirement_fail("ADDRESS_LIST_NULL")
 	var address := "%s?since=%d" % [str(FeagiCore.network.http_API.address_list.GET_genome_changes), since_sequence]
 	var request := APIRequestWorkerDefinition.define_single_GET_call(StringName(address))
-	var worker := FeagiCore.network.http_API.make_HTTP_call(request)
-	await worker.worker_done
-	return worker.retrieve_output_and_close()
+	return await _call_feagi(request)
 
 
 ## What each program and robot connected to FEAGI can do, by ID.
 func get_agent_capabilities() -> FeagiRequestOutput:
 	if not FeagiCore.network or not FeagiCore.network.http_API or not FeagiCore.network.http_API.address_list:
 		return FeagiRequestOutput.requirement_fail("ADDRESS_LIST_NULL")
-	var worker := FeagiCore.network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_agent_capabilities_all))
-	await worker.worker_done
-	return worker.retrieve_output_and_close()
+	return await _call_feagi(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_agent_capabilities_all))
 
 
 ## FAST initial health check for startup - bypasses global timeout/retry settings for instant response
@@ -80,31 +72,15 @@ func fast_initial_health_check() -> FeagiRequestOutput:
 		push_error("FEAGI Requests: FeagiCore.network.http_API.address_list is null")
 		return FeagiRequestOutput.requirement_fail("ADDRESS_LIST_NULL")
 	
-	# Create FAST health check - manual settings to bypass global defaults
-	var health_url: StringName = FeagiCore.network.http_API.address_list.GET_system_healthCheck
-	var fast_health_check_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.new()
-	fast_health_check_request.full_address = health_url
-	fast_health_check_request.method = HTTPClient.Method.METHOD_GET
-	fast_health_check_request.call_type = APIRequestWorker.CALL_PROCESS_TYPE.SINGLE
-	fast_health_check_request.data_to_send_to_FEAGI = null
-	
-	# FAST settings for startup (but with increased timeout for large injections)
-	# Increased from 2.0 to 15.0 to tolerate large sensory injections that may block burst loop
-	# Large NIfTI frames can take 5-10 seconds to inject, causing temporary API unresponsiveness
-	fast_health_check_request.http_timeout = 15.0  # Increased timeout: 15 seconds to handle large injections
-	fast_health_check_request.number_of_retries_allowed = 1
-	
-	var health_check_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(fast_health_check_request)
-	await health_check_worker.worker_done
-	
-	var response_data: FeagiRequestOutput = health_check_worker.retrieve_output_and_close()
+	# 15 s: a large sensory injection can keep FEAGI from answering for 5 to 10 s.
+	var fast_health_check_request := APIRequestWorkerDefinition.define_health_check(FeagiCore.network.http_API.address_list.GET_system_healthCheck, 15.0)
+	var response_data: FeagiRequestOutput = await _call_feagi(fast_health_check_request)
 	return response_data
 
 
 #WARNING: You probably dont want to call this directly. Use FeagiCore.request_reload_genome() instead!
 ## Reloads the genome, returns if sucessful
 func save_genome(file_path: String = "") -> FeagiRequestOutput:
-	print("FEAGI REQUEST: Saving genome to disk...")
 	
 	# Network component checks
 	var network_check = _check_network_components_ready()
@@ -121,16 +97,13 @@ func save_genome(file_path: String = "") -> FeagiRequestOutput:
 		FeagiCore.network.http_API.address_list.POST_genome_save,
 		request_body
 	)
-	var save_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(save_request)
-	await save_worker.worker_done
-	var save_output: FeagiRequestOutput = save_worker.retrieve_output_and_close()
+	var save_output: FeagiRequestOutput = await _call_feagi(save_request)
 	
 	if save_output.has_errored:
 		push_error("FEAGI REQUEST: Failed to save genome!")
 		print("FEAGI REQUEST: ❌ Genome save failed")
 		return save_output
 	
-	print("FEAGI REQUEST: ✅ Genome saved successfully")
 	return save_output
 
 ## Saves the genome once edits have paused, so a run of edits costs one save. Nobody waits for it: a failure is reported.
@@ -172,10 +145,8 @@ func move_cortical_areas_3D(moves: Dictionary) -> Array[StringName]:
 	var not_ready: FeagiRequestOutput = _check_network_components_ready()
 	var result: FeagiRequestOutput = not_ready
 	if not_ready == null:
-		var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_PUT_call(
+		result = await _call_feagi(APIRequestWorkerDefinition.define_single_PUT_call(
 			FeagiCore.network.http_API.address_list.PUT_corticalArea_multi_corticalArea, request))
-		await worker.worker_done
-		result = worker.retrieve_output_and_close()
 	for area in areas:
 		area.moved_at = Time.get_ticks_usec()
 	var refused: Array[StringName] = []
@@ -196,7 +167,6 @@ func move_cortical_areas_3D(moves: Dictionary) -> Array[StringName]:
 
 ## Upload a genome file to create a pending amalgamation.
 func request_amalgamation_by_upload(genome_path: String) -> FeagiRequestOutput:
-	print("FEAGI REQUEST: Uploading genome for amalgamation...")
 	
 	var network_check = _check_network_components_ready()
 	if network_check != null:
@@ -277,9 +247,7 @@ func reload_genome() -> FeagiRequestOutput:
 	var opu_types_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalAreas_opu_types)
 	
 	# What FEAGI's brain is like before it is read. A robot that connects meanwhile adds areas that are missing in what was read.
-	var health_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_healthCheck))
-	await health_worker.worker_done
-	var health_before: FeagiRequestOutput = health_worker.retrieve_output_and_close()
+	var health_before: FeagiRequestOutput = await _call_feagi(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_healthCheck))
 
 	# Get Cortical Area Data
 	var cortical_data: FeagiRequestOutput = await _request_with_retry_for_reload_step1(cortical_area_request)
@@ -289,27 +257,21 @@ func reload_genome() -> FeagiRequestOutput:
 		return cortical_data
 
 	# Get Morphologies
-	var morphologies_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(morphologies_request)
-	await morphologies_worker.worker_done
-	var morphologies_data: FeagiRequestOutput = morphologies_worker.retrieve_output_and_close()
+	var morphologies_data: FeagiRequestOutput = await _call_feagi(morphologies_request)
 	if _return_if_HTTP_failed_and_automatically_handle(morphologies_data):
 		print("FEAGI REQUEST: [3D_SCENE_DEBUG] ❌ FAILED at Step 2: Morphology data request failed!")
 		push_error("FEAGI Requests: Unable to grab FEAGI morphology summary data!")
 		return morphologies_data
 
 	# Get Mapping Data
-	var mapping_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(mappings_request)
-	await mapping_worker.worker_done
-	var mapping_data: FeagiRequestOutput = mapping_worker.retrieve_output_and_close()
+	var mapping_data: FeagiRequestOutput = await _call_feagi(mappings_request)
 	if _return_if_HTTP_failed_and_automatically_handle(mapping_data):
 		print("FEAGI REQUEST: [3D_SCENE_DEBUG] ❌ FAILED at Step 3: Mapping data request failed!")
 		push_error("FEAGI Requests: Unable to grab FEAGI mapping summary data!")
 		return mapping_data
 	
 	# Get Region Data
-	var region_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(region_request)
-	await region_worker.worker_done
-	var region_data: FeagiRequestOutput = region_worker.retrieve_output_and_close()
+	var region_data: FeagiRequestOutput = await _call_feagi(region_request)
 	if _return_if_HTTP_failed_and_automatically_handle(region_data):
 		print("FEAGI REQUEST: [3D_SCENE_DEBUG] ❌ FAILED at Step 4: Region data request failed!")
 		push_error("FEAGI Requests: Unable to grab FEAGI region data!")
@@ -383,9 +345,7 @@ func get_burst_delay() -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_burstEngine_simulationTimestep)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI Burst rate delay!")
 		return FEAGI_response_data
@@ -542,9 +502,7 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 	var agent_caps_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(
 		FeagiCore.network.http_API.address_list.GET_agent_capabilities_all + query_suffix
 	)
-	var agent_caps_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(agent_caps_request)
-	await agent_caps_worker.worker_done
-	var agent_caps_data: FeagiRequestOutput = agent_caps_worker.retrieve_output_and_close()
+	var agent_caps_data: FeagiRequestOutput = await _call_feagi(agent_caps_request)
 	# Current FEAGI builds may not expose the legacy bulk capabilities endpoint.
 	# Treat 404 as "feature unavailable" and keep running with an empty cache.
 	if agent_caps_data.response_code == 404:
@@ -623,9 +581,7 @@ func supplement_agent_capabilities_device_registrations_from_http() -> void:
 	var list_def: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(
 		FeagiCore.network.http_API.address_list.GET_agent_list
 	)
-	var list_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(list_def)
-	await list_worker.worker_done
-	var list_out: FeagiRequestOutput = list_worker.retrieve_output_and_close()
+	var list_out: FeagiRequestOutput = await _call_feagi(list_def)
 	if list_out.has_errored or not list_out.success:
 		return
 	var agent_id_set: Dictionary = {}
@@ -656,9 +612,7 @@ func supplement_agent_capabilities_device_registrations_from_http() -> void:
 				continue
 		var full_url: StringName = StringName(base_reg_path.replace("{agent_id}", str(agent_id)))
 		var get_def: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_url)
-		var get_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(get_def)
-		await get_worker.worker_done
-		var reg_out: FeagiRequestOutput = get_worker.retrieve_output_and_close()
+		var reg_out: FeagiRequestOutput = await _call_feagi(get_def)
 		if reg_out.has_errored or not reg_out.success:
 			continue
 		var dr_dict: Dictionary = reg_out.decode_response_as_dict()
@@ -679,9 +633,7 @@ func import_device_registrations(agent_id: StringName, device_registrations: Dic
 	var full_url: StringName = StringName(String(base_url).replace("{agent_id}", str(agent_id)))
 	var dict_to_send: Dictionary = { "device_registrations": device_registrations }
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(full_url, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to import device registrations for agent %s!" % agent_id)
 	return FEAGI_response_data
@@ -693,44 +645,31 @@ var burst_delays_sent: Array[float] = [] ## To tell a change made here from one 
 func update_burst_delay(new_delay_between_bursts: float) -> FeagiRequestOutput:
 	if not burst_delays_sent.has(new_delay_between_bursts):
 		burst_delays_sent.append(new_delay_between_bursts)
-	print("🔥 FEAGI REQUEST: update_burst_delay called with %s seconds" % new_delay_between_bursts)
 	
 	# Requirement checking
 	if !FeagiCore.can_interact_with_feagi():
-		print("🔥 FEAGI REQUEST: ERROR - can_interact_with_feagi() returned false!")
-		print("🔥 FEAGI REQUEST: Current genome state: %s" % FeagiCore.GENOME_LOAD_STATE.keys()[FeagiCore.genome_load_state])
-		print("🔥 FEAGI REQUEST: Required state: GENOME_READY")
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
-	print("🔥 FEAGI REQUEST: can_interact_with_feagi() check passed")
 	
 	# Check network components are ready
 	var network_check_result = _check_network_components_ready()
 	if network_check_result != null:
-		print("🔥 FEAGI REQUEST: ERROR - network components not ready! Result: %s" % network_check_result)
 		push_error("FEAGI Requests: Network components not ready for update_burst_delay!")
 		return network_check_result
-	print("🔥 FEAGI REQUEST: network components check passed")
 	
 	if new_delay_between_bursts <= 0.0:
-		print("🔥 FEAGI REQUEST: ERROR - delay <= 0.0: %s" % new_delay_between_bursts)
 		push_error("FEAGI Requests: Cannot set delay between bursts to 0 or less!")
 		return FeagiRequestOutput.requirement_fail("IMPOSSIBLE_BURST_DELAY")
-	print("🔥 FEAGI REQUEST: All checks passed, proceeding with API call...")
-	print("FEAGI REQUEST: Request setting delay between bursts to %s" % new_delay_between_bursts)
 	
 	# Define Request
 	var dict_to_send: Dictionary = 	{ "simulation_timestep": new_delay_between_bursts}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_feagi_burstEngine, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update FEAGI burst rate delay!")
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated delay between bursts to %s" % new_delay_between_bursts)
 	var delay_before := FeagiCore.delay_between_bursts
 	FeagiCore.feagi_retrieved_burst_rate(new_delay_between_bursts)
 	if delay_before > 0.0 and not is_equal_approx(delay_before, new_delay_between_bursts):
@@ -744,9 +683,7 @@ func get_plasticity_queue_depth() -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_neuroplasticity_plasticityQueueDepth)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI plasticity queue depth!")
 		return FEAGI_response_data
@@ -764,20 +701,16 @@ func update_plasticity_queue_depth(new_depth: int) -> FeagiRequestOutput:
 	if new_depth <= 0:
 		push_error("FEAGI Requests: Cannot set plasticity queue depth to 0 or less!")
 		return FeagiRequestOutput.requirement_fail("IMPOSSIBLE_PLASTICITY_QUEUE_DEPTH")
-	print("FEAGI REQUEST: Request setting plasticity queue depth to to %s" % str(new_depth))
 	
 	# Define Request
 	var dict_to_send: Dictionary = {} # We are doing this the dumb way again
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_neuroplasticity_plasticityQueueDepth + "?queue_depth=" + str(new_depth), dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update FEAGI plasticity queue depth!")
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated plasticity queue depth to %d" % new_depth)
 	FeagiCore.feagi_local_cache.update_plasticity_queue_depth(new_depth)
 	return FEAGI_response_data
 
@@ -788,16 +721,13 @@ func get_skip_rate() -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_corticalAreaVisualizationSkipRate)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI skip rate!")
 		return FEAGI_response_data
 	var response: String = FEAGI_response_data.decode_response_as_string()
 	FeagiCore.feagi_recieved_skip_rate(response.to_int())
 	return FEAGI_response_data
-
 
 
 ## Sets the skip rate
@@ -811,13 +741,10 @@ func change_skip_rate(new_skip_rate: int) -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_system_corticalAreaVisualizationSkipRate, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update FEAGI skip rate!")
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated skip rate to %d" % new_skip_rate)
 	FeagiCore.feagi_recieved_skip_rate(new_skip_rate)
 	return FEAGI_response_data
 
@@ -828,16 +755,13 @@ func get_supression_threshold() -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_system_corticalAreaVisualizationSupressionThreshold)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI supression threshold!")
 		return FEAGI_response_data
 	var response: String = FEAGI_response_data.decode_response_as_string()
 	FeagiCore.feagi_recieved_supression_threshold(response.to_int())
 	return FEAGI_response_data
-
 
 
 ## Sets the skip rate
@@ -851,13 +775,10 @@ func change_supression_threshold(new_skip_rate: int) -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_system_corticalAreaVisualizationSupressionThreshold, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update FEAGI skip rate!")
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated supression threshold to %d" % new_skip_rate)
 	FeagiCore.feagi_recieved_supression_threshold(new_skip_rate)
 	return FEAGI_response_data
 
@@ -868,9 +789,7 @@ func retrieve_vision_tuning_parameters() -> FeagiRequestOutput:
 	
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_input_vision)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	return FEAGI_response_data
 
 func send_vision_tuning_parameters(parameters: Dictionary) -> FeagiRequestOutput:
@@ -879,9 +798,7 @@ func send_vision_tuning_parameters(parameters: Dictionary) -> FeagiRequestOutput
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_input_vision, parameters)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	return FEAGI_response_data
 
 #endregion
@@ -895,9 +812,7 @@ func get_regions_summary() -> FeagiRequestOutput:
 		return network_check
 	
 	var region_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_region_regionsMembers)
-	var region_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(region_request)
-	await region_worker.worker_done
-	var region_data: FeagiRequestOutput = region_worker.retrieve_output_and_close()
+	var region_data: FeagiRequestOutput = await _call_feagi(region_request)
 	_return_if_HTTP_failed_and_automatically_handle(region_data)
 	return region_data
 
@@ -913,9 +828,7 @@ func get_cortical_area_geometry() -> FeagiRequestOutput:
 		return network_check
 	
 	var cortical_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalArea_corticalArea_geometry)
-	var cortical_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(cortical_request)
-	await cortical_worker.worker_done
-	var cortical_data: FeagiRequestOutput = cortical_worker.retrieve_output_and_close()
+	var cortical_data: FeagiRequestOutput = await _call_feagi(cortical_request)
 	_return_if_HTTP_failed_and_automatically_handle(cortical_data)
 	return cortical_data
 
@@ -931,9 +844,7 @@ func get_morphologies_summary() -> FeagiRequestOutput:
 		return network_check
 	
 	var morphologies_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_morphology_morphologies)
-	var morphologies_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(morphologies_request)
-	await morphologies_worker.worker_done
-	var morphologies_data: FeagiRequestOutput = morphologies_worker.retrieve_output_and_close()
+	var morphologies_data: FeagiRequestOutput = await _call_feagi(morphologies_request)
 	_return_if_HTTP_failed_and_automatically_handle(morphologies_data)
 	return morphologies_data
 
@@ -949,9 +860,7 @@ func get_mapping_summary() -> FeagiRequestOutput:
 		return network_check
 	
 	var mappings_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalArea_corticalMapDetailed)
-	var mapping_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(mappings_request)
-	await mapping_worker.worker_done
-	var mapping_data: FeagiRequestOutput = mapping_worker.retrieve_output_and_close()
+	var mapping_data: FeagiRequestOutput = await _call_feagi(mappings_request)
 	_return_if_HTTP_failed_and_automatically_handle(mapping_data)
 	return mapping_data
 
@@ -960,9 +869,7 @@ func get_classifiers() -> FeagiRequestOutput:
 	if network_check != null:
 		return network_check
 	var classifiers_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_genome_classifiers)
-	var classifiers_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(classifiers_request)
-	await classifiers_worker.worker_done
-	var classifiers_data: FeagiRequestOutput = classifiers_worker.retrieve_output_and_close()
+	var classifiers_data: FeagiRequestOutput = await _call_feagi(classifiers_request)
 	_return_if_HTTP_failed_and_automatically_handle(classifiers_data)
 	return classifiers_data
 
@@ -1004,12 +911,10 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 				continue
 			cortical_areas_to_move.append(cortical_area)
 			cortical_area_positions[cortical_area] = new_position
-			print("FEAGI REQUEST: Will update cortical area %s position using cortical_area API" % cortical_area.cortical_ID)
 		elif genome_object is BrainRegion:
 			# Brain regions: Use /v1/region/relocate_members endpoint  
 			var brain_region = genome_object as BrainRegion
 			brain_regions_to_move[brain_region] = new_position
-			print("FEAGI REQUEST: Will update brain region %s position using region API" % brain_region.friendly_name)
 		else:
 			push_warning("FEAGI Requests: Unknown genome object type for movement: %s" % genome_object.get_class())
 	
@@ -1017,7 +922,6 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 	
 	# Handle cortical areas (use cortical area properties API - CORRECT!)
 	if cortical_areas_to_move.size() > 0:
-		print("FEAGI REQUEST: Moving %d cortical areas using CORRECT /v1/cortical_area/multi/cortical_area API" % cortical_areas_to_move.size())
 		
 		# Build properties dictionary with coordinate_2d for each cortical area
 		var properties = {}
@@ -1029,15 +933,12 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 		properties["cortical_id_list"] = AbstractCorticalArea.cortical_area_array_to_ID_array(cortical_areas_to_move)
 		var cortical_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_multi_corticalArea, properties)
 		
-		var cortical_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(cortical_request)
-		await cortical_worker.worker_done
-		final_result = cortical_worker.retrieve_output_and_close()
+		final_result = await _call_feagi(cortical_request)
 		
 		if _return_if_HTTP_failed_and_automatically_handle(final_result):
 			push_error("FEAGI Requests: Unable to move %d cortical areas using cortical_area API!" % cortical_areas_to_move.size())
 			return final_result
 		
-		print("FEAGI REQUEST: Successfully moved %d cortical areas using CORRECT cortical_area API!" % cortical_areas_to_move.size())
 		
 		# Update local cache for cortical areas
 		for cortical_area in cortical_areas_to_move:
@@ -1046,7 +947,6 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 	
 	# Handle brain regions (use region relocate_members API - may be correct for regions)
 	if brain_regions_to_move.size() > 0:
-		print("FEAGI REQUEST: Moving %d brain regions using /v1/region/relocate_members API" % brain_regions_to_move.size())
 		
 		var region_dict_to_send: Dictionary = {}
 		for brain_region in brain_regions_to_move.keys():
@@ -1054,15 +954,12 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 		
 		var region_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_relocate_members, region_dict_to_send)
 		
-		var region_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(region_request)
-		await region_worker.worker_done
-		var region_result: FeagiRequestOutput = region_worker.retrieve_output_and_close()
+		var region_result: FeagiRequestOutput = await _call_feagi(region_request)
 		
 		if _return_if_HTTP_failed_and_automatically_handle(region_result):
 			push_error("FEAGI Requests: Unable to move %d brain regions!" % brain_regions_to_move.size())
 			return region_result
 			
-		print("FEAGI REQUEST: Successfully moved %d brain regions!" % brain_regions_to_move.size())
 		
 		# Update local cache for brain regions
 		FeagiCore.feagi_local_cache.FEAGI_mass_update_2D_positions(brain_regions_to_move)
@@ -1075,7 +972,6 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 ## Used by the user to create regions
 func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObject], region_name: StringName, coords_2D: Vector2i, coords_3D: Vector3i, region_id: StringName = &"", open_tab: bool = true) -> FeagiRequestOutput:
 	# Clean region creation without fallbacks
-	print("🏗️ Creating region '%s' at coordinates 2D=%s, 3D=%s" % [region_name, coords_2D, coords_3D])
 	
 	# Requirement checking
 	if !FeagiCore.can_interact_with_feagi():
@@ -1110,9 +1006,7 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_region_region, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create region of name %s!" % region_name)
 		changes.end()
@@ -1146,7 +1040,6 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 			"outputs": outputs
 		}
 		FeagiCore.feagi_local_cache.brain_regions.FEAGI_load_all_partial_mapping_sets(seed)
-		print("🔄 REGION CREATION: Loaded I/O mappings for new region %s - inputs: %s, outputs: %s" % [response["region_id"], inputs.size(), outputs.size()])
 	
 	var new_region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[response["region_id"]]
 	if new_region:
@@ -1154,7 +1047,6 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 		FeagiCore.feagi_local_cache._refresh_single_brain_region_cache(new_region)
 		
 		# NOW emit the region_added signal after all cache data is loaded
-		print("🚀 REGION CREATION: All cache data loaded, emitting region_added signal for: %s" % new_region.friendly_name)
 		FeagiCore.feagi_local_cache.brain_regions.emit_region_added_signal(new_region)
 		
 	# Ask UI to open or refresh BM for the new region so areas appear immediately
@@ -1170,7 +1062,6 @@ func create_region(parent_region: BrainRegion, region_internals: Array[GenomeObj
 	if wm != null and open_tab:
 		wm.spawn_3d_brain_monitor_tab(new_region)
 	
-	print("✅ Region '%s' created at %s" % [region_name, feagi_coords_3d])
 	await CircuitBuilder.place_new_members(parent_region, [new_region])
 	changes.report("", {"kind": GenomeChangeLog.CIRCUIT_CREATED, "id": StringName(response["region_id"]), "before": null, "after": _circuit_definition(new_region)})
 	_report_membership(members_before, new_region)
@@ -1217,9 +1108,7 @@ func edit_region_object(brain_region: BrainRegion, parent_region: BrainRegion, r
 		"coordinates_3d": FEAGIUtils.vector3i_to_array(brain_region.coordinates_3D),
 	}
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create region of name %s!" % brain_region.friendly_name)
 		return FEAGI_response_data
@@ -1287,9 +1176,7 @@ func set_region_designated_io(parent_region: BrainRegion, inputs: Array, outputs
 		"designated_outputs": payload_out,
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_region_region, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		return FEAGI_response_data
 	parent_region.FEAGI_set_designated_io(payload_in, payload_out)
@@ -1334,21 +1221,15 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 	
 	changes.begin("move out of its circuit" if target_region.is_root_region() else "move into circuit %s" % target_region.friendly_name)
 	var opened: Array[Dictionary] = []
-	for port in ports_to_leave(objects_to_move, target_region):
-		opened.append({"region": port["region"], "inputs": port["region"].designated_inputs.duplicate(), "outputs": port["region"].designated_outputs.duplicate()})
-		var port_output: FeagiRequestOutput = await set_region_designated_io(port["region"], port["inputs"], port["outputs"])
-		if not port_output.success:
-			opened.pop_back()
-			await _close_ports(opened)
-			_say_not_moved(target_region, port_output)
-			changes.end()
-			return port_output
+	var refused: FeagiRequestOutput = await _open_ports(ports_to_leave(objects_to_move, target_region), opened)
+	if refused != null:
+		_say_not_moved(target_region, refused)
+		changes.end()
+		return refused
 	var members_before: Dictionary = _parents_of(objects_to_move)
 	var ports_before: Dictionary = await _read_ports()
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		await _close_ports(opened)
 		_say_not_moved(target_region, FEAGI_response_data)
@@ -1357,7 +1238,6 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 	
 	# Parse the response to get updated region data
 	var response_dict = FEAGI_response_data.decode_response_as_dict()
-	print("MOVE API RESPONSE: ", response_dict.keys())
 	
 	# Update local cache for moved objects
 	ConnectionChain.hold()
@@ -1366,7 +1246,6 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 	ConnectionChain.release()
 	
 	# CRITICAL: Force I/O refresh for destination region
-	print("FORCING I/O REFRESH for region: ", target_region.region_ID)
 	call_deferred("_force_io_refresh", target_region.region_ID)
 	var left_behind: Dictionary = {} # where they came from has other inputs and outputs now too
 	for region_id in members_before.values():
@@ -1388,7 +1267,6 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 
 ## Force I/O refresh for a region after moving objects
 func _force_io_refresh(region_id: StringName) -> void:
-	print("IO REFRESH: Starting for region ", region_id)
 	
 	# Get the region from cache
 	if not region_id in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions:
@@ -1408,7 +1286,6 @@ func _force_io_refresh(region_id: StringName) -> void:
 
 ## Detect I/O areas by analyzing external connections
 func _detect_io_areas_by_connections(region: BrainRegion) -> void:
-	print("IO DETECTION: Analyzing connections for region ", region.friendly_name)
 	
 	var new_partial_mappings: Array[PartialMappingSet] = []
 	
@@ -1422,7 +1299,6 @@ func _detect_io_areas_by_connections(region: BrainRegion) -> void:
 			for source_area in area.afferent_mappings:
 				var source_id = source_area.cortical_ID
 				if not region.is_cortical_area_in_region_recursive(source_area): # one in a circuit within it is not outside
-					print("IO DETECTION: ", area.cortical_ID, " has external input from ", source_id)
 					is_input = true
 		
 		# Check outgoing connections (efferent_mappings keys are destination areas)
@@ -1430,19 +1306,16 @@ func _detect_io_areas_by_connections(region: BrainRegion) -> void:
 			for dest_area in area.efferent_mappings:
 				var dest_id = dest_area.cortical_ID
 				if not region.is_cortical_area_in_region_recursive(dest_area):
-					print("IO DETECTION: ", area.cortical_ID, " has external output to ", dest_id)
 					is_output = true
 		
 		# Create partial mappings for I/O areas
 		if is_input:
 			var input_mapping = PartialMappingSet.new(true, [], area, region, "external_input")
 			new_partial_mappings.append(input_mapping)
-			print("IO DETECTION: Added INPUT mapping for ", area.cortical_ID)
 		
 		if is_output:
 			var output_mapping = PartialMappingSet.new(false, [], area, region, "external_output")
 			new_partial_mappings.append(output_mapping)
-			print("IO DETECTION: Added OUTPUT mapping for ", area.cortical_ID)
 	
 	# What was found this way before may no longer be true, and what moved out takes its entries along.
 	var kept: Array[PartialMappingSet] = region._partial_mappings.filter(func(entry: PartialMappingSet) -> bool:
@@ -1453,7 +1326,6 @@ func _detect_io_areas_by_connections(region: BrainRegion) -> void:
 	region._partial_mappings = kept
 	# Add new mappings to existing ones
 	region.partial_mappings.append_array(new_partial_mappings)
-	print("IO DETECTION: Region now has ", region.partial_mappings.size(), " total partial mappings")
 
 ## Refresh region visualization
 func _refresh_region_visualization(region_id: StringName) -> void:
@@ -1500,9 +1372,7 @@ func delete_regions_and_raise_internals(deleting_region: BrainRegion) -> FeagiRe
 	changes.begin("deletion of circuit %s" % definition["title"])
 	var ports_before: Dictionary = await _read_ports()
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete region of name %s!" % deleting_region.friendly_name)
 		changes.end()
@@ -1638,9 +1508,7 @@ func get_voxel_neurons(cortical_id: String, x: int, y: int, z: int, synapse_page
 	var q: String = "cortical_id=%s&x=%d&y=%d&z=%d&synapse_page=%d" % [cid_enc, x, y, z, synapse_page]
 	var full_path: StringName = StringName(str(FeagiCore.network.http_API.address_list.GET_corticalArea_voxelNeurons) + "?" + q)
 	var req: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_path)
-	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(req)
-	await worker.worker_done
-	return worker.retrieve_output_and_close()
+	return await _call_feagi(req)
 
 ## GET /v1/cortical_area/memory — memory area runtime stats and paginated memory neuron ids.
 func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int = 50) -> FeagiRequestOutput:
@@ -1651,9 +1519,7 @@ func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int
 	var q: String = "cortical_id=%s&page=%d&page_size=%d" % [cid_enc, page, page_size]
 	var full_path: StringName = StringName(str(FeagiCore.network.http_API.address_list.GET_corticalArea_memory) + "?" + q)
 	var req: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_path)
-	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(req)
-	await worker.worker_done
-	return worker.retrieve_output_and_close()
+	return await _call_feagi(req)
 
 ## GET /v1/connectome/memory_neuron — plasticity + synapse detail for one memory neuron id.
 func get_memory_neuron(neuron_id: int) -> FeagiRequestOutput:
@@ -1663,9 +1529,7 @@ func get_memory_neuron(neuron_id: int) -> FeagiRequestOutput:
 	var q: String = "neuron_id=%d" % neuron_id
 	var full_path: StringName = StringName(str(FeagiCore.network.http_API.address_list.GET_connectome_memoryNeuron) + "?" + q)
 	var req: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_path)
-	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(req)
-	await worker.worker_done
-	return worker.retrieve_output_and_close()
+	return await _call_feagi(req)
 
 ## Flattens cortical-area API JSON: copies nested "properties" first, then overwrites with every
 ## top-level field (except the properties bag). Rust CorticalAreaInfo fields must win over stale
@@ -1697,12 +1561,9 @@ func get_cortical_area(checking_cortical_ID: StringName, is_news: bool = true) -
 	var dict_to_send: Dictionary = {"cortical_id": checking_cortical_ID}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_corticalArea_corticalAreaProperties, dict_to_send)
 	var asked_at: int = Time.get_ticks_usec()
-	print("FEAGI REQUEST: Making POST request to %s for cortical area %s" % [FeagiCore.network.http_API.address_list.POST_corticalArea_corticalAreaProperties, checking_cortical_ID])
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		var error_details = FEAGI_response_data.decode_response_as_generic_error_code()
 		var raw_response = FEAGI_response_data.decode_response_as_string()
@@ -1805,9 +1666,7 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_corticalArea_multi_corticalAreaProperties, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab cortical area details of %d cortical areas!" % len(checking_areas))
 		return FEAGI_response_data
@@ -1852,7 +1711,6 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 	
 	if not has_room(dimensions.x * dimensions.y * dimensions.z):
 		return FeagiRequestOutput.requirement_fail("NO_ROOM")
-	print("FEAGI REQUEST: Request creating custom cortical area by name %s" % cortical_name)
 	
 	# Define Request
 	var dict_to_send: Dictionary = 	{
@@ -1874,9 +1732,7 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_customCorticalArea, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create custom cortical area by the name of %s!" % cortical_name)
 		return FEAGI_response_data
@@ -1884,7 +1740,6 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 	if not response.get("cortical_id") is String:
 		return _unusable_answer("The new area %s" % cortical_name)
 	FeagiCore.feagi_local_cache.cortical_areas.FEAGI_add_custom_cortical_area( response["cortical_id"], cortical_name, coordinates_3D, dimensions, is_coordinate_2D_defined, coordinates_2D, parent_region)
-	print("FEAGI REQUEST: Successfully created custom cortical area by name %s with ID %s" % [cortical_name, response["cortical_id"]])
 	
 	# Automatically fetch detailed properties for the newly created cortical area
 	await get_cortical_area(response["cortical_id"])
@@ -1897,7 +1752,6 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 			var new_area_obj: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(response["cortical_id"], null)
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
-	print("FEAGI REQUEST: Fetched detailed properties for newly created cortical area %s" % response["cortical_id"])
 	await CircuitBuilder.place_new_members(parent_region, [FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(response["cortical_id"], null)])
 	
 	_report_areas_created(cortical_name, [response["cortical_id"]])
@@ -1941,9 +1795,7 @@ func add_classifier_assembly(classifier_name: String, coordinates_3D: Vector3i, 
 		"coordinates_3d": FEAGIUtils.vector3i_to_array(coordinates_3D),
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_classifier, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create classifier %s!" % classifier_name)
 		return FEAGI_response_data
@@ -1980,7 +1832,6 @@ func add_classifier_assembly(classifier_name: String, coordinates_3D: Vector3i, 
 			var cb: CircuitBuilder = BV.UI.get_circuit_builder_for_region(host_region)
 			if cb != null and cb.has_method("focus_on_classifier"):
 				cb.focus_on_classifier(created_classifier)
-	print("FEAGI REQUEST: Successfully created classifier %s" % classifier_name)
 	changes.report("creation of classifier %s" % classifier_name, {"kind": GenomeChangeLog.CLASSIFIER_CREATED, "id": created_id, "before": null,
 		"after": {"name": classifier_name, "coordinates_3d": FEAGIUtils.vector3i_to_array(coordinates_3D), "parent_region_id": String(parent_region.region_ID)},
 		"made": ids_of_classifier(created_classifier)})
@@ -2083,9 +1934,7 @@ func delete_classifier(deleting_classifier: GenomeClassifier) -> FeagiRequestOut
 		return FeagiRequestOutput.requirement_fail("ID_NOT_FOUND")
 	var delete_address: StringName = StringName(String(FeagiCore.network.http_API.address_list.DELETE_genome_classifier).replace("{classifier_id}", str(deleting_classifier.classifier_id)))
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(delete_address, {})
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete classifier %s!" % deleting_classifier.friendly_name)
 		return FEAGI_response_data
@@ -2097,7 +1946,6 @@ func delete_classifier(deleting_classifier: GenomeClassifier) -> FeagiRequestOut
 	var regions_refresh: FeagiRequestOutput = await FeagiCore.feagi_local_cache.refresh_brain_regions_from_feagi()
 	if regions_refresh == null or regions_refresh.has_errored or not regions_refresh.success:
 		push_warning("FEAGI REQUEST: Classifier deleted, but BV could not synchronize region membership.")
-	print("FEAGI REQUEST: Successfully deleted classifier %s" % deleting_classifier.classifier_id)
 	changes.report_permanent("deletion of classifier %s" % deleting_classifier.friendly_name)
 	return FEAGI_response_data
 
@@ -2131,9 +1979,7 @@ func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: Stri
 	)
 	var before: Dictionary = classifier_fields(editing_classifier)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(edit_address, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to edit classifier %s!" % editing_classifier.friendly_name)
 		return FEAGI_response_data
@@ -2142,7 +1988,6 @@ func edit_classifier(editing_classifier: GenomeClassifier, classifier_name: Stri
 	changes.report_values(GenomeChangeLog.CLASSIFIER, editing_classifier.classifier_id, String(before["name"]), before, dict_to_send)
 	if refresh_cache:
 		await refresh_after_classifier_edit(editing_classifier)
-	print("FEAGI REQUEST: Successfully edited classifier %s" % editing_classifier.classifier_id)
 	return FEAGI_response_data
 
 
@@ -2172,9 +2017,7 @@ func ensure_classifier_answer_modulators(classifier: GenomeClassifier) -> FeagiR
 		return FeagiRequestOutput.requirement_fail("INVALID_CLASSIFIER")
 	var address: StringName = StringName(String(FeagiCore.network.http_API.address_list.POST_genome_classifier_answer_modulators).replace("{classifier_id}", str(classifier.classifier_id)))
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(address, {})
-	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await worker.worker_done
-	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	var output: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(output):
 		push_error("FEAGI Requests: Unable to prepare answer modulators for classifier %s!" % classifier.friendly_name)
 		return output
@@ -2212,9 +2055,7 @@ func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_trainin
 	}
 	var before: Dictionary = classifier_fields(editing_classifier)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(edit_address, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update classifier reward settings for %s!" % editing_classifier.friendly_name)
 		return FEAGI_response_data
@@ -2223,7 +2064,6 @@ func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_trainin
 	changes.report_values(GenomeChangeLog.CLASSIFIER, editing_classifier.classifier_id, String(before["name"]), before, dict_to_send)
 	if refresh_cache:
 		await refresh_after_classifier_edit(editing_classifier)
-	print("FEAGI REQUEST: Updated reward settings for classifier %s" % editing_classifier.classifier_id)
 	return FEAGI_response_data
 
 
@@ -2252,7 +2092,6 @@ func map_classifier_input(classifier: GenomeClassifier, source_area: AbstractCor
 		return mapped
 	await _refresh_after_classifier_field_change(classifier)
 	await _store_class_outputs(destination_area)
-	print("FEAGI REQUEST: Mapped %s onto classifier %s with %s" % [source_area.cortical_ID, classifier.classifier_id, morphology_name])
 	return mapped
 
 
@@ -2306,7 +2145,6 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 		push_error("FEAGI Requests: Cannot create memory cortical area of name %s inside non-existant region %s!" % [cortical_name, parent_region.region_ID])
 		return FeagiRequestOutput.requirement_fail("REGION_NOT_EXISTS")
 	
-	print("FEAGI REQUEST: Request creating custom memory cortical area by name %s" % cortical_name)
 	# Define Request
 	var dict_to_send: Dictionary = 	{
 		"cortical_name": cortical_name,
@@ -2323,9 +2161,7 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_customCorticalArea, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create memory cortical area by the name of %s!" % cortical_name)
 		return FEAGI_response_data
@@ -2333,7 +2169,6 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 	if not response.get("cortical_id") is String:
 		return _unusable_answer("The new area %s" % cortical_name)
 	FeagiCore.feagi_local_cache.cortical_areas.FEAGI_add_memory_cortical_area( response["cortical_id"], cortical_name, coordinates_3D, dimensions, is_coordinate_2D_defined, coordinates_2D, parent_region)
-	print("FEAGI REQUEST: Successfully created custom memory cortical area by name %s with ID %s" % [cortical_name, response["cortical_id"]])
 	
 	# Automatically fetch detailed properties for the newly created cortical area
 	await get_cortical_area(response["cortical_id"])
@@ -2345,7 +2180,6 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 			var new_area_obj: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(response["cortical_id"], null)
 			if new_area_obj != null:
 				_call_add_cortical_area(bm, new_area_obj)
-	print("FEAGI REQUEST: Fetched detailed properties for newly created memory cortical area %s" % response["cortical_id"])
 	await CircuitBuilder.place_new_members(parent_region, [FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(response["cortical_id"], null)])
 	
 	_report_areas_created(cortical_name, [response["cortical_id"]])
@@ -2377,7 +2211,6 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 		push_error("FEAGI Requests: Unable to create non-IPU/OPU area using the request IPU/OPU call!, Skipping!")
 		return FeagiRequestOutput.requirement_fail("NON_IOPU")
 	
-	print("FEAGI REQUEST: Request creating IOPU cortical area by name %s with unit_id %d, neurons_per_voxel %d, data_type_configs_by_subunit=%s, per_device_dimensions_by_subunit=%s" % [IOPU_template.cortical_name, unit_id, neurons_per_voxel, str(data_type_configs_by_subunit), str(per_device_dimensions_by_subunit)])
 	# Define Request
 	var dict_to_send: Dictionary = {
 		"cortical_id": IOPU_template.ID,
@@ -2401,9 +2234,7 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.PUT_genome_corticalArea, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create IPU/OPU cortical area!")
 		return FEAGI_response_data
@@ -2413,13 +2244,11 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 	# multiple cortical areas are created and returned in the response
 	var unit_count: int = int(response.get("unit_count", 1))
 	
-	print("FEAGI REQUEST: Successfully created %d cortical area(s) for %s (first ID: %s)" % [unit_count, IOPU_template.cortical_name, response.get("cortical_id", "")])
 	
 	# Add all created areas directly to cache using the full details returned in response
 	var created_cortical_ids: Array[StringName] = []
 	if "areas" in response and response["areas"] is Array:
 		var areas: Array = response["areas"]
-		print("FEAGI REQUEST: Adding %d cortical areas directly to cache from response" % areas.size())
 		
 		for area_dict in areas:
 			if area_dict is Dictionary:
@@ -2428,7 +2257,6 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 					push_error("FEAGI REQUEST: Area in response missing cortical_id")
 					continue
 				
-				print("FEAGI REQUEST: Adding cortical area %s to cache" % cortical_id)
 				# Add to cache using FEAGI_add_cortical_area_from_dict which handles all types.
 				# Root is only the default parent for core, IPU, and OPU.
 				var reported_parent: Variant = area_dict.get("parent_region_id", null)
@@ -2475,7 +2303,6 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 				if new_area_obj != null:
 					_call_add_cortical_area(bm, new_area_obj)
 	
-	print("FEAGI REQUEST: All newly created IOPU cortical areas for type %s, unit %d have been added to cache." % [IOPU_template.ID, unit_id])
 	await CircuitBuilder.place_new_members(root_region, created_cortical_ids.map(func(id: StringName) -> AbstractCorticalArea:
 		return FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(id, null)
 	))
@@ -2504,7 +2331,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 	if !cloning_area.user_can_clone_this_cortical_area:
 		push_error("FEAGI Requests: Unable to clone cortical area %s as it is of type %s!" % [cloning_area.cortical_ID, cloning_area.type_as_string])
 		return FeagiRequestOutput.requirement_fail("CLONE_NOT_ALLOWED")
-	print("User requested cloning cortical area " + cloning_area.cortical_ID)
 	if cloning_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		return await _clone_memory(cloning_area, new_name, new_position_2D, new_position_3D, parent_region, clone_cortical_mapping)
 	
@@ -2517,16 +2343,12 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 		"coordinates_2d": FEAGIUtils.vector2i_to_array(new_position_2D),
 		"parent_region_id": parent_region.region_ID
 	}
-	print("FEAGI REQUEST: Clone cortical payload keys: %s" % [dict_to_send.keys()])
-	print("FEAGI REQUEST: Clone cortical payload JSON: %s" % [JSON.stringify(dict_to_send)])
 	# Double-check network components
 	var network_check = _check_network_components_ready()
 	if network_check != null:
 		return network_check
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_corticalArea_clone, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to clone cortical area %s!" % cloning_area.cortical_ID)
 		return FEAGI_response_data
@@ -2534,7 +2356,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 	# Success path: decode, refresh caches, and ensure placement under correct region
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	var new_id: String = response.get("new_area_id", "")
-	print("FEAGI REQUEST: Successfully cloned cortical area %s to new area %s" % [cloning_area.cortical_ID, new_id])
 	
 	# CRITICAL: Block all region frame refresh during clone operation to prevent visualization from being freed
 	_clone_operation_in_progress = true
@@ -2589,7 +2410,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 		if final_area_obj != null and parent_region != null:
 			var current_parent_id = final_area_obj.current_parent_region.region_ID if final_area_obj.current_parent_region != null else &""
 			if current_parent_id != parent_region.region_ID:
-				print("FEAGI REQUEST: Force-correcting cloned area %s parent %s -> %s for immediate UI placement" % [new_id, current_parent_id, parent_region.region_ID])
 				final_area_obj.FEAGI_change_parent_brain_region(parent_region)
 		
 		# If the region's Brain Monitor tab exists, ensure the visualization is added immediately.
@@ -2603,7 +2423,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 				if bm.representing_region.region_ID != target_region_id:
 					continue
 				any_bm_found = true
-				print("FEAGI REQUEST: Manually injecting cloned area %s into BM for region %s" % [new_id, target_region_id])
 				_call_add_cortical_area(bm, final_area_obj)
 			if !any_bm_found:
 				print("⚠️ FEAGI REQUEST: No Brain Monitor tab found for region %s to auto-add cloned area %s" % [target_region_id, new_id])
@@ -2629,7 +2448,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 					var target_region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[target_region_id]
 					var new_area_obj: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(new_id)
 					if new_area_obj != null and new_area_obj.current_parent_region != target_region:
-						print("FEAGI REQUEST: Moving cloned area %s under region %s" % [new_id, target_region.region_ID])
 						new_area_obj.FEAGI_change_parent_brain_region(target_region)
 						# If the region's Brain Monitor is open, ensure the visualization is added immediately
 						if BV.UI:
@@ -2658,7 +2476,6 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 		# Now that all data is loaded and signals processed, simply clear the flag
 		# DO NOT force refresh - the visualization is already correctly positioned and functional
 		_clone_operation_in_progress = false
-		print("FEAGI REQUEST: Clone complete, refresh guard lifted")
 	else:
 		# Ensure flag is cleared even if clone failed
 		_clone_operation_in_progress = false
@@ -2717,15 +2534,10 @@ func clone_brain_region_pending(source_region: BrainRegion, region_name: StringN
 			var cancel_def: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(
 				FeagiCore.network.http_API.address_list.DELETE_GE_amalgamationCancellation + "?amalgamation_id=" + amalgamation_id, {}
 			)
-			var cancel_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(cancel_def)
-			await cancel_worker.worker_done
-			var cancel_out: FeagiRequestOutput = cancel_worker.retrieve_output_and_close()
+			var cancel_out: FeagiRequestOutput = await _call_feagi(cancel_def)
 			if cancel_out.has_errored:
 				push_warning("FEAGI Requests: Auto-cancel of previous pending amalgamation reported an error; proceeding with new clone anyway.")
-			else:
-				print("FEAGI REQUEST: Previous pending amalgamation cancelled.")
 
-	print("FEAGI REQUEST: Request region clone pending for %s" % source_region.genome_ID)
 	var dict_to_send: Dictionary = {
 		"source_region_id": source_region.genome_ID,
 		"region_name": region_name,
@@ -2736,13 +2548,10 @@ func clone_brain_region_pending(source_region: BrainRegion, region_name: StringN
 	var request_def: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(
 		FeagiCore.network.http_API.address_list.POST_region_clone, dict_to_send)
 
-	var worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(request_def)
-	await worker.worker_done
-	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	var output: FeagiRequestOutput = await _call_feagi(request_def)
 	if _return_if_HTTP_failed_and_automatically_handle(output, request_def):
 		push_error("FEAGI Requests: Unable to initiate region clone pending!")
 		return output
-	print("FEAGI REQUEST: Region clone pending initiated.")
 	return output
 
 
@@ -2827,9 +2636,7 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_corticalArea, properties)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	
 	if FEAGI_response_data.has_errored:
 		var error_details = FEAGI_response_data.decode_response_as_generic_error_code()
@@ -2845,16 +2652,10 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 	var updated_id: StringName = response_dict.get("cortical_id", editing_ID)
 	var previous_id: StringName = response_dict.get("previous_cortical_id", editing_ID)
 	if updated_id != previous_id:
-		print("BV [NEURAL-CODING]: FEAGI remapped cortical ID %s -> %s" % [previous_id, updated_id])
-	if updated_id != previous_id:
 		FeagiCore.feagi_local_cache.FEAGI_remap_cortical_id(previous_id, updated_id)
 	_report_area_settings(updated_id, records.get(String(editing_ID), {}), properties)
 	if refresh_cache_from_server:
-		print("FEAGI REQUEST: PUT succeeded for %s, re-fetching from FEAGI to sync cache" % updated_id)
 		await get_cortical_area(updated_id)
-	else:
-		print("FEAGI REQUEST: PUT succeeded for %s" % updated_id)
-	print("FEAGI REQUEST: Successfully updated cortical area %s" % [ updated_id])
 	return FEAGI_response_data
 
 signal modulators_changed() ## One was created, changed or renamed here
@@ -2865,9 +2666,7 @@ func list_modulators() -> FeagiRequestOutput:
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_modulator_modulators)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	return HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	return await _call_feagi(FEAGI_request)
 
 
 func create_modulator(modulator_id: String, definition: Dictionary) -> FeagiRequestOutput:
@@ -2876,9 +2675,7 @@ func create_modulator(modulator_id: String, definition: Dictionary) -> FeagiRequ
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var address := StringName(str(FeagiCore.network.http_API.address_list.POST_modulator_modulator) + "?modulator_id=" + modulator_id.uri_encode())
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(address, definition)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create modulator %s" % modulator_id)
 	else:
@@ -2896,9 +2693,7 @@ func update_modulator(modulator_id: String, definition: Dictionary) -> FeagiRequ
 	var address := StringName(str(FeagiCore.network.http_API.address_list.PUT_modulator_modulator) + "?modulator_id=" + modulator_id.uri_encode())
 	var before: Variant = await _read_modulator(modulator_id)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(address, definition)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update modulator %s" % modulator_id)
 	else:
@@ -2914,9 +2709,7 @@ func rename_modulator(old_id: String, new_id: String) -> FeagiRequestOutput:
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var body := {"old_modulator_id": old_id, "new_modulator_id": new_id}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_modulator_rename, body)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to rename modulator %s to %s" % [old_id, new_id])
 	else:
@@ -2964,9 +2757,7 @@ func get_modulator_usage(modulator_id: String) -> FeagiRequestOutput:
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var address := StringName(str(FeagiCore.network.http_API.address_list.GET_modulator_usage) + "/" + modulator_id.uri_encode())
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(address)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	return HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	return await _call_feagi(FEAGI_request)
 
 
 func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], properties: Dictionary) -> FeagiRequestOutput:
@@ -2977,10 +2768,6 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 
 	# Log what we're sending
 	var cortical_ids = AbstractCorticalArea.cortical_area_array_to_ID_array(editing_areas)
-	print("🔵 FEAGI REQUEST: update_cortical_areas called for %d areas: %s" % [len(editing_areas), cortical_ids])
-	print("🔵 FEAGI REQUEST: Properties being sent: %s" % properties)
-	if "visualization_voxel_granularity" in properties:
-		print("🔵 FEAGI REQUEST: visualization_voxel_granularity value: %s (type: %s)" % [properties["visualization_voxel_granularity"], typeof(properties["visualization_voxel_granularity"])])
 	
 	if not has_room(_neurons_added(editing_areas, properties)) or not has_room_for_synapses(editing_areas, properties):
 		return FeagiRequestOutput.requirement_fail("NO_ROOM")
@@ -2990,15 +2777,10 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 	var records: Dictionary = await _read_area_records(cortical_ids)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_multi_corticalArea, properties)
 	
-	print("🔵 FEAGI REQUEST: Sending PUT request to: %s" % FeagiCore.network.http_API.address_list.PUT_corticalArea_multi_corticalArea)
-	print("🔵 FEAGI REQUEST: Full request body: %s" % properties)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	
-	print("🔵 FEAGI REQUEST: Response received - has_errored: %s, has_timed_out: %s" % [FEAGI_response_data.has_errored, FEAGI_response_data.has_timed_out])
 	if FEAGI_response_data.has_errored:
 		var error_details = FEAGI_response_data.decode_response_as_generic_error_code()
 		var raw_response = FEAGI_response_data.decode_response_as_string()
@@ -3015,9 +2797,7 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 		_report_area_settings(id, records.get(String(id), {}), properties)
 	changes.end()
 	# Re-fetch all updated cortical areas from FEAGI to ensure cache is synchronized with backend
-	print("🔵 FEAGI REQUEST: Multi-PUT succeeded for %d areas, re-fetching from FEAGI to sync cache" % len(editing_areas))
 	await get_cortical_areas(editing_areas)
-	print("🔵 FEAGI REQUEST: Successfully updated %d cortical area!" % len(editing_areas))
 	return FEAGI_response_data
 
 
@@ -3036,14 +2816,11 @@ func delete_cortical_area(deleting_area: AbstractCorticalArea) -> FeagiRequestOu
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_GE_corticalArea, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete cortical area of ID %s!" % deleting_area.cortical_ID)
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully removed cortical area %s" % deleting_area.cortical_ID)
 	FeagiCore.feagi_local_cache.expect_gone([deleting_area])
 	FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(deleting_area)
 	await _synchronize_cache_after_cortical_delete()
@@ -3064,14 +2841,11 @@ func mass_delete_cortical_areas(deleting_areas: Array[AbstractCorticalArea]) -> 
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, area_list_strings)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete %d cortical areass!" % len(deleting_areas))
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully removed %s cortical areas" % len(deleting_areas))
 	FeagiCore.feagi_local_cache.expect_gone(deleting_areas)
 	for deleting in deleting_areas:
 		FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(deleting)
@@ -3106,14 +2880,11 @@ func mass_reset_cortical_areas(cortical_areas: Array[AbstractCorticalArea]) -> F
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_reset, dict_to_send)
 
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to reset %d cortical areass!" % len(cortical_areas))
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully reset %s cortical areas" % len(cortical_areas))
 	return FEAGI_response_data
 
 ## Reset learned synapse weights of one source->destination mapping to the rule's initial weight.
@@ -3127,9 +2898,7 @@ func reset_mapping_weights(src: AbstractCorticalArea, dst: AbstractCorticalArea)
 		"dst_cortical_area": String(dst.cortical_ID)
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalMapping_resetWeights, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to reset mapping weights!")
 	return FEAGI_response_data
@@ -3140,18 +2909,14 @@ func get_io_plates() -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_connectome_ioPlates)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	return HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	return await _call_feagi(FEAGI_request)
 
 ## POST /v1/connectome/io_plates/unlock: moves one agent's IO areas to Unassigned and removes their wiring.
 func unlock_io_plates(owner_agent_uuid: String) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_connectome_ioPlates_unlock, {"owner_agent_uuid": owner_agent_uuid})
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to unlock IO plates for %s" % owner_agent_uuid)
 	return FEAGI_response_data
@@ -3162,9 +2927,7 @@ func move_io_plates(owner_agent_uuid: String, anchor: Vector3i) -> FeagiRequestO
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var payload: Dictionary = {"owner_agent_uuid": owner_agent_uuid, "anchor": FEAGIUtils.vector3i_to_array(anchor)}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_connectome_ioPlates_move, payload)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to move IO plates for %s" % owner_agent_uuid)
 	return FEAGI_response_data
@@ -3175,9 +2938,7 @@ func refresh_learning_frozen() -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_connectome_learningFrozen)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		_log_learning_call_failure("read learning state", FEAGI_response_data)
 		return FEAGI_response_data
@@ -3198,9 +2959,7 @@ func set_mapping_plasticity_frozen(src: AbstractCorticalArea, dst: AbstractCorti
 		"frozen": frozen
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalMapping_plasticityFrozen, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		_log_learning_call_failure("set mapping learning", FEAGI_response_data)
 		return FEAGI_response_data
@@ -3217,9 +2976,7 @@ func set_memory_area_learning_frozen(area: AbstractCorticalArea, frozen: bool) -
 		"frozen": frozen
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_learningFrozen, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		_log_learning_call_failure("set memory area learning", FEAGI_response_data)
 		return FEAGI_response_data
@@ -3241,9 +2998,7 @@ func reset_area_incoming_weights(cortical_areas: Array[AbstractCorticalArea]) ->
 		area_list_strings.append(String(id))
 	var dict_to_send: Dictionary = {"area_list": area_list_strings}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_resetWeights, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to reset incoming weights for %d cortical areas!" % len(cortical_areas))
 	return FEAGI_response_data
@@ -3291,18 +3046,14 @@ func get_cortical_templates() -> FeagiRequestOutput:
 	
 	# Get IPU types
 	var ipu_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalAreas_ipu_types)
-	var ipu_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(ipu_request)
-	await ipu_worker.worker_done
-	var ipu_data: FeagiRequestOutput = ipu_worker.retrieve_output_and_close()
+	var ipu_data: FeagiRequestOutput = await _call_feagi(ipu_request)
 	if _return_if_HTTP_failed_and_automatically_handle(ipu_data):
 		push_error("FEAGI Requests: Unable to get IPU types!")
 		return ipu_data
 	
 	# Get OPU types
 	var opu_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_corticalAreas_opu_types)
-	var opu_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(opu_request)
-	await opu_worker.worker_done
-	var opu_data: FeagiRequestOutput = opu_worker.retrieve_output_and_close()
+	var opu_data: FeagiRequestOutput = await _call_feagi(opu_request)
 	if _return_if_HTTP_failed_and_automatically_handle(opu_data):
 		push_error("FEAGI Requests: Unable to get OPU types!")
 		return opu_data
@@ -3338,9 +3089,7 @@ func get_cortical_template_metadata() -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_genome_corticalTemplate)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to get cortical template metadata!")
 		return FEAGI_response_data
@@ -3363,14 +3112,11 @@ func toggle_synaptic_monitoring(cortical_areas: Array[AbstractCorticalArea], sho
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_monitoring_neuron_synapticPotential_set, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to set synaptic monitoring on %d cortical areas!" % len(cortical_areas))
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully set synaptic monitoring on %d cortical areas!" % len(cortical_areas))
 	for cortical_area in cortical_areas:
 		cortical_area.is_monitoring_synaptic_potential = should_monitor
 	return FEAGI_response_data
@@ -3395,14 +3141,11 @@ func toggle_membrane_monitoring(cortical_areas: Array[AbstractCorticalArea], sho
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_monitoring_neuron_membranePotential_set, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to set membrane monitoring on %d cortical areas!" % len(cortical_areas))
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully set membrane monitoring on %d cortical areas!" % len(cortical_areas))
 	for cortical_area in cortical_areas:
 		cortical_area.is_monitoring_membrane_potential = should_monitor
 	return FEAGI_response_data
@@ -3417,14 +3160,11 @@ func set_cortical_areas_that_are_invisible(cortical_areas: Array[AbstractCortica
 	var array_of_IDs = AbstractCorticalArea.cortical_area_array_to_ID_array(cortical_areas)
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_corticalArea_suppressCorticalVisibility, array_of_IDs)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to set visibility for cortical areas!")
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully updated the visibility of cortical areas!")
 	FeagiCore.feagi_local_cache.cortical_areas.FEAGI_set_invisible_cortical_areas(cortical_areas)
 	return FEAGI_response_data
 
@@ -3448,9 +3188,7 @@ func get_morphology(morphology_name: StringName) -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_morphology_morphologyProperties, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to get morphology details of name %s!" % morphology_name)
 		return FEAGI_response_data
@@ -3474,9 +3212,7 @@ func get_morphology_usage(morphology_name: StringName) -> FeagiRequestOutput:
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_morphology_morphologyUsage, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to get morphology usage of name %s!" % morphology_name)
 		return FEAGI_response_data
@@ -3511,13 +3247,10 @@ func add_vector_morphology(morphology_name: StringName, vectors: Array[Vector3i]
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_morphology, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create vector morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully created morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.add_defined_vector_morphology(morphology_name, vectors, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "creation of rule %s" % morphology_name, null, _rule_as_sent(dict_to_send), true)
 	return FEAGI_response_data
@@ -3551,13 +3284,10 @@ func add_pattern_morphology(morphology_name: StringName, patterns: Array[Pattern
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_morphology, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create pattern morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully created morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.add_defined_pattern_morphology(morphology_name, patterns, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "creation of rule %s" % morphology_name, null, _rule_as_sent(dict_to_send), true)
 	return FEAGI_response_data
@@ -3594,13 +3324,10 @@ func add_composite_morphology(morphology_name: StringName, source_seed: Vector3i
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_genome_morphology, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to create composite morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully added composite morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.add_defined_composite_morphology(morphology_name, source_seed, source_pattern, mapped_morphology_name, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "creation of rule %s" % morphology_name, null, _rule_as_sent(dict_to_send), true)
 	return FEAGI_response_data
@@ -3631,13 +3358,10 @@ func update_vector_morphology(morphology_name: StringName, vectors: Array[Vector
 	
 	var before: Variant = await _read_rule(morphology_name)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update vector morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated vector morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_confirmed_value_update(vectors)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "change of rule %s" % morphology_name, before, _rule_as_sent(dict_to_send))
 	return FEAGI_response_data
@@ -3672,13 +3396,10 @@ func update_pattern_morphology(morphology_name: StringName, patterns: Array[Patt
 	
 	var before: Variant = await _read_rule(morphology_name)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update pattern morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated pattern morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_confirmed_value_update(patterns)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "change of rule %s" % morphology_name, before, _rule_as_sent(dict_to_send))
 	return FEAGI_response_data
@@ -3716,13 +3437,10 @@ func update_composite_morphology(morphology_name: StringName, source_seed: Vecto
 	
 	var before: Variant = await _read_rule(morphology_name)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update composite morphology of name %s!" % morphology_name)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully updated composite morphology of name %s" % morphology_name)
 	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_confirmed_value_update(source_seed, source_pattern, mapped_morphology_name)
 	_report_whole(GenomeChangeLog.RULE, morphology_name, "change of rule %s" % morphology_name, before, _rule_as_sent(dict_to_send))
 	return FEAGI_response_data
@@ -3755,13 +3473,10 @@ func rename_morphology(old_morphology_id: StringName, new_morphology_id: StringN
 		"new_morphology_id": new_trimmed
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_morphology_rename, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to rename morphology from %s to %s!" % [old_morphology_id, new_trimmed])
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully renamed morphology from %s to %s" % [old_id_str, new_trimmed])
 	FeagiCore.feagi_local_cache.morphologies.rename_morphology_in_cache(morphology.name, new_trimmed)
 	await FeagiCore.feagi_local_cache.refresh_morphologies_from_feagi()
 	await FeagiCore.feagi_local_cache.refresh_mappings_from_feagi()
@@ -3791,14 +3506,11 @@ func delete_morphology(morphology: BaseMorphology) -> FeagiRequestOutput:
 	
 	var before: Variant = await _read_rule(morphology.name)
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete morphology of name %s!" % morphology.name)
 		return FEAGI_response_data
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully deleted morphology of name %s" % deleting_name)
 	FeagiCore.feagi_local_cache.morphologies.remove_morphology(deleting_name)
 	_report_whole(GenomeChangeLog.RULE, deleting_name, "deletion of rule %s" % deleting_name, before, null)
 	return FEAGI_response_data
@@ -3986,6 +3698,20 @@ func _await_all_to_all_mapping_confirmation(
 	return state["accepted"]
 
 
+## Makes areas inputs or outputs of the circuits a connection crosses, see [method ports_needed]. FEAGI refuses the connection
+## otherwise. Fills [param opened] for [method _close_ports]. Returns null, or FEAGI's refusal after closing them again.
+func _open_ports(ports: Array[Dictionary], opened: Array[Dictionary]) -> FeagiRequestOutput:
+	for port: Dictionary in ports:
+		var region: BrainRegion = port["region"]
+		var before: Dictionary = {"region": region, "inputs": region.designated_inputs.duplicate(), "outputs": region.designated_outputs.duplicate()}
+		var answer: FeagiRequestOutput = await set_region_designated_io(region, port["inputs"], port["outputs"])
+		if answer.has_errored or not answer.success or answer.failed_requirement:
+			await _close_ports(opened)
+			return answer
+		opened.append(before)
+	return null
+
+
 ## A connection that FEAGI refused leaves no ports behind.
 func _close_ports(opened: Array[Dictionary]) -> void:
 	opened.reverse()
@@ -4031,11 +3757,8 @@ func get_mappings_between_2_cortical_areas(source_cortical_ID: StringName, desti
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(FeagiCore.network.http_API.address_list.POST_corticalMappings_mappingProperties, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if FEAGI_response_data.has_errored and FEAGI_response_data.response_code == 404:
-		print("FEAGI REQUEST: No mappings found for %s toward %s (404)" % [source_cortical_ID, destination_cortical_ID])
 		var source_area_404: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[source_cortical_ID]
 		var destination_area_404: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[destination_cortical_ID]
 		FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area_404, destination_area_404, [])
@@ -4058,14 +3781,8 @@ func get_mappings_between_2_cortical_areas(source_cortical_ID: StringName, desti
 	var full_response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	var regions_map: Dictionary = _extract_brain_regions_io_from_mapping_response(full_response)
 	if regions_map.size() > 0:
-		print("🔗 MAPPING GET: Processing %d region(s) I/O data from FEAGI response" % regions_map.size())
-		# Temporarily disable ALL competing refresh signals during update
-		_disable_region_refresh_signals()
-		_disable_local_cache_refresh_signals()
+		_pause_refreshes()
 		_process_brain_region_io_updates(regions_map, true)
-		# Re-enable signals after update is complete
-		call_deferred("_enable_region_refresh_signals")
-		call_deferred("_enable_local_cache_refresh_signals")
 	
 	return FEAGI_response_data
 
@@ -4133,16 +3850,20 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 	var destination_area: AbstractCorticalArea = areas[destination_id]
 	var rules_now: Variant = await _read_mapping_rules(source_id, destination_id, false)
 	rules = with_stored_numbers(await _with_modulators_that_exist(rules, source_area, destination_area), _rules_text)
+	# FEAGI takes an area off the edge of a circuit with its last connection there.
+	var opened: Array[Dictionary] = []
+	var refused: FeagiRequestOutput = await _open_ports(ports_needed(source_area, destination_area), opened) if not rules.is_empty() else null
+	if refused != null:
+		return refused
 	var dict_to_send: Dictionary = {
 		"src_cortical_area": source_id,
 		"dst_cortical_area": destination_id,
 		"mapping_string": rules,
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_mappingProperties, dict_to_send)
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
+		await _close_ports(opened)
 		push_error("FEAGI Requests: Unable to restore mappings of %s toward %s" % [source_id, destination_id])
 		return FEAGI_response_data
 	await _apply_modulator_change(source_area, destination_area, rules_now, rules, FEAGI_response_data)
@@ -4152,12 +3873,9 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
 	var regions_map: Dictionary = _extract_brain_regions_io_from_mapping_response(response)
 	if regions_map.size() > 0:
-		_disable_region_refresh_signals()
-		_disable_local_cache_refresh_signals()
+		_pause_refreshes()
 		_process_brain_region_io_updates(regions_map, true)
 		FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, rules)
-		call_deferred("_enable_region_refresh_signals")
-		call_deferred("_enable_local_cache_refresh_signals")
 	else:
 		FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, rules)
 		await _refresh_regions_containing_areas([source_area, destination_area])
@@ -4241,17 +3959,12 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	var rules_text: String = _rules_text
 	var twins: Array = await DeleteAreaApplier.twins_between(source_area, destination_area) if changes.active and mappings.is_empty() else []
 	var opened: Array[Dictionary] = []
-	for port in (ports_needed(source_area, destination_area) if mappings.size() > 0 else ([] as Array[Dictionary])):
-		var region: BrainRegion = port["region"]
-		opened.append({"region": region, "inputs": region.designated_inputs.duplicate(), "outputs": region.designated_outputs.duplicate()})
-		var io_out: FeagiRequestOutput = await set_region_designated_io(region, port["inputs"], port["outputs"])
-		if io_out.has_errored or not io_out.success or io_out.failed_requirement:
-			opened.pop_back()
-			await _close_ports(opened)
-			_say_not_connected(source_area, destination_area, io_out)
-			changes.end()
-			return io_out
-	
+	var refused: FeagiRequestOutput = await _open_ports(ports_needed(source_area, destination_area), opened) if mappings.size() > 0 else null
+	if refused != null:
+		_say_not_connected(source_area, destination_area, refused)
+		changes.end()
+		return refused
+
 	# Define Request
 	var mapping_payload: Array[Dictionary] = SingleMappingDefinition.to_FEAGI_JSON_array(mappings)
 	for mapping_entry: Dictionary in mapping_payload:
@@ -4281,9 +3994,7 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_mappingProperties, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		await _close_ports(opened)
 		_say_not_connected(source_area, destination_area, FEAGI_response_data)
@@ -4299,7 +4010,6 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	_report_mapping(source_area, destination_area, rules_before, mapping_payload, twins)
 	changes.end()
 	var response: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	print("FEAGI REQUEST: Successfully set the mappings of %s toward %s with %d mappings!" % [source_cortical_ID, destination_cortical_ID, len(mappings)])
 	if connects_nothing(mapping_payload, response) and BV.UI:
 		BV.NOTIF.add_notification("%s and %s are connected, but the rule fits no neuron of them. There are no synapses." % [source_area.friendly_name, destination_area.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	
@@ -4309,16 +4019,10 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	# CRITICAL NEW FEATURE: Process brain region I/O data from response for dynamic plate reconfiguration (robust extraction)
 	var regions_map_put: Dictionary = _extract_brain_regions_io_from_mapping_response(response)
 	if regions_map_put.size() > 0:
-		print("🔗 MAPPING UPDATE: Processing %d region(s) I/O data from FEAGI response" % regions_map_put.size())
-		# Temporarily disable ALL competing refresh signals during update
-		_disable_region_refresh_signals()
-		_disable_local_cache_refresh_signals()
+		_pause_refreshes()
 		_process_brain_region_io_updates(regions_map_put, true)
 		# Update local cache AFTER processing brain region updates to prevent conflicts
 		FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping(source_area, destination_area, mappings)
-		# Re-enable signals after update is complete
-		call_deferred("_enable_region_refresh_signals") 
-		call_deferred("_enable_local_cache_refresh_signals")
 	else:
 		print("⚠️  MAPPING UPDATE: No brain region data in response - using fallback refresh")
 		# Update local cache first, then refresh
@@ -4359,12 +4063,9 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 
 ## Processes brain region I/O updates from FEAGI API response and reconfigures plates
 func _process_brain_region_io_updates(brain_regions_data, allow_clear: bool = true) -> void:
-	print("🔄 BRAIN REGION I/O UPDATE: Processing %d region(s) from FEAGI response" % brain_regions_data.size())
 	
 	for region_id in brain_regions_data.keys():
 		var region_data = brain_regions_data[region_id]
-		print("  🧠 Processing region: %s" % region_id)
-		print("    📋 Region data keys: %s" % [region_data.keys()])
 		
 		# Find the brain region in cache
 		if region_id not in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.keys():
@@ -4372,14 +4073,7 @@ func _process_brain_region_io_updates(brain_regions_data, allow_clear: bool = tr
 			continue
 			
 		var brain_region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions[region_id]
-		print("    🏷️ Region friendly name: %s" % brain_region.friendly_name)
 		
-		# Log current state before update
-		print("    📊 BEFORE UPDATE:")
-		print("      📊 Current partial_mappings count: %d" % brain_region.partial_mappings.size())
-		for i in range(brain_region.partial_mappings.size()):
-			var mapping = brain_region.partial_mappings[i]
-			print("        🔗 Mapping %d: %s (%s)" % [i, mapping.internal_target_cortical_area.cortical_ID, "INPUT" if mapping.is_region_input else "OUTPUT"])
 		
 		# Update the brain region's input/output arrays if provided (String -> StringName conversion)
 		if region_data.has("inputs"):
@@ -4387,11 +4081,8 @@ func _process_brain_region_io_updates(brain_regions_data, allow_clear: bool = tr
 			var inputs: Array[StringName] = []
 			for id in inputs_raw:
 				inputs.append(StringName(id))
-			print("    📥 Updating %d input areas: %s" % [inputs.size(), inputs])
 			# Update the brain region's partial mappings to reflect new I/O status
-			if not allow_clear and inputs.is_empty() and _region_has_partial_mappings_of_type(brain_region, true):
-				print("    Skipping empty input update to preserve existing mappings")
-			else:
+			if allow_clear or not inputs.is_empty() or not _region_has_partial_mappings_of_type(brain_region, true): # an empty list may only clear when allowed
 				_update_brain_region_io_mappings(brain_region, inputs, true)  # true = input
 			
 		if region_data.has("outputs"):
@@ -4399,24 +4090,13 @@ func _process_brain_region_io_updates(brain_regions_data, allow_clear: bool = tr
 			var outputs: Array[StringName] = []
 			for id2 in outputs_raw:
 				outputs.append(StringName(id2))
-			print("    📤 Updating %d output areas: %s" % [outputs.size(), outputs])
 			# Update the brain region's partial mappings to reflect new I/O status
-			if not allow_clear and outputs.is_empty() and _region_has_partial_mappings_of_type(brain_region, false):
-				print("    Skipping empty output update to preserve existing mappings")
-			else:
+			if allow_clear or not outputs.is_empty() or not _region_has_partial_mappings_of_type(brain_region, false): # an empty list may only clear when allowed
 				_update_brain_region_io_mappings(brain_region, outputs, false)  # false = output
 		
-		# Log state after update
-		print("    📊 AFTER UPDATE:")
-		print("      📊 Updated partial_mappings count: %d" % brain_region.partial_mappings.size())
-		for i in range(brain_region.partial_mappings.size()):
-			var mapping = brain_region.partial_mappings[i]
-			print("        🔗 Mapping %d: %s (%s)" % [i, mapping.internal_target_cortical_area.cortical_ID, "INPUT" if mapping.is_region_input else "OUTPUT"])
 		
 		# Trigger plate reconfiguration for this region
-		print("    🔄 Triggering visualization refresh...")
 		call_deferred("_refresh_region_visualization", region_id)
-		print("    ✅ Region %s plate reconfiguration triggered" % region_id)
 
 ## Extracts a canonical map of region_id -> {"inputs": [], "outputs": []} from FEAGI mapping API responses
 func _extract_brain_regions_io_from_mapping_response(response: Dictionary) -> Dictionary:
@@ -4485,7 +4165,6 @@ func _update_brain_region_io_mappings(brain_region: BrainRegion, area_ids: Array
 	var mapping_type = "input" if is_input else "output"
 	# These partials are rewritten outside the summary refresh, so its stored signature no longer describes them.
 	FeagiCore.feagi_local_cache.invalidate_partial_mapping_signature(brain_region.region_ID)
-	print("    🔧 Updating %s mappings for region %s with %d areas" % [mapping_type, brain_region.friendly_name, area_ids.size()])
 	
 	# Clear existing partial mappings of this type
 	var mappings_to_remove = []
@@ -4514,7 +4193,6 @@ func _update_brain_region_io_mappings(brain_region: BrainRegion, area_ids: Array
 			brain_region.partial_mappings.append(partial_mapping)
 			# Keep deletion handling consistent with FEAGI_establish_partial_mappings_from_JSONs().
 			partial_mapping.mappings_about_to_be_deleted.connect(brain_region._FEAGI_partical_mapping_removed)
-			print("      ✅ Added %s mapping for area: %s" % [mapping_type, area_id])
 		else:
 			print("      ⚠️  Area %s not found in cache, skipping" % area_id)
 
@@ -4523,11 +4201,9 @@ func _refresh_regions_containing_areas(areas: Array[AbstractCorticalArea]) -> vo
 	if _many > 0:
 		_areas_to_refresh.append_array(areas)
 		return
-	print("🔄 FALLBACK REFRESH: Finding regions containing %d areas" % areas.size())
 	var regions_to_refresh: Array[StringName] = []
 	
 	for area in areas:
-		print("  🔍 Finding regions containing area: %s" % area.cortical_ID)
 		
 		# Find all regions that contain this area
 		for region_id in FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.keys():
@@ -4557,7 +4233,6 @@ func _refresh_regions_containing_areas(areas: Array[AbstractCorticalArea]) -> vo
 		print("  ⚠️  FEAGI region summary did not include any of the target regions")
 		return
 
-	print("  🔄 Applying refreshed I/O membership for %d region(s)" % subset.size())
 	_process_brain_region_io_updates(subset, false)
 
 ## Reads the inputs and outputs of every circuit again. Unlike after a single request, a circuit can have lost its last one.
@@ -4582,85 +4257,44 @@ func _region_has_partial_mappings_of_type(brain_region: BrainRegion, is_input: b
 	
 	# Note: _process_brain_region_io_updates() will trigger per-region visualization refresh.
 
-## CRITICAL: Disables recursive refresh signals to prevent infinite loops during FEAGI data updates
-func _disable_region_refresh_signals() -> void:
-	print("🔇 SIGNAL CONTROL: Disabling recursive refresh signals during update")
-	var scene_tree = Engine.get_main_loop() as SceneTree
-	if not scene_tree or not scene_tree.root:
+## Until the end of this frame the views do not react to each step of an update that belongs together. They would refresh again
+## and again, and with values that are only half there.
+func _pause_refreshes() -> void:
+	if _refreshes_paused:
 		return
-	
-	var brain_monitor_scenes = scene_tree.root.find_children("*", "UI_BrainMonitor_3DScene", true, false)
-	
-	for scene in brain_monitor_scenes:
-		if scene is UI_BrainMonitor_3DScene:
-			var monitor_scene = scene as UI_BrainMonitor_3DScene
-			for region_id in monitor_scene._brain_region_visualizations_by_ID:
-				var brain_region_3d = monitor_scene._brain_region_visualizations_by_ID[region_id]
-				brain_region_3d._disable_connection_monitoring()
+	_refreshes_paused = true
+	_watch_connections_in_views(false)
+	var mapping_updated: Signal = FeagiCore.feagi_local_cache.mapping_data.mapping_updated
+	_paused_connections = mapping_updated.get_connections()
+	for connection: Dictionary in _paused_connections:
+		mapping_updated.disconnect(connection["callable"])
+	_resume_refreshes.call_deferred()
 
-## CRITICAL: Re-enables recursive refresh signals after FEAGI data updates are complete
-func _enable_region_refresh_signals() -> void:
-	print("🔊 SIGNAL CONTROL: Re-enabling recursive refresh signals after update")
-	var scene_tree = Engine.get_main_loop() as SceneTree
-	if not scene_tree or not scene_tree.root:
-		return
-	
-	var brain_monitor_scenes = scene_tree.root.find_children("*", "UI_BrainMonitor_3DScene", true, false)
-	
-	for scene in brain_monitor_scenes:
-		if scene is UI_BrainMonitor_3DScene:
-			var monitor_scene = scene as UI_BrainMonitor_3DScene
-			for region_id in monitor_scene._brain_region_visualizations_by_ID:
-				var brain_region_3d = monitor_scene._brain_region_visualizations_by_ID[region_id]
-				brain_region_3d._enable_connection_monitoring()
 
-## CRITICAL: Temporarily disable local cache refresh signals to prevent conflicts during FEAGI updates
-var _local_cache_signals_disabled: bool = false
+var _refreshes_paused: bool = false
+var _paused_connections: Array = []
 
-func _disable_local_cache_refresh_signals() -> void:
-	if _local_cache_signals_disabled:
-		return  # Already disabled
-		
-	print("🔇 CACHE CONTROL: Disabling local cache refresh signals during FEAGI update")
-	_local_cache_signals_disabled = true
-	
-	# Disconnect local cache mapping change signals that trigger competing refreshes
-	if FeagiCore.feagi_local_cache.mapping_data.has_signal("mapping_updated"):
-		var connections = FeagiCore.feagi_local_cache.mapping_data.mapping_updated.get_connections()
-		for connection in connections:
-			# Store connection info for re-enabling later
-			if not _stored_mapping_connections:
-				_stored_mapping_connections = []
-			_stored_mapping_connections.append(connection)
-			FeagiCore.feagi_local_cache.mapping_data.mapping_updated.disconnect(connection.callable)
-			print("  🔇 Disconnected mapping_updated signal")
 
-## CRITICAL: Re-enable local cache refresh signals after FEAGI updates complete
-var _stored_mapping_connections: Array = []
+func _resume_refreshes() -> void:
+	_refreshes_paused = false
+	_watch_connections_in_views(true)
+	for connection: Dictionary in _paused_connections:
+		if (connection["callable"] as Callable).is_valid():
+			FeagiCore.feagi_local_cache.mapping_data.mapping_updated.connect(connection["callable"], connection["flags"])
+	_paused_connections = []
 
-func _enable_local_cache_refresh_signals() -> void:
-	if not _local_cache_signals_disabled:
-		return  # Already enabled
-		
-	print("🔊 CACHE CONTROL: Re-enabling local cache refresh signals after FEAGI update")
-	_local_cache_signals_disabled = false
-	
-	# Reconnect local cache mapping change signals
-	for connection in _stored_mapping_connections:
-		FeagiCore.feagi_local_cache.mapping_data.mapping_updated.connect(connection.callable)
-		print("  🔊 Reconnected mapping_updated signal")
-	
-	_stored_mapping_connections.clear()
 
-	#if FeagiCore.feagi_local_cache.mapping_data.does_mappings_exist_between_areas(source_area, destination_area):
-	#	FeagiCore.feagi_local_cache.mapping_data.established_mappings[source_area.cortical_ID][destination_area.cortical_ID].FEAGI_updated_mappings_JSON(temp_json_inbetween)
-	#	return FEAGI_response_data
-	# doesnt exist, create
-	
+func _watch_connections_in_views(enabled: bool) -> void:
+	for view: UI_BrainMonitor_3DScene in (Engine.get_main_loop() as SceneTree).get_nodes_in_group(UI_BrainMonitor_3DScene.GROUP):
+		for frame: UI_BrainMonitor_BrainRegion3D in view._brain_region_visualizations_by_ID.values():
+			if enabled:
+				frame._enable_connection_monitoring()
+			else:
+				frame._disable_connection_monitoring()
+
 
 ## Stop all flashing previews across all amalgamation windows
 func _stop_all_flashing_previews() -> void:
-	print("🔄 FLASH: Searching for amalgamation windows to stop flashing previews...")
 	
 	var scene_tree = Engine.get_main_loop() as SceneTree
 	if not scene_tree or not scene_tree.root:
@@ -4672,10 +4306,8 @@ func _stop_all_flashing_previews() -> void:
 	
 	for window in amalgamation_windows:
 		if window.has_method("_stop_flashing_preview"):
-			print("🔄 FLASH: Stopping flashing preview in window: %s" % window.name)
 			window._stop_flashing_preview()
 	
-	print("✅ FLASH: All flashing previews stopped")
 
 ## Append a mapping betwseen 2 cortical areas. Assumes the current mapping information is up to date
 func append_mapping_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  mapping: SingleMappingDefinition) -> FeagiRequestOutput:
@@ -4715,20 +4347,16 @@ func _refresh_classifier_after_input_unmap(destination_area: AbstractCorticalAre
 		return
 
 
-
 #endregion
 
 #region Amalgamation
 #TODO move wiring mode to enum!
 ## Confirm the import of a pending amalgamation at a specific coordinate
 func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName, copy_of: BrainRegion = null) -> FeagiRequestOutput:
-	print("🚨 CRITICAL DEBUG: request_import_amalgamation() ENTRY - amalgamation_ID: %s" % amalgamation_ID)
-	print("🚨 CRITICAL DEBUG: Parameters - position: %s, parent_region_ID: %s, wiring_mode: %s" % [position, parent_region_ID, wiring_mode])
 	
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
-	print("FEAGI REQUEST: Request confirming amalgamation of ID %s" % amalgamation_ID)
 	var known_circuits: Array = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.keys()
 	# Map UI wiring_mode to server enum values
 	var rewire_mode_param: String = "rewire_all"
@@ -4753,17 +4381,12 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to confirm amalgamation %s!" % amalgamation_ID)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully confirmed amalgamation %s, awaiting completion on FEAGIs side..." % amalgamation_ID)
 	
 	# CRITICAL: Check if amalgamation is already complete before waiting
-	print("FEAGI REQUEST: 🎯 Checking if amalgamation %s is already complete..." % amalgamation_ID)
-	print("🚨 CRITICAL DEBUG: About to call single_health_check_call()")
 	
 	# Get current health status to check if amalgamation is still pending
 	var health_check_result = await FeagiCore.requests.single_health_check_call()
@@ -4771,16 +4394,11 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		var health_data = health_check_result.decode_response_as_dict()
 		var amalgamation_pending = health_data.get("amalgamation_pending", null)
 		
-		if amalgamation_pending == null:
-			print("FEAGI REQUEST: 🎯 Amalgamation %s already completed - proceeding directly to genome reload" % amalgamation_ID)
-		else:
-			print("FEAGI REQUEST: 🎯 Amalgamation %s still pending - setting up completion detection" % amalgamation_ID)
+		if amalgamation_pending != null:
 			
 			# Set pending amalgamation for completion detection
 			FeagiCore.feagi_local_cache._pending_amalgamation = amalgamation_ID
-			print("FEAGI REQUEST: 🎯 Cache _pending_amalgamation set to: '%s'" % FeagiCore.feagi_local_cache._pending_amalgamation)
 			
-			print("FEAGI REQUEST: Waiting for amalgamation_no_longer_pending signal...")
 			
 			# Simple timeout approach
 			var signal_received: Array[bool] = [false] # a lambda only gets a copy of a plain bool
@@ -4789,7 +4407,6 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 			
 			var signal_handler = func(completed_id): 
 				signal_received[0] = true
-				print("FEAGI REQUEST: Amalgamation %s completion signal received!" % amalgamation_ID)
 			
 			FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.connect(signal_handler, CONNECT_ONE_SHOT)
 			
@@ -4807,7 +4424,6 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 	else:
 		print("FEAGI REQUEST: ⚠️ Health check failed - assuming amalgamation %s completed" % amalgamation_ID)
 	
-	print("FEAGI REQUEST: Amalgamation %s addition confirmed by FEAGI! Adding new region visualization directly..." % amalgamation_ID)
 	
 	# Only what is new gets made. Reading everything again would replace every area, and open tabs would be left with the old ones.
 	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
@@ -4818,10 +4434,7 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		monitor._create_missing_brain_region_visualizations()
 
 	# CRITICAL: Stop any flashing previews - cloning completed successfully
-	print("FEAGI REQUEST: 🔄 Stopping flashing previews - cloning completed successfully")
-	print("FEAGI REQUEST: 🔍 About to call _stop_all_flashing_previews()...")
 	_stop_all_flashing_previews()
-	print("FEAGI REQUEST: ✅ _stop_all_flashing_previews() completed")
 	
 	await _finish_import(known_circuits, position, copy_of, wm)
 	return FEAGI_response_data
@@ -4864,7 +4477,6 @@ func cancel_pending_amalgamation(amalgamation_ID: StringName) -> FeagiRequestOut
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
-	print("FEAGI REQUEST: Request deletion of amalgamation request of ID %s" % amalgamation_ID)
 	
 	# Define Request #TODO why are the parameters in the URL
 	var dict_to_send: Dictionary = 	{}
@@ -4873,15 +4485,11 @@ func cancel_pending_amalgamation(amalgamation_ID: StringName) -> FeagiRequestOut
 		, dict_to_send)
 	
 	# Send request and await results
-	var HTTP_FEAGI_request_worker: APIRequestWorker = FeagiCore.network.http_API.make_HTTP_call(FEAGI_request)
-	await HTTP_FEAGI_request_worker.worker_done
-	var FEAGI_response_data: FeagiRequestOutput = HTTP_FEAGI_request_worker.retrieve_output_and_close()
+	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to delete amalgamation request %s!" % amalgamation_ID)
 		return FEAGI_response_data
-	print("FEAGI REQUEST: Successfully deleted amalgamation request %s" % amalgamation_ID)
 	return FEAGI_response_data
-
 
 
 #endregion

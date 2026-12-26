@@ -2457,7 +2457,6 @@ func _position_cortical_area_on_plate(cortical_viz: UI_BrainMonitor_CorticalArea
 		cortical_viz.refresh_neural_connections_if_shown()
 	
 	
-	# print("    📍 Positioned %s on plate %s at Z-offset %.1f" % [cortical_viz.cortical_area.cortical_ID, side_label, z_offset])  # Suppressed to reduce log overflow
 
 ## Gets input cortical areas based on connection chain links or direct areas (INTERNAL)
 func _get_input_cortical_areas_internal() -> Array[AbstractCorticalArea]:

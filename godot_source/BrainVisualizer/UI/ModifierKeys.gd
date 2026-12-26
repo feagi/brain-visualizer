@@ -15,7 +15,6 @@ static func update_from_event(event: InputEvent) -> void:
 	var with_modifiers := event as InputEventWithModifiers
 	if with_modifiers == null:
 		return
-	var before := [_shift, _ctrl, _meta, _alt]
 	_shift = with_modifiers.shift_pressed
 	_ctrl = with_modifiers.ctrl_pressed
 	_meta = with_modifiers.meta_pressed
@@ -32,20 +31,11 @@ static func update_from_event(event: InputEvent) -> void:
 				_meta = key.pressed
 			KEY_ALT:
 				_alt = key.pressed
-	if before != [_shift, _ctrl, _meta, _alt]:
-		print("[MODKEYS] shift=%s ctrl=%s meta=%s alt=%s via=%s" % [_shift, _ctrl, _meta, _alt, _describe(event)])
 
 
 static func _modifier_keycode(key: InputEventKey) -> Key:
 	var code: Key = key.keycode if key.keycode != KEY_NONE else key.physical_keycode
 	return code
-
-
-static func _describe(event: InputEvent) -> String:
-	var key := event as InputEventKey
-	if key != null:
-		return "%s %s" % [OS.get_keycode_string(_modifier_keycode(key)), "down" if key.pressed else "up"]
-	return event.get_class()
 
 
 static func shift_held() -> bool:

@@ -640,7 +640,7 @@ func setup(region: BrainRegion) -> void:
 	# Check cortical areas in child regions that might be I/O areas
 	for child_region in _representing_region.contained_regions:
 		for area in child_region.contained_cortical_areas:
-			var is_io = _is_area_input_output_of_specific_child_region(area, child_region)
+			var is_io = _is_on_plate_of(area, child_region)
 			if is_io:
 				_add_cortical_area(area)
 	
@@ -1920,8 +1920,6 @@ func render_stats_snapshot() -> Dictionary:
 	}
 
 
-
-
 ## Forwards a key into this view's camera. Used when the camera's SubViewport does not receive root-viewport keys.
 func forward_key_to_camera(event: InputEvent) -> void:
 	if _pancake_cam == null:
@@ -2075,10 +2073,8 @@ func _handle_cortical_pick_click_event(
 						var cortical_aabb = _compute_world_aabb(hit_parent)
 						if cortical_aabb.size != Vector3.ZERO and (cortical_aabb.size.x + cortical_aabb.size.y + cortical_aabb.size.z) > 0.01:
 							_frame_camera_to_aabb_with_plane(cortical_aabb, focus_plane)
-							print("Focused camera on cortical area: %s (%s plane)" % [hit_parent_parent.cortical_area.cortical_ID, String(focus_plane).to_upper()])
 						else:
 							_pancake_cam.teleport_to_look_at_without_changing_angle(hit_parent.global_position)
-							print("Focused camera on cortical area: %s (fallback)" % hit_parent_parent.cortical_area.cortical_ID)
 				else:
 					var ctx: SelectionSystem.SOURCE_CONTEXT = SelectionSystem.SOURCE_CONTEXT.FROM_3D_SCENE
 					if hit_parent_parent.cortical_area.current_parent_region != _representing_region:
@@ -2880,7 +2876,6 @@ func create_brain_region_preview(
 	if not stays_as_drawn:
 		compact_view.show_true_positions_during(preview, null)
 		circuit_boxes.show_true_positions_during(preview, _brain_region_visualizations_by_ID.get(brain_region.region_ID) if brain_region != null else null)
-	print("Created brain region preview for: %s" % brain_region.friendly_name)
 	# Defer indicator spawn to ensure preview children are initialized and transforms updated
 	_spawn_indicator_for_node_center(preview)
 	# Use weak reference to self to avoid capturing freed objects
@@ -3029,7 +3024,6 @@ func _add_root_io_volumes_from_cache() -> bool:
 # NOTE: Cortical area movements, resizes, and renames are handled by the [UI_BrainMonitor_CorticalArea]s themselves!
 
 func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false, inside_circuit: bool = false) -> UI_BrainMonitor_CorticalArea:
-	# print("🚨 _add_cortical_area() CALLED for area: %s in brain monitor instance %d (region: %s)" % [area.cortical_ID, get_instance_id(), _representing_region.friendly_name])  # Suppressed - causes output overflow
 	if area == null:
 		return null
 	var isolated_target: bool = _is_isolated_target_area(area)
@@ -3091,7 +3085,6 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 
 	var rendering_area: UI_BrainMonitor_CorticalArea = UI_BrainMonitor_CorticalArea.new()
 	_node_3D_root.add_child(rendering_area)
-	# print("  🎯 ADDED: Cortical area %s added as child to 3D root instance %d" % [area.cortical_ID, _node_3D_root.get_instance_id()])  # Suppressed - too verbose
 	rendering_area.setup(area)
 	_cortical_visualizations_by_ID[area.cortical_ID] = rendering_area
 	area_names._mark_name_geometry_membership_changed()
@@ -3103,8 +3096,6 @@ func _add_cortical_area(area: AbstractCorticalArea, allow_external: bool = false
 	if not area.friendly_name_updated.is_connected(rename_cb):
 		area.friendly_name_updated.connect(rename_cb)
 	
-	# print("  📍 Area coordinates: %s" % area.coordinates_3D)  # Suppressed - too frequent
-	# print("  🎯 Total areas in this brain monitor: %d" % _cortical_visualizations_by_ID.size())  # Suppressed - too frequent
 	
 	var remove_callable := Callable(self, "_remove_cortical_area").bind(area)
 	if not area.about_to_be_deleted.is_connected(remove_callable):
@@ -4277,7 +4268,6 @@ func _clear_external_io_plates() -> void:
 
 
 func _add_brain_region_frame(brain_region: BrainRegion):  # -> UI_BrainMonitor_BrainRegion3D
-	# print("🚨🚨🚨 DEBUG: _add_brain_region_frame called for: %s" % brain_region.friendly_name)  # Suppressed - causes output overflow
 	if brain_region.region_ID in _brain_region_visualizations_by_ID:
 		push_warning("Unable to add to BM already existing brain region of ID %s!" % brain_region.region_ID)
 		return null
@@ -4348,67 +4338,17 @@ func _remove_brain_region_frame(brain_region: BrainRegion) -> void:
 func _on_brain_region_double_clicked(brain_region: BrainRegion) -> void:
 	BV.WM.spawn_3d_brain_monitor_tab.call_deferred(brain_region)
 	
-## Checks if a cortical area is I/O of a specific child region (using same logic as brain region)
-func _is_area_input_output_of_specific_child_region(area: AbstractCorticalArea, child_region: BrainRegion) -> bool:
-	# Checking if area is I/O of specific child region - debug output suppressed
-	
-	# Method 1: Check connection chain links first
-	# Checking input chain links - debug output suppressed
-	for link: ConnectionChainLink in child_region.input_open_chain_links:
-		if link.destination == area:
-			return true
-	
-	# print("        📤 Checking %d output_open_chain_links..." % child_region.output_open_chain_links.size())  # Suppressed - too spammy
-	for link: ConnectionChainLink in child_region.output_open_chain_links:
-		if link.source == area:
-			return true
-	
-	# Method 2: Check partial mappings (from FEAGI direct inputs/outputs arrays) - CRITICAL FIX!
-	for partial_mapping in child_region.partial_mappings:
-		if partial_mapping.internal_target_cortical_area == area:
-			return true
-	if GenomeClassifierLib.area_is_classifier_plate_face(area, child_region):
-		return true
-	
-	# print("        ❌ Area %s is NOT I/O of child region '%s'" % [area.cortical_ID, child_region.friendly_name])  # Suppressed - too spammy
-	return false
+## If [param area] stands on the input or output plate of [param region].
+static func _is_on_plate_of(area: AbstractCorticalArea, region: BrainRegion) -> bool:
+	return area != null and region != null and (region.has_input_or_output(area) or GenomeClassifierLib.area_is_classifier_plate_face(area, region))
 
-## Checks if a cortical area is used as input/output by this region.
-## Uses the same chain/partial mapping logic as brain-region plates.
+
 func _is_area_input_output_of_region(area: AbstractCorticalArea) -> bool:
-	if area == null or _representing_region == null:
-		return false
+	return _is_on_plate_of(area, _representing_region)
 
-	for link: ConnectionChainLink in _representing_region.input_open_chain_links:
-		if link.destination == area:
-			return true
 
-	for link: ConnectionChainLink in _representing_region.output_open_chain_links:
-		if link.source == area:
-			return true
-
-	for partial_mapping in _representing_region.partial_mappings:
-		if partial_mapping.internal_target_cortical_area == area:
-			return true
-	if GenomeClassifierLib.area_is_classifier_plate_face(area, _representing_region):
-		return true
-
-	return false
-
-## Checks if a cortical area is used as input/output by any child brain regions (using same logic as specific method)
 func _is_area_input_output_of_child_region(area: AbstractCorticalArea) -> bool:
-	# Check all child brain regions to see if this area is their I/O
-	# print("    🔍 Checking if area %s is I/O of any child region..." % area.cortical_ID)  # Suppressed - too spammy
-	
-	for child_region: BrainRegion in _representing_region.contained_regions:
-		# print("      🏗️ Checking child region: %s" % child_region.friendly_name)  # Suppressed - too spammy
-		
-		# Use the SAME logic as _is_area_input_output_of_specific_child_region
-		if _is_area_input_output_of_specific_child_region(area, child_region):
-			return true
-	
-	# print("    ❌ Area %s is NOT I/O of any child region" % area.cortical_ID)  # Suppressed - too spammy
-	return false
+	return _representing_region.contained_regions.any(func(child: BrainRegion) -> bool: return _is_on_plate_of(area, child))
 
 
 func _connect_representing_region_dynamic_signals(region: BrainRegion) -> void:
@@ -4828,7 +4768,7 @@ func _add_missing_cortical_area_visualizations() -> void:
 	# Add I/O areas from child regions that should appear in this region
 	for child_region in _representing_region.contained_regions:
 		for area in child_region.contained_cortical_areas:
-			if _is_area_input_output_of_specific_child_region(area, child_region):
+			if _is_on_plate_of(area, child_region):
 				if area.cortical_ID not in _cortical_visualizations_by_ID:
 					added_any = true
 				_add_cortical_area(area)
@@ -4964,7 +4904,6 @@ func _prune_stale_brain_region_visualizations(all_regions: Dictionary, debug_reg
 
 ## Manual force refresh of all cortical area connections (for debugging/troubleshooting)
 func force_refresh_all_cortical_connections() -> void:
-	print("BrainMonitor 3D Scene: 🔧 MANUAL REFRESH - Force refreshing all cortical area connections")
 	_on_mappings_reloaded_refresh_connections()
 
 func _on_mappings_reloaded_refresh_connections() -> void:
@@ -4974,6 +4913,5 @@ func _on_mappings_reloaded_refresh_connections() -> void:
 			if cortical_viz.refresh_neural_connections_if_shown():
 				refreshed_count += 1
 			cortical_viz._refresh_io_direction_indicator()
-	print("BrainMonitor 3D Scene: ✅ Mapping refresh updated %d hovered areas" % refreshed_count)
 
 #endregion

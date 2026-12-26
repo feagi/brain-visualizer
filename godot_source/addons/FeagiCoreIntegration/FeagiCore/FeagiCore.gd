@@ -75,7 +75,6 @@ var _viz_resync_wait_generation: int = 0
 var _pending_visualization_resync_after_transport: bool = false
 
 
-
 # FEAGICore initialization starts here before any external action
 func _enter_tree():
 	if network ==  null:
@@ -283,21 +282,8 @@ func _fetch_simulation_timestep() -> void:
 		push_warning("FEAGI CORE: No address list available - cannot fetch simulation_timestep")
 		return
 
-	# Create a fast-failing health check request for disconnect detection - do it manually to bypass global settings
-	var health_url: StringName = network.http_API.address_list.GET_system_healthCheck
-	var fast_health_check_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.new()
-	fast_health_check_request.full_address = health_url
-	fast_health_check_request.method = HTTPClient.Method.METHOD_GET
-	fast_health_check_request.call_type = APIRequestWorker.CALL_PROCESS_TYPE.SINGLE
-	fast_health_check_request.data_to_send_to_FEAGI = null
-	
-	# Set custom timeout settings (bypassing global defaults)
-	# Increased from 3.0 to 20.0 to tolerate large sensory injections that may block burst loop
-	# Large NIfTI frames (5M+ voxels) can take 5-10 seconds to inject atomically, causing temporary API unresponsiveness
-	# The default 10s timeout is too short when burst loop is blocked by large injections
-	fast_health_check_request.http_timeout = 20.0  # Increased timeout: 20 seconds to handle large injections
-	fast_health_check_request.number_of_retries_allowed = 1  # Only 1 retry instead of 5 (bypasses global setting)
-	
+	# 20 s: a large sensory injection (NIfTI frames of 5M+ voxels) can keep FEAGI from answering for 5 to 10 s.
+	var fast_health_check_request := APIRequestWorkerDefinition.define_health_check(network.http_API.address_list.GET_system_healthCheck, 20.0)
 	var health_check_worker: APIRequestWorker = network.http_API.make_HTTP_call(fast_health_check_request)
 	await health_check_worker.worker_done
 	
@@ -459,13 +445,7 @@ func reload_genome_await(reload_generation: int):
 			return
 			
 		# Fast health check (same as main system)
-		var fast_health_check_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.new()
-		fast_health_check_request.full_address = network.http_API.address_list.GET_system_healthCheck
-		fast_health_check_request.method = HTTPClient.Method.METHOD_GET
-		fast_health_check_request.call_type = APIRequestWorker.CALL_PROCESS_TYPE.SINGLE
-		fast_health_check_request.data_to_send_to_FEAGI = null
-		fast_health_check_request.http_timeout = 3.0  # Fast timeout
-		fast_health_check_request.number_of_retries_allowed = 1  # Only 1 retry
+		var fast_health_check_request := APIRequestWorkerDefinition.define_health_check(network.http_API.address_list.GET_system_healthCheck, 3.0)
 		
 		var health_worker: APIRequestWorker = network.http_API.make_HTTP_call(fast_health_check_request)
 		await health_worker.worker_done

@@ -46,7 +46,6 @@ func _ready():
 	_patterns.setup(true)
 	
 	
-	print("initialized create morphology window")
 
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)

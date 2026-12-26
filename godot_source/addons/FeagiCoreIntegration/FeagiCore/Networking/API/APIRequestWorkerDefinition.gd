@@ -94,3 +94,15 @@ static func define_polling_call(
 		else:
 			push_warning("FEAGI CORE: Unable to get feagi settings to set retry count!")
 		return output
+
+
+## Asks if FEAGI is still there. Waits for as long as told and tries again once, whatever the general settings say.
+static func define_health_check(address: StringName, seconds: float) -> APIRequestWorkerDefinition:
+	var output := APIRequestWorkerDefinition.new()
+	output.full_address = address
+	output.method = HTTPClient.Method.METHOD_GET
+	output.call_type = APIRequestWorker.CALL_PROCESS_TYPE.SINGLE
+	output.data_to_send_to_FEAGI = null
+	output.http_timeout = seconds
+	output.number_of_retries_allowed = 1
+	return output

@@ -342,6 +342,13 @@ func is_cortical_area_in_region_directly(cortical_area: AbstractCorticalArea) ->
 			return true
 	return false
 
+## If [param area] is one of the inputs or outputs of this circuit: through a connection, or because FEAGI lists it as one.
+func has_input_or_output(area: AbstractCorticalArea) -> bool:
+	return _input_open_chain_links.any(func(link: ConnectionChainLink) -> bool: return link.destination == area) \
+		or _output_open_chain_links.any(func(link: ConnectionChainLink) -> bool: return link.source == area) \
+		or partial_mappings.any(func(mapping: PartialMappingSet) -> bool: return mapping.internal_target_cortical_area == area)
+
+
 func is_subregion_directly(region: BrainRegion) -> bool:
 	return region in _contained_regions
 

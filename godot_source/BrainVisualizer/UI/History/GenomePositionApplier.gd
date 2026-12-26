@@ -21,12 +21,12 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 		if space == PositionEdit.SPACE_3D:
 			var position_3d: Vector3i = edit.vector_at(index, forward)
 			if kind == PositionEdit.KIND_CORTICAL_AREA:
-				var moved: AbstractCorticalArea = _cortical_area(object_id)
+				var moved: AbstractCorticalArea = HistoryLookup.cortical_area(object_id)
 				if moved == null:
 					return {"ok": false, "save_failed": false}
 				area_moves_3d[moved] = position_3d
 			elif kind == PositionEdit.KIND_BRAIN_REGION:
-				var circuit: BrainRegion = _brain_region(object_id)
+				var circuit: BrainRegion = HistoryLookup.brain_region(object_id)
 				if circuit == null or circuit.current_parent_region == null:
 					return {"ok": false, "save_failed": false}
 				region_moves_3d[object_id] = position_3d
@@ -37,12 +37,12 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 			return {"ok": false, "save_failed": false}
 		var position_2d: Vector2i = edit.vector_at(index, forward)
 		if kind == PositionEdit.KIND_CORTICAL_AREA:
-			var area: AbstractCorticalArea = _cortical_area(object_id)
+			var area: AbstractCorticalArea = HistoryLookup.cortical_area(object_id)
 			if area == null:
 				return {"ok": false, "save_failed": false}
 			area_moves_2d[area] = position_2d
 		elif kind == PositionEdit.KIND_BRAIN_REGION:
-			var region: BrainRegion = _brain_region(object_id)
+			var region: BrainRegion = HistoryLookup.brain_region(object_id)
 			if region == null:
 				return {"ok": false, "save_failed": false}
 			region_moves_2d[region] = position_2d
@@ -51,7 +51,7 @@ static func apply(edit: PositionEdit, forward: bool) -> Dictionary:
 	# Everything still exists. What FEAGI refuses from here on takes the circuits back too.
 	var moved_circuits: Dictionary = {}
 	for region_id: StringName in region_moves_3d:
-		var place: Vector3i = _brain_region(region_id).coordinates_3D
+		var place: Vector3i = HistoryLookup.brain_region(region_id).coordinates_3D
 		if not await _apply_region_3d(region_id, region_moves_3d[region_id]):
 			await _put_back(moved_circuits)
 			return {"ok": false, "save_failed": false}
@@ -84,7 +84,7 @@ static func _put_back(places: Dictionary) -> void:
 
 
 static func _apply_region_3d(region_id: StringName, position: Vector3i) -> bool:
-	var region: BrainRegion = _brain_region(region_id)
+	var region: BrainRegion = HistoryLookup.brain_region(region_id)
 	if region == null or region.current_parent_region == null:
 		return false
 	var result: FeagiRequestOutput = await FeagiCore.requests.edit_region_object(
@@ -99,22 +99,6 @@ static func _apply_region_3d(region_id: StringName, position: Vector3i) -> bool:
 		return false
 	region.FEAGI_change_coordinates_3D(position)
 	return true
-
-
-static func _cortical_area(cortical_id: StringName) -> AbstractCorticalArea:
-	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
-	var found: Variant = areas.get(cortical_id, null)
-	if found is AbstractCorticalArea:
-		return found as AbstractCorticalArea
-	return null
-
-
-static func _brain_region(region_id: StringName) -> BrainRegion:
-	var regions: Dictionary = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions
-	var found: Variant = regions.get(region_id, null)
-	if found is BrainRegion:
-		return found as BrainRegion
-	return null
 
 
 static func _sync_classifier_stamp(area: AbstractCorticalArea) -> void:

@@ -1,12 +1,9 @@
-extends RefCounted
+extends MappingRuleSet
 class_name PartialMappingSet
 ## When a region is imported from an old genome, external connections are severed. This object stores the memory state of that connection and can serve as a template to make new established mappings.
 ## Since it is a hint, it cannot be edited, only consumed / destroyed
 
 signal mappings_about_to_be_deleted(self_ref: PartialMappingSet)
-
-var mappings: Array[SingleMappingDefinition]:
-	get: return _mappings
 
 var is_region_input: bool:
 	get: return _is_region_input
@@ -20,10 +17,6 @@ var region: BrainRegion:
 var custom_label: StringName:
 	get: return _custom_label
 
-var number_mappings: int:
-	get: return len(_mappings)
-
-var _mappings:  Array[SingleMappingDefinition]
 var _is_region_input: bool
 var _internal_target_cortical_area: AbstractCorticalArea
 var _region: BrainRegion
@@ -104,57 +97,4 @@ func FEAGI_deleted_mapping_set() -> void:
 func let_go_of_chain() -> void:
 	_connection_chain.FEAGI_prepare_to_delete()
 
-## Returns true if any other internal mappings are plastic
-func is_any_mapping_plastic() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.is_plastic:
-			return true
-	return false
-
-## True when any mapping's rule is the associative memory morphology (a directed, learned link).
-func is_any_mapping_associative_memory() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.morphology_used != null and mapping.morphology_used.name == &"associative_memory":
-			return true
-	return false
-
-## Returns true if any mapping's PSP multiplier is positive
-func is_any_PSP_multiplier_positive() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.post_synaptic_current_multiplier > 0.0:
-			return true
-	return false
  
-## Returns true if any mapping's PSP multiplier is negative
-func is_any_PSP_multiplier_negative() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.post_synaptic_current_multiplier < 0.0:
-			return true
-	return false
-
-## True when every rule uses episodic_memory or episodic_scan. Empty sets are not episodic.
-func is_every_mapping_episodic() -> bool:
-	if _mappings.is_empty():
-		return false
-	for mapping: SingleMappingDefinition in _mappings:
-		if not mapping.is_episodic_mapping():
-			return false
-	return true
-
-## True when every mapping's rule is episodic or the associative memory morphology (drawn yellow).
-func is_every_mapping_memory_kind() -> bool:
-	if _mappings.is_empty():
-		return false
-	for mapping: SingleMappingDefinition in _mappings:
-		var associative: bool = mapping.morphology_used != null and mapping.morphology_used.name == &"associative_memory"
-		if not mapping.is_episodic_mapping() and not associative:
-			return false
-	return true
-
-func get_PSP_signal_type() -> MappingsCache.SIGNAL_TYPE:
-	if is_any_PSP_multiplier_negative():
-		if is_any_PSP_multiplier_positive():
-			return MappingsCache.SIGNAL_TYPE.MIXED
-		else:
-			return MappingsCache.SIGNAL_TYPE.INHIBITORY
-	return MappingsCache.SIGNAL_TYPE.EXCITATORY

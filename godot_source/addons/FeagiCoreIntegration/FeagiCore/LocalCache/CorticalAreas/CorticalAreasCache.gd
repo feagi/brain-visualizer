@@ -67,7 +67,6 @@ func FEAGI_add_input_cortical_area_without_template(cortical_ID: StringName, cor
 		new_area.FEAGI_change_coordinates_2D(coordinates_2D)
 	new_area.FEAGI_apply_detail_dictionary(FEAGI_details)
 	_available_cortical_areas[cortical_ID] = new_area
-	print("FEAGI CACHE: Added input cortical area %s" % cortical_ID)
 	cortical_area_added.emit(new_area)
 
 ## Adds a cortical area of type OPU (without a template) by ID and emits a signal that this was done. Should only be called from FEAGI!
@@ -90,44 +89,7 @@ func FEAGI_add_memory_cortical_area(cortical_ID: StringName, cortical_name: Stri
 	new_area.FEAGI_apply_detail_dictionary(FEAGI_details)
 	new_area.FEAGI_change_parent_brain_region(brain_region)
 	_available_cortical_areas[cortical_ID] = new_area
-	print("FEAGI CACHE: Added memory cortical area %s" % cortical_ID)
 	cortical_area_added.emit(new_area)
-
-## Helper function to safely convert dimensions data that might be Array or Dictionary
-func _safe_convert_to_vector3i(data: Variant, field_name: String = "") -> Vector3i:
-	if data is Array:
-		return FEAGIUtils.array_to_vector3i(data)
-	elif data is Dictionary:
-		var dict_data: Dictionary = data as Dictionary
-		# Handle common dictionary formats for 3D coordinates
-		if dict_data.has("x") and dict_data.has("y") and dict_data.has("z"):
-			return Vector3i(int(dict_data["x"]), int(dict_data["y"]), int(dict_data["z"]))
-		elif dict_data.has("width") and dict_data.has("height") and dict_data.has("depth"):
-			return Vector3i(int(dict_data["width"]), int(dict_data["height"]), int(dict_data["depth"]))
-		else:
-			push_error("FEAGI CACHE: Unsupported dictionary format for %s: %s" % [field_name, str(dict_data)])
-			return Vector3i(1, 1, 1)  # Default fallback
-	else:
-		push_error("FEAGI CACHE: Unsupported data type for %s: %s" % [field_name, str(type_string(typeof(data)))])
-		return Vector3i(1, 1, 1)  # Default fallback
-
-## Helper function to safely convert 2D coordinate data that might be Array or Dictionary  
-func _safe_convert_to_vector2i(data: Variant, field_name: String = "") -> Vector2i:
-	if data is Array:
-		return FEAGIUtils.array_to_vector2i(data)
-	elif data is Dictionary:
-		var dict_data: Dictionary = data as Dictionary
-		# Handle common dictionary formats for 2D coordinates
-		if dict_data.has("x") and dict_data.has("y"):
-			return Vector2i(int(dict_data["x"]), int(dict_data["y"]))
-		elif dict_data.has("width") and dict_data.has("height"):
-			return Vector2i(int(dict_data["width"]), int(dict_data["height"]))
-		else:
-			push_error("FEAGI CACHE: Unsupported dictionary format for %s: %s" % [field_name, str(dict_data)])
-			return Vector2i(0, 0)  # Default fallback
-	else:
-		push_error("FEAGI CACHE: Unsupported data type for %s: %s" % [field_name, str(type_string(typeof(data)))])
-		return Vector2i(0, 0)  # Default fallback
 
 ## True when FEAGI labels the area a modulator trigger via cortical_group or area_type (case-insensitive).
 static func _dict_marks_modulator(feagi_dictionary: Dictionary) -> bool:
@@ -191,15 +153,13 @@ func FEAGI_add_cortical_area_from_dict(feagi_dictionary: Dictionary, brain_regio
 	var visibility: bool = true
 	if "visible" in feagi_dictionary.keys():
 		visibility = feagi_dictionary["visible"]
-	var dimensions: Vector3i = _safe_convert_to_vector3i(feagi_dictionary["cortical_dimensions"], "cortical_dimensions")
+	var dimensions: Vector3i = FEAGIUtils.to_vector3i(feagi_dictionary["cortical_dimensions"], "cortical_dimensions")
 	# Memory cortical areas are represented as a special animated object and are invariant in FEAGI:
 	# they should always be 1x1x1 in voxel-space.
 	# Enforce this here so BV renderers do not end up with zero dimensions.
 	if type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-		if dimensions != Vector3i(1, 1, 1):
-			print("DEBUG [%s]: Overriding MEMORY dimensions %s -> (1,1,1)" % [debug_cortical_id, str(dimensions)])
 		dimensions = Vector3i(1, 1, 1)
-	var position_3D: Vector3i = _safe_convert_to_vector3i(feagi_dictionary["coordinates_3d"], "coordinates_3d")
+	var position_3D: Vector3i = FEAGIUtils.to_vector3i(feagi_dictionary["coordinates_3d"], "coordinates_3d")
 	var position_2D: Vector2i = Vector2i(0,0)
 	var position_2D_defined: bool = false
 	if "coordinates_2d" in feagi_dictionary.keys():
@@ -214,7 +174,7 @@ func FEAGI_add_cortical_area_from_dict(feagi_dictionary: Dictionary, brain_regio
 			position_2D_defined = coords_2d_data != null
 			
 		if position_2D_defined:
-			position_2D = _safe_convert_to_vector2i(coords_2d_data, "coordinates_2d")
+			position_2D = FEAGIUtils.to_vector2i(coords_2d_data, "coordinates_2d")
 
 	match type:
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE:
@@ -290,7 +250,6 @@ func remove_cortical_area(removed_cortical_ID: StringName) -> void:
 	var removed_area: AbstractCorticalArea = _available_cortical_areas[removed_cortical_ID]
 	removed_area.FEAGI_delete_cortical_area()
 	cortical_area_about_to_be_removed.emit(removed_area)
-	print("FEAGI CACHE: 🗑️ Removing individual cortical area %s (called from: %s)" % [removed_cortical_ID, get_stack()[1].source])
 	_available_cortical_areas.erase(removed_cortical_ID)
 	_disconnect_all_signals(removed_area)
 

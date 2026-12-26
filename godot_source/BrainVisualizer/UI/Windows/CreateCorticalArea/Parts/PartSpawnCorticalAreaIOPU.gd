@@ -59,7 +59,6 @@ func _ready() -> void:
 	# Fetch cortical template metadata from FEAGI API - MUST complete before user can select templates
 	await _fetch_template_metadata()
 	_metadata_ready = true
-	print("PartSpawnCorticalAreaIOPU: Template metadata loaded, ready for user interaction")
 	
 
 
@@ -164,7 +163,6 @@ func _create_preview_boxes_from_topology() -> void:
 		preview.set_meta("subunit_index", int(spec["subunit"]))
 		preview.connect_UI_signals(move_signals, resize_signals, _preview_close_signals)
 		_preview_boxes.append(preview)
-	print("PartSpawnCorticalAreaIOPU: Created %d preview boxes for %s" % [_preview_boxes.size(), _selected_template.cortical_name])
 	_activate_relocation_on_primary_preview()
 
 
@@ -274,7 +272,6 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 	var largest_unit_id: int = -1
 	var neurons_per_voxel: int = 1  # Default
 	
-	print("PartSpawnCorticalAreaIOPU: Looking for existing neurons_per_voxel for type: %s" % cortical_type_key)
 	
 	# Find the largest unit_id for this cortical type and get its neurons_per_voxel
 	for cortical_id: StringName in existing_areas.keys():
@@ -295,7 +292,6 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 				largest_unit_id = unit_id_val
 				neurons_per_voxel = area_neurons_per_voxel
 	
-	print("  → Using neurons_per_voxel=%d (from unit_id=%d)" % [neurons_per_voxel, largest_unit_id])
 	return neurons_per_voxel
 
 func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
@@ -319,7 +315,6 @@ func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 	
 	# Subunit metadata can await. The shadow is created when that load finishes,
 	# using the location and per-device size chosen above.
-	print("PartSpawnCorticalAreaIOPU: Populating dropdowns for template ID='%s'" % cortical_template.ID)
 	_populate_subunit_dropdowns(cortical_template.ID)
 	
 
@@ -469,12 +464,9 @@ func get_per_device_dimensions_api_payload() -> Dictionary:
 
 func _fetch_template_metadata() -> void:
 	"""Fetch cortical template metadata from FEAGI API"""
-	print("PartSpawnCorticalAreaIOPU: Fetching template metadata from FEAGI...")
 	var response: FeagiRequestOutput = await FeagiCore.requests.get_cortical_template_metadata()
 	if response.success:
 		_template_metadata = response.decode_response_as_dict()
-		print("PartSpawnCorticalAreaIOPU: ✓ Fetched template metadata for %d types" % _template_metadata.size())
-		print("PartSpawnCorticalAreaIOPU: Available template keys: %s" % str(_template_metadata.keys()))
 	else:
 		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.decode_response_as_string())
 		_template_metadata = {}
@@ -577,7 +569,6 @@ func _hide_legacy_data_type_controls() -> void:
 
 func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 	"""Populate per-subunit dropdowns based on FEAGI template metadata (heterogeneous subunits supported)."""
-	print("PartSpawnCorticalAreaIOPU: _populate_subunit_dropdowns called with key='%s'" % cortical_type_key)
 	_hide_legacy_data_type_controls()
 	_clear_subunit_dropdowns()
 

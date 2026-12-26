@@ -101,7 +101,6 @@ func update_morphology_cache_from_summary(all_morphology_details: Dictionary) ->
 			to_erase.append(cur)
 	for cur in to_erase:
 		var removing: BaseMorphology = _available_morphologies.get(cur, null)
-		print("CACHE: deleting morphology no longer in use: %s..." % cur)
 		if removing != null:
 			morphology_about_to_be_removed.emit(removing)
 		_available_morphologies.erase(cur)

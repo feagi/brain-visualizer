@@ -385,10 +385,6 @@ func _neuron_bool_field(nd: Dictionary, key: String) -> bool:
 	return bool(VoxelInspectorSummary.variant_to_float(v) != 0.0)
 
 
-func _format_dynamics_float(v: float) -> String:
-	return String.num(v, 4)
-
-
 ## Aggregates per-neuron dynamics for the summary when `neurons.size() >= 1`.
 func _update_dynamics_summary_from_neurons(neurons: Array) -> void:
 	if _dynamics_value_by_key.is_empty():
@@ -416,7 +412,7 @@ func _update_dynamics_summary_from_neurons(neurons: Array) -> void:
 				"bool":
 					le.text = "true" if _neuron_bool_field(nd, key) else "false"
 				"float":
-					le.text = _format_dynamics_float(VoxelInspectorSummary.variant_to_float(nd.get(key, 0.0)))
+					le.text = VoxelInspectorSummary.format_membrane_for_display(VoxelInspectorSummary.variant_to_float(nd.get(key, 0.0)))
 				"int":
 					le.text = str(VoxelInspectorSummary.neuron_int_metric(nd, StringName(key)))
 				_:
@@ -450,7 +446,7 @@ func _update_dynamics_summary_from_neurons(neurons: Array) -> void:
 						sumf += VoxelInspectorSummary.variant_to_float((item as Dictionary).get(key, 0.0))
 						c += 1
 				if c > 0:
-					le.text = _format_dynamics_float(sumf / float(c))
+					le.text = VoxelInspectorSummary.format_membrane_for_display(sumf / float(c))
 				else:
 					_set_summary_lineedit_placeholder(le)
 			"int":
@@ -496,4 +492,3 @@ func _apply_named_metric(name_label: Label, value_ctrl: AbstractLineInput, label
 		_set_summary_lineedit_placeholder(value_ctrl)
 		return
 	value_ctrl.set_value_from_text(value_text)
-

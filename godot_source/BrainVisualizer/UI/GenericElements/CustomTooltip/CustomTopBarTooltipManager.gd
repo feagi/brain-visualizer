@@ -165,7 +165,7 @@ func show_tooltip_side_caret(text: String, anchor_control: Control, max_lines: i
 		_tooltip.hide_tooltip()
 	if _tooltip_side and is_instance_valid(_tooltip_side):
 		if anchor_control and is_instance_valid(anchor_control):
-			_tooltip_side.show_tooltip(text, anchor_control, max_lines, wrap_width_px)
+			_tooltip_side.show_tooltip(text, anchor_control, max_lines if max_lines > 0 else -1, wrap_width_px)
 
 
 ## Side-caret tooltip for a 3D hover: [param window_rect] is already in root-window space.

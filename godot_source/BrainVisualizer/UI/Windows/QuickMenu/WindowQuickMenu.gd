@@ -97,11 +97,9 @@ func _on_unlock_io_plate_pressed(spec: Dictionary, on_unlock: Callable) -> void:
 
 
 func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT = SelectionSystem.SOURCE_CONTEXT.UNKNOWN) -> void:
-	print("🔍 QuickMenu: setup() called with %d objects" % selection.size())
 	_mode = GenomeObject.get_makeup_of_array(selection)
 	_selection = selection
 	_selection_context = context
-	print("🔍 QuickMenu: _selection assigned, size: %d, mode: %s" % [_selection.size(), _mode])
 	
 	var details_button: TextureButton = _window_internals.get_node('ToolbarGrid/Details')
 	var open_3d_tab_button: TextureButton = _window_internals.get_node('ToolbarGrid/Open3DTab')
@@ -294,24 +292,6 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 			reset_button.visible = true
 			reset_button.disabled = false
-			reset_button.tooltip_text = "Reset selected cortical areas..."
-			iopu_config_button.visible = true
-			var is_circuit_builder_context := _selection_context in [
-				SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK,
-				SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG
-			]
-			var areas: Array[AbstractCorticalArea] = AbstractCorticalArea.genome_array_to_cortical_area_array(selection)
-			var all_ipu_opu := true
-			for area in areas:
-				if not (area is IPUCorticalArea or area is OPUCorticalArea):
-					all_ipu_opu = false
-					break
-			iopu_config_button.disabled = not all_ipu_opu
-			iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "Only inputs and outputs have this."
-			if _btn_relocate_2d != null:
-				_btn_relocate_2d.visible = true
-				_btn_relocate_2d.disabled = false
-				_btn_relocate_2d.tooltip_text = "Relocate selected areas (2D)" if is_circuit_builder_context else "Relocate selected areas"
 			if _btn_move_3d != null:
 				_btn_move_3d.visible = false
 			if _btn_resize_3d != null:
@@ -322,31 +302,9 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			quick_connect_CA_N_button.visible = false
 			quick_connect_N_CA_button.visible = false
 			quick_connect_N_N_button.visible = false
-			details_button.tooltip_text = "View Details of these Cortical Areas"
 			details_button.visible = not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT)
-			move_to_region_button.tooltip_text = "Add to a circuit..."
-			_titlebar.title = "Selected multiple areas"
-			
-			if !AbstractCorticalArea.can_all_areas_exist_in_subregion(areas):
-				move_to_region_button.disabled = true
-				move_to_region_button.tooltip_text = "One of the selected areas is of Input, Output, or Core type which is not allowed inside a neural circuit."
-			if !AbstractCorticalArea.can_all_areas_be_deleted(areas):
-				delete_button.disabled = true
-				var multi_reason: String = ""
-				for a in areas:
-					if not a.user_can_delete_this_area:
-						multi_reason = a.user_delete_blocked_reason()
-						if not multi_reason.is_empty():
-							break
-				delete_button.tooltip_text = multi_reason if not multi_reason.is_empty() else "One or more of the selected areas cannot be deleted."
-			var multi_lock: String = multi_delete_lock_tooltip(areas)
-			if not multi_lock.is_empty():
-				delete_button.disabled = true
-				delete_button.tooltip_text = multi_lock
-			_sync_arrange_button(areas)
 			_refresh_multi_cortical_controls()
-				
-			
+
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS:
 			reset_button.visible = false
 			iopu_config_button.visible = false
@@ -418,11 +376,7 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 	call_deferred("_reposition_near_mouse_after_layout")
 
 
-
-
 	#NOTE: Removed left bar spawn reference from here. Handle that in WindowManager directly instead please!
-
-
 
 
 func _button_details() -> void:
@@ -491,11 +445,7 @@ func _button_ipu_opu_config() -> void:
 		close_window()
 		return
 	var areas: Array[AbstractCorticalArea] = AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
-	var all_ipu_opu := true
-	for area in areas:
-		if not (area is IPUCorticalArea or area is OPUCorticalArea):
-			all_ipu_opu = false
-			break
+	var all_ipu_opu: bool = areas.all(func(area: AbstractCorticalArea) -> bool: return area is IOCorticalArea)
 	if not all_ipu_opu:
 		BV.NOTIF.add_notification("Only inputs and outputs have this.")
 		close_window()
@@ -667,19 +617,10 @@ func _button_open_3d_tab() -> void:
 		close_window()
 		return
 	
-	print("🧠 QuickMenu: Opening 3D tab for brain region: %s" % region.friendly_name)
-	print("  🔍 SELECTION ANALYSIS:")
-	print("    - Region ID: %s" % region.region_ID)
-	print("    - Is root region: %s" % region.is_root_region())
-	print("    - Parent: %s" % (region.current_parent_region.friendly_name if region.current_parent_region else "None"))
-	print("    - Contains %d cortical areas" % region.contained_cortical_areas.size())
-	print("    - Contains %d child regions" % region.contained_regions.size())
 	
 	# List cortical areas in selected region
-	print("  📋 CORTICAL AREAS IN SELECTED REGION:")
 	for i in region.contained_cortical_areas.size():
 		var area = region.contained_cortical_areas[i]
-		print("    %d. %s (parent: %s)" % [i+1, area.cortical_ID, area.current_parent_region.friendly_name if area.current_parent_region else "None"])
 	
 	BV.WM.spawn_3d_brain_monitor_tab(region, true)
 	_debug_selection_state("_button_open_3d_tab before close")
@@ -905,50 +846,13 @@ func _button_relocate_2d() -> void:
 			view.transforms.start_group_manipulation(_selection)
 		close_window(false)
 		return
-	var cb := _get_active_cb_from_ui()
+	var cb := BV.UI.find_active_tab_circuit_builder()
 	if cb == null:
 		BV.NOTIF.add_notification("No active Circuit Builder tab found.")
 		close_window()
 		return
 	cb.start_multi_relocate(_selection)
 	close_window(false)
-
-func _get_active_cb_from_ui() -> CircuitBuilder:
-	return _search_for_active_cb_in_view(BV.UI.root_UI_view)
-
-func _search_for_active_cb_in_view(ui_view: UIView) -> CircuitBuilder:
-	if ui_view == null:
-		return null
-	if ui_view.mode == UIView.MODE.TAB:
-		var tab_container = ui_view._get_primary_child() as UITabContainer
-		if tab_container != null and tab_container.get_tab_count() > 0:
-			var active_control = tab_container.get_tab_control(tab_container.current_tab)
-			if active_control is CircuitBuilder:
-				return active_control as CircuitBuilder
-	elif ui_view.mode == UIView.MODE.SPLIT:
-		var primary_child = ui_view._get_primary_child()
-		if primary_child is UIView:
-			var result = _search_for_active_cb_in_view(primary_child as UIView)
-			if result != null:
-				return result
-		elif primary_child is UITabContainer:
-			var tab_container = primary_child as UITabContainer
-			if tab_container.get_tab_count() > 0:
-				var active_control = tab_container.get_tab_control(tab_container.current_tab)
-				if active_control is CircuitBuilder:
-					return active_control as CircuitBuilder
-		var secondary_child = ui_view._get_secondary_child()
-		if secondary_child is UIView:
-			var result2 = _search_for_active_cb_in_view(secondary_child as UIView)
-			if result2 != null:
-				return result2
-		elif secondary_child is UITabContainer:
-			var tab_container2 = secondary_child as UITabContainer
-			if tab_container2.get_tab_count() > 0:
-				var active_control2 = tab_container2.get_tab_control(tab_container2.current_tab)
-				if active_control2 is CircuitBuilder:
-					return active_control2 as CircuitBuilder
-	return null
 
 ## Shows Arrange only for a multi-area selection in one circuit, with no reserved core areas.
 func _sync_arrange_button(areas: Array[AbstractCorticalArea]) -> void:
@@ -1063,6 +967,8 @@ func _reposition_near_mouse_after_layout() -> void:
 	await get_tree().process_frame
 	_reposition_near_mouse()
 
+
+## What the menu says and offers for several areas. Called again when the selection grows or shrinks.
 func _refresh_multi_cortical_controls() -> void:
 	var iopu_config_button: TextureButton = _window_internals.get_node('ToolbarGrid/SetupIOPU')
 	var move_to_region_button: TextureButton = _window_internals.get_node('ToolbarGrid/AddToRegion')
@@ -1077,11 +983,7 @@ func _refresh_multi_cortical_controls() -> void:
 	move_to_region_button.tooltip_text = "Add to a circuit..."
 	delete_button.disabled = false
 	delete_button.tooltip_text = "Delete selected cortical areas..."
-	var all_ipu_opu := true
-	for area in areas:
-		if not (area is IPUCorticalArea or area is OPUCorticalArea):
-			all_ipu_opu = false
-			break
+	var all_ipu_opu: bool = areas.all(func(area: AbstractCorticalArea) -> bool: return area is IOCorticalArea)
 	iopu_config_button.visible = true
 	iopu_config_button.disabled = not all_ipu_opu
 	iopu_config_button.tooltip_text = "Open IPU/OPU configuration" if all_ipu_opu else "Only inputs and outputs have this."
@@ -1099,17 +1001,17 @@ func _refresh_multi_cortical_controls() -> void:
 		move_to_region_button.tooltip_text = "One of the selected areas is of Input, Output, or Core type which is not allowed inside a neural circuit."
 	if !AbstractCorticalArea.can_all_areas_be_deleted(areas):
 		delete_button.disabled = true
-		var rfr_reason: String = ""
+		var reason: String = ""
 		for a in areas:
 			if not a.user_can_delete_this_area:
-				rfr_reason = a.user_delete_blocked_reason()
-				if not rfr_reason.is_empty():
+				reason = a.user_delete_blocked_reason()
+				if not reason.is_empty():
 					break
-		delete_button.tooltip_text = rfr_reason if not rfr_reason.is_empty() else "One or more of the selected areas cannot be deleted."
-	var rfr_lock: String = multi_delete_lock_tooltip(areas)
-	if not rfr_lock.is_empty():
+		delete_button.tooltip_text = reason if not reason.is_empty() else "One or more of the selected areas cannot be deleted."
+	var lock: String = multi_delete_lock_tooltip(areas)
+	if not lock.is_empty():
 		delete_button.disabled = true
-		delete_button.tooltip_text = rfr_lock
+		delete_button.tooltip_text = lock
 	_apply_icon_tooltips()
 	_fit_toolbar()
 

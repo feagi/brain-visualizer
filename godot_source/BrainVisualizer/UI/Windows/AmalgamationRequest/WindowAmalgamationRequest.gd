@@ -206,17 +206,18 @@ func _cleanup_placement_previews() -> void:
 	_preview_host_bm = null
 
 
+func _set_import_in_progress(in_progress: bool) -> void:
+	_import_in_progress = in_progress
+	if _import_button != null:
+		_import_button.disabled = in_progress
+	if _cancel_button != null:
+		_cancel_button.disabled = in_progress
+
+
 func _import_pressed():
 	if _import_in_progress:
 		return
-	_import_in_progress = true
-	if _import_button != null:
-		_import_button.disabled = true
-	if _cancel_button != null:
-		_cancel_button.disabled = true
-	print("🔧 DEBUG: _import_pressed() called for amalgamation import")
-	print("🔧 DEBUG: Region button state: %s" % _region_button)
-	print("🔧 DEBUG: Region button current_selected: %s" % _region_button.current_selected)
+	_set_import_in_progress(true)
 	
 	var wiring_mode: String = "none" #TODO move to an enum!
 	match(_wiring_selector.selected):
@@ -232,11 +233,7 @@ func _import_pressed():
 		push_error("WindowAmalgamationRequest: No region available for amalgamation import!")
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("No parent circuit available for import.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
-		_import_in_progress = false
-		if _import_button != null:
-			_import_button.disabled = false
-		if _cancel_button != null:
-			_cancel_button.disabled = false
+		_set_import_in_progress(false)
 		return
 	
 	var classifier := GenomeClassifier.of_circuit(_source_region_for_clone) as GenomeClassifier if _is_pre_submit_clone else null
@@ -247,16 +244,8 @@ func _import_pressed():
 		await BV.UI.hold_undo_for(FeagiCore.requests.duplicate_classifier.bind(classifier, new_name, place, selected_region, wiring_mode))
 		return
 
-	print("🔧 DEBUG: Selected region: %s" % selected_region.friendly_name)
-	print("🔧 DEBUG: Selected region genome ID: %s" % selected_region.genome_ID)
 	
-	print("🔧 DEBUG: Starting flashing preview for cloning progress...")
-	print("🔧 DEBUG: _source_region_for_clone: %s" % (_source_region_for_clone.friendly_name if _source_region_for_clone else "null"))
-	print("🔧 DEBUG: _is_pre_submit_clone: %s" % _is_pre_submit_clone)
 	await _start_flashing_preview()
-	print("🔧 DEBUG: _start_flashing_preview() completed")
-	print("🔧 DEBUG: _is_flashing after start: %s" % _is_flashing)
-	print("🔧 DEBUG: _flashing_preview after start: %s" % (_flashing_preview.name if _flashing_preview else "null"))
 	
 	if _is_pre_submit_clone:
 		if _source_region_for_clone == null:
@@ -264,11 +253,7 @@ func _import_pressed():
 			if BV != null and BV.NOTIF != null:
 				BV.NOTIF.add_notification("Clone failed: source circuit is missing.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			_stop_flashing_preview()
-			_import_in_progress = false
-			if _import_button != null:
-				_import_button.disabled = false
-			if _cancel_button != null:
-				_cancel_button.disabled = false
+			_set_import_in_progress(false)
 			return
 		var pending_out: FeagiRequestOutput = await BV.UI.hold_undo_for(FeagiCore.requests.clone_brain_region_pending.bind(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0)))
 		if FeagiCore.requests._return_if_HTTP_failed_and_automatically_handle(pending_out):
@@ -276,11 +261,7 @@ func _import_pressed():
 			if BV != null and BV.NOTIF != null:
 				BV.NOTIF.add_notification("Clone initiation failed. Check FEAGI connectivity and logs.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			_stop_flashing_preview()
-			_import_in_progress = false
-			if _import_button != null:
-				_import_button.disabled = false
-			if _cancel_button != null:
-				_cancel_button.disabled = false
+			_set_import_in_progress(false)
 			return
 		var pending_dict: Dictionary = pending_out.decode_response_as_dict()
 		_amalgamation_ID = pending_dict.get("amalgamation_id", &"")
@@ -289,30 +270,17 @@ func _import_pressed():
 			if BV != null and BV.NOTIF != null:
 				BV.NOTIF.add_notification("Clone initiation failed: no amalgamation id returned.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 			_stop_flashing_preview()
-			_import_in_progress = false
-			if _import_button != null:
-				_import_button.disabled = false
-			if _cancel_button != null:
-				_cancel_button.disabled = false
+			_set_import_in_progress(false)
 			return
 	
-	print("🔧 DEBUG: About to call request_import_amalgamation...")
-	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s, wiring_mode: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode])
-	print("🚨 WINDOW DEBUG: FeagiCore.requests exists: %s" % (FeagiCore.requests != null))
 	
 	var result = await BV.UI.hold_undo_for(FeagiCore.requests.request_import_amalgamation.bind(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null))
-	print("🚨 WINDOW DEBUG: request_import_amalgamation call completed: %s" % (result != null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Import request failed before completion.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		_stop_flashing_preview()
-		_import_in_progress = false
-		if _import_button != null:
-			_import_button.disabled = false
-		if _cancel_button != null:
-			_cancel_button.disabled = false
+		_set_import_in_progress(false)
 		return
-	print("🔧 DEBUG: request_import_amalgamation initiated - closing window immediately for user feedback")
 	
 	_import_in_progress = false
 	close_window(false)
@@ -326,16 +294,13 @@ func close_window(request_cancel: bool = true) -> void:
 	_cleanup_placement_previews()
 	
 	if request_cancel:
-		print("🔄 FLASH: Window closing due to cancel - stopping flashing preview")
 		_stop_flashing_preview()
 	else:
-		print("🔄 FLASH: Window closing normally - keeping flashing preview alive for background processing")
 		if _flash_timer != null:
 			_flash_timer.get_parent().remove_child(_flash_timer)
 			var scene_tree = Engine.get_main_loop() as SceneTree
 			if scene_tree and scene_tree.root:
 				scene_tree.root.add_child(_flash_timer)
-				print("🔄 FLASH: Timer detached and moved to scene root")
 	
 	super()
 
@@ -343,7 +308,6 @@ func close_window(request_cancel: bool = true) -> void:
 ## Start flashing preview to indicate cloning progress (only used when cloning a region).
 func _start_flashing_preview() -> void:
 	if _is_flashing:
-		print("🔄 FLASH: Already flashing, skipping")
 		return
 	if _source_region_for_clone == null:
 		return
@@ -370,7 +334,6 @@ func _start_flashing_preview() -> void:
 func _stop_flashing_preview() -> void:
 	if not _is_flashing:
 		return
-	print("🔄 FLASH: Stopping flashing preview")
 	_is_flashing = false
 	if _flash_timer != null:
 		_flash_timer.stop()
@@ -379,7 +342,6 @@ func _stop_flashing_preview() -> void:
 	if _flashing_preview != null:
 		_flashing_preview.queue_free()
 		_flashing_preview = null
-		print("🔄 FLASH: Flashing preview cleaned up")
 
 
 func _on_flash_timer_timeout() -> void:

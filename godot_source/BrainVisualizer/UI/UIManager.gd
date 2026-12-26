@@ -10,7 +10,6 @@ const MOUSE_CONTEXT_HEIGHT_PX: int = 44
 # TODO dev menu - build_settings_object
 
 
-
 ## public var references and init for this object
 #region References and Init
 
@@ -362,7 +361,6 @@ func on_view_shown(view: UI_BrainMonitor_3DScene) -> void:
 
 
 func _show_connection_inspector(target: UI_BrainMonitor_3DScene, enable: bool) -> void:
-	print("🔗 Global neural connections ", "ENABLED" if enable else "DISABLED")
 	if enable:
 		clear_live_voxel_inspector()
 	_set_connection_inspector_enabled_for_brain_monitor(target, enable)
@@ -2218,7 +2216,6 @@ func _handle_voxel_selection_cleared() -> void:
 	_refresh_voxel_capture_overlay()
 
 
-
 #endregion
 
 
@@ -2789,7 +2786,6 @@ func show_developer_menu():
 ## Show the guide overlay with markdown content.
 
 
-
 func toggle_loading_screen(is_on: bool) -> void:
 	if is_on and not $LoadingScreenOverlayLayer/TempLoadingScreen.visible: # an open menu would stay in front of it
 		for menu: PopupMenu in find_children("*", "PopupMenu", true, false):
@@ -2865,7 +2861,6 @@ func show_shutdown_screen() -> void:
 	# Force UI to update immediately
 	await get_tree().process_frame
 	
-	print("UIMANAGER: ✅ Shutdown screen displayed")
 
 ## Update shutdown status (forces UI refresh)
 func update_shutdown_status(message: String) -> void:
@@ -3010,7 +3005,6 @@ func request_switch_to_theme(requested_scale: float, color: THEME_COLORS) -> voi
 
 ## Scale picked by the user by hand. Kept for the next start.
 func request_user_theme_scale(requested_scale: float, color: THEME_COLORS) -> void:
-	print("UI: requesting scale change to ", requested_scale)
 	_user_scale_factor = requested_scale / _system_scale()
 	UserLayout.write("interface", "scale_factor", _user_scale_factor)
 	request_switch_to_theme(requested_scale, color)
@@ -3788,60 +3782,31 @@ func _find_all_brain_monitors_in_scene_tree() -> Array[UI_BrainMonitor_3DScene]:
 		all_brain_monitors.assign(get_tree().get_nodes_in_group(UI_BrainMonitor_3DScene.GROUP))
 	return all_brain_monitors
 
-## Check if a brain monitor would accept this cortical area using the same logic as _add_cortical_area()
+## If the 3D scene has a place for this area: in its circuit, or on the plate of a circuit inside it.
 func _would_brain_monitor_accept_cortical_area(brain_monitor: UI_BrainMonitor_3DScene, cortical_area: AbstractCorticalArea) -> bool:
-	if brain_monitor == null or cortical_area == null:
+	if brain_monitor == null or cortical_area == null or brain_monitor._representing_region == null:
 		return false
-	
-	var representing_region = brain_monitor._representing_region
-	if representing_region == null:
-		return false
-	
-	# Use the EXACT same logic as UI_BrainMonitor_3DScene._add_cortical_area()
-	var is_directly_in_region = representing_region.is_cortical_area_in_region_directly(cortical_area)
-	var is_io_of_child_region = _is_area_input_output_of_child_region_for_brain_monitor(brain_monitor, cortical_area)
-	
-	# Same condition as _add_cortical_area(): accept if directly in region OR I/O of child region
-	return is_directly_in_region or is_io_of_child_region
-
-## Helper to check if area is I/O of child region (EXACT same logic as brain monitor)
-func _is_area_input_output_of_child_region_for_brain_monitor(brain_monitor: UI_BrainMonitor_3DScene, cortical_area: AbstractCorticalArea) -> bool:
-	var representing_region = brain_monitor._representing_region
-	if representing_region == null:
-		return false
-	
-	# Use EXACT same logic as UI_BrainMonitor_3DScene._is_area_input_output_of_child_region()
-	for child_region: BrainRegion in representing_region.contained_regions:
-		if _is_area_input_output_of_specific_child_region_for_brain_monitor(cortical_area, child_region):
-			return true
-	
-	return false
-
-## EXACT copy of UI_BrainMonitor_3DScene._is_area_input_output_of_specific_child_region()
-func _is_area_input_output_of_specific_child_region_for_brain_monitor(area: AbstractCorticalArea, child_region: BrainRegion) -> bool:
-	# Method 1: Check connection chain links first
-	for link: ConnectionChainLink in child_region.input_open_chain_links:
-		if link.destination == area:
-			return true
-	
-	for link: ConnectionChainLink in child_region.output_open_chain_links:
-		if link.source == area:
-			return true
-	
-	# Method 2: Check partial mappings (from FEAGI direct inputs/outputs arrays)
-	for partial_mapping in child_region.partial_mappings:
-		if partial_mapping.internal_target_cortical_area == area:
-			return true
-	
-	return false
+	return brain_monitor._representing_region.is_cortical_area_in_region_directly(cortical_area) \
+		or brain_monitor._is_area_input_output_of_child_region(cortical_area)
 
 
+## The first tab of this kind that is in front in one of the panes, or null.
+func _find_active_tab(kind: Script) -> Control:
+	if _root_UI_view == null:
+		return null
+	for tab_container: UITabContainer in _root_UI_view.get_recursive_UITabContainer_children():
+		if tab_container.get_tab_count() > 0 and is_instance_of(tab_container.get_current_tab_control(), kind):
+			return tab_container.get_current_tab_control()
+	return null
 
 
-
-## Recursively searches for the currently active brain monitor tab
 func _find_active_tab_brain_monitor() -> UI_BrainMonitor_3DScene:
-	return _search_for_active_brain_monitor_in_view(_root_UI_view)
+	return _find_active_tab(UI_BrainMonitor_3DScene) as UI_BrainMonitor_3DScene
+
+
+func find_active_tab_circuit_builder() -> CircuitBuilder:
+	return _find_active_tab(CircuitBuilder) as CircuitBuilder
+
 
 ## Brings the whole-genome Circuit Schematic tab to the front, opening it beside the main circuit's
 ## Circuit Builder when it isn't open yet. Shows the circuit panel if it is hidden.
@@ -3880,49 +3845,5 @@ func get_circuit_builder_for_region(region: BrainRegion) -> CircuitBuilder:
 			return cb
 		fallback = cb
 	return fallback
-
-## Recursively searches a UIView for active brain monitor tabs
-func _search_for_active_brain_monitor_in_view(ui_view: UIView) -> UI_BrainMonitor_3DScene:
-	if ui_view == null:
-		return null
-	
-	# Check if this UIView contains a TabContainer
-	if ui_view.mode == UIView.MODE.TAB:
-		var tab_container = ui_view._get_primary_child() as UITabContainer
-		if tab_container != null and tab_container.get_tab_count() > 0:
-			var active_control = tab_container.get_tab_control(tab_container.current_tab)
-			if active_control is UI_BrainMonitor_3DScene:
-				return active_control as UI_BrainMonitor_3DScene
-	
-	# If split mode, check both primary and secondary children
-	elif ui_view.mode == UIView.MODE.SPLIT:
-		# Check primary child (recursive)
-		var primary_child = ui_view._get_primary_child()
-		if primary_child is UIView:
-			var result = _search_for_active_brain_monitor_in_view(primary_child as UIView)
-			if result != null:
-				return result
-		elif primary_child is UITabContainer:
-			var tab_container = primary_child as UITabContainer
-			if tab_container.get_tab_count() > 0:
-				var active_control = tab_container.get_tab_control(tab_container.current_tab)
-				if active_control is UI_BrainMonitor_3DScene:
-					return active_control as UI_BrainMonitor_3DScene
-		
-		# Check secondary child (recursive)
-		var secondary_child = ui_view._get_secondary_child()
-		if secondary_child is UIView:
-			var result = _search_for_active_brain_monitor_in_view(secondary_child as UIView)
-			if result != null:
-				return result
-		elif secondary_child is UITabContainer:
-			var tab_container = secondary_child as UITabContainer
-			if tab_container.get_tab_count() > 0:
-				var active_control = tab_container.get_tab_control(tab_container.current_tab)
-				if active_control is UI_BrainMonitor_3DScene:
-					return active_control as UI_BrainMonitor_3DScene
-	
-	return null
-
 
 #endregion

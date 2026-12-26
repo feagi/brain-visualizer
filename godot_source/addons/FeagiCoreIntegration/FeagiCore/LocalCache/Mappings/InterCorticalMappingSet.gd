@@ -1,4 +1,4 @@
-extends RefCounted
+extends MappingRuleSet
 class_name InterCorticalMappingSet
 ## A set of properties decribing the mapping connection between 2 cortical areas
 ## NOTE: This is essentially relegated to be created in the cache, not elsewhere
@@ -10,16 +10,10 @@ var source_cortical_area: AbstractCorticalArea:
 	get: return _src_cortical
 var destination_cortical_area: AbstractCorticalArea:
 	get: return _dst_cortical
-var mappings: Array[SingleMappingDefinition]:
-	get: return _mappings
 var connection_chain: ConnectionChain:
 	get: return _connection_chain
-var number_mappings: int:
-	get: return len(_mappings)
-
 var _src_cortical: AbstractCorticalArea
 var _dst_cortical: AbstractCorticalArea
-var _mappings: Array[SingleMappingDefinition]
 var _connection_chain: ConnectionChain
 
 ## Create Object
@@ -96,71 +90,10 @@ func FEAGI_delete_this_mapping() -> void:
 	mappings_about_to_be_deleted.emit(self)
 	_connection_chain.FEAGI_prepare_to_delete()
 
-## Returns true if any other internal mappings are plastic
-func is_any_mapping_plastic() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.is_plastic:
-			return true
-	return false
-
-## True when any mapping's rule is the associative memory morphology (a directed, learned link).
-func is_any_mapping_associative_memory() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.morphology_used != null and mapping.morphology_used.name == &"associative_memory":
-			return true
-	return false
-
-## Returns true if any mapping's PSP multiplier is positive
-func is_any_PSP_multiplier_positive() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.post_synaptic_current_multiplier > 0.0:
-			return true
-	return false
  
-## Returns true if any mapping's PSP multiplier is negative
-func is_any_PSP_multiplier_negative() -> bool:
-	for mapping: SingleMappingDefinition in _mappings:
-		if mapping.post_synaptic_current_multiplier < 0.0:
-			return true
-	return false
-
-func is_PSP_multiplers_mixed_sign() -> bool:
-	return is_any_PSP_multiplier_negative() and is_any_PSP_multiplier_positive()
-
-## True when every rule uses episodic_memory or episodic_scan. Empty sets are not episodic.
-func is_every_mapping_episodic() -> bool:
-	if _mappings.is_empty():
-		return false
-	for mapping: SingleMappingDefinition in _mappings:
-		if not mapping.is_episodic_mapping():
-			return false
-	return true
-
-## True when every mapping's rule is episodic or the associative memory morphology (drawn yellow).
-func is_every_mapping_memory_kind() -> bool:
-	if _mappings.is_empty():
-		return false
-	for mapping: SingleMappingDefinition in _mappings:
-		var associative: bool = mapping.morphology_used != null and mapping.morphology_used.name == &"associative_memory"
-		if not mapping.is_episodic_mapping() and not associative:
-			return false
-	return true
-
-func get_PSP_signal_type() -> MappingsCache.SIGNAL_TYPE:
-	if is_any_PSP_multiplier_negative():
-		if is_any_PSP_multiplier_positive():
-			return MappingsCache.SIGNAL_TYPE.MIXED
-		else:
-			return MappingsCache.SIGNAL_TYPE.INHIBITORY
-	return MappingsCache.SIGNAL_TYPE.EXCITATORY
-
 ## Returns true if the connection maps a cortical area toward itself
 func is_recursive() -> bool:
 	return source_cortical_area.cortical_ID == destination_cortical_area.cortical_ID
-
-## Returns true if there are no mappings (disconnected), about to be deleted
-func is_empty() -> bool:
-	return len(_mappings) == 0
 
 ## Known synaptic.reward modulator instances: instance id -> magnitude percent (negative = punishment).
 ## Filled by whoever lists modulators from FEAGI (the mapping editor does); the cache does not store modulators.
@@ -180,5 +113,3 @@ func _has_reward_modulator_with_sign(negative: bool) -> bool:
 			if reward_modulator_magnitudes.has(id) and (float(reward_modulator_magnitudes[id]) < 0.0) == negative:
 				return true
 	return false
-
-

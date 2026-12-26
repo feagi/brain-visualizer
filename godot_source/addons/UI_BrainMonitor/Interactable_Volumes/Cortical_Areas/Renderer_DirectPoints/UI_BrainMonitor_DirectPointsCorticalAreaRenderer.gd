@@ -257,7 +257,6 @@ func update_dimensions(new_dimensions: Vector3i) -> void:
 	if _outline_mat != null:
 		_outline_mat.set_shader_parameter("thickness_scaling", Vector3(1.0, 1.0, 1.0) / _static_body.scale)
 	
-	# print("DirectPoints voxel renderer dimensions updated: ", new_dimensions)  # Suppressed - called too frequently
 
 ## Camera-dependent refresh, called by the 3D scene (not per frame): the name target when the layout does not own the
 ## label. [param cam_position] is the camera's world position and [param _viewport_size] its viewport.

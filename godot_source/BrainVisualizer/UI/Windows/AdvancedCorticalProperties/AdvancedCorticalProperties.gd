@@ -1140,8 +1140,6 @@ func _add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringN
 	var original_value = value
 	if value is Vector3i:
 		value = FEAGIUtils.vector3i_to_array(value)
-		if key_name == "visualization_voxel_granularity":
-			print("🔵 UI: visualization_voxel_granularity changed from Vector3i %s to array %s" % [original_value, value])
 	elif value is Vector3:
 		value = FEAGIUtils.vector3_to_array(value)
 	elif key_name == "neuron_excitability":
@@ -1154,8 +1152,6 @@ func _add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringN
 		# Convert from 0-100 percentage back to 0-1 range for FEAGI API
 		value = float(value) / 100.0
 	_growing_cortical_update[send_button.name][key_name] = value
-	if key_name == "visualization_voxel_granularity":
-		print("🔵 UI: Added %s = %s to update dict for button %s" % [key_name, value, send_button.name])
 	send_button.disabled = false
 	_apply_soon(send_button, APPLY_DELAY_STEPS_SEC if original_value is Vector3i or original_value is Vector3 or key_name in [&"unit_id", &"dev_count"] else APPLY_DELAY_SEC)
 
@@ -1241,7 +1237,6 @@ func _send(send_button: Button) -> void:
 			for area in _cortical_area_refs:
 				area_names.append(area.cortical_ID)
 			var area_names_str = ", ".join(area_names)  # Join array elements with commas
-			print("UI: Attempting to update %d cortical areas %s with data: %s" % [len(_cortical_area_refs), area_names_str, update_data])
 			var result: FeagiRequestOutput = await _update_areas(update_data)
 			if result.has_errored and result.failed_requirement_key != &"NO_ROOM":
 				# Get detailed error information
@@ -1251,11 +1246,7 @@ func _send(send_button: Button) -> void:
 				# Log detailed error information
 				push_error("UI: Failed to update cortical areas %s. %s" % [area_names_str, error_message])
 				print("UI: Update failed for cortical areas %s" % area_names_str)
-				print("UI: - Update data sent: %s" % update_data)
 				print("UI: - Error details: %s" % error_message)
-				print("UI: - Has timed out: %s" % result.has_timed_out)
-				print("UI: - Failed requirement: %s" % result.failed_requirement)
-				print("UI: - Failed requirement key: %s" % result.failed_requirement_key)
 				
 				# Show popup with more detailed error message
 				var detailed_popup_message = "FEAGI was unable to update cortical areas %s.\n\n%s\n\nCheck console for full details." % [area_names_str, error_message]
@@ -1263,15 +1254,11 @@ func _send(send_button: Button) -> void:
 				send_button.disabled = false # Keep the edits so the user can correct them and try again
 			else:
 				_discard_sent_edits(send_button, sent)
-				print("✅ UI: Successfully updated cortical areas %s" % area_names_str)
-				print("🔵 UI: Refreshing UI from cache to show updated values...")
 				# Refresh UI from cache to show updated values
 				_refresh_when_free()
-				print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
 		else:
 			# Special handling for isvi segments - need to update all segments in the group
 			if _is_isvi_segment and len(_isvi_all_segments) > 1:
-				print("UI: Updating %d isvi segments..." % len(_isvi_all_segments))
 				
 				var success_count = 0
 				var failed_areas = []
@@ -1304,8 +1291,6 @@ func _send(send_button: Button) -> void:
 				if len(failed_areas) > 0:
 					var error_message = "Failed to update %d/%d isvi segments: %s" % [len(failed_areas), len(_isvi_all_segments), ", ".join(failed_areas)]
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Partial Update Failure", error_message))
-				else:
-					print("UI: Successfully updated all %d isvi segments" % success_count)
 				_discard_sent_edits(send_button, sent)
 				# Refresh UI from cache to show updated values
 				_refresh_when_free()
@@ -1328,13 +1313,10 @@ func _send(send_button: Button) -> void:
 						send_button.disabled = false
 						return
 					var new_id = remaining_update_data.get("new_cortical_id", "")
-					if new_id != "":
-						print("BV [NEURAL-CODING]: Requesting ID update %s -> %s" % [cortical_id, new_id])
 				if remaining_update_data.is_empty():
 					_discard_sent_edits(send_button, sent)
 					_refresh_when_free()
 					return
-				print("UI: Attempting to update cortical area '%s' with data: %s" % [cortical_id, remaining_update_data])
 				var result: FeagiRequestOutput
 				if remaining_update_data.has("parent_region_id"):
 					result = await _update_areas(remaining_update_data)
@@ -1351,11 +1333,7 @@ func _send(send_button: Button) -> void:
 					# Log detailed error information
 					push_error("UI: Failed to update cortical area '%s'. %s" % [cortical_id, error_message])
 					print("UI: Update failed for cortical area '%s'" % cortical_id)
-					print("UI: - Update data sent: %s" % remaining_update_data)
 					print("UI: - Error details: %s" % error_message)
-					print("UI: - Has timed out: %s" % result.has_timed_out)
-					print("UI: - Failed requirement: %s" % result.failed_requirement)
-					print("UI: - Failed requirement key: %s" % result.failed_requirement_key)
 					
 					# Show popup with more detailed error message
 					var detailed_popup_message = "FEAGI was unable to update cortical area '%s'.\n\n%s\n\nCheck console for full details." % [cortical_id, error_message]
@@ -1365,12 +1343,8 @@ func _send(send_button: Button) -> void:
 					_discard_sent_edits(send_button, sent)
 					if remaining_update_data.has("cortical_name"):
 						SelectionActions.say_if_name_is_taken(str(remaining_update_data["cortical_name"]), SelectionActions.all_areas(), _cortical_area_refs[0])
-					print("✅ UI: Successfully updated cortical area '%s'" % cortical_id)
-					print("🔵 UI: Refreshing UI from cache to show updated values...")
 					# Refresh UI from cache to show updated values
 					_refresh_when_free()
-					if len(_cortical_area_refs) > 0:
-						print("🔵 UI: Refresh complete. Current visualization_voxel_granularity value: %s" % _cortical_area_refs[0].visualization_voxel_granularity)
 
 
 func _should_confirm_unit_id_update(update_data: Dictionary) -> bool:
@@ -2073,7 +2047,6 @@ func _refresh_from_cache_summary() -> void:
 		# Set visualization_voxel_granularity directly like position and dimensions
 		if _vector_visualization_voxel_granularity != null:
 			var granularity_value = _cortical_area_refs[0].visualization_voxel_granularity
-			print("🔵 UI: Setting visualization_voxel_granularity in UI to: %s (from cache)" % granularity_value)
 			_vector_visualization_voxel_granularity.current_vector = granularity_value
 		if is_all_io:
 			_device_count_section.visible = true
@@ -2421,11 +2394,6 @@ func _refresh_io_preset() -> void:
 			_dropdown_io_preset.select(0)
 			_dropdown_io_preset.text = String(IO_PRESET_MULTI)
 		_dropdown_io_preset.disabled = true
-		print("IO PRESET DEBUG: multi-select items=%d selected=%d text='%s'" % [
-			_dropdown_io_preset.item_count,
-			_dropdown_io_preset.selected,
-			_dropdown_io_preset.text
-		])
 		return
 
 	_reset_io_preset_items()
@@ -2435,18 +2403,6 @@ func _refresh_io_preset() -> void:
 	_dropdown_io_preset.disabled = preset_data["locked"]
 	if _dropdown_io_preset is DropDown:
 		var dropdown: DropDown = _dropdown_io_preset
-		print("IO PRESET DEBUG: items=%d selected=%d text='%s' options=%s" % [
-			dropdown.item_count,
-			dropdown.selected,
-			dropdown.text,
-			str(dropdown.options)
-		])
-	else:
-		print("IO PRESET DEBUG: items=%d selected=%d text='%s'" % [
-			_dropdown_io_preset.item_count,
-			_dropdown_io_preset.selected,
-			_dropdown_io_preset.text
-		])
 
 
 func _cortical_id_in_named_list(cortical_id: StringName, ids: Array[StringName]) -> bool:
@@ -2959,73 +2915,34 @@ func _setup_connection_info(cortical_reference: AbstractCorticalArea) -> void:
 	cortical_reference.efferent_input_cortical_area_removed.connect(_remove_efferent_area)
 
 func _add_recursive_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
-	if _recursive_rows.has(area):
-		return
-	var call_mapping_window: Callable = BV.WM.spawn_mapping_editor.bind(_cortical_area_refs[0], _cortical_area_refs[0])
-	var row: HBoxContainer = _spawn_text_button_with_delete_row(
-		_scroll_recursive,
-		area.friendly_name,
-		call_mapping_window,
-		func() -> void:
-			var delete_request: Callable = _safe_delete_recursive_mapping.bind(area)
-			var delete_popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
-				"Delete recursive mappings?",
-				"Are you sure you wish to delete recursive mappings for %s?" % area.friendly_name,
-				delete_request,
-				"Yes"
-			)
-			var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(delete_popup)
-			popup_window.set_enter_confirms_button("Yes")
-			popup_window.call_deferred("focus_button_with_text", "Yes")
-	)
-	_recursive_rows[area] = row
-	_show_connection_count()
+	_add_connection_row(_scroll_recursive, _recursive_rows, area, area, area)
 
 func _add_afferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
-	if _afferent_rows.has(area):
-		return
-	var call_mapping_window: Callable = BV.WM.spawn_mapping_editor.bind(area, _cortical_area_refs[0])
-	var row: HBoxContainer = _spawn_text_button_with_delete_row(
-		_scroll_afferent,
-		" " + area.friendly_name + " ",
-		call_mapping_window,
-		func() -> void:
-			var delete_request: Callable = _safe_delete_afferent_mapping.bind(area, _cortical_area_refs[0])
-			var delete_popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
-				"Delete these mappings?",
-				"Are you sure you wish to delete the mappings from %s to %s?" % [area.friendly_name, _cortical_area_refs[0].friendly_name],
-				delete_request,
-				"Yes"
-			)
-			var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(delete_popup)
-			popup_window.set_enter_confirms_button("Yes")
-			popup_window.call_deferred("focus_button_with_text", "Yes")
-	)
-	_afferent_rows[area] = row
-	_show_connection_count()
+	_add_connection_row(_scroll_afferent, _afferent_rows, area, area, _cortical_area_refs[0])
 
 func _add_efferent_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
-	if _efferent_rows.has(area):
+	_add_connection_row(_scroll_efferent, _efferent_rows, area, _cortical_area_refs[0], area)
+
+## One connected area: a click opens the mapping, the bin deletes it after a question.
+func _add_connection_row(list: VBoxContainer, rows: Dictionary, area: AbstractCorticalArea, source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
+	if rows.has(area):
 		return
-	var call_mapping_window: Callable = BV.WM.spawn_mapping_editor.bind(_cortical_area_refs[0], area)
-	var row: HBoxContainer = _spawn_text_button_with_delete_row(
-		_scroll_efferent,
-		area.friendly_name,
-		call_mapping_window,
-		func() -> void:
-			var delete_request: Callable = _safe_delete_efferent_mapping.bind(_cortical_area_refs[0], area)
-			var delete_popup: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
-				"Delete these mappings?",
-				"Are you sure you wish to delete the mappings from %s to %s?" % [_cortical_area_refs[0].friendly_name, area.friendly_name],
-				delete_request,
-				"Yes"
-			)
-			var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(delete_popup)
-			popup_window.set_enter_confirms_button("Yes")
-			popup_window.call_deferred("focus_button_with_text", "Yes")
-	)
-	_efferent_rows[area] = row
+	rows[area] = _spawn_text_button_with_delete_row(list, area.friendly_name, BV.WM.spawn_mapping_editor.bind(source, destination), func() -> void:
+		var title: String = "Delete these mappings?"
+		var question: String = "Are you sure you wish to delete the mappings from %s to %s?" % [source.friendly_name, destination.friendly_name]
+		if source == destination:
+			title = "Delete recursive mappings?"
+			question = "Are you sure you wish to delete recursive mappings for %s?" % area.friendly_name
+		var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
+				title, question, _delete_mapping.bind(source, destination), "Yes"))
+		popup_window.set_enter_confirms_button("Yes")
+		popup_window.call_deferred("focus_button_with_text", "Yes"))
 	_show_connection_count()
+
+func _delete_mapping(source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
+	var result: FeagiRequestOutput = await FeagiCore.requests.delete_mappings_between_corticals(source, destination)
+	if result.has_errored:
+		push_error("UI: Failed to delete the mapping %s -> %s" % [source.cortical_ID, destination.cortical_ID])
 
 func _remove_recursive_area(area: AbstractCorticalArea, _irrelevant_mapping = null) -> void:
 	_remove_flat_row(_recursive_rows, area)
@@ -3078,8 +2995,6 @@ func _clear_flat_rows(container: VBoxContainer, rows_lookup: Dictionary) -> void
 	for child in container.get_children():
 		child.queue_free()
 	rows_lookup.clear()
-
-
 
 
 #region DangerZone
@@ -3479,37 +3394,6 @@ func _refresh_from_cache_rate_modulated_leak() -> void:
 
 #endregion
 
-#region Safe FEAGI Request Wrappers
-
-func _safe_delete_afferent_mapping(source_area: AbstractCorticalArea, dest_area: AbstractCorticalArea) -> void:
-	if not FeagiCore or not FeagiCore.requests:
-		print("UI: Cannot delete afferent mapping - FeagiCore or requests not available")
-		return
-	var result: FeagiRequestOutput = await FeagiCore.requests.delete_mappings_between_corticals(source_area, dest_area)
-	if result.has_errored:
-		push_error("UI: Failed to delete afferent mapping %s -> %s" % [source_area.cortical_ID, dest_area.cortical_ID])
-		return
-
-func _safe_delete_efferent_mapping(source_area: AbstractCorticalArea, dest_area: AbstractCorticalArea) -> void:
-	if not FeagiCore or not FeagiCore.requests:
-		print("UI: Cannot delete efferent mapping - FeagiCore or requests not available")
-		return
-	var result: FeagiRequestOutput = await FeagiCore.requests.delete_mappings_between_corticals(source_area, dest_area)
-	if result.has_errored:
-		push_error("UI: Failed to delete efferent mapping %s -> %s" % [source_area.cortical_ID, dest_area.cortical_ID])
-		return
-
-func _safe_delete_recursive_mapping(area: AbstractCorticalArea) -> void:
-	if not FeagiCore or not FeagiCore.requests:
-		print("UI: Cannot delete recursive mapping - FeagiCore or requests not available")
-		return
-	var result: FeagiRequestOutput = await FeagiCore.requests.delete_mappings_between_corticals(area, area)
-	if result.has_errored:
-		push_error("UI: Failed to delete recursive mapping %s -> %s" % [area.cortical_ID, area.cortical_ID])
-		return
-
-#endregion
-
 #region Segmented Vision (isvi) Layout Management
 
 ## Detect if this is an isvi segment and gather all segments in the group.
@@ -3535,7 +3419,6 @@ func _detect_and_setup_isvi_segment() -> void:
 	for cortical_area in _isvi_all_segments:
 		_isvi_original_z_values[cortical_area.subunit_id] = cortical_area.coordinates_3D.z
 
-	print("UI: isvi segment detected - Subunit ", area.subunit_id, " in Unit ", area.unit_id, " (", len(_isvi_all_segments), " total segments)")
 
 ## Calculate layout positions (x, y only) for all segments in an isvi group
 ## Returns Dictionary of subunit_id -> Vector2i (x, y position)
@@ -3769,8 +3652,6 @@ func _on_isvi_layout_changed() -> void:
 	
 	if _isvi_would_overflow:
 		print("UI: ⚠️ WARNING - isvi layout would exceed NPU capacity! Apply button disabled.")
-	else:
-		print("UI: isvi layout updated - ", len(new_layout), " segments repositioned")
 
 ## Update visual previews for all isvi segments
 func _update_isvi_visual_previews(layout: Dictionary, center_dims: Vector3i, peripheral_dims: Vector3i, is_resize: bool) -> void:

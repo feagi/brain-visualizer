@@ -169,7 +169,6 @@ func FEAGI_apply_region_summary_diff(region_summary_data: Dictionary) -> Diction
 				continue
 			cortical_area_mapping[cortical_ID] = region_ID
 
-	print("FEAGI CACHE: Region diff applied (added=%d, removed=%d, parent_updates=%d)" % [added_count, removed_count, updated_parent_count])
 	return cortical_area_mapping
 
 ## True if the regions summary JSON includes a root entry (parent_region_id == null).

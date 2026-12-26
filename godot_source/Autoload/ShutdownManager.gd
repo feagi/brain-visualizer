@@ -10,8 +10,8 @@ extends Node
 ## - Future: Save prompts and data persistence
 ##
 ## To use:
-##   ShutdownManager.request_shutdown()  # Graceful shutdown with cleanup
-##   ShutdownManager.force_shutdown()    # Immediate shutdown (emergency)
+##   await ShutdownManager.request_shutdown_async()  # With the shutdown screen
+##   ShutdownManager.request_shutdown()              # At once, for emergencies
 
 signal shutdown_started()
 signal cleanup_completed()
@@ -25,249 +25,78 @@ var _ui_manager = null  # Reference to UIManager for shutdown screen
 ## Call this from BrainVisualizer.gd after creating the instance
 func register_embedded_instance(instance) -> void:
 	_feagi_embedded_instance = instance
-	print("🔌 [ShutdownManager] Registered embedded FEAGI instance")
 
 ## Register the UIManager for shutdown screen
 ## Call this from BrainVisualizer.gd during initialization
 func register_ui_manager(ui_manager) -> void:
 	_ui_manager = ui_manager
 
-## Request a graceful shutdown (async version for UI updates)
-## This is the main entry point for shutdown
+## The main way out. Shows on the shutdown screen what is happening.
 func request_shutdown_async() -> void:
 	if _shutdown_in_progress:
-		print("⚠️ [ShutdownManager] Shutdown already in progress")
+		print("[ShutdownManager] Shutdown already in progress")
 		return
-	
 	_shutdown_in_progress = true
 	shutdown_started.emit()
-	
-	print("")
-	print("=" . repeat(60))
-	print("🛑 SHUTDOWN SEQUENCE INITIATED")
-	print("=" . repeat(60))
-	
-	# Show shutdown screen
+	print("[ShutdownManager] Shutdown started")
 	if _ui_manager:
 		await _ui_manager.show_shutdown_screen()
-		await _ui_manager.update_shutdown_status("Shutting down FEAGI...")
-	
-	# Future: Add user warning dialogs here
-	# if has_unsaved_work():
-	#     var confirmed = await show_save_dialog()
-	#     if not confirmed:
-	#         _shutdown_in_progress = false
-	#         return
-	
-	# Step 1: Stop FEAGI processes
-	await _shutdown_feagi_async()
-	
-	# Step 2: Clean up all state
-	if _ui_manager:
-		await _ui_manager.update_shutdown_status("Cleaning up state...")
-	await _cleanup_all_state_async()
-	
-	# Step 3: Signal completion
+	await _show("Shutting down FEAGI...", true)
+	await _shutdown_feagi(true)
+	await _show("Cleaning up state...", true)
+	await _cleanup_all_state(true)
 	cleanup_completed.emit()
-	if _ui_manager:
-		await _ui_manager.update_shutdown_status("Shutdown complete!")
-	
-	print("=" . repeat(60))
-	print("✅ SHUTDOWN SEQUENCE COMPLETE")
-	print("=" . repeat(60))
-	print("")
-	
+	await _show("Shutdown complete!", true)
+	print("[ShutdownManager] Shutdown complete")
 	shutdown_completed.emit()
 
-## Synchronous wrapper for emergency situations
+## For emergencies: everything is done when this returns, nothing is shown.
 func request_shutdown() -> void:
-	print("⚠️ [ShutdownManager] Synchronous shutdown requested (no UI updates)")
+	print("[ShutdownManager] Immediate shutdown, without the shutdown screen")
 	_shutdown_in_progress = true
-	_shutdown_feagi()
-	_cleanup_all_state()
+	_shutdown_feagi(false)
+	_cleanup_all_state(false)
 	_shutdown_in_progress = false
 
-## Shutdown FEAGI gracefully (async version with UI updates)
-func _shutdown_feagi_async() -> void:
-	print("")
-	print("─" . repeat(60))
-	print("🔌 SHUTTING DOWN FEAGI")
-	print("─" . repeat(60))
-	
-	# Shutdown embedded FEAGI if running
+## Waits only when it shows something. That is what lets [request_shutdown] use the same steps without ever waiting.
+func _show(status: String, on_screen: bool) -> void:
+	if on_screen and _ui_manager:
+		await _ui_manager.update_shutdown_status(status)
+
+func _shutdown_feagi(on_screen: bool) -> void:
 	if _feagi_embedded_instance:
-		print("   🦀 Shutting down embedded FEAGI extension...")
-		if _ui_manager:
-			await _ui_manager.update_shutdown_status("Stopping embedded FEAGI...")
+		print("[ShutdownManager] Stopping the embedded FEAGI")
+		await _show("Stopping embedded FEAGI...", on_screen)
 		_feagi_embedded_instance.shutdown()
 		_feagi_embedded_instance = null
-		print("   ✅ Embedded FEAGI shut down")
-	
-	# Stop FEAGI subprocess if running
 	if FeagiProcessManager.is_running():
-		var pid = FeagiProcessManager._process_id if FeagiProcessManager._process_id > 0 else 0
-		print("   🐧 Stopping FEAGI subprocess (PID: %d)..." % pid)
-		if _ui_manager:
-			await _ui_manager.update_shutdown_status("Stopping FEAGI subprocess...")
-		print("   🔍 Process running check: %s" % str(OS.is_process_running(pid)))
+		var pid: int = maxi(FeagiProcessManager._process_id, 0)
+		print("[ShutdownManager] Stopping the FEAGI process %d" % pid)
+		await _show("Stopping FEAGI subprocess...", on_screen)
 		FeagiProcessManager.stop_feagi()
-		print("   ✅ FEAGI subprocess stop_feagi() completed")
-		print("   🔍 Process still running after stop: %s" % str(OS.is_process_running(pid)))
-	
-	if not _feagi_embedded_instance and not FeagiProcessManager.is_running():
-		print("   ℹ️ No FEAGI instances were running")
-	
-	print("─" . repeat(60))
-	print("✅ FEAGI SHUTDOWN COMPLETE")
-	print("─" . repeat(60))
-	print("")
+		print("[ShutdownManager] FEAGI process %d still running: %s" % [pid, OS.is_process_running(pid)])
 
-## Shutdown FEAGI gracefully (sync version for emergency)
-func _shutdown_feagi() -> void:
-	print("")
-	print("─" . repeat(60))
-	print("🔌 SHUTTING DOWN FEAGI")
-	print("─" . repeat(60))
-	
-	# Shutdown embedded FEAGI if running
-	if _feagi_embedded_instance:
-		print("   🦀 Shutting down embedded FEAGI extension...")
-		_feagi_embedded_instance.shutdown()
-		_feagi_embedded_instance = null
-		print("   ✅ Embedded FEAGI shut down")
-	
-	# Stop FEAGI subprocess if running
-	if FeagiProcessManager.is_running():
-		var pid = FeagiProcessManager._process_id if FeagiProcessManager._process_id > 0 else 0
-		print("   🐧 Stopping FEAGI subprocess (PID: %d)..." % pid)
-		print("   🔍 Process running check: %s" % str(OS.is_process_running(pid)))
-		FeagiProcessManager.stop_feagi()
-		print("   ✅ FEAGI subprocess stop_feagi() completed")
-		print("   🔍 Process still running after stop: %s" % str(OS.is_process_running(pid)))
-	
-	if not _feagi_embedded_instance and not FeagiProcessManager.is_running():
-		print("   ℹ️ No FEAGI instances were running")
-	
-	print("─" . repeat(60))
-	print("✅ FEAGI SHUTDOWN COMPLETE")
-	print("─" . repeat(60))
-	print("")
-
-## Clean up all state directories (async version with UI updates)
-func _cleanup_all_state_async() -> void:
+func _cleanup_all_state(on_screen: bool) -> void:
 	if OS.has_feature("editor"):
-		print("   ℹ️ [ShutdownManager] Skipping cleanup in editor mode (for debugging)")
+		print("[ShutdownManager] Nothing cleaned up: running from the editor")
 		return
-	
-	print("")
-	print("─" . repeat(60))
-	print("🧹 CLEANING UP STATE")
-	print("─" . repeat(60))
-	
-	var cleaned_anything = false
-	
-	# Clean up FEAGI working directory
-	if _ui_manager:
-		await _ui_manager.update_shutdown_status("Removing FEAGI working directory...")
-	cleaned_anything = _cleanup_feagi_working_directory() or cleaned_anything
-	
-	# Clean up FEAGI launch logs
-	if _ui_manager:
-		await _ui_manager.update_shutdown_status("Removing FEAGI logs...")
-	cleaned_anything = _cleanup_feagi_launch_logs() or cleaned_anything
-	
-	# Future: Add more cleanup locations here
-	# - User cache
-	# - Temporary files
-	# - Network state
-	
-	if not cleaned_anything:
-		print("   ℹ️ Nothing to clean up")
-	
-	print("─" . repeat(60))
-	print("✅ CLEANUP COMPLETE")
-	print("─" . repeat(60))
-	print("")
+	await _show("Removing FEAGI working directory...", on_screen)
+	_cleanup_feagi_working_directory()
+	await _show("Removing FEAGI logs...", on_screen)
+	_cleanup_feagi_launch_logs()
 
-## Clean up all state directories (sync version for emergency)
-func _cleanup_all_state() -> void:
-	if OS.has_feature("editor"):
-		print("   ℹ️ [ShutdownManager] Skipping cleanup in editor mode (for debugging)")
-		return
-	
-	print("")
-	print("─" . repeat(60))
-	print("🧹 CLEANING UP STATE")
-	print("─" . repeat(60))
-	
-	var cleaned_anything = false
-	
-	# Clean up FEAGI working directory
-	cleaned_anything = _cleanup_feagi_working_directory() or cleaned_anything
-	
-	# Clean up FEAGI launch logs
-	cleaned_anything = _cleanup_feagi_launch_logs() or cleaned_anything
-	
-	# Future: Add more cleanup locations here
-	# - User cache
-	# - Temporary files
-	# - Network state
-	
-	if not cleaned_anything:
-		print("   ℹ️ Nothing to clean up")
-	
-	print("─" . repeat(60))
-	print("✅ CLEANUP COMPLETE")
-	print("─" . repeat(60))
-	print("")
+## The folder FEAGI works in on a Mac. Other systems have no such folder.
+func _cleanup_feagi_working_directory() -> void:
+	var state_dir: String = OS.get_environment("HOME") + "/Library/Application Support/BrainVisualizer/feagi"
+	if DirAccess.dir_exists_absolute(state_dir):
+		print("[ShutdownManager] Removing %s" % state_dir)
+		_remove_directory_recursive(state_dir)
 
-## Clean up FEAGI's working directory
-## Returns true if anything was cleaned
-func _cleanup_feagi_working_directory() -> bool:
-	var state_dir = OS.get_environment("HOME") + "/Library/Application Support/BrainVisualizer/feagi"
-	
-	print("   📂 Checking FEAGI working directory...")
-	print("      Path: %s" % state_dir)
-	
-	# Check if directory exists
-	if not DirAccess.dir_exists_absolute(state_dir):
-		print("      ℹ️ Directory doesn't exist (nothing to clean)")
-		return false
-	
-	# Remove entire directory and all contents
-	print("      🗑️ Removing entire FEAGI working directory...")
-	_remove_directory_recursive(state_dir)
-	
-	print("      ✅ FEAGI working directory completely removed")
-	return true
-
-## Clean up FEAGI launch logs
-## Returns true if anything was cleaned
-func _cleanup_feagi_launch_logs() -> bool:
-	var log_dir = OS.get_environment("HOME") + "/Library/Logs/BrainVisualizer"
-	
-	print("   📂 Checking FEAGI launch logs...")
-	print("      Path: %s" % log_dir)
-	
-	var dir = DirAccess.open(log_dir)
-	if not dir:
-		print("      ℹ️ Directory doesn't exist (nothing to clean)")
-		return false
-	
-	var cleaned = false
-	
-	# Remove feagi_launch.log
-	if FileAccess.file_exists(log_dir + "/feagi_launch.log"):
-		print("      🗑️ Removing feagi_launch.log...")
-		DirAccess.remove_absolute(log_dir + "/feagi_launch.log")
-		cleaned = true
-	
-	if cleaned:
-		print("      ✅ FEAGI launch logs cleaned")
-	else:
-		print("      ℹ️ No launch logs to clean")
-	
-	return cleaned
+func _cleanup_feagi_launch_logs() -> void:
+	var log_path: String = OS.get_environment("HOME") + "/Library/Logs/BrainVisualizer/feagi_launch.log"
+	if FileAccess.file_exists(log_path):
+		print("[ShutdownManager] Removing %s" % log_path)
+		DirAccess.remove_absolute(log_path)
 
 ## Recursively remove a directory and all its contents
 func _remove_directory_recursive(path: String) -> void:

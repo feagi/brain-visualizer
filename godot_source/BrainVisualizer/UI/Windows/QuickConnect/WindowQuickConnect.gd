@@ -184,7 +184,6 @@ func establish_connection_button() -> void:
 
 
 func _establish_connection_button_in_one_step() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Requesting quick connection...")
 	if _source == null:
 		return
 	if _destination_classifier != null:
@@ -283,14 +282,12 @@ func _update_current_state(new_state: POSSIBLE_STATES) -> void:
 
 
 func _setting_source() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Source Area...")
 	_memory_rule_locked = false
 	_source = null
 	_step1_label.text = " Please Select A Source Area..."
 	_step1_panel.theme_type_variation = "PanelContainer_QC_waiting"
 
 func _setting_destination() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Destination Area...")
 	_memory_rule_locked = false
 	_clear_destination_highlights()
 	_destination = null
@@ -363,7 +360,6 @@ func _apply_locked_episodic_memory_rule() -> void:
 	shrink_window()
 
 func _setting_morphology() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Connectivity Rule...")
 	_stop_quick_connect_guide()
 	if _destination_classifier != null:
 		_show_classifier_input_rules()
@@ -506,9 +502,6 @@ func _populate_core_morphology_icons(restrictions: MappingRestrictionCorticalMor
 			disallowed_names = restrictions.disallowed_morphology_names.duplicate()
 
 	# Debug logging
-	print("QC: CORE ICON BAR → populating...")
-	print("  - cache size:", FeagiCore.feagi_local_cache.morphologies.available_morphologies.size())
-	print("  - restrictions: allowed=", allowed_names, " disallowed=", disallowed_names)
 	var destination_is_memory: bool = (_destination != null and _destination.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 
 	# Get and sort core morphologies by priority
@@ -524,25 +517,19 @@ func _populate_core_morphology_icons(restrictions: MappingRestrictionCorticalMor
 		if morphology.internal_class != BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CORE:
 			continue
 		total_core_seen += 1
-		print("  - CORE candidate:", morphology_name)
 		# Exclude episodic_memory morphology if destination is not a memory area
 		if not destination_is_memory and String(morphology_name).to_lower() in ["episodic_memory", "episodic_scan"]:
-			print("    > excluded '%s' for non-memory destination" % morphology_name)
 			continue
 		if len(allowed_names) > 0 and morphology_name not in allowed_names:
-			print("    > excluded by allowed list (not in allowed)")
 			continue
 		if len(disallowed_names) > 0 and morphology_name in disallowed_names:
-			print("    > excluded by disallowed list")
 			continue
 		total_core_after_filter += 1
 		var icon_widget: Control = _create_icon_widget_for_morphology(morphology_name, morphology)
 		if icon_widget != null:
 			_core_icons.add_child(icon_widget)
 			total_icons_added += 1
-			print("    > icon added for:", morphology_name)
 
-	print("QC: CORE ICON BAR → summary: core_seen=", total_core_seen, ", after_filter=", total_core_after_filter, ", icons_added=", total_icons_added)
 
 ## Creates an icon+label widget (VBoxContainer) for a morphology.
 ## Uses morphology ID (cache key / name string) to match icon filenames.
@@ -567,7 +554,6 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 			continue
 		var t: Texture2D = load(candidate_path)
 		if t != null:
-			print("    > using icon for:", morphology_id, " matched by '", c, "'")
 			texture = t
 			break
 	if texture == null:
@@ -575,7 +561,6 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 		if ResourceLoader.exists(default_icon_path):
 			var fallback: Texture2D = load(default_icon_path)
 			if fallback != null:
-				print("    > using default icon for:", morphology_id)
 				texture = fallback
 		else:
 			push_warning("QC: CORE ICON BAR → default icon missing at '" + String(default_icon_path) + "'")

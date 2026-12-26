@@ -103,8 +103,6 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		_directpoints_renderer = UI_BrainMonitor_DirectPointsCorticalAreaRenderer.new()
 		add_child(_directpoints_renderer)
 		_directpoints_renderer.setup(_representing_cortial_area)
-		# print("   🎯 Using ONLY DirectPoints renderer for: ", _representing_cortial_area.cortical_ID)  # Suppressed - causes output overflow
-		# print("   🚫 NO DDA renderer created - should have no cube!")  # Suppressed - causes output overflow
 	else:
 		# Standard areas use DDA renderer for translucent voxel structure
 		_dda_renderer = _create_renderer_depending_on_cortical_area_type(_representing_cortial_area)
@@ -115,7 +113,6 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		_directpoints_renderer = UI_BrainMonitor_DirectPointsCorticalAreaRenderer.new()
 		add_child(_directpoints_renderer)
 		_directpoints_renderer.setup(_representing_cortial_area)
-		# print("   🎯 Using BOTH DDA and DirectPoints renderers for: ", _representing_cortial_area.cortical_ID)  # Suppressed - causes output overflow
 	
 	_bind_classifier_stamp_label(defined_cortical_area)
 	# setup signals to update properties automatically for renderers
@@ -151,13 +148,11 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			defined_cortical_area.recieved_new_neuron_activation_data.connect(_dda_renderer.update_visualization_data)
 	
 	
-	# print("✅ DUAL RENDERER SETUP: DDA (translucent structure) + DirectPoints (individual neurons)")  # Suppressed - causes output overflow
 
 	# Connect to cache reload events to refresh connection curves
 	if FeagiCore.feagi_local_cache:
 		if not FeagiCore.feagi_local_cache.genome_cache_replaced.is_connected(_on_cache_reloaded):
 			FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_cache_reloaded)
-			# print("🔗 CONNECTED: Cache reload signal for connection curve refresh")  # Suppressed - causes output overflow
 	
 	# Connect to mapping change signals for real-time updates
 	if defined_cortical_area:
@@ -173,7 +168,6 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			defined_cortical_area.recursive_cortical_area_added.connect(_on_mapping_changed)
 		if not defined_cortical_area.recursive_cortical_area_removed.is_connected(_on_mapping_changed):
 			defined_cortical_area.recursive_cortical_area_removed.connect(_on_mapping_changed)
-		# print("🔗 CONNECTED: Mapping change signals for real-time curve updates")  # Suppressed - causes output overflow
 
 	# Keep I/O direction indicator updated as the area moves/resizes (and after initial parenting settles).
 	if defined_cortical_area:
@@ -863,28 +857,17 @@ func _volume_static_body() -> StaticBody3D:
 
 ## Get the center position of this cortical area in world space
 func _get_cortical_area_center_position() -> Vector3:
-	# print("     🔍 Getting position for: ", _representing_cortial_area.cortical_ID)  # Suppressed - too frequent
-	# print("     🔍 _dda_renderer: ", _dda_renderer != null)  # Suppressed - too frequent  
-	# print("     🔍 _directpoints_renderer: ", _directpoints_renderer != null)  # Suppressed - too frequent
 	
-	if _representing_cortial_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-		print("     🔮 MEMORY AREA position retrieval...")
 	
 	# Use the renderer's static body position as the center
 	if _dda_renderer != null and _dda_renderer._static_body != null:
 		var pos = _dda_renderer._static_body.global_position
-		# print("     ✅ DDA renderer position: ", pos)  # Suppressed - too frequent
 		return pos
 	elif _directpoints_renderer != null and _directpoints_renderer._static_body != null:
 		var pos = _directpoints_renderer._static_body.global_position
-		# print("     ✅ DirectPoints renderer position: ", pos)  # Suppressed - too frequent
 		return pos
 	else:
 		print("     ❌ No renderer or static body available for: ", _representing_cortial_area.cortical_ID)
-		if _dda_renderer != null:
-			print("     🔍 DDA renderer exists but _static_body is: ", _dda_renderer._static_body)
-		if _directpoints_renderer != null:
-			print("     🔍 DirectPoints renderer exists but _static_body is: ", _directpoints_renderer._static_body)
 		return Vector3.ZERO
 
 ## Where lines that leave this area start: the Outputs-plate copy.
