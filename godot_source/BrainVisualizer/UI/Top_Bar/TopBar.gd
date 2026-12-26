@@ -1,1051 +1,552 @@
-extends HBoxContainer
+extends PanelContainer
 class_name TopBar
+## The menu bar: File, Edit, Add, View, Inspect and Help, then undo, redo and download, and the title of the brain.
+## The menus show the shortcuts. [UIManager] and the 3D views handle the keys.
 
-@export var starting_size_index: int = 3
-@export var theme_scalar_nodes_to_not_include_or_search: Array[Node] = []
+const CameraStandardView = preload("res://addons/UI_BrainMonitor/CameraStandardView.gd")
+const ModulatorEffect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")
+const ICONS: String = "res://BrainVisualizer/UI/GenericResources/ButtonIcons/"
+const NO_KEY: int = 0
+const COMMAND: int = KEY_MASK_CMD_OR_CTRL
+const SHIFT: int = KEY_MASK_SHIFT
 
+## What the layout of the 3D view and the circuit tabs changes to.
 signal request_UI_mode(mode: TempSplit.STATES)
 
-var _theme_custom_scaler: ScaleThemeApplier = ScaleThemeApplier.new()
-var _refresh_rate_field: FloatInput # bburst engine
-var _index_scale: int
-
-var _neuron_count: TextInput
-var _synapse_count: TextInput
-const COMBO_STYLER = preload("res://BrainVisualizer/UI/GenericElements/Buttons/ComboButtonStripStyler.gd")
-const FirstSectionTitles = preload("res://BrainVisualizer/UI/Top_Bar/TopBarFirstSectionTitles.gd")
-const ModulatorEffect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")
-const PREFAB_BRAIN_OBJECTS_COMBO: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/BrainObjectsCombo/BrainObjectsCombo.tscn")
-const GENOME_HISTORY_BUTTON: Script = preload("res://BrainVisualizer/UI/Top_Bar/TeamBranch/GenomeHistoryButton.gd")
-var _shared_combo: BrainObjectsCombo = null
-
-var _increase_scale_button: TextureButton
-var _decrease_scale_button: TextureButton
-var _activity_visualization_dropdown: ActivityVisualizationDropDown
-const PREFAB_FILTERABLE_LIST_POPUP: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/DropDown/FilterableListPopup.tscn")
-var _list_popup: FilterableListPopup
-
-var _tooltip_manager: Node
-
-# Node references cached in _ready. The right-hand panels can sit in the More popup,
-# so nothing may look them up by path under the bar after that.
-var _details_panel: PanelContainer
-var _change_size_panel: PanelContainer
-var _controls_panel: PanelContainer
-var _controls_host: HBoxContainer
-var _details_body: Control
-var _refresh_rate_row: Control
-var _refresh_rate_label_node: Label
-var _neuron_row: Control
-var _synapse_row: Control
-var _split_toggle: ToggleImageDropDown
-var _activity_toggle: ToggleImageDropDown
-
-const MORE_BUTTON_TEXT: String = "\u2026"
-const MORE_BUTTON_TOOLTIP: String = "More controls: refresh rate, UI size and other settings that don't fit in this width"
-const MORE_POPUP_GAP: int = 4
-const MORE_REOPEN_GUARD_MSEC: int = 150
-var _more_button: Button
-var _more_popup: PopupPanel
-var _more_vbox: VBoxContainer
-var _more_last_hide_msec: int = -1000
-## Panels now inside the popup, rightmost first, with the bar index each one came from.
-var _overflow_moved: Array[Control] = []
-var _overflow_origin_index: Dictionary = {}
-var _top_bar_overflow_count: int = 0
+var _only_in_circuit: Array[int] = [] ## rows of the Add menu
+var _core_menu: PopupMenu ## the cores in the Add menu
+var _menus: Dictionary = {} ## title -> PopupMenu
+var _actions: Dictionary = {} ## PopupMenu -> Array of Callable, one for each row
+var _file_buttons: Dictionary = {} ## "undo", "redo" and "save" -> Button
+var _file_name: LineEdit
+var _unsaved_mark: Label
+var _changes: Button ## Changes in the genome's history that the user has not looked at
+var _split_state: TempSplit.STATES = TempSplit.STATES.CB_CLOSED
+var _split_before_builder: TempSplit.STATES = TempSplit.STATES.CB_CLOSED
+var _has_brain: bool = false
 
 
-func _ready():
-	# references
-	_details_panel = $DetailsPanel
-	_change_size_panel = $ChangeSize
-	_controls_panel = $TopBarControlsPanel
-	_controls_host = $TopBarControlsPanel/MarginContainer/HBoxContainer
-	_details_body = $DetailsPanel/MarginContainer/Details/Place_child_nodes_here
-	_refresh_rate_row = _details_body.get_node("HBoxContainer")
-	_refresh_rate_label_node = _refresh_rate_row.get_node("RR_Label") as Label
-	_refresh_rate_field = _refresh_rate_row.get_node("RR_Float") as FloatInput
-	_neuron_row = _details_body.get_node("HBoxContainer2")
-	_synapse_row = _details_body.get_node("HBoxContainer3")
-	_split_toggle = _controls_host.get_node("SplitViewDropDown/ToggleImageDropDown") as ToggleImageDropDown
-	_index_scale = starting_size_index
-	
-	_increase_scale_button = $ChangeSize/MarginContainer/HBoxContainer/Bigger
-	_decrease_scale_button = $ChangeSize/MarginContainer/HBoxContainer/Smaller
-	
-	_activity_visualization_dropdown = _controls_host.get_node("ActivityVisualizationDropDown") as ActivityVisualizationDropDown
-	_activity_toggle = _controls_host.get_node("ActivityVisualizationDropDown/ToggleImageDropDown") as ToggleImageDropDown
-	BV.UI.brain_monitor_activity_mode = UIManager.BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
-	
-	_neuron_count = _neuron_row.get_node("neuron") as TextInput
-	_synapse_count = _synapse_row.get_node("synapse") as TextInput
-	_mount_shared_combo_strip()
-	_mount_genome_history_button()
-	_mount_circuit_schematic_button()
-	# The combo sizes its own icons, including the 20% category-icon reduction.
-	# The root-bar theme scaler would otherwise set those TextureRects back to full size.
-	if _shared_combo != null and not theme_scalar_nodes_to_not_include_or_search.has(_shared_combo):
-		theme_scalar_nodes_to_not_include_or_search.append(_shared_combo)
-	_apply_shared_combo_spacing_tokens()
-	
-	_build_more_overflow()
-	_setup_custom_tooltips()
-	_wire_connectivity_rules_list()
-	_wire_modulators()
-	_hide_strip_add_buttons()
-	
-	# FEAGI data
-	# Burst rate
-	_refresh_rate_field.float_confirmed.connect(_user_on_burst_delay_change)
-	FeagiCore.delay_between_bursts_updated.connect(_FEAGI_on_burst_delay_change)
-	_FEAGI_on_burst_delay_change(FeagiCore.delay_between_bursts)
-	
-	## Count Limits
-	FeagiCore.feagi_local_cache.neuron_count_current_changed.connect(_update_neuron_count_current)
-	FeagiCore.feagi_local_cache.synapse_count_current_changed.connect(_update_synapse_count_current)
+func _init() -> void:
+	theme_type_variation = &"WorkspaceBar"
+	var row := HBoxContainer.new()
+	row.name = "Row"
+	add_child(row)
+	for title: String in ["File", "Edit", "Add", "View", "Inspect", "Help"]:
+		row.add_child(_make_menu(title))
+	row.add_child(VSeparator.new())
+	for action: String in ["undo", "redo", "save"]:
+		var button := Button.new()
+		button.name = action.capitalize() + "Button"
+		button.theme_type_variation = &"FlatButton"
+		button.focus_mode = Control.FOCUS_NONE
+		button.expand_icon = true
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(button)
+		_file_buttons[action] = button
+	row.add_child(VSeparator.new())
+	_file_name = LineEdit.new()
+	_file_name.name = "FileName"
+	_file_name.placeholder_text = "Untitled"
+	_file_name.expand_to_text_length = true
+	_file_name.select_all_on_focus = true
+	_file_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_file_name.text_submitted.connect(func(_text: String) -> void: _file_name.release_focus())
+	_file_name.focus_exited.connect(func() -> void:
+		BV.UI.genome_saver.rename(_file_name.text)
+		_show_file_name())
+	_file_name.gui_input.connect(func(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_cancel"):
+			_file_name.text = BV.UI.genome_saver.shown_title()
+			_file_name.release_focus()
+			_file_name.accept_event())
+	row.add_child(_file_name)
+	_unsaved_mark = Label.new()
+	_unsaved_mark.name = "Unsaved"
+	_unsaved_mark.text = "*"
+	_unsaved_mark.tooltip_text = "Changes that are in no file yet"
+	_unsaved_mark.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(_unsaved_mark)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(gap)
+	_changes = Button.new()
+	_changes.name = "Changes"
+	_changes.theme_type_variation = &"FlatButton"
+	_changes.focus_mode = Control.FOCUS_NONE
+	_changes.visible = false
+	row.add_child(_changes)
 
-	_theme_custom_scaler.setup(self, theme_scalar_nodes_to_not_include_or_search, BV.UI.loaded_theme)
+
+func _ready() -> void:
+	var tooltips := CustomTopBarTooltipManager.new() # the quick menu shows its tooltips with this one
+	tooltips.name = "CustomTooltipManager"
+	add_child(tooltips)
+	_fill_menus()
+	_file_buttons["undo"].pressed.connect(func() -> void: BV.UI.undo_or_redo(false))
+	_file_buttons["redo"].pressed.connect(func() -> void: BV.UI.undo_or_redo(true))
+	_file_buttons["save"].pressed.connect(func() -> void: BV.UI.genome_saver.save())
+	_changes.pressed.connect(func() -> void: BV.WM.spawn_genome_change_history())
+	BV.UI.genome_history.changed.connect(_update_file_buttons)
 	BV.UI.theme_changed.connect(_theme_updated)
 	_theme_updated(BV.UI.loaded_theme)
-	resized.connect(_sync_top_bar_fit)
-	if is_inside_tree() and not get_viewport().size_changed.is_connected(_sync_top_bar_fit):
-		get_viewport().size_changed.connect(_sync_top_bar_fit)
-	call_deferred("_sync_top_bar_fit")
-	FeagiCore.about_to_reload_genome.connect(_on_genome_about_to_reload)
+	_update_file_buttons()
+	var events: Node = get_node_or_null("/root/DesktopTeamEvents")
+	if events != null:
+		events.change_history_changed.connect(_show_changes)
+		_show_changes()
+	var poll := Timer.new() # the saver has no signal for its path or for unsaved changes
+	poll.wait_time = 0.25
+	poll.autostart = true
+	poll.timeout.connect(_show_file_name)
+	add_child(poll)
 	toggle_buttons_interactability(false)
 
 
-## Apply shared spacing tokens to keep top bar combo strips consistent with Circuit Builder.
-func _apply_shared_combo_spacing_tokens() -> void:
-	var list_hbox_paths := []
-	list_hbox_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/BrainRegionsList/HBoxContainer"))
-	list_hbox_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/InputsList/HBoxContainer"))
-	list_hbox_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/OutputsList/HBoxContainer"))
-	list_hbox_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/BrainAreasList/HBoxContainer"))
-	list_hbox_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/ModulatorsList/HBoxContainer"))
-	COMBO_STYLER.apply_list_hbox_spacing(self, list_hbox_paths)
-	var spacer_paths := []
-	spacer_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/Spacer_AfterAddCircuits"))
-	spacer_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/Spacer_AfterAddInputs"))
-	spacer_paths.append(NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer/Spacer_AfterAddOutputs"))
-	COMBO_STYLER.apply_spacer_width(self, spacer_paths)
-	# Connectivity Rules and Modulators are the trailing combo plates. No extra spacer after either.
-	var rules_tail := get_node_or_null("Buttons/MarginContainer/HBoxContainer/HBoxContainer3/Spacer_AfterAddBrainAreas") as Control
-	if rules_tail != null:
-		rules_tail.custom_minimum_size = Vector2.ZERO
-	var rules_host := $Buttons/MarginContainer/HBoxContainer/HBoxContainer3 as HBoxContainer
-	rules_host.add_theme_constant_override("separation", 0)
-	var modulators_host := $Buttons/MarginContainer/HBoxContainer/ModulatorsHost as HBoxContainer
-	modulators_host.add_theme_constant_override("separation", 0)
-	var combo_host := $Buttons/MarginContainer/HBoxContainer as HBoxContainer
-	combo_host.add_theme_constant_override("separation", COMBO_STYLER.COMBO_PLATE_GAP)
-	var rules_row := $Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow as PanelContainer
-	COMBO_STYLER.apply_combo_row_plate_padding(rules_row)
-	var modulators_row := $Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow as PanelContainer
-	COMBO_STYLER.apply_combo_row_plate_padding(modulators_row)
-	_apply_root_combo_row_heights()
+#region For the rest of BV
 
-
-## History sits immediately before Settings. The count chip is drawn by the button.
-func _mount_genome_history_button() -> void:
-	var button: ButtonTextureRectScaling = GENOME_HISTORY_BUTTON.new()
-	button.name = "GenomeHistoryButton"
-	button.custom_minimum_size = Vector2(64, 64)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
-	button.stretch_mode = TextureRect.STRETCH_SCALE
-	var icon_dir := "res://BrainVisualizer/UI/GenericResources/ButtonIcons/"
-	button.texture_normal = load(icon_dir + "history_S.png")
-	button.texture_hover = load(icon_dir + "history_H.png")
-	button.texture_pressed = load(icon_dir + "history_C.png")
-	button.texture_disabled = load(icon_dir + "history_D.png")
-	button.texture = button.texture_normal
-	var host := _controls_host
-	var settings: Node = host.get_node("SettingsButton")
-	host.add_child(button)
-	host.move_child(button, settings.get_index())
-
-
-## Whole-genome Circuit Schematic sits immediately before Camera Animations.
-func _mount_circuit_schematic_button() -> void:
-	var button: ButtonTextureRectScaling = ButtonTextureRectScaling.new()
-	button.name = "CircuitSchematicButton"
-	button.custom_minimum_size = Vector2(64, 64)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
-	button.stretch_mode = TextureRect.STRETCH_SCALE
-	var icon_dir := "res://BrainVisualizer/UI/GenericResources/ButtonIcons/"
-	button.texture_normal = load(icon_dir + "circuit_schematic_S.png")
-	button.texture_hover = load(icon_dir + "circuit_schematic_H.png")
-	button.texture_pressed = load(icon_dir + "circuit_schematic_C.png")
-	button.texture_disabled = load(icon_dir + "circuit_schematic_D.png")
-	button.texture = button.texture_normal
-	button.pressed.connect(func() -> void: BV.UI.show_circuit_schematic())
-	var host := _controls_host
-	var camera: Node = host.get_node("CameraAnimations")
-	host.add_child(button)
-	host.move_child(button, camera.get_index())
-
-
-## Mount the shared combo implementation used across Circuit Builder and Brain Monitor.
-func _mount_shared_combo_strip() -> void:
-	var root_row := $Buttons/MarginContainer/HBoxContainer
-	var legacy_strip := $Buttons/MarginContainer/HBoxContainer/HBoxContainer
-	legacy_strip.visible = false
-	legacy_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if _shared_combo == null:
-		_shared_combo = PREFAB_BRAIN_OBJECTS_COMBO.instantiate() as BrainObjectsCombo
-		_shared_combo.name = "SharedBrainObjectsCombo"
-		root_row.add_child(_shared_combo)
-		root_row.move_child(_shared_combo, 0)
-	_shared_combo.set_global_topbar_mode()
-
-
-## Toggle button interactability of top bar (ignoring those that are not relevant to FEAGI directly)
+## [param pressable] is false until FEAGI has a brain to work on.
 func toggle_buttons_interactability(pressable: bool) -> void:
-	if _refresh_rate_field == null:
-		push_error("Too early to call for toggle_buttons_interactability! Skipping!")
-		return
-	_refresh_rate_field.editable = pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/BrainRegionsList.disabled = !pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/TextureButton_BrainRegions.disabled = !pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/InputsList.disabled = !pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/TextureButton_Inputs.disabled = !pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/OutputsList.disabled = !pressable
-	$Buttons/MarginContainer/HBoxContainer/HBoxContainer/TextureButton_Outputs.disabled = !pressable
-	var modulators_list := _modulators_list()
-	if modulators_list != null:
-		modulators_list.disabled = !pressable
-	var modulators_add := _modulators_add_button()
-	if modulators_add != null:
-		modulators_add.disabled = !pressable
-	if _shared_combo != null:
-		_shared_combo.set_force_disabled(!pressable)
-	
-	
-
-func _set_scale(index_movement: int) -> void:
-	_index_scale += index_movement
-	_index_scale = mini(_index_scale, len(BV.UI.possible_UI_scales) - 1)
-	_index_scale = maxi(_index_scale, 0)
-	_update_scale_buttons()
-	print("Topbar requesting scale change to " + str(BV.UI.possible_UI_scales[_index_scale]))
-	BV.UI.request_user_theme_scale(BV.UI.possible_UI_scales[_index_scale], UIManager.THEME_COLORS.DARK)
+	_has_brain = pressable
+	_file_buttons["save"].disabled = not pressable
+	if BV.UI != null and BV.UI.genome_history != null:
+		_update_file_buttons() # the picture shows it too
 
 
-
-## The dropdown stays valid while its panel sits in the More popup.
-func get_activity_visualization_dropdown() -> ActivityVisualizationDropDown:
-	return _activity_visualization_dropdown
-
-
-func _update_scale_buttons() -> void:
-	_increase_scale_button.disabled = _index_scale == len(BV.UI.possible_UI_scales) - 1
-	_decrease_scale_button.disabled = _index_scale == 0
-
-
-## The theme scale can change on its own (dock resize), so the index follows the loaded theme.
-func _resync_index_scale() -> void:
-	var scales: Array[float] = BV.UI.possible_UI_scales
-	if scales.is_empty():
-		return
-	var current: float = BV.UI.loaded_theme_scale.x
-	var best: int = 0
-	var best_distance: float = INF
-	for i in scales.size():
-		var distance: float = absf(scales[i] - current)
-		if distance < best_distance:
-			best_distance = distance
-			best = i
-	_index_scale = best
-	_update_scale_buttons()
-
-
-func _FEAGI_on_burst_delay_change(new_delay_between_bursts_seconds: float) -> void:
-	
-	# Don't disable the field based on FEAGI data - let the genome state control editability
-	# _refresh_rate_field.editable = new_delay_between_bursts_seconds != 0.0
-	
-	if new_delay_between_bursts_seconds == 0.0:
-		_refresh_rate_field.current_float = 0.0
-		return
-	
-	var frequency_hz = 1.0 / new_delay_between_bursts_seconds
-	_refresh_rate_field.current_float = frequency_hz
-
-func _user_on_burst_delay_change(new_refresh_rate_hz: float) -> void:
-	
-	if new_refresh_rate_hz <= 0.0:
-		_refresh_rate_field.current_float = 1.0 / FeagiCore.delay_between_bursts
-		return
-	
-	# Convert frequency (Hz) to delay (seconds) and send to FEAGI
-	var delay_seconds = 1.0 / new_refresh_rate_hz
-	
-	# Check if FeagiCore.requests is available
-	if not FeagiCore or not FeagiCore.requests:
-		return
-		
-	FeagiCore.requests.update_burst_delay(delay_seconds)
-
-
-func _view_selected(new_state: TempSplit.STATES) -> void:
-	request_UI_mode.emit(new_state)
-
-
-## Matches the split-view icon to a layout chosen from the keyboard.
-## Does not emit [signal request_UI_mode], so the layout is not applied twice.
 func show_split_view_state(state: TempSplit.STATES) -> void:
-	var split_toggle: ToggleImageDropDown = _split_toggle
-	if split_toggle == null:
+	_split_state = state
+
+
+func get_custom_tooltip_manager() -> Node:
+	return $CustomTooltipManager
+
+
+## Frames the area in the 3D view in front, or in the main view when that one does not have it.
+func focus_menu_cortical_area(area: AbstractCorticalArea) -> void:
+	if area == null:
 		return
-	split_toggle.set_option(int(state), false)
-
-func _open_inputs() -> void:
-	var items := _build_topbar_cortical_items(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU)
-	_open_dropdown_for_items($Buttons/MarginContainer/HBoxContainer/HBoxContainer/InputsList, items, "Filter inputs...", func(area: AbstractCorticalArea):
-		_focus_cortical_from_topbar(area)
-	)
-
-func _open_create_input() -> void:
-	if _shared_combo != null:
-		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, _shared_combo.get_inputs_add_button())
-		return
-	BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU)
-
-func _open_brain_regions() -> void:
-	var items := _build_topbar_region_items()
-	_open_dropdown_for_items($Buttons/MarginContainer/HBoxContainer/HBoxContainer/BrainRegionsList, items, "Filter circuits...", func(region: BrainRegion):
-		_focus_region_from_topbar(region)
-	)
-
-func _open_create_brain_region() -> void:
-	# Open circuit selection window (first tile opens Create Brain Region).
-	BV.WM.spawn_select_region_template(null, true)
-
-#VisConfig.UI_manager.window_manager.spawn_create_cortical()
-
-func _open_outputs() -> void:
-	var items := _build_topbar_cortical_items(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU)
-	_open_dropdown_for_items($Buttons/MarginContainer/HBoxContainer/HBoxContainer/OutputsList, items, "Filter outputs...", func(area: AbstractCorticalArea):
-		_focus_cortical_from_topbar(area)
-	)
-
-func _open_create_output() -> void:
-	if _shared_combo != null:
-		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU, _shared_combo.get_outputs_add_button())
-		return
-	BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU)
-
-func _modulators_list() -> BasePanelContainerButton:
-	return $Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/ModulatorsList as BasePanelContainerButton
+	var view := BV.UI.get_active_brain_monitor()
+	if view == null or view.get_cortical_area_visualization(String(area.cortical_ID)) == null:
+		view = BV.UI.temp_root_bm # the circuit in front does not have this area
+	if view != null:
+		view.focus_on_cortical_area(area)
+		view.flash_indicator_for_cortical_area(area)
 
 
-func _modulators_add_button() -> TextureButton:
-	return $Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/TextureButton as TextureButton
+## Frames a circuit in the main view.
+func focus_menu_region(region: BrainRegion) -> void:
+	var view := BV.UI.temp_root_bm
+	if view != null and region != null:
+		view.focus_on_brain_region(region)
+		view.flash_indicator_for_brain_region(region)
 
 
-## Plus buttons stay off the strip. Add new lives above each hover list filter.
-func _hide_strip_add_buttons() -> void:
-	var rules_plus := $Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/TextureButton as TextureButton
-	if rules_plus != null:
-		rules_plus.visible = false
-	var modulators_plus := _modulators_add_button()
-	if modulators_plus != null:
-		modulators_plus.visible = false
+func menu(title: String) -> PopupMenu:
+	return _menus[title]
+
+#endregion
+
+#region Menus
+
+func _make_menu(title: String) -> MenuButton:
+	var button := MenuButton.new()
+	button.name = title
+	button.text = title
+	button.switch_on_hover = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.flat = false
+	button.theme_type_variation = &"MenuTitle"
+	button.set_disable_shortcuts(true) # the keys shown in the menus are handled elsewhere
+	_register(button.get_popup())
+	_menus[title] = button.get_popup()
+	return button
 
 
-func _wire_modulators() -> void:
-	if _shared_combo == null:
-		push_error("TopBar: Modulators list needs the shared category hover list")
-		return
-	var title := _modulators_list()
-	if title == null:
-		return
-	title.mouse_filter = Control.MOUSE_FILTER_STOP
-	_shared_combo.attach_category_list_hover(title, BrainObjectsCombo.ROOT_LIST_MODULATORS, _open_modulators)
+func _register(popup: PopupMenu) -> void:
+	_actions[popup] = []
+	popup.index_pressed.connect(func(index: int) -> void: (_actions[popup][index] as Callable).call())
 
 
-func _open_modulators() -> void:
-	if _shared_combo == null:
-		return
-	var items: Array[Dictionary] = []
+func _add(popup: PopupMenu, title: String, action: Callable, key: int = NO_KEY) -> int:
+	popup.add_item(title, -1, key as Key)
+	_actions[popup].append(action)
+	return popup.item_count - 1
+
+
+func _add_check(popup: PopupMenu, title: String, action: Callable, key: int = NO_KEY) -> int:
+	popup.add_check_item(title, -1, key as Key)
+	_actions[popup].append(action)
+	return popup.item_count - 1
+
+
+func _add_line(popup: PopupMenu) -> void:
+	popup.add_separator()
+	_actions[popup].append(Callable())
+
+
+func _add_submenu(popup: PopupMenu, title: String) -> PopupMenu:
+	var inner := PopupMenu.new()
+	_register(inner)
+	popup.add_submenu_node_item(title, inner)
+	_actions[popup].append(Callable())
+	return inner
+
+
+func _fill_menus() -> void:
+	var file := menu("File")
+	_add(file, "New Project", func() -> void: BV.UI.genome_saver.new_project(), COMMAND | KEY_N)
+	_add(file, "Open...", func() -> void: BV.UI.genome_saver.open(), COMMAND | KEY_O)
+	_add(file, "Open Example", func() -> void: BV.UI.genome_saver.open_example())
+	var kept := _add(file, "Open Unsaved Project", func() -> void: BV.UI.genome_saver.open_kept())
+	_add(file, "Save", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
+	_add(file, "Save As...", func() -> void: BV.UI.genome_saver.save(true), COMMAND | SHIFT | KEY_S)
+	_add_line(file)
+	_add(file, "Change History", func() -> void: BV.WM.spawn_genome_change_history())
+	_add_line(file)
+	_add(file, "Settings...", func() -> void: BV.WM.spawn_options())
+	file.about_to_popup.connect(func() -> void:
+		for item: int in [2, 4, 5]: # Open Example, Save, Save As
+			file.set_item_disabled(item, not _has_brain)
+		var project := BV.UI.genome_saver.kept_project()
+		file.set_item_text(kept, "Open Unsaved Project" if project.is_empty() else "Open Unsaved Project from %s" % project["copied"])
+		file.set_item_disabled(kept, project.is_empty() or not _has_brain))
+	_fill_edit(menu("Edit"))
+	_fill_add(menu("Add"))
+	_fill_view(menu("View"))
+	_fill_inspect(menu("Inspect"))
+	var help := menu("Help")
+	_add(help, "User Guide", func() -> void: BV.WM.spawn_guide())
+	for page: Array in [["Circuits", "brain_circuits.md", ""], ["Cortical Areas", "cortical_areas.md", ""],
+			["Connectivity Rules", "connectivity_rules.md", ""], ["Modulators", "cortical_areas.md", "Modulators"]]:
+		_add(help, page[0], func() -> void: BV.WM.spawn_guide_page(page[1], page[2]))
+	_add_line(help)
+	_add(help, "Keyboard Shortcuts", func() -> void: BV.WM.spawn_keybinds(), KEY_K)
+
+
+func _fill_edit(edit: PopupMenu) -> void:
+	_add(edit, "Undo", func() -> void: BV.UI.undo_or_redo(false), COMMAND | KEY_Z)
+	_add(edit, "Redo", func() -> void: BV.UI.undo_or_redo(true), COMMAND | KEY_Y)
+	_add_line(edit)
+	_add(edit, "Copy Neurons", func() -> void: BV.UI._copy_selected_voxels_to_clipboard(), COMMAND | KEY_C)
+	_add(edit, "Paste Neurons", func() -> void: BV.UI._try_paste_clipboard_voxels_to_hovered_area(), COMMAND | KEY_V)
+	_add_line(edit)
+	_add(edit, "Find", func() -> void: BV.UI.open_search(), COMMAND | KEY_F)
+	_add(edit, "Select All", SelectionActions.run.bind(&"select_all"), COMMAND | KEY_A)
+	var on_selection: Array[int] = [
+		_add(edit, "Duplicate", SelectionActions.run.bind(&"duplicate"), COMMAND | KEY_D),
+		_add(edit, "Rename...", SelectionActions.run.bind(&"rename"), KEY_F2),
+		_add(edit, "Delete...", SelectionActions.run.bind(&"delete"), KEY_DELETE),
+	]
+	_add_line(edit)
+	var organize := _add_submenu(edit, "Organize Selection")
+	var organize_row := edit.item_count - 1
+	for axis in 3:
+		_add(organize, "Level on %s   (S, %s, 0)" % ["XYZ"[axis], "XYZ"[axis]], func() -> void:
+			SelectionActions.organize(BV.UI.selection_system.get_highlighted(), axis))
+	var apply_compact := _add(edit, "Apply Compact Layout", SelectionActions.apply_compact_layout)
+	var arrange := _add(edit, "Arrange Circuit Builder...", func() -> void: SelectionActions.builder_in_view().ask_to_arrange())
+	edit.set_item_tooltip(arrange, "Put the boxes of the Circuit Builder on screen in order")
+	edit.set_item_tooltip(apply_compact, "Save the positions that Compact shows in this view to the genome")
+	_add_line(edit)
+	_add(edit, "Connectivity Rules...", func() -> void: BV.WM.spawn_manager_morphology())
+	var modulators := _add_submenu(edit, "Modulators")
+	edit.about_to_popup.connect(func() -> void:
+		var undo: GenomeEdit = BV.UI.genome_history.peek_undo()
+		var redo: GenomeEdit = BV.UI.genome_history.peek_redo()
+		edit.set_item_text(0, "Undo" if undo == null else "Undo %s" % undo.label)
+		edit.set_item_text(1, "Redo" if redo == null else "Redo %s" % redo.label)
+		edit.set_item_disabled(0, undo == null)
+		edit.set_item_disabled(1, redo == null)
+		var selected := BV.UI.selection_system.get_highlighted().size()
+		for row in on_selection:
+			edit.set_item_disabled(row, selected == 0)
+		edit.set_item_disabled(organize_row, selected < SelectionArrange.ALIGN_MINIMUM_COUNT)
+		edit.set_item_disabled(arrange, SelectionActions.builder_in_view() == null)
+		edit.set_item_disabled(apply_compact, SelectionActions.compact_moves().is_empty())
+		_list_modulators(modulators))
+
+
+func _list_modulators(into: PopupMenu) -> void:
+	into.clear()
+	_actions[into] = []
+	into.add_item("Loading...")
+	into.set_item_disabled(0, true)
+	_actions[into].append(Callable())
+	var found := {}
 	if FeagiCore.can_interact_with_feagi():
 		var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
 		if response != null and not response.has_errored:
-			items = _build_topbar_modulator_items(response.decode_response_as_dict())
-	if not is_instance_valid(_shared_combo):
+			found = response.decode_response_as_dict()
+	into.clear()
+	_actions[into] = []
+	var ids := found.keys()
+	ids.sort_custom(func(a: Variant, b: Variant) -> bool: return str(a).naturalnocasecmp_to(str(b)) < 0)
+	for id: Variant in ids:
+		var body: Variant = found[id]
+		if body is Dictionary:
+			var kind: String = ModulatorEffect.list_type_label(str(body.get("type", "")), float(body.get("magnitude_percent", 0)))
+			_add(into, "%s (%s)" % [id, kind], func() -> void: BV.WM.spawn_edit_modulator(str(id), body))
+	if into.item_count == 0:
+		into.add_item("No modulators")
+		into.set_item_disabled(0, true)
+		_actions[into].append(Callable())
+
+
+## Into the circuit in view, like areas. The main view is the place when no circuit is open.
+func _add_circuit() -> void:
+	var region: BrainRegion = SelectionActions.region_in_view()
+	var in_circuit: bool = SelectionActions.holds_areas(region)
+	BV.WM.spawn_select_region_template(region if in_circuit else null, not in_circuit)
+
+
+func _fill_add(add: PopupMenu) -> void:
+	_add(add, "Input Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
+	_add(add, "Output Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
+	_add_line(add)
+	_only_in_circuit = [
+		_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
+		_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
+	]
+	_core_menu = _add_submenu(add, "Core Area")
+	_core_menu.about_to_popup.connect(_list_core_areas.bind(_core_menu))
+	_add(add, "Circuit...", _add_circuit)
+	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
+	_add_line(add)
+	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)
+	_add(add, "Modulator...", func() -> void: BV.WM.spawn_create_modulator())
+	for row in add.item_count:
+		if ADD_ICONS.has(add.get_item_text(row)):
+			add.set_item_icon(row, load(ADD_ICONS[add.get_item_text(row)]))
+	add.about_to_popup.connect(_grey_what_cannot_be_added)
+
+
+func _grey_what_cannot_be_added() -> void:
+	var add := menu("Add")
+	for row in add.item_count:
+		add.set_item_icon_max_width(row, roundi(AddPanel.ICON_SIZE * BV.UI.loaded_theme_scale.x))
+		add.set_item_disabled(row, not _has_brain)
+	var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
+	for row in _only_in_circuit:
+		add.set_item_disabled(row, not _has_brain or not inside)
+		add.set_item_tooltip(row, "" if inside else "Open a circuit first. These areas go inside one.")
+
+
+const ADD_ICONS: Dictionary = {
+	"Input Area...": ICONS + "input.png",
+	"Output Area...": ICONS + "output.png",
+	"Interconnect Area...": ICONS + "interconnected.png",
+	"Memory Area...": ICONS + "memory-game.png",
+	"Core Area": "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_power.png",
+	"Circuit...": ICONS + "architecture.png",
+	"Classifier...": ICONS + "classifier.png",
+	"Connectivity Rule...": ICONS + "top_bar_connectivity_rules.png",
+	"Modulator...": ICONS + "modulators.png",
+}
+var _add_panel: AddPanel = null
+
+
+func is_add_menu_open() -> bool:
+	return _add_panel != null and _add_panel.visible
+
+
+## The Add menu as a small window at the pointer.
+func show_add_menu() -> void:
+	if not _has_brain:
 		return
-	_shared_combo.open_category_list(_modulators_list(), items, "Filter modulators...", _on_modulator_chosen, _open_create_modulator, BrainObjectsCombo.ROOT_LIST_MODULATORS)
+	if _add_panel == null:
+		_add_panel = AddPanel.new()
+		_add_panel.setup(menu("Add"), _core_menu, func(from: PopupMenu, row: int) -> void: (_actions[from][row] as Callable).call())
+		add_child(_add_panel)
+	if not _add_panel.visible:
+		_grey_what_cannot_be_added()
+		_add_panel.open_at(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * get_global_mouse_position())))
 
 
-## One item per FEAGI modulator instance, sorted by id: label "id (type)", payload {"id", "definition"}.
-## Reward-type modulators show Reward or Punishment from the sign of their strength.
-func _build_topbar_modulator_items(modulators: Dictionary) -> Array[Dictionary]:
-	var items: Array[Dictionary] = []
-	var ids: Array = modulators.keys()
-	ids.sort_custom(func(a: Variant, b: Variant) -> bool:
-		return String(a).to_lower() < String(b).to_lower()
-	)
-	for id in ids:
-		var body: Variant = modulators[id]
-		if not body is Dictionary:
-			continue
-		items.append({
-			"label": "%s (%s)" % [id, ModulatorEffect.list_type_label(str(body.get("type", "")), float(body.get("magnitude_percent", 0)))],
-			"payload": {"id": str(id), "definition": body},
-		})
-	return items
+## Every brain has these. Picking one shows it in the main view, from where it can be connected.
+func _list_core_areas(into: PopupMenu) -> void:
+	into.clear()
+	_actions[into] = []
+	var areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0)
+	for area: AbstractCorticalArea in areas:
+		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
+			into.set_item_checked(_add_check(into, String(area.friendly_name), add_core_area.bind(area)), UI_BrainMonitor_CorePlates.is_shown(area))
 
 
-func _on_modulator_chosen(payload: Dictionary) -> void:
-	BV.WM.spawn_edit_modulator(str(payload.get("id", "")), payload.get("definition", {}), _modulators_list())
+func add_core_area(area: AbstractCorticalArea) -> void:
+	UI_BrainMonitor_CorePlates.add(area)
+	BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [area] as Array[GenomeObject])
+	await get_tree().process_frame # it gets its place in the row
+	BV.UI.focus_searched_object(area)
 
 
-func _open_create_modulator() -> void:
-	BV.WM.spawn_create_modulator(_modulators_list())
+## New areas go into the circuit the user is looking at.
+func _add_area(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
+	var region := SelectionActions.region_in_view()
+	if SelectionActions.check_holds_areas(region):
+		BV.WM.spawn_create_cortical_with_type_for_region(region, type)
 
 
-func _wire_connectivity_rules_list() -> void:
-	if _shared_combo == null:
-		push_error("TopBar: Connectivity Rules list needs the shared category hover list")
+func _fill_view(view: PopupMenu) -> void:
+	_add(view, "Frame All", _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.frame_all()), KEY_HOME)
+	var frame_selected := _add(view, "Frame Selected", _frame_selected)
+	var sides := {"Top": KEY_T, "Bottom": KEY_B, "Front": KEY_F, "Left": KEY_L, "Right": KEY_R}
+	for side: String in sides:
+		var id: int = CameraStandardView.VIEW[side.to_upper()]
+		_add(view, side, _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.apply_standard_view(id)), sides[side])
+	_add_line(view)
+	var layouts := {
+		_add_check(view, "Main View Only", _set_split.bind(TempSplit.STATES.CB_CLOSED), KEY_1): TempSplit.STATES.CB_CLOSED,
+		_add_check(view, "Vertical Split", _set_split.bind(TempSplit.STATES.CB_HORIZONTAL), KEY_2): TempSplit.STATES.CB_HORIZONTAL, # side by side
+		_add_check(view, "Horizontal Split", _set_split.bind(TempSplit.STATES.CB_VERTICAL), KEY_3): TempSplit.STATES.CB_VERTICAL, # stacked
+		_add_check(view, "Show Circuit Builder", _switch_circuit_builder): TempSplit.STATES.CB_FULL,
+	}
+	_add_line(view)
+	var explorer := _add_check(view, "Explorer", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.LEFT), KEY_O)
+	var properties := _add_check(view, "Properties", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.RIGHT), KEY_N)
+	_add_line(view)
+	var names := _add_check(view, "All Area Names", func() -> void:
+		UI_BrainMonitor_AreaNames.set_show_all(not UI_BrainMonitor_AreaNames.show_all()))
+	_add(view, "Circuit Schematic", func() -> void: BV.UI.show_circuit_schematic())
+	_add(view, "Camera Animations...", func() -> void: BV.WM.spawn_camera_animations())
+	var sizes := _add_submenu(view, "Interface Size")
+	var speeds := _add_submenu(view, "Scroll Speed")
+	for speed_name: String in UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS:
+		speeds.add_radio_check_item(speed_name)
+		_actions[speeds].append(func() -> void: UI_BrainMonitor_PancakeCamera.set_scroll_speed(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS[speed_name]))
+	speeds.about_to_popup.connect(func() -> void:
+		for row in speeds.item_count:
+			speeds.set_item_checked(row, is_equal_approx(UI_BrainMonitor_PancakeCamera.SCROLL_SPEEDS.values()[row], UI_BrainMonitor_PancakeCamera.scroll_speed())))
+	view.about_to_popup.connect(func() -> void:
+		view.set_focused_item(-1) # after a new interface size, Godot starts on some entry in the middle
+		for row: int in layouts:
+			view.set_item_checked(row, layouts[row] == _split_state)
+		view.set_item_disabled(frame_selected, BV.UI.selection_system.get_highlighted().is_empty())
+		view.set_item_checked(names, UI_BrainMonitor_AreaNames.show_all())
+		view.set_item_checked(explorer, BV.UI.workspace.is_shown(Workspace.SIDE.LEFT))
+		view.set_item_checked(properties, BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT))
+		_list_sizes(sizes))
+
+
+func _in_view(action: Callable) -> Callable:
+	return func() -> void:
+		if BV.UI.get_active_brain_monitor() != null:
+			action.call(BV.UI.get_active_brain_monitor())
+
+
+## Selected circuits are framed in the main view, areas in the view in front.
+func _frame_selected() -> void:
+	if BV.UI.selection_system.get_highlighted().size() > 1:
+		for view: UI_BrainMonitor_3DScene in [BV.UI.get_active_brain_monitor(), BV.UI.temp_root_bm]:
+			if view != null and view.frame_selected():
+				return
+	for object in BV.UI.selection_system.get_highlighted():
+		if object is BrainRegion:
+			focus_menu_region(object)
+			return
+		if object is AbstractCorticalArea:
+			BV.UI.focus_searched_object(object)
+			return
+
+
+## Shows the builder of the circuit in view. Choosing it again goes back to the views there were before.
+func _switch_circuit_builder() -> void:
+	if _split_state == TempSplit.STATES.CB_FULL:
+		if BV.UI.root_UI_view.has_3d_tabs():
+			BV.UI.root_UI_view.show_2d_pane(false)
+		_set_split(_split_before_builder)
 		return
-	var title := _connectivity_rules_title()
-	title.mouse_filter = Control.MOUSE_FILTER_STOP
-	_shared_combo.attach_category_list_hover(title, BrainObjectsCombo.ROOT_LIST_CONNECTIVITY_RULES, _open_connectivity_rules_list)
+	_split_before_builder = _split_state
+	var circuit: BrainRegion = SelectionActions.region_in_view()
+	_set_split(TempSplit.STATES.CB_FULL)
+	if circuit != null and not circuit.is_display_only:
+		BV.UI.open_circuit_in_2d(circuit)
 
 
-func _open_connectivity_rules_list() -> void:
-	var items := MorphologyScroll.items_from_morphology_map(FeagiCore.feagi_local_cache.morphologies.available_morphologies)
-	_shared_combo.open_category_list(
-		_connectivity_rules_title(),
-		items,
-		MorphologyScroll.FILTER_PLACEHOLDER,
-		_open_selected_connectivity_rule,
-		_open_create_morpology,
-		BrainObjectsCombo.ROOT_LIST_CONNECTIVITY_RULES
-	)
+func _set_split(state: TempSplit.STATES) -> void:
+	_split_state = state
+	request_UI_mode.emit(state)
 
 
-func _open_selected_connectivity_rule(morphology: BaseMorphology) -> void:
-	if morphology == null:
-		return
-	BV.WM.spawn_manager_morphology(morphology)
+func _list_sizes(into: PopupMenu) -> void:
+	into.clear()
+	_actions[into] = []
+	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.get_automatic_scale() * 100), func() -> void: BV.UI.use_automatic_scale()), BV.UI.is_scale_automatic())
+	for size_to_pick in BV.UI.possible_UI_scales:
+		var row := _add_check(into, "%d%%" % roundi(size_to_pick * 100), func() -> void:
+			BV.UI.request_user_theme_scale(size_to_pick, UIManager.THEME_COLORS.DARK))
+		into.set_item_checked(row, not BV.UI.is_scale_automatic() and is_equal_approx(size_to_pick, BV.UI.loaded_theme_scale.x))
 
 
-func _connectivity_rules_title() -> BasePanelContainerButton:
-	return $Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/BrainAreasList as BasePanelContainerButton
+func _fill_inspect(inspect: PopupMenu) -> void:
+	var connections := _add_check(inspect, "Connection Inspector", func() -> void: BV.UI.set_connection_inspector(not _connections_shown()))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(connections, _connections_shown()))
+	_add(inspect, "Voxel Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR, func() -> void: BV.WM.spawn_voxel_inspector()))
+	_add(inspect, "Memory Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR, func() -> void: BV.WM.spawn_memory_inspector()))
+	_add(inspect, "Cortical Inspector", _open_inspector.bind(UIManager.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR, func() -> void: BV.WM.spawn_cortical_inspector()))
+	_add_line(inspect)
+	var capture := _add_check(inspect, "Voxel Selection Capture", func() -> void: BV.UI.show_voxel_capture(not BV.UI.voxel_capture_wanted))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(capture, BV.UI.voxel_capture_wanted))
+	var recorder := _add_check(inspect, "Area Firing Recorder", func() -> void: BV.UI.show_area_firing_recorder(not BV.UI.area_firing_recorder_wanted))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(recorder, BV.UI.area_firing_recorder_wanted))
 
 
-func _open_neuron_morphologies() -> void:
-	BV.WM.spawn_manager_morphology()
+func _connections_shown() -> bool:
+	var view := BV.UI.get_active_brain_monitor()
+	return view != null and view.is_connection_inspector_latched()
 
-func _open_create_morpology() -> void:
-	BV.WM.spawn_create_morphology()
 
-func _open_options() -> void:
-	BV.WM.spawn_options()
-
-func _open_camera_animations() -> void:
-	BV.WM.spawn_camera_animations()
-
-func _open_guide() -> void:
-	BV.WM.spawn_guide()
-
-#func _FEAGI_retireved_latency(latency_ms: int) -> void:
-#	_latency_field.current_int = latency_ms
-
-func _smaller_scale() -> void:
-	_set_scale(-1)
-	
-func _bigger_scale() -> void:
-	_set_scale(1)
-
-func _preview_button_pressed() -> void:
-	BV.WM.spawn_view_previews()
-
-func _on_activity_visualization_mode_changed(action: StringName, enabled: bool) -> void:
-	if action == ActivityVisualizationDropDown.ACTION_GENOME_SEARCH:
-		BV.WM.spawn_global_search()
-		return
-	if action != ActivityVisualizationDropDown.ACTION_VOXEL_INSPECTOR:
+func _open_inspector(mode: UIManager.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:
+	if mode != UIManager.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR:
 		BV.UI.clear_live_voxel_inspector()
-	if action == ActivityVisualizationDropDown.ACTION_GLOBAL_NEURAL_CONNECTIONS:
-		_toggle_global_neural_connections(enabled)
-	elif action == ActivityVisualizationDropDown.ACTION_VOXEL_INSPECTOR:
-		BV.UI.brain_monitor_activity_mode = UIManager.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR
-		BV.WM.spawn_voxel_inspector()
-	elif action == ActivityVisualizationDropDown.ACTION_MEMORY_INSPECTOR:
-		BV.UI.brain_monitor_activity_mode = UIManager.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR
-		BV.WM.spawn_memory_inspector()
-	elif action == ActivityVisualizationDropDown.ACTION_CORTICAL_INSPECTOR:
-		BV.UI.brain_monitor_activity_mode = UIManager.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR
-		BV.WM.spawn_cortical_inspector()
+	BV.UI.brain_monitor_activity_mode = mode
+	open.call()
 
-func _toggle_global_neural_connections(enabled: bool) -> void:
-	print("🔗 Toggling global neural connections: ", enabled)
-	var brain_monitor := _find_brain_monitor_scene() as UI_BrainMonitor_3DScene
-	if brain_monitor == null:
-		print("🔗 ❌ Could not find brain monitor scene")
-		return
-	brain_monitor.set_connection_inspector_latched(enabled)
-	if enabled:
-		print("🔗 ✅ Global neural connections ENABLED")
-	else:
-		print("🔗 ❌ Global neural connections DISABLED")
-	BV.UI.refresh_connection_inspector_stop_overlay()
+#endregion
 
-
-## Turns off connection inspector from the bottom-right overlay; keeps top bar and monitor strip toggles in sync.
-func stop_connection_inspector_from_overlay() -> void:
-	_activity_visualization_dropdown.set_connection_inspector_enabled(false)
-	if _shared_combo != null:
-		_shared_combo.sync_connection_inspector_enabled(false)
-	_toggle_global_neural_connections(false)
-	# Ensure overlay hides even if the scene toggle returned early (e.g. monitor not found).
-	BV.UI.set_connection_inspector_stop_overlay_visible(false)
-
-func _find_brain_monitor_scene() -> Node:
-	# Try to find the brain monitor scene in the scene tree
-	# Look for UI_BrainMonitor_3DScene or similar
-	var tree := get_tree()
-	if tree == null or tree.root == null:
-		return null
-	return _recursive_find_node_by_class(tree.root, "UI_BrainMonitor_3DScene")
-
-func _recursive_find_node_by_class(node: Node, target_class_name: String) -> Node:
-	# Check if current node matches
-	if node.get_script() and node.get_script().get_global_name() == target_class_name:
-		return node
-	
-	# Check children recursively
-	for child in node.get_children():
-		var result = _recursive_find_node_by_class(child, target_class_name)
-		if result:
-			return result
-	
-	return null
+#region What is shown in the bar
 
 func _theme_updated(new_theme: Theme) -> void:
 	theme = new_theme
-	# The More popup is its own Window and does not take the bar's theme change, so panels
-	# parked in it would keep the old scale and be measured at the wrong width.
-	if _more_popup != null:
-		_more_popup.theme = new_theme
-	_sync_refresh_rate_background_style()
-	_apply_root_combo_row_heights()
-	_resync_index_scale()
-	_apply_more_button_size()
-	# One deferred pass. Stage and overflow count are compared in _sync_top_bar_fit, so a theme
-	# change that lands on the same layout does nothing and one that does not applies once.
-	call_deferred("_sync_top_bar_fit")
+	var side := roundi(26 * BV.UI.loaded_theme_scale.x)
+	for button: Button in _file_buttons.values():
+		button.custom_minimum_size = Vector2(side * 1.5, side)
 
 
-var _top_bar_fit_stage: int = FirstSectionTitles.STAGE_FULL
-var _syncing_top_bar_fit: bool = false
-var _top_bar_fit_apply_queued: bool = false
+func _update_file_buttons() -> void:
+	var command := "Cmd" if OS.get_name() == "macOS" else "Ctrl"
+	var undo: GenomeEdit = BV.UI.genome_history.peek_undo()
+	var redo: GenomeEdit = BV.UI.genome_history.peek_redo()
+	_file_buttons["undo"].disabled = undo == null
+	_file_buttons["redo"].disabled = redo == null
+	_file_buttons["undo"].tooltip_text = "Nothing to undo" if undo == null else "Undo %s (%s+Z)" % [undo.label, command]
+	_file_buttons["redo"].tooltip_text = "Nothing to redo" if redo == null else "Redo %s (%s+Y)" % [redo.label, command]
+	_file_buttons["save"].tooltip_text = "Download this brain to a file (%s+S)" % command
+	for action: String in _file_buttons:
+		var button: Button = _file_buttons[action]
+		button.icon = load(ICONS + ("download" if action == "save" else action) + ("_D.png" if button.disabled else "_S.png"))
 
 
-## Right edge the bar may reach. The UI scale control sits on the right edge of the same
-## layer (outside this bar), so the bar must stop before it or its last panel is covered.
-func _right_edge_limit(viewport: Viewport) -> float:
-	var limit: float = viewport.get_visible_rect().size.x
-	var scale_control := get_parent().get_node_or_null("ScaleControl") as Control if get_parent() != null else null
-	if scale_control != null and scale_control.visible:
-		limit = minf(limit, scale_control.get_global_rect().position.x - float(get_theme_constant("separation")))
-	return limit
-
-
-## Compresses the bar in order: category titles, neuron and synapse counts, the refresh label,
-## then the right-hand panels move into the More popup.
-func _sync_top_bar_fit() -> void:
-	if _syncing_top_bar_fit or not is_inside_tree():
+## The name of the file, with a star while there are changes that are not in it.
+func _show_file_name() -> void:
+	var saver: GenomeSaver = BV.UI.genome_saver
+	_unsaved_mark.modulate.a = 1.0 if saver.unsaved else 0.0 # keeps its room
+	_file_name.editable = _has_brain
+	if _file_name.has_focus():
 		return
-	var viewport := get_viewport()
-	if viewport == null:
-		return
-	var separation: float = float(get_theme_constant("separation"))
-	var available: float = _right_edge_limit(viewport) - position.x
-	var full_width: float = get_combined_minimum_size().x
-	# Width of the bar with every panel in it and no More button, so the measure does not
-	# change when panels move (a changing measure flips stages until the engine crashes).
-	for panel in _overflow_moved:
-		full_width += _panel_slot_width(panel, separation)
-	if _more_button != null and _more_button.visible:
-		full_width -= _more_slot_width(separation)
-	var title_width: float = 0.0
-	for label in _first_section_title_labels():
-		title_width += FirstSectionTitles.control_slot_width(label)
-		full_width += FirstSectionTitles.hidden_title_slot_width(label)
-	var count_width: float = 0.0
-	for row in _count_rows():
-		count_width += FirstSectionTitles.control_slot_width(row)
-		full_width += FirstSectionTitles.hidden_title_slot_width(row)
-	var refresh_label := _refresh_rate_label()
-	var refresh_savings: float = FirstSectionTitles.control_slot_width(refresh_label)
-	full_width += FirstSectionTitles.compact_refresh_extra_width(refresh_label, _refresh_rate_field)
-	var stage: int = FirstSectionTitles.compression_stage(available, full_width, title_width, count_width, refresh_savings, true)
-	var overflow_count: int = 0
-	if stage == FirstSectionTitles.STAGE_OVERFLOW:
-		var slots: Array[float] = []
-		for panel in _overflow_candidates():
-			slots.append(_panel_slot_width(panel, separation))
-		overflow_count = FirstSectionTitles.overflow_panel_count(
-			full_width - title_width - count_width - refresh_savings, slots, _more_slot_width(separation), available
-		)
-	if stage == _top_bar_fit_stage and overflow_count == _top_bar_overflow_count:
-		# The bar is not in a container, so it never shrinks on its own: a size left over from a
-		# wider layout (before titles were hidden or panels moved) keeps the children past the edge.
-		if size.x > get_combined_minimum_size().x + 0.5:
-			call_deferred("reset_size")
-		return
-	_top_bar_fit_stage = stage
-	_top_bar_overflow_count = overflow_count
-	if _top_bar_fit_apply_queued:
-		return
-	_top_bar_fit_apply_queued = true
-	call_deferred("_apply_queued_top_bar_fit")
-
-
-## Layout changes emit resized. Applying them inside that handler re-enters the container and crashes.
-func _apply_queued_top_bar_fit() -> void:
-	_top_bar_fit_apply_queued = false
-	_syncing_top_bar_fit = true
-	_apply_top_bar_fit_stage(_top_bar_fit_stage)
-	reset_size()
-	_syncing_top_bar_fit = false
-	_sync_top_bar_fit()
-
-
-func _apply_top_bar_fit_stage(stage: int) -> void:
-	var compact_stage: bool = stage >= FirstSectionTitles.STAGE_SHORT_HZ
-	_set_first_section_titles_visible(stage == FirstSectionTitles.STAGE_FULL)
-	for row in _count_rows():
-		row.visible = stage < FirstSectionTitles.STAGE_NO_COUNTS
-	_apply_refresh_compact(compact_stage)
-	_apply_overflow(_top_bar_overflow_count if stage == FirstSectionTitles.STAGE_OVERFLOW else 0)
-
-
-## Right-hand panels, rightmost first. A panel hidden in the scene (UI size) is not a candidate.
-func _overflow_candidates() -> Array[Control]:
-	var candidates: Array[Control] = []
-	for panel: Control in [_details_panel, _controls_panel, _change_size_panel]:
-		if panel != null and (panel.visible or _overflow_moved.has(panel)):
-			candidates.append(panel)
-	return candidates
-
-
-## Width a panel takes in the bar, including the gap before it. Valid inside the popup too.
-func _panel_slot_width(panel: Control, separation: float) -> float:
-	return panel.get_combined_minimum_size().x + separation
-
-
-func _more_slot_width(separation: float) -> float:
-	if _more_button == null:
-		return 0.0
-	return _more_button.get_combined_minimum_size().x + separation
-
-
-func _build_more_overflow() -> void:
-	_more_button = Button.new()
-	_more_button.name = "MoreButton"
-	_more_button.text = MORE_BUTTON_TEXT
-	_more_button.focus_mode = Control.FOCUS_NONE
-	_more_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_more_button.visible = false
-	_more_button.pressed.connect(_on_more_pressed)
-	add_child(_more_button)
-	_more_popup = PopupPanel.new()
-	_more_popup.name = "MorePopup"
-	_more_vbox = VBoxContainer.new()
-	_more_popup.add_child(_more_vbox)
-	_more_popup.popup_hide.connect(func() -> void: _more_last_hide_msec = Time.get_ticks_msec())
-	_more_popup.theme = theme
-	add_child(_more_popup)
-	_apply_more_button_size()
-
-
-## Same size as the other top-bar controls, from the loaded theme.
-func _apply_more_button_size() -> void:
-	if _more_button == null:
-		return
-	_more_button.custom_minimum_size = Vector2(BV.UI.get_minimum_size_from_loaded_theme(COMBO_STYLER.TOP_BAR_CONTROL_THEME))
-
-
-## Moves the first [param count] candidates into the popup, or returns all of them when 0.
-func _apply_overflow(count: int) -> void:
-	var candidates := _overflow_candidates()
-	var wanted: Array[Control] = []
-	for i in mini(count, candidates.size()):
-		wanted.append(candidates[i])
-	if wanted == _overflow_moved:
-		_more_button.visible = not wanted.is_empty()
-		return
-	_more_popup.hide()
-	_restore_overflow_panels()
-	for panel in wanted:
-		_overflow_origin_index[panel] = panel.get_index()
-		remove_child(panel)
-		_more_vbox.add_child(panel)
-		_more_vbox.move_child(panel, 0)
-		_overflow_moved.append(panel)
-	_more_button.visible = not wanted.is_empty()
-	if _more_button.visible:
-		move_child(_more_button, get_child_count() - 1)
-
-
-## Leftmost first, so each panel's saved index is right when it goes back.
-func _restore_overflow_panels() -> void:
-	for i in range(_overflow_moved.size() - 1, -1, -1):
-		var panel: Control = _overflow_moved[i]
-		_more_vbox.remove_child(panel)
-		add_child(panel)
-		move_child(panel, int(_overflow_origin_index.get(panel, 0)))
-	_overflow_moved.clear()
-	_overflow_origin_index.clear()
-
-
-func _on_more_pressed() -> void:
-	if _more_popup.visible:
-		_more_popup.hide()
-		return
-	# The outside click that closed the popup is this same press.
-	if Time.get_ticks_msec() - _more_last_hide_msec < MORE_REOPEN_GUARD_MSEC:
-		return
-	_more_vbox.reset_size()
-	var popup_size: Vector2i = Vector2i(_more_vbox.get_combined_minimum_size().ceil())
-	popup_size += Vector2i(_more_popup.get_theme_stylebox("panel").get_minimum_size().ceil())
-	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
-	var button_origin: Vector2 = _more_button.get_global_transform_with_canvas().origin
-	var pos := Vector2i(
-		int(button_origin.x + _more_button.size.x) - popup_size.x,
-		int(button_origin.y + _more_button.size.y) + MORE_POPUP_GAP
-	)
-	pos.x = clampi(pos.x, 0, maxi(0, int(viewport_size.x) - popup_size.x))
-	pos.y = clampi(pos.y, 0, maxi(0, int(viewport_size.y) - popup_size.y))
-	_more_popup.popup_on_parent(Rect2i(pos, popup_size))
-
-
-## Hides the refresh title and shows the value as 30Hz. Focus shows the number alone.
-func _apply_refresh_compact(compact: bool) -> void:
-	var refresh_label := _refresh_rate_label()
-	if refresh_label != null:
-		refresh_label.visible = not compact
-		if not compact:
-			refresh_label.text = FirstSectionTitles.REFRESH_LABEL_FULL
-	if _refresh_rate_field == null:
-		return
-	var suffix := FirstSectionTitles.REFRESH_VALUE_SUFFIX if compact else ""
-	if _refresh_rate_field.suffix == suffix:
-		return
-	_refresh_rate_field.suffix = suffix
-	if _refresh_rate_field.has_focus():
-		return
-	_refresh_rate_field.set_value_from_text(str(_refresh_rate_field.current_float))
-
-
-func _count_rows() -> Array[Control]:
-	var rows: Array[Control] = []
-	for row in [_neuron_row, _synapse_row]:
-		if row != null:
-			rows.append(row)
-	return rows
-
-
-func _refresh_rate_label() -> Label:
-	return _refresh_rate_label_node
-
-
-func _set_first_section_titles_visible(show_titles: bool) -> void:
-	if _shared_combo != null:
-		_shared_combo.set_root_strip_titles_visible(show_titles)
-	for label in _root_bar_title_labels():
-		label.visible = show_titles
-
-
-func _first_section_title_labels() -> Array[Label]:
-	var labels: Array[Label] = []
-	if _shared_combo != null:
-		labels.append_array(_shared_combo.root_strip_title_labels())
-	labels.append_array(_root_bar_title_labels())
-	return labels
-
-
-## Connectivity Rules and Modulators live on the root bar, beside the shared combo.
-func _root_bar_title_labels() -> Array[Label]:
-	var labels: Array[Label] = []
-	var paths: Array[NodePath] = [
-		NodePath("Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/BrainAreasList/HBoxContainer/Label"),
-		NodePath("Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/ModulatorsList/HBoxContainer/Label"),
-	]
-	for path in paths:
-		var label := get_node_or_null(path) as Label
-		if label != null:
-			labels.append(label)
-	return labels
-
-
-## Connectivity Rules and Modulators keep the icon-button height after the + slot is hidden.
-func _apply_root_combo_row_heights() -> void:
-	var button_size := Vector2(BV.UI.get_minimum_size_from_loaded_theme(COMBO_STYLER.TOP_BAR_CONTROL_THEME))
-	var hosts: Array[HBoxContainer] = [
-		get_node_or_null("Buttons/MarginContainer/HBoxContainer/HBoxContainer3") as HBoxContainer,
-		get_node_or_null("Buttons/MarginContainer/HBoxContainer/ModulatorsHost") as HBoxContainer,
-	]
-	for host in hosts:
-		if host == null:
-			continue
-		host.size_flags_vertical = Control.SIZE_FILL
-	var rules_row := get_node_or_null("Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow") as PanelContainer
-	var modulators_row := get_node_or_null("Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow") as PanelContainer
-	COMBO_STYLER.apply_combo_row_slot_height(rules_row, button_size.y)
-	COMBO_STYLER.apply_combo_row_slot_height(modulators_row, button_size.y)
-
-
-## Keep refresh-rate input background visually aligned with neurons/synapses fields.
-func _sync_refresh_rate_background_style() -> void:
-	if _refresh_rate_field == null or _neuron_count == null:
-		return
-	var unified_style: StyleBox = null
-	if _neuron_count.has_theme_stylebox(&"read_only"):
-		unified_style = _neuron_count.get_theme_stylebox(&"read_only")
-	elif _neuron_count.has_theme_stylebox(&"normal"):
-		unified_style = _neuron_count.get_theme_stylebox(&"normal")
-	if unified_style == null:
-		return
-	var style_names: Array[StringName] = []
-	style_names.append(&"normal")
-	style_names.append(&"focus")
-	style_names.append(&"read_only")
-	for style_name in style_names:
-		_refresh_rate_field.add_theme_stylebox_override(style_name, unified_style.duplicate())
-
-
-
-
-## Create and attach the reusable list popup if needed.
-func _ensure_list_popup() -> void:
-	if _list_popup != null:
-		return
-	_list_popup = PREFAB_FILTERABLE_LIST_POPUP.instantiate()
-	add_child(_list_popup)
-
-
-## Open the dropdown with the provided items.
-func _open_dropdown_for_items(anchor_button: Control, items: Array[Dictionary], placeholder_text: String, selection_handler: Callable, add_handler: Callable = Callable()) -> void:
-	_ensure_list_popup()
-	_list_popup.open_with_items(anchor_button, items, selection_handler, placeholder_text, 0, add_handler)
-
-
-## Build dropdown items: all sub-circuits under the genome root (matches global top-bar Circuits combo).
-func _build_topbar_region_items() -> Array[Dictionary]:
-	var items: Array[Dictionary] = []
-	var scope_region: BrainRegion = null
-	if FeagiCore != null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.brain_regions != null:
-		scope_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	if scope_region != null:
-		for region in scope_region.get_all_subregions_recursive():
-			items.append({"label": region.friendly_name, "payload": region})
-	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return String(a.get("label", "")).to_lower() < String(b.get("label", "")).to_lower()
-	)
-	return items
-
-
-## Build dropdown items for cortical areas of the given type.
-func _build_topbar_cortical_items(area_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> Array[Dictionary]:
-	var items: Array[Dictionary] = []
-	var areas: Array[AbstractCorticalArea] = FeagiCore.feagi_local_cache.cortical_areas.search_for_available_cortical_areas_by_type(area_type)
-	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool:
-		return String(a.friendly_name).to_lower() < String(b.friendly_name).to_lower()
-	)
-	for area in areas:
-		items.append({"label": area.friendly_name, "payload": area})
-	return items
-
-
-## Focus the selected region in the active view.
-func _focus_region_from_topbar(region: BrainRegion) -> void:
-	var bm := BV.UI.get_active_brain_monitor()
-	if bm != null:
-		if bm.has_method("focus_on_brain_region"):
-			bm.focus_on_brain_region(region)
-			bm.flash_indicator_for_brain_region(region)
-			return
-		if bm.get_pancake_camera():
-			bm.get_pancake_camera().teleport_to_look_at_without_changing_angle(Vector3(region.coordinates_3D))
-		return
-	var cb := _get_active_cb()
-	if cb != null:
-		cb.focus_on_region(region)
-
-
-## Moves the camera the same way a top-bar area list click does.
-func focus_menu_cortical_area(area: AbstractCorticalArea) -> void:
-	if _shared_combo == null or area == null:
-		return
-	_shared_combo.focus_menu_cortical_area(area)
-
-
-## Moves the camera the same way a top-bar circuit list click does.
-func focus_menu_region(region: BrainRegion) -> void:
-	if _shared_combo == null or region == null:
-		return
-	_shared_combo.focus_menu_region(region)
-
-
-## Focus the selected cortical area in the active view.
-func _focus_cortical_from_topbar(area: AbstractCorticalArea) -> void:
-	var bm := BV.UI.get_active_brain_monitor()
-	if bm != null:
-		if bm.has_method("focus_on_cortical_area"):
-			bm.focus_on_cortical_area(area)
-			bm.flash_indicator_for_cortical_area(area)
-			return
-		if bm.get_pancake_camera():
-			var center_pos = Vector3(area.coordinates_3D) + (area.dimensions_3D / 2.0)
-			bm.get_pancake_camera().teleport_to_look_at_without_changing_angle(center_pos)
-		return
-	var cb := _get_active_cb()
-	if cb != null:
-		cb.focus_on_cortical_area(area)
-
-
-## Find the active Circuit Builder tab if one is focused.
-func _get_active_cb() -> CircuitBuilder:
-	return _search_for_active_cb_in_view(BV.UI.root_UI_view)
-
-
-## Recursively search for the active Circuit Builder tab in a UIView.
-func _search_for_active_cb_in_view(ui_view: UIView) -> CircuitBuilder:
-	if ui_view == null:
-		return null
-	if ui_view.mode == UIView.MODE.TAB:
-		var tab_container = ui_view._get_primary_child() as UITabContainer
-		if tab_container != null and tab_container.get_tab_count() > 0:
-			var active_control = tab_container.get_tab_control(tab_container.current_tab)
-			if active_control is CircuitBuilder:
-				return active_control as CircuitBuilder
-	elif ui_view.mode == UIView.MODE.SPLIT:
-		var primary_child = ui_view._get_primary_child()
-		if primary_child is UIView:
-			var result = _search_for_active_cb_in_view(primary_child as UIView)
-			if result != null:
-				return result
-		elif primary_child is UITabContainer:
-			var tab_container = primary_child as UITabContainer
-			if tab_container.get_tab_count() > 0:
-				var active_control = tab_container.get_tab_control(tab_container.current_tab)
-				if active_control is CircuitBuilder:
-					return active_control as CircuitBuilder
-		var secondary_child = ui_view._get_secondary_child()
-		if secondary_child is UIView:
-			var result2 = _search_for_active_cb_in_view(secondary_child as UIView)
-			if result2 != null:
-				return result2
-		elif secondary_child is UITabContainer:
-			var tab_container2 = secondary_child as UITabContainer
-			if tab_container2.get_tab_count() > 0:
-				var active_control2 = tab_container2.get_tab_control(tab_container2.current_tab)
-				if active_control2 is CircuitBuilder:
-					return active_control2 as CircuitBuilder
-	return null
-
-	
-func _update_neuron_count_current(val: int) -> void:
-	_neuron_count.text = _format_int(val) 
-	
-func _update_synapse_count_current(val: int) -> void:
-	_synapse_count.text = _format_int(val)
-
-func _on_genome_about_to_reload() -> void:
-	#_neuron_count.text = ""
-	#_synapse_count.text = ""
-	pass
-
-#TODO remove this?
-func _shorten_number(num: float) -> String:
-	var a: int
-	if num > 1000000:
-		a = roundi(num / 1000000.0)
-		return str(a) + "M"
-	if num > 1000:
-		a = roundi(num / 1000.0)
-		return str(a) + "K"
-	return str(a)
-
-func _format_int(number: int) -> String:
-	var number_str: String = str(number)
-	var formatted_str: String = "" 
-	var digit_count: int = 0
-
-	for i in range(number_str.length() - 1, -1, -1):
-		formatted_str = number_str[i] + formatted_str
-		digit_count += 1
-		if digit_count % 3 == 0 and i != 0:
-			formatted_str = "," + formatted_str
-	return formatted_str
-
-func _setup_custom_tooltips() -> void:
-	var tooltip_manager_script = load("res://BrainVisualizer/UI/GenericElements/CustomTooltip/CustomTopBarTooltipManager.gd")
-	_tooltip_manager = Node.new()
-	_tooltip_manager.set_script(tooltip_manager_script)
-	_tooltip_manager.name = "CustomTooltipManager"
-	add_child(_tooltip_manager)
-	# Popup menu rows still had native TooltipPanel styling (wider padding than combo strip).
-	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(_split_toggle, false)
-	CustomTopBarTooltipManager.wire_toggle_dropdown_menu_tooltips(_activity_toggle, true)
-	# Kill nested scene-file tooltips (dropdown tiles, etc.) so only styled tooltips show.
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive($Buttons)
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive(_controls_panel)
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive(_details_panel)
-	# Visible strip is [SharedBrainObjectsCombo], not the hidden legacy [HBoxContainer] row.
-	if _shared_combo != null:
-		_shared_combo.apply_custom_topbar_tooltips()
-	_add_tooltip_to_control($Buttons/MarginContainer/HBoxContainer/HBoxContainer3/BrainAreasRow/HBoxContainer/TextureButton, "Add connectivity rule")
-	_add_tooltip_to_control($Buttons/MarginContainer/HBoxContainer/ModulatorsHost/ModulatorsRow/HBoxContainer/TextureButton, "Add modulator")
-	# Hover target is the toggle control; nested TextureButtons kept native-free above.
-	_add_tooltip_to_control(_split_toggle, "Split view: Circuit Builder, Brain Monitor, or split layout")
-	_add_tooltip_to_control(_activity_toggle, "Inspectors")
-	_add_tooltip_to_control(_controls_host.get_node("CircuitSchematicButton") as Control, "Circuit schematic: the whole genome in one view")
-	_add_tooltip_to_control(_controls_host.get_node("CameraAnimations") as Control, "Camera animations")
-	_add_tooltip_to_control(_controls_host.get_node("GuideButton") as Control, "User guide and tutorials")
-	_add_tooltip_to_control(_controls_host.get_node("GenomeHistoryButton") as Control, "Genome change history")
-	_add_tooltip_to_control(_controls_host.get_node("SettingsButton") as Control, "Brain Visualizer settings")
-	_add_tooltip_to_control(_refresh_rate_field, "FEAGI refresh rate (simulation frequency)")
-	_add_tooltip_to_control(_refresh_rate_label_node, "FEAGI refresh rate (simulation frequency)")
-	_add_tooltip_to_control(_neuron_count, "Total neuron count in the genome")
-	_add_tooltip_to_control(_synapse_count, "Total synapse count in the genome")
-	_add_tooltip_to_control(_decrease_scale_button, "Decrease UI size")
-	_add_tooltip_to_control(_increase_scale_button, "Increase UI size")
-	_add_tooltip_to_control(_more_button, MORE_BUTTON_TOOLTIP)
-
-func _add_tooltip_to_control(control: Control, tooltip_text: String) -> void:
-	if control == null or not is_instance_valid(control):
-		push_warning("TopBar: Cannot add tooltip to null or invalid control for text: " + tooltip_text)
-		return
-	CustomTopBarTooltipManager.strip_native_tooltips_recursive(control)
-	control.tooltip_text = ""
-	# Dropdown triggers must keep mouse events. PASS lets the plate behind them take the hover.
-	if control is ToggleImageDropDown:
-		control.mouse_filter = Control.MOUSE_FILTER_STOP
-	else:
-		control.mouse_filter = Control.MOUSE_FILTER_PASS
-	if control.get_node_or_null("TooltipTrigger") != null:
-		var existing: Node = control.get_node("TooltipTrigger")
-		if existing.has_method("set_tooltip_text"):
-			existing.call("set_tooltip_text", tooltip_text)
-		else:
-			existing.set("tooltip_text", tooltip_text)
-		return
-	var trigger_script = load("res://BrainVisualizer/UI/GenericElements/CustomTooltip/CustomTooltipTrigger.gd")
-	var trigger = Node.new()
-	trigger.set_script(trigger_script)
-	trigger.name = "TooltipTrigger"
-	control.add_child(trigger)
-	trigger.set("tooltip_text", tooltip_text)
-
-func get_custom_tooltip_manager() -> Node:
-	return _tooltip_manager
+	if _file_name.text != saver.shown_title():
+		_file_name.text = saver.shown_title()
+	_file_name.tooltip_text = "The title of this brain. Click to change it.\n" + ("Not in a file yet" if saver.path.is_empty() else saver.path)
+
+
+## Yellow when somebody else made one of the changes.
+func _show_changes() -> void:
+	var events: Node = get_node("/root/DesktopTeamEvents")
+	var count := int(events.unseen_change_count)
+	_changes.visible = count > 0
+	_changes.text = "%s new %s" % [TeamBranchText.change_count_chip(count), "change" if count == 1 else "changes"]
+	_changes.tooltip_text = TeamBranchText.change_breakdown_tooltip(events.unseen_by_actor)
+	var from_others := TeamBranchText.change_chip_is_yellow(int(events.unseen_other_count))
+	_changes.add_theme_color_override("font_color", UIColors.SHARED if from_others else UIColors.TEXT)
+
+#endregion

@@ -4,7 +4,6 @@ extends SceneTree
 
 const DROPDOWN_SCRIPT_PATH := "res://BrainVisualizer/UI/GenericElements/DropDown/ToggleImageDropDown/ToggleImageDropDown.gd"
 const INSPECTORS_SCENE_PATH := "res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.tscn"
-const SPLIT_VIEW_SCENE_PATH := "res://BrainVisualizer/UI/Top_Bar/SplitViewDropDown/SplitViewDropDown.tscn"
 
 
 func _initialize() -> void:
@@ -12,7 +11,6 @@ func _initialize() -> void:
 	failures += _test_hover_open_rules()
 	failures += _test_pointer_keeps_menu_open()
 	failures += _test_inspectors_scene_opens_on_hover()
-	failures += _test_split_view_scene_opens_on_hover()
 	if failures == 0:
 		print("Inspectors dropdown hover tests: PASS")
 		quit(0)
@@ -70,13 +68,6 @@ func _test_pointer_keeps_menu_open() -> int:
 func _test_inspectors_scene_opens_on_hover() -> int:
 	if not _scene_sets_open_on_hover(INSPECTORS_SCENE_PATH, true):
 		push_error("ActivityVisualizationDropDown must set open_on_hover on its ToggleImageDropDown")
-		return 1
-	return 0
-
-
-func _test_split_view_scene_opens_on_hover() -> int:
-	if not _scene_sets_open_on_hover(SPLIT_VIEW_SCENE_PATH, true):
-		push_error("Split view on the root top bar must open on hover")
 		return 1
 	return 0
 

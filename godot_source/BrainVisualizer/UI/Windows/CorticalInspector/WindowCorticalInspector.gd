@@ -40,6 +40,7 @@ func _assert_type_ordinals() -> void:
 ## Open the window and follow 3D selection while it stays open.
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
+	make_resizable(Vector2(480, 560), Vector2(400, 280))
 	_assert_type_ordinals()
 	_build_ui()
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
@@ -127,7 +128,7 @@ func _build_ui() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.custom_minimum_size = Vector2(0, 120)
 	_window_internals.add_child(scroll)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -251,7 +252,7 @@ func _reload_from_feagi() -> void:
 		return
 	var generation := _focus_generation
 	var area_id: StringName = _area.cortical_ID
-	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id)
+	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id, false)
 	if generation != _focus_generation or _area == null:
 		return
 	if result == null or not result.success:

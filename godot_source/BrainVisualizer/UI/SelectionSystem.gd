@@ -84,10 +84,44 @@ func drop_removed_area(area: AbstractCorticalArea) -> void:
 	highlighted_cortical_area_removed.emit(area)
 	highlighted_objects_changed.emit(_highlighted_genome_objects)
 
+## The same for circuits and classifiers.
+func drop_removed(objects: Array) -> void:
+	for object: GenomeObject in objects:
+		var search: int = _highlighted_genome_objects.find(object)
+		if search == -1:
+			continue
+		_highlighted_genome_objects.remove_at(search)
+		highlighted_object_removed.emit(object)
+		if object is BrainRegion:
+			highlighted_region_removed.emit(object as BrainRegion)
+		highlighted_objects_changed.emit(_highlighted_genome_objects)
+
+
+## Adds a group and tells the listeners of [signal highlighted_objects_changed] once, not once for each object.
+func add_many_to_highlighted(objects: Array) -> void:
+	var known: Dictionary = {}
+	for object in _highlighted_genome_objects:
+		known[object] = true
+	var added: bool = false
+	for object: GenomeObject in objects:
+		if not known.has(object):
+			known[object] = true
+			_add(object)
+			added = true
+	if added:
+		highlighted_objects_changed.emit(_highlighted_genome_objects)
+
+
 func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 	if genome_object in _highlighted_genome_objects:
 		push_warning("FEAGI Selection: Attempted to highlighted already highlighted object %s!" % genome_object.genome_ID)
 		return ERROR.ALREADY_HIGHLIGHTED
+	_add(genome_object)
+	highlighted_objects_changed.emit(_highlighted_genome_objects)
+	return ERROR.NONE
+
+
+func _add(genome_object: GenomeObject) -> void:
 	_highlighted_genome_objects.append(genome_object)
 	genome_object.UI_set_highlighted_state(true)
 	highlighted_object_added.emit(genome_object)
@@ -95,8 +129,6 @@ func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 		highlighted_cortical_area_added.emit(genome_object as AbstractCorticalArea)
 	elif genome_object is BrainRegion:
 		highlighted_region_added.emit(genome_object as BrainRegion)
-	highlighted_objects_changed.emit(_highlighted_genome_objects)
-	return ERROR.NONE
 
 func remove_from_highlighted(genome_object: GenomeObject) -> ERROR:
 	var search: int = _highlighted_genome_objects.find(genome_object)
@@ -115,6 +147,9 @@ func remove_from_highlighted(genome_object: GenomeObject) -> ERROR:
 
 func is_highlighted(genome_object: GenomeObject) -> bool:
 	return genome_object in _highlighted_genome_objects
+
+func get_highlighted() -> Array[GenomeObject]:
+	return _highlighted_genome_objects.duplicate()
 
 func has_highlighted_objects() -> bool:
 	return not _highlighted_genome_objects.is_empty()

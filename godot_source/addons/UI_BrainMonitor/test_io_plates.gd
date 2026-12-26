@@ -26,6 +26,8 @@ func _initialize() -> void:
 	_test_template_topology_in_cache()
 	_test_scene_404_has_zero_pairs()
 	_test_rebuild_check_is_safe_without_pairs()
+	_test_trigger_areas_join_circuits()
+	_test_base_share()
 	print("IO plates tests: %d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -72,11 +74,17 @@ func _test_three_pairs_one_unassigned_dashed_side() -> void:
 		if spec["kind"] == IOPlatesLib.KIND_UNASSIGNED:
 			unassigned_count += 1
 	_eq(unassigned_count, 1, "exactly one Unassigned pair")
+	var none_unused: Dictionary = _fixture()
+	none_unused["unassigned"] = {"input_area_ids": [], "output_area_ids": []}
+	_eq(IOPlatesLib.parse_response(none_unused)["pairs"].size(), 2, "no pair when nothing is unused")
 	_eq(pairs[2]["kind"], IOPlatesLib.KIND_UNASSIGNED, "Unassigned pair comes last")
 	_eq(pairs[0]["title"], "Arm", "agent plate title is the label")
 	_eq(pairs[1]["title"], "Agent bbbbbbbb", "null label falls back to Agent + 8 chars of uuid")
-	_eq(pairs[2]["title"], "Unassigned Inputs/Outputs", "Unassigned title")
-	_eq(pairs[2]["label"], "Unassigned Inputs/Outputs", "Unassigned label")
+	_eq(pairs[2]["title"], "Unused", "Unassigned title")
+	_eq(pairs[2]["label"], "Unused", "Unassigned label")
+	var wired: Dictionary = _fixture()
+	wired["unassigned"]["wired"] = true
+	_eq(IOPlatesLib.parse_response(IOPlatesLib.placed_in_circuits(wired, {}))["pairs"][2]["title"], "Inputs and Outputs", "not called unused when wired straight to an output")
 	_eq(pairs[0]["anchor"], Vector3i(10, 20, 30), "agent plate sits at its anchor")
 	_eq(pairs[2]["input_dashed"], true, "Unassigned with 0 inputs: INPUT side is dashed")
 	_eq(pairs[2]["output_dashed"], false, "Unassigned OUTPUT side holds an area")
@@ -100,8 +108,8 @@ func _test_hover_strings() -> void:
 	_eq(IOPlatesLib.hover_text(pairs[0], "OUTPUT"), "Agent - Arm (OUTPUT)", "connected agent output hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "INPUT"), "Agent - Agent bbbbbbbb (INPUT, offline)", "offline agent input hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "OUTPUT"), "Agent - Agent bbbbbbbb (OUTPUT, offline)", "offline agent output hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Unassigned IO (INPUT)", "Unassigned input hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Unassigned IO (OUTPUT)", "Unassigned output hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Unused inputs. No robot or program uses these.", "Unassigned input hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Unused outputs. No robot or program uses these.", "Unassigned output hover")
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	var frame: Node3D = region_script.new()
 	frame._io_pair_spec = pairs[1]
@@ -115,18 +123,18 @@ func _test_confirm_and_tooltips() -> void:
 	_eq(IOPlatesLib.area_count(pairs[0]), 3, "N counts the agent's input + output areas")
 	_eq(IOPlatesLib.confirm_title("Arm"), "Forget Arm?", "confirm title")
 	_eq(IOPlatesLib.confirm_text("Arm", 3),
-		"Its 3 IO areas move to the Unassigned plates and all their connections are removed. This cannot be undone. If Arm connects again, it gets new plates without connections.",
+		"Its 3 IO areas move to Unused and all their connections are removed. This cannot be undone. If Arm connects again, it gets new plates without connections.",
 		"confirm text")
 	_eq(IOPlatesLib.FORGET_MENU_TEXT, "Forget agent", "forget menu text")
 	_eq(IOPlatesLib.FORGET_CONFIRM_TEXT, "Forget", "forget confirm text")
 	_eq(IOPlatesLib.CANCEL_BUTTON_TEXT, "Cancel", "cancel button text")
-	_eq(IOPlatesLib.FORGET_TOOLTIP, "Forget this agent: move its IO areas to Unassigned and remove their wiring", "forget tooltip")
+	_eq(IOPlatesLib.FORGET_TOOLTIP, "Forget this agent: move its IO areas to Unused and remove their wiring", "forget tooltip")
 	_eq(IOPlatesLib.delete_blocked_tooltip("Arm"), "Assigned to Arm. Forget the agent first to delete it.", "greyed delete tooltip")
 
 
 func _test_move_button() -> void:
 	var pairs: Array = IOPlatesLib.parse_response(_fixture())["pairs"]
-	_eq(IOPlatesLib.MOVE_TOOLTIP, "Relocate these IO plates (3D gizmo)", "move tooltip wording")
+	_eq(IOPlatesLib.MOVE_TOOLTIP, "Relocate these IO plates", "move tooltip wording")
 	_expect(IOPlatesLib.move_available(pairs[0]), "agent plate offers Move")
 	_expect(not IOPlatesLib.move_available(pairs[2]), "Unassigned pair does not offer Move")
 	var scene: PackedScene = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.tscn")
@@ -137,7 +145,7 @@ func _test_move_button() -> void:
 	if move_btn != null:
 		menu.show_io_plate_move_button(pairs[0], Callable())
 		_expect(move_btn.visible, "Move3D visible on an agent plate")
-		_eq(move_btn.tooltip_text, "Relocate these IO plates (3D gizmo)", "Move3D tooltip on an agent plate")
+		_eq(move_btn.tooltip_text, "Relocate these IO plates", "Move3D tooltip on an agent plate")
 		menu.show_io_plate_move_button(pairs[2], Callable())
 		_expect(not move_btn.visible, "Move3D hidden on the Unassigned pair")
 	_expect(menu.has_method("show_io_plate_move_button"), "quick menu has the plate Move hook")
@@ -178,6 +186,7 @@ func _test_local_indexes() -> void:
 
 
 func _test_404_leaves_no_plates() -> void:
+	_eq(IOPlatesLib.parse_response(IOPlatesLib.all_unused([]))["pairs"].size(), 0, "without inputs and outputs there is no Unused pair")
 	for body in [null, {}, {"detail": "Not Found"}, "oops", {"plates": 3, "unassigned": {}}]:
 		var parsed: Dictionary = IOPlatesLib.parse_response(body)
 		_eq(bool(parsed["valid"]), false, "non-contract body %s is feature absent" % str(body))
@@ -205,6 +214,25 @@ func _test_rebuild_check_is_safe_without_pairs() -> void:
 	var pair: Node = region_script.new()
 	_expect(pair.io_pair_volume(&"iarm001") == null, "pair with no hosted volume reports null")
 	pair.free()
+
+
+func _test_trigger_areas_join_circuits() -> void:
+	var body: Dictionary = {"plates": [], "circuits": [{"region_id": "r1", "input_area_ids": ["i1"], "output_area_ids": []}], "unassigned": {}}
+	var out: Dictionary = IOPlatesLib.with_modulators(body, {"m2": &"r1", "m1": &"r1", "m3": &"r2"})
+	_eq(out["circuits"][0]["input_area_ids"], ["i1", "m1", "m2"], "Trigger areas join the inputs of their circuit, in a fixed order")
+	_eq(out["circuits"][1]["region_id"], "r2", "A circuit without inputs of its own gets a plate for them")
+	_eq(body["circuits"][0]["input_area_ids"], ["i1"], "FEAGI's answer is not changed")
+	IOPlatesLib.register_modulators({"a": {"driver_cortical_id": "x"}, "b": {}, "c": null}, {})
+	_eq(IOPlatesLib._drivers, {"a": &"x"}, "Modulators without a trigger area are left out")
+	IOPlatesLib.register_modulators({}, {})
+	_expect(IOPlatesLib.users_of_modulators([]).is_empty(), "No modulators, no users")
+
+
+func _test_base_share() -> void:
+	var share := func(x: float, z: float) -> float: return load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd").base_share(Vector2(x, z))
+	_eq(share.call(1900.0, 280.0), 1.0, "A big circuit has the full base")
+	_expect(share.call(11.0, 5.0) < 0.05, "An empty one has almost none")
+	_expect(share.call(0.0, 0.0) > 0.0, "But never nothing")
 
 
 func _entry(id: String, subtype: String, unit: int, subunit: int, size: Vector3, rel: Variant) -> Dictionary:

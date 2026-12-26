@@ -34,6 +34,8 @@ var _clip_text_snapshot: String = ""
 var _clip_snapshot_valid: bool = false
 var _clip_payload: Dictionary = {}
 
+var _saved_selection: Dictionary = {}
+
 func _ready() -> void:
 	super()
 	_grid = $WindowPanel/WindowMargin/WindowInternals/GridContainer/VectorEditGrid
@@ -101,8 +103,13 @@ func setup(initial_vectors: Array[Vector3i], on_save: Callable) -> void:
 	var initial_z: int = z_vals[0] if !z_vals.is_empty() else 0
 	_z_spin.value = initial_z
 	_grid.set_full_selection(selection)
+	_saved_selection = selection.duplicate()
 	_grid.set_current_z(initial_z)
 	_refresh_clipboard()
+
+func has_unsaved_changes() -> bool:
+	return _grid.get_full_selection().keys().any(func(key: String) -> bool: return key not in _saved_selection) \
+		or _grid.get_full_selection().size() != _saved_selection.size()
 
 func _refresh_tools() -> void:
 	_grid_minus.disabled = not _grid.can_radius_down()

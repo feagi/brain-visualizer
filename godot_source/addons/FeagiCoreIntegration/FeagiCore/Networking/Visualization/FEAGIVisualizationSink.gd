@@ -2,32 +2,32 @@ extends Node
 class_name FEAGIVisualizationSink
 ## Single consumer of the FEAGI data stream, whatever transport delivered it (WebSocket, shared
 ## memory, later zenoh). Transports hand raw packet bytes to [method ingest_packet]; this node routes
-## them, decodes Type 11 neuron data and drives Brain Monitor MultiMeshes, bulk-array consumers, the
-## firing recorder and the live inspector.
+## them, keeps [member firing_store] up to date for the Brain Monitors, and hands decoded arrays to the firing
+## recorder and the live inspector.
 
 signal FEAGI_sent_direct_neural_points_bulk(cortical_ID: StringName, x_array: PackedInt32Array, y_array: PackedInt32Array, z_array: PackedInt32Array, p_array: PackedFloat32Array)
+## The decoded arrays of each burst, only for areas registered in [member bulk_decode_registry]: {cortical_id: {x_array, y_array, z_array, p_array}}.
+signal decoded_areas(areas: Dictionary)
 signal FEAGI_sent_SVO_data(cortical_ID: StringName, SVO_data: PackedByteArray)
 signal feagi_return_visual_data(SingleRawImage: PackedByteArray)
 
 const MISSING_AREA_WARNING_INTERVAL: float = 10.0  # Only warn every 10 seconds per area
-const _BV_FAST_CACHE_REFRESH_INTERVAL_MS: int = 1000
+const _FRAME_ERROR_LOG_INTERVAL_MS: int = 5000
 
-# Rate-limited apply diagnostics (logging only)
-const _DIAGNOSTICS_ENABLED: bool = false
-const _APPLY_LOG_INTERVAL_MS: int = 1000
-
-# Opt-in Type 11 root-cause: set env BV_TYPE11_ROOTCAUSE=1 (see RECONNECTION_FIX.md)
+# Opt-in Type 11 root-cause: set env BV_TYPE11_ROOTCAUSE=1
 const _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS: int = 2000
-const _TYPE11_ROOTCAUSE_REBUILD_LOG_MS: int = 3000
 
-## Areas whose packets must be decoded into arrays as well as applied by the MultiMesh fast path.
+## What is firing now, for every area: a FeagiFiringStore, or a [FiringStoreScript] when the Rust extension does not have it (web).
+## Each 3D scene draws from it.
+var firing_store: RefCounted = null
+## Areas whose packets must also be decoded into arrays.
 var bulk_decode_registry: Type11BulkDecodeRegistry = Type11BulkDecodeRegistry.new()
 ## Name of the decoder in use, or "none" when BV cannot decode this FEAGI's stream.
 var frame_decoder_name: String:
 	get: return _frame_decoder.get_format_name() if _frame_decoder != null else "none"
-## Cortical areas currently drawn through the MultiMesh fast path.
-var fast_path_area_count: int:
-	get: return _bv_fast_multimeshes_by_id.size()
+## Copies of cortical areas whose firing the 3D scenes draw.
+var drawn_area_count: int:
+	get: return firing_store.placed()
 
 # Decodes frames for the stream format in use; null when BV has no decoder for it.
 var _frame_decoder: VisualizationFrameDecoder = null
@@ -36,27 +36,27 @@ var _decoder_missing_warned: bool = false
 # Frames that arrived while the decoder was still loading (web WASM)
 var _pending_frames: Array[PackedByteArray] = []
 
-# Fast path: decoders that support it write frames directly into MultiMeshes (no per-area arrays/signal dispatch).
-var _bv_fast_multimeshes_by_id: Dictionary = {}
-var _bv_fast_dimensions_by_id: Dictionary = {}
-var _bv_fast_cache_last_refresh_ms: int = 0
-# Guard: prevents multiple identical call_deferred("_deferred_rebuild_bv_fastpath_after_cache_touch") from queuing per frame.
-var _fastpath_rebuild_pending: bool = false
-# Number of [method FeagiCore.bv_end_visual_rebuild_pause_one] calls owed once the fast-path cache rebuild
-# actually completes. Accumulated (never dropped) across coalesced calls so every matching
-# [method FeagiCore.bv_begin_visual_rebuild_pause] is guaranteed a release, even if several rebuild
-# requests overlap and get coalesced into a single deferred cache refresh.
-var _fastpath_rebuild_pause_ends_owed: int = 0
+# Areas that react to firing with their own animation (power, memory...), and the registration they were read at.
+var _reacting_areas: Array[AbstractCorticalArea] = []
+var _reacting_generation: int = -1
 
 # Missing cortical area handling
 var _missing_cortical_areas: Dictionary = {}  # cortical_id -> {last_warning_time, fetch_attempted}
 # Case-insensitive cortical area mapping cache
 var _case_mapping_cache: Dictionary = {}  # lowercase_id -> actual_cached_id
 
-var _last_apply_log_ms: int = 0
-var _type11_rootcause_last_packet_log_ms: int = 0
-var _type11_rootcause_last_rebuild_log_ms: int = 0
-var _type11_rootcause_banner_printed: bool = false
+var _last_frame_error_log_ms: int = -_FRAME_ERROR_LOG_INTERVAL_MS
+var _type11_rootcause_last_log_ms: int = -_TYPE11_ROOTCAUSE_LOG_INTERVAL_MS
+var _type11_rootcause: bool = is_type11_rootcause_enabled()
+
+
+func _init() -> void:
+	if ClassDB.class_exists("FeagiFiringStore") and OS.get_environment("BV_FIRING_STORE") != "script":
+		firing_store = ClassDB.instantiate("FeagiFiringStore")
+	else:
+		firing_store = FiringStoreScript.new()
+		if not OS.has_feature("web"):
+			push_warning("[VIZ] Firing is drawn by the slower GDScript store: build/enable rust_extensions/feagi_data_deserializer.")
 
 
 func _ready() -> void:
@@ -65,8 +65,6 @@ func _ready() -> void:
 	if FeagiCore.feagi_local_cache:
 		FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_genome_reloaded)
 		FeagiCore.feagi_local_cache.cortical_areas_reloaded.connect(_on_genome_reloaded)
-		FeagiCore.feagi_local_cache.cortical_areas.cortical_area_added.connect(func(_area): bulk_decode_registry.invalidate_areas())
-		FeagiCore.feagi_local_cache.cortical_areas.cortical_area_about_to_be_removed.connect(func(_area): bulk_decode_registry.invalidate_areas())
 
 
 func _process(_delta: float) -> void:
@@ -160,13 +158,11 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 			if dict.has("type") and int(dict.get("type", -1)) == 11 and dict.has("areas") and typeof(dict["areas"]) == TYPE_DICTIONARY:
 				var areas: Dictionary = dict["areas"]
 				var decoded_areas: Dictionary = {}
-				var total_points := 0
 				for cortical_id in areas.keys():
 					var a = areas[cortical_id]
 					if typeof(a) != TYPE_DICTIONARY:
 						continue
 					var x_arr := PackedInt32Array(a.get("x", []))
-					total_points += x_arr.size()
 					decoded_areas[cortical_id] = {
 						"x_array": x_arr,
 						"y_array": PackedInt32Array(a.get("y", [])),
@@ -174,8 +170,6 @@ func ingest_packet(bytes: PackedByteArray) -> void:
 						"p_array": PackedFloat32Array(a.get("p", [])),
 					}
 				apply_decoded_areas(decoded_areas)
-				if _DIAGNOSTICS_ENABLED:
-					print("[VIZ] Processed JSON Type 11: areas=", areas.size(), " points=", total_points)
 				return
 			if dict.has("status"):
 				var dict_status = dict["status"]
@@ -252,8 +246,8 @@ func ingest_frame(frame: PackedByteArray) -> void:
 			var why := "no decoder for this FEAGI's stream format" if _frame_decoder == null else "%s decoder is not available (build/enable rust_extensions/feagi_data_deserializer)" % _frame_decoder.get_format_name()
 			push_warning("[VIZ] Neural activity is not being processed: %s." % why)
 		return
-	if _frame_decoder.supports_multimesh_apply():
-		_ingest_with_multimesh_fast_path(frame)
+	if _frame_decoder.supports_firing_store() and firing_store.has_method("push_packet"):
+		_ingest_into_firing_store(frame)
 	else:
 		_ingest_decoding_all_areas(frame)
 
@@ -264,7 +258,6 @@ func set_frame_decoder(decoder: VisualizationFrameDecoder) -> void:
 	_decoder_missing_warned = false
 	_pending_frames.clear()
 	set_process(false)
-	request_bv_fastpath_cache_rebuild()
 	print("[VIZ] Frame decoder: %s" % ("none" if decoder == null else decoder.get_format_name()))
 
 
@@ -288,7 +281,9 @@ func select_frame_decoder_for_protocol(protocol: FEAGINetworking.FEAGI_PROTOCOL)
 ## Apply already-decoded areas ({cortical_id: {x_array, y_array, z_array, p_array}}) to every consumer.
 ## Used by decoders that produce arrays for all areas (web WASM, legacy SHM JSON).
 func apply_decoded_areas(areas: Dictionary) -> void:
+	firing_store.begin_burst(Time.get_ticks_msec())
 	_note_live_inspector_firing_frame(areas)
+	decoded_areas.emit(areas)
 	for cortical_id in areas.keys():
 		var clean_id := _normalize_type11_cortical_key(cortical_id)
 		# Death area is non-visualizable; power area is allowed (custom cone animation)
@@ -301,13 +296,15 @@ func apply_decoded_areas(areas: Dictionary) -> void:
 		var p_array := PackedFloat32Array(area_data.get("p_array", PackedFloat32Array()))
 		FEAGI_sent_direct_neural_points_bulk.emit(StringName(clean_id), x_array, y_array, z_array, p_array)
 		var area: AbstractCorticalArea = _get_cortical_area_case_insensitive(clean_id)
-		if area:
-			area.FEAGI_set_direct_points_bulk_data(x_array, y_array, z_array, p_array)
-		else:
+		if area == null:
 			_handle_missing_cortical_area(clean_id)
+		else:
+			firing_store.push_arrays(String(area.cortical_ID), x_array, y_array, z_array)
+	_notify_reacting_areas()
+	_type11_rootcause_log_frame(areas)
 
 
-## Register cortical areas that need Type 11 bulk coordinates on the desktop fast path (firing recorder).
+## Register cortical areas whose firing must be decoded into arrays (firing recorder).
 func bv_set_type11_bulk_dispatch_cortical_ids(cortical_ids: Array[StringName]) -> void:
 	bulk_decode_registry.set_source_ids(Type11BulkDecodeRegistry.SOURCE_RECORDER, cortical_ids)
 
@@ -317,35 +314,7 @@ func bv_clear_type11_bulk_dispatch_cortical_ids() -> void:
 	bulk_decode_registry.clear_source(Type11BulkDecodeRegistry.SOURCE_RECORDER)
 
 
-## Public hook for Brain Monitor: after 3D cortical nodes re-register DirectPoints MultiMeshes on new cache
-## instances, rebuild the desktop Type 11 map so packets target the current MultiMeshes (reconnect safe).
-## Guard prevents duplicate deferred calls when multiple brain monitor instances or signal handlers call this per frame;
-## [param pause_ends_owed] accumulates across coalesced calls so every caller's matching
-## [method FeagiCore.bv_begin_visual_rebuild_pause] is still released exactly once, even when its own
-## rebuild request gets coalesced into an already-pending one.
-func request_bv_fastpath_cache_rebuild(pause_ends_owed: int = 0) -> void:
-	_fastpath_rebuild_pause_ends_owed += pause_ends_owed
-	bulk_decode_registry.invalidate_areas()
-	if not _uses_multimesh_fast_path():
-		# No fast path (and no pause to release: [method FeagiCore.bv_begin_visual_rebuild_pause]
-		# is itself a no-op on web) - drain immediately so the counter never grows unbounded.
-		var owed: int = _fastpath_rebuild_pause_ends_owed
-		_fastpath_rebuild_pause_ends_owed = 0
-		_release_visual_rebuild_pauses(owed)
-		return
-	_bv_fast_multimeshes_by_id.clear()
-	_bv_fast_dimensions_by_id.clear()
-	_bv_fast_cache_last_refresh_ms = 0
-	if not _fastpath_rebuild_pending:
-		_fastpath_rebuild_pending = true
-		call_deferred("_deferred_rebuild_bv_fastpath_after_cache_touch")
-
-
-func _uses_multimesh_fast_path() -> bool:
-	return _frame_decoder != null and _frame_decoder.supports_multimesh_apply()
-
-
-## Decoders without a MultiMesh fast path (web WASM): every area goes through bulk arrays.
+## Decoders that cannot fill the firing store themselves (web WASM): every area goes through bulk arrays.
 func _ingest_decoding_all_areas(frame: PackedByteArray) -> void:
 	var decoded: Dictionary = _frame_decoder.decode_areas(frame)
 	if decoded.get("success", false) != true:
@@ -357,147 +326,64 @@ func _ingest_decoding_all_areas(frame: PackedByteArray) -> void:
 	apply_decoded_areas(decoded.areas)
 
 
-func _ingest_with_multimesh_fast_path(bytes: PackedByteArray) -> void:
-	var perf: Dictionary
-	if FeagiCore != null and FeagiCore.bv_is_type11_visual_rebuild_pause_active():
-		# Avoid writing neuron instances into MultiMeshes while Brain Monitor is tearing down
-		# or before deferred fast-path rescan (stale/freed GPU buffers).
-		perf = {
-			"success": false,
-			"areas_applied": 0,
-			"neurons_applied": 0,
-			"error": "type11_gpu_apply_paused_visual_rebuild",
-		}
-	else:
-		_refresh_bv_fastpath_cache_if_needed()
-		perf = _frame_decoder.apply_to_multimeshes(
-			bytes,
-			_bv_fast_multimeshes_by_id,
-			_bv_fast_dimensions_by_id,
-			true # clear_all_before_apply
-		)
-	# Rate-limited decode/apply diagnostics to pinpoint "receiving but not rendering".
+func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 	var now_ms := Time.get_ticks_msec()
-	if _DIAGNOSTICS_ENABLED and now_ms - _last_apply_log_ms >= _APPLY_LOG_INTERVAL_MS:
-		_last_apply_log_ms = now_ms
-		print("[VIZ-APPLY] ok=%s areas_applied=%d neurons_applied=%d err='%s'" % [
-			str(bool(perf.get("success", false))), int(perf.get("areas_applied", 0)), int(perf.get("neurons_applied", 0)), String(perf.get("error", ""))
-		])
-
-	# Memory areas, areas with several renderers, the firing recorder and the live inspector need decoded
-	# arrays the single-MultiMesh fast path cannot give. Decode only those areas; the rest are already drawn.
-	var decoded: Dictionary = {}
-	var rootcause := _type11_rootcause_enabled()
-	if rootcause:
-		decoded = _frame_decoder.decode_areas(bytes)
-	else:
-		var bulk_ids := bulk_decode_registry.get_ids()
-		if not bulk_ids.is_empty():
-			decoded = _frame_decoder.decode_areas(bytes, bulk_ids)
-	var areas: Dictionary = {}
-	var areas_any: Variant = decoded.get("areas", null)
-	if bool(decoded.get("success", false)) and areas_any is Dictionary:
-		areas = areas_any
-		_note_live_inspector_firing_frame(areas)
-		for cortical_id in areas.keys():
-			var clean_id := _normalize_type11_cortical_key(cortical_id)
-			var area_obj: AbstractCorticalArea = _get_cortical_area_case_insensitive(clean_id)
-			if area_obj == null:
-				continue
-			var requires_bulk := area_obj.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY
-			requires_bulk = requires_bulk or area_obj.BV_requires_bulk_directpoints_updates()
-			var dispatch_for_recorder := bulk_decode_registry.source_has(Type11BulkDecodeRegistry.SOURCE_RECORDER, clean_id)
-			if not requires_bulk and not dispatch_for_recorder:
-				continue
-			var area_data: Dictionary = areas[cortical_id]
-			var x_array: PackedInt32Array = area_data.get("x_array", PackedInt32Array())
-			var y_array: PackedInt32Array = area_data.get("y_array", PackedInt32Array())
-			var z_array: PackedInt32Array = area_data.get("z_array", PackedInt32Array())
-			var p_array: PackedFloat32Array = area_data.get("p_array", PackedFloat32Array())
-			var n := x_array.size()
-			if n <= 0:
-				continue
-			if dispatch_for_recorder:
-				FEAGI_sent_direct_neural_points_bulk.emit(StringName(clean_id), x_array, y_array, z_array, p_array)
-			if requires_bulk:
-				area_obj.FEAGI_set_direct_points_bulk_data(x_array, y_array, z_array, p_array)
-				area_obj.BV_notify_directpoints_activity(n)
-	# Preserve renderer side-effects (timers/animations) without moving arrays through signals.
-	if perf and perf.has("area_counts"):
-		for cortical_id in perf.area_counts.keys():
-			var area: AbstractCorticalArea = _get_cortical_area_case_insensitive(_normalize_type11_cortical_key(cortical_id))
-			if area:
-				area.BV_notify_directpoints_activity(int(perf.area_counts[cortical_id]))
-	if rootcause:
-		_type11_rootcause_log_packet_vs_fastpath(areas, perf)
-
-
-func _refresh_bv_fastpath_cache_if_needed() -> void:
-	var now_ms := Time.get_ticks_msec()
-	# If the fast-path map is empty (e.g. after genome/cortical reload), always rebuild so Type 11 can target new MultiMeshes.
-	if _bv_fast_multimeshes_by_id.size() > 0 and (now_ms - _bv_fast_cache_last_refresh_ms < _BV_FAST_CACHE_REFRESH_INTERVAL_MS):
+	var error: String = _frame_decoder.push_to_firing_store(firing_store, frame, now_ms)
+	if not error.is_empty():
+		if now_ms - _last_frame_error_log_ms >= _FRAME_ERROR_LOG_INTERVAL_MS:
+			_last_frame_error_log_ms = now_ms
+			push_warning("[VIZ] A firing frame could not be read: %s" % error)
 		return
-	_bv_fast_cache_last_refresh_ms = now_ms
-	_bv_fast_multimeshes_by_id.clear()
-	_bv_fast_dimensions_by_id.clear()
-	if not FeagiCore.feagi_local_cache:
+	_notify_reacting_areas()
+	_dispatch_decoded_arrays(frame)
+	if _type11_rootcause_due():
+		var decoded: Dictionary = _frame_decoder.decode_areas(frame)
+		_type11_rootcause_log_frame(decoded.areas if decoded.get("success", false) == true else {})
+
+
+## Tell areas with an animation of their own that they fired in the burst just taken in.
+func _notify_reacting_areas() -> void:
+	if FeagiCore.feagi_local_cache == null:
 		return
-	var areas_dict: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
-	var registered_multimesh: int = 0
-	for cortical_id in areas_dict.keys():
-		var area: AbstractCorticalArea = areas_dict.get(cortical_id)
-		if area == null:
+	if _reacting_generation != AbstractCorticalArea.bv_renderer_registration_generation:
+		_reacting_generation = AbstractCorticalArea.bv_renderer_registration_generation
+		_reacting_areas.clear()
+		for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+			if area != null and area.BV_reacts_to_firing():
+				_reacting_areas.append(area)
+	for area in _reacting_areas:
+		var fired: int = firing_store.firing_now(String(area.cortical_ID))
+		if fired > 0:
+			area.BV_notify_firing(fired)
+
+
+## Decode only the areas the firing recorder or the live inspector asked for.
+func _dispatch_decoded_arrays(frame: PackedByteArray) -> void:
+	var wanted := bulk_decode_registry.get_ids()
+	if wanted.is_empty():
+		return
+	var decoded: Dictionary = _frame_decoder.decode_areas(frame, wanted)
+	if decoded.get("success", false) != true:
+		return
+	var areas: Dictionary = decoded.areas
+	_note_live_inspector_firing_frame(areas)
+	decoded_areas.emit(areas)
+	for cortical_id in areas.keys():
+		var clean_id := _normalize_type11_cortical_key(cortical_id)
+		if not bulk_decode_registry.source_has(Type11BulkDecodeRegistry.SOURCE_RECORDER, clean_id):
 			continue
-		# Normalize keys to String for stable Rust lookups (StringName vs String key mismatches are easy to hit).
-		var key_str := _normalize_type11_cortical_key(cortical_id)
-		var mm := area.BV_get_directpoints_multimesh()
-		if mm != null:
-			# Keep renderer visuals (mesh sizing) in sync with latest cortical properties.
-			# Desktop Type11 fast-path bypasses per-area bulk signals, so we refresh explicitly here.
-			area.BV_refresh_directpoints_renderer_visuals()
-			_bv_fast_multimeshes_by_id[key_str] = mm
-			_bv_fast_dimensions_by_id[key_str] = area.BV_get_directpoints_dimensions()
-			registered_multimesh += 1
-	_type11_rootcause_log_fastpath_rebuild(registered_multimesh)
+		var area_data: Dictionary = areas[cortical_id]
+		var x_array: PackedInt32Array = area_data.get("x_array", PackedInt32Array())
+		if x_array.is_empty() or _get_cortical_area_case_insensitive(clean_id) == null:
+			continue
+		FEAGI_sent_direct_neural_points_bulk.emit(StringName(clean_id), x_array, area_data.get("y_array", PackedInt32Array()), area_data.get("z_array", PackedInt32Array()), area_data.get("p_array", PackedFloat32Array()))
 
 
 func _on_genome_reloaded() -> void:
-	# Reset missing cortical area tracking when genome reloads
-	# This allows areas to be fetched again if they're still missing after reload
+	# Areas still missing after a reload may be fetched again.
 	_missing_cortical_areas.clear()
 	_case_mapping_cache.clear()
-	bulk_decode_registry.invalidate_areas()
-	# Force immediate rebuild of desktop Type11 fast-path caches on next packet.
-	_bv_fast_multimeshes_by_id.clear()
-	_bv_fast_dimensions_by_id.clear()
-	_bv_fast_cache_last_refresh_ms = 0
-	# Brain Monitor may create DirectPoints MultiMeshes after this signal; rebuild fast-path map once the tree has settled.
-	# Guard prevents duplicate deferred calls when both genome_cache_replaced and cortical_areas_reloaded fire in the same frame.
-	if not _fastpath_rebuild_pending:
-		_fastpath_rebuild_pending = true
-		call_deferred("_deferred_rebuild_bv_fastpath_after_cache_touch")
-
-
-## Re-scan cortical areas for MultiMesh registration after genome / incremental cortical refresh (desktop Type 11 fast path).
-func _deferred_rebuild_bv_fastpath_after_cache_touch() -> void:
-	_fastpath_rebuild_pending = false
-	# Drain every owed release now, regardless of the "web" early-return below, so a pause requested via
-	# [method request_bv_fastpath_cache_rebuild] can never be left stuck if this build has no fast path.
-	var pause_ends_owed: int = _fastpath_rebuild_pause_ends_owed
-	_fastpath_rebuild_pause_ends_owed = 0
-	if not _uses_multimesh_fast_path():
-		_release_visual_rebuild_pauses(pause_ends_owed)
-		return
-	_bv_fast_cache_last_refresh_ms = 0
-	_refresh_bv_fastpath_cache_if_needed()
-	_release_visual_rebuild_pauses(pause_ends_owed)
-
-
-func _release_visual_rebuild_pauses(count: int) -> void:
-	if FeagiCore == null:
-		return
-	for _i in range(count):
-		FeagiCore.bv_end_visual_rebuild_pause_one()
+	_reacting_generation = -1
 
 
 ## Fire-time membrane potentials for the voxel under the live inspector cursor.
@@ -589,7 +475,7 @@ func _fetch_missing_cortical_area_async(cortical_id: StringName) -> void:
 		_missing_cortical_areas.erase(clean_id)
 		return
 
-	var result = await FeagiCore.requests.get_cortical_area(clean_id)
+	var result = await FeagiCore.requests.get_cortical_area(clean_id, false)
 	if not result.has_errored:
 		print("   ✅ Successfully fetched missing cortical area '", clean_id, "' from FEAGI")
 		# Verify it's actually in the cache now
@@ -610,80 +496,53 @@ func _normalize_type11_cortical_key(key: Variant) -> String:
 	return String(key).strip_edges().replace("'", "").replace('"', "")
 
 
-func _type11_rootcause_enabled() -> bool:
-	var v := str(OS.get_environment("BV_TYPE11_ROOTCAUSE")).strip_edges().to_lower()
-	return v == "1" or v == "true" or v == "yes"
+#region BV_TYPE11_ROOTCAUSE=1: what arrives compared with what is drawn
+
+static func is_type11_rootcause_enabled() -> bool:
+	return OS.get_environment("BV_TYPE11_ROOTCAUSE").strip_edges().to_lower() in ["1", "true", "yes"]
 
 
-func _type11_rootcause_sample_ids(ids: Array, max_n: int) -> String:
-	if ids.is_empty():
-		return "[]"
-	var out: PackedStringArray = []
-	var n: int = mini(ids.size(), max_n)
-	for i in range(n):
-		out.append(str(ids[i]))
-	var tail := ", ..." if ids.size() > max_n else ""
-	return "[%s]%s" % [", ".join(out), tail]
+func _type11_rootcause_due() -> bool:
+	return _type11_rootcause and Time.get_ticks_msec() - _type11_rootcause_last_log_ms >= _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS
 
 
-## Logs fast-path MultiMesh registration count (throttled). Enable with BV_TYPE11_ROOTCAUSE=1.
-func _type11_rootcause_log_fastpath_rebuild(registered_multimesh: int) -> void:
-	if not _type11_rootcause_enabled():
+## Compares the cortical ids in one frame with the cache and with what the 3D scenes draw (throttled).
+func _type11_rootcause_log_frame(areas: Dictionary) -> void:
+	if not _type11_rootcause_due():
 		return
-	var now_ms := Time.get_ticks_msec()
-	if now_ms - _type11_rootcause_last_rebuild_log_ms < _TYPE11_ROOTCAUSE_REBUILD_LOG_MS:
-		return
-	_type11_rootcause_last_rebuild_log_ms = now_ms
-	if not _type11_rootcause_banner_printed:
-		_type11_rootcause_banner_printed = true
-		print("[TYPE11-ROOTCAUSE] Diagnostics ON (BV_TYPE11_ROOTCAUSE=1). Packet detail every %d ms; rebuild summary every %d ms." % [_TYPE11_ROOTCAUSE_LOG_INTERVAL_MS, _TYPE11_ROOTCAUSE_REBUILD_LOG_MS])
-	print("[TYPE11-ROOTCAUSE] fast_path rebuild: cortical_ids_with_multimesh=%d" % registered_multimesh)
-
-
-## Compare Type 11 payload cortical ids to fast-path map and cache objects (throttled).
-func _type11_rootcause_log_packet_vs_fastpath(decoded_areas: Dictionary, perf: Dictionary) -> void:
-	var now_ms := Time.get_ticks_msec()
-	if now_ms - _type11_rootcause_last_packet_log_ms < _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS:
-		return
-	_type11_rootcause_last_packet_log_ms = now_ms
-
-	var fast_norm: Dictionary = {}
-	for fk in _bv_fast_multimeshes_by_id.keys():
-		fast_norm[_normalize_type11_cortical_key(fk)] = true
-
-	var packet_norm: PackedStringArray = []
-	var seen: Dictionary = {}
-	for ck in decoded_areas.keys():
-		var cid := _normalize_type11_cortical_key(ck)
-		if cid.is_empty() or seen.has(cid):
-			continue
-		seen[cid] = true
-		packet_norm.append(cid)
-
+	if _type11_rootcause_last_log_ms < 0:
+		print("[TYPE11-ROOTCAUSE] Diagnostics ON (BV_TYPE11_ROOTCAUSE=1). Packet detail every %d ms." % _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS)
+	_type11_rootcause_last_log_ms = Time.get_ticks_msec()
+	var drawn := _type11_rootcause_drawn_ids()
 	var missing_cache: Array[String] = []
-	var no_mesh_ipu_like: Array[String] = []
-	var in_packet_not_in_fastmap: Array[String] = []
-
-	for cid in packet_norm:
-		var area_obj: AbstractCorticalArea = _get_cortical_area_case_insensitive(cid)
-		if area_obj == null:
-			missing_cache.append(cid)
-			continue
-		var requires_bulk := area_obj.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY
-		requires_bulk = requires_bulk or area_obj.BV_requires_bulk_directpoints_updates()
-		var mm = area_obj.BV_get_directpoints_multimesh()
-		if mm == null and not requires_bulk:
-			no_mesh_ipu_like.append(cid)
-		if not fast_norm.has(cid):
-			in_packet_not_in_fastmap.append(cid)
-
-	print("[TYPE11-ROOTCAUSE] frame: packet_cortical_ids=%d fast_path_keys=%d apply_ok=%s areas_applied=%d neurons_applied=%d err='%s' bulk_decode_ids=%s" % [
-		packet_norm.size(), fast_norm.size(), str(bool(perf.get("success", false))), int(perf.get("areas_applied", 0)), int(perf.get("neurons_applied", 0)), str(perf.get("error", "")),
-		_type11_rootcause_sample_ids(Array(bulk_decode_registry.get_ids()), 8)
-	])
+	var not_drawn: Array[String] = []
+	var neurons := 0
+	for key: Variant in areas:
+		var id := _normalize_type11_cortical_key(key)
+		neurons += (areas[key].get("x_array", PackedInt32Array()) as PackedInt32Array).size()
+		var area := _get_cortical_area_case_insensitive(id)
+		if area == null:
+			missing_cache.append(id)
+		elif not drawn.has(String(area.cortical_ID)):
+			not_drawn.append(id)
+	print("[TYPE11-ROOTCAUSE] frame: packet_cortical_ids=%d neurons=%d drawn_areas=%d drawn_copies=%d decoder=%s store=%s bulk_decode_ids=%s" % [
+		areas.size(), neurons, drawn.size(), drawn_area_count, frame_decoder_name,
+		"rust" if firing_store.has_method("push_packet") else "script", _type11_rootcause_sample(Array(bulk_decode_registry.get_ids()))])
 	if not missing_cache.is_empty():
-		print("[TYPE11-ROOTCAUSE] ids in packet but NO AbstractCorticalArea in BV cache (sample): %s" % _type11_rootcause_sample_ids(missing_cache, 8))
-	if not no_mesh_ipu_like.is_empty():
-		print("[TYPE11-ROOTCAUSE] ids need fast-path MultiMesh but BV_get_directpoints_multimesh()==null (no bulk fallback; sample): %s" % _type11_rootcause_sample_ids(no_mesh_ipu_like, 8))
-	if not in_packet_not_in_fastmap.is_empty():
-		print("[TYPE11-ROOTCAUSE] ids in packet not present in _bv_fast_multimeshes_by_id after refresh (sample): %s" % _type11_rootcause_sample_ids(in_packet_not_in_fastmap, 8))
+		print("[TYPE11-ROOTCAUSE] ids in packet but NO AbstractCorticalArea in BV cache (sample): %s" % _type11_rootcause_sample(missing_cache))
+	if not not_drawn.is_empty():
+		print("[TYPE11-ROOTCAUSE] ids in packet that no 3D scene draws (sample): %s" % _type11_rootcause_sample(not_drawn))
+
+
+## Cortical id -> true for every area that has a place in a 3D scene.
+func _type11_rootcause_drawn_ids() -> Dictionary:
+	var ids := {}
+	for anchor: UI_BrainMonitor_FiringAnchor in get_tree().get_nodes_in_group(UI_BrainMonitor_FiringAnchor.GROUP):
+		ids[anchor.cortical_id] = true
+	return ids
+
+
+static func _type11_rootcause_sample(ids: Array, most: int = 8) -> String:
+	return "[%s]%s" % [", ".join(ids.slice(0, most).map(func(id: Variant) -> String: return str(id))), ", ..." if ids.size() > most else ""]
+
+#endregion

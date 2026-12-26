@@ -34,10 +34,10 @@ func _press_add_region() -> void:
 func _region_added(region: BrainRegion) -> void:
 	var item: Control = ITEM_PREFAB.instantiate()
 	var button: Button = item.get_node("Button")
-	button.text = region.friendly_name
+	button.text = region.shown_name
 	button.pressed.connect(_press_region.bind(region))
 	region.name_updated.connect(button.set_text)
-	_scroll_section.scroll_section.add_generic_item(item, region, region.friendly_name)
+	_scroll_section.scroll_section.add_generic_item(item, region, region.shown_name)
 
 func _region_removed(region: BrainRegion) -> void:
 	_scroll_section.scroll_section.attempt_remove_item(region)
@@ -50,6 +50,6 @@ func _press_region(region: BrainRegion) -> void:
 		_on_focus_callable.call(region)
 		return
 	if BV.UI.temp_root_bm and BV.UI.temp_root_bm.get_pancake_camera():
-		BV.UI.temp_root_bm.get_pancake_camera().teleport_to_look_at_without_changing_angle(Vector3(region.coordinates_3D))
+		BV.UI.temp_root_bm.focus_on_brain_region(region)
 		return
 

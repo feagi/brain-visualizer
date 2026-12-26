@@ -40,7 +40,7 @@ func setup_cortical_area(cortical_area: AbstractCorticalArea) -> void:
 func setup_region(region: BrainRegion) -> void:
 	_target = region
 	_icon.texture = load(PATH_REGION_ICON)
-	_updated_name(region.friendly_name)
+	_updated_name(region.shown_name)
 	region.friendly_name_updated.connect(_updated_name)
 	name = region.region_ID
 
@@ -69,6 +69,9 @@ func _background_pressed() -> void:
 		_checkbox.set_pressed_no_signal(new_state)
 		checkbox_clicked.emit(_target, new_state)
 		return
+	if _radio_button_group != null and _checkbox.visible and not _checkbox.disabled and not _checkbox.button_pressed: # one circuit is asked for: its name picks it, and shows what is in it
+		_checkbox.set_pressed_no_signal(true)
+		checkbox_clicked.emit(_target, true)
 	background_clicked.emit(_target)
 
 func _updated_name(text: StringName) -> void:

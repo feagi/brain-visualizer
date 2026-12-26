@@ -54,7 +54,9 @@ func reload_available_morphologies() -> void:
 		selected_name = _listed_morphologies[selected].name
 	var morphologies: Array[BaseMorphology] = []
 	morphologies.assign(FeagiCore.feagi_local_cache.morphologies.available_morphologies.values())
+	morphologies.sort_custom(func(a: BaseMorphology, b: BaseMorphology) -> bool: return String(a.name).naturalnocasecmp_to(String(b.name)) < 0)
 	overwrite_morphologies(morphologies)
+	_listing_locked = false # it lists all of them, so new ones belong in it too
 	_restore_selection_by_name(selected_name)
 
 ## Clears all listed morphologies

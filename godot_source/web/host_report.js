@@ -25,7 +25,29 @@
   window.__bvHostReport = {
     engineTick: function () { counters.ticks += 1; }
   };
-  if (!embedded) { return; }
+  // Now and then Safari's engine breaks off the program with a memory error, mostly while it starts. The page would stay
+  // frozen. The brain is in FEAGI, so opening the page again loses nothing. An embedding page decides for itself.
+  function reopenAfterCrash(err) {
+    if (embedded || !err || err.name !== 'RuntimeError') { return; }
+    var now = Date.now(), times = [];
+    try {
+      times = JSON.parse(window.sessionStorage.getItem('bv-reopened') || '[]').filter(function (t) { return now - t < 600000; });
+      if (times.length >= 3) { return; } // it does not help here
+      window.sessionStorage.setItem('bv-reopened', JSON.stringify(times.concat(now)));
+    } catch (e) { return; }
+    console.warn('BV stopped with "' + err.message + '" and is opened again.');
+    window.location.reload();
+  }
+  if (!embedded) {
+    var plainError = console.error;
+    console.error = function () { // Godot's page catches an error at the start and only writes it here
+      Array.prototype.forEach.call(arguments, reopenAfterCrash);
+      return plainError.apply(console, arguments);
+    };
+    window.addEventListener('error', function (ev) { reopenAfterCrash(ev && ev.error); });
+    window.addEventListener('unhandledrejection', function (ev) { reopenAfterCrash(ev && ev.reason); });
+    return;
+  }
 
   var origError = console.error;
   console.error = function () {

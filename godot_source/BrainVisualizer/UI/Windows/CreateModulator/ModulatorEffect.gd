@@ -62,11 +62,11 @@ static func type_info(raw_type: String) -> Dictionary:
 
 
 ## Type shown next to a modulator in lists. Reward and punishment share "synaptic.reward", so its sign
-## picks "Reward" (>= 0) or "Punishment" (< 0); other types keep the raw string.
+## picks "Reward" (>= 0) or "Punishment" (< 0); other types have one label.
 static func list_type_label(raw_type: String, magnitude_percent: float) -> String:
 	if control_kind(raw_type) == CONTROL_REWARD:
 		return "Punishment" if magnitude_percent < 0.0 else "Reward"
-	return raw_type
+	return str(type_info(raw_type)["label"])
 
 
 static func control_kind(raw_type: String) -> String:

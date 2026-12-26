@@ -207,7 +207,19 @@ func FEAGI_change_friendly_name(new_name: StringName) -> void:
 	_friendly_name = new_name
 	friendly_name_updated.emit(new_name)
 
+var _place_FEAGI_has: Variant = null ## While BV shows this object in another 2D place than FEAGI has. See [method show_in_2D_place].
+
+## Shows this object elsewhere in 2D without telling FEAGI. It stays there until FEAGI reports a place that is new.
+func show_in_2D_place(place: Vector2i) -> void:
+	var stored: Vector2i = _coordinates_2D if _place_FEAGI_has == null else _place_FEAGI_has
+	FEAGI_change_coordinates_2D(place)
+	_place_FEAGI_has = stored if place != stored else null
+
+
 func FEAGI_change_coordinates_2D(new_coord_2D: Vector2i) -> void:
+	if _place_FEAGI_has != null and new_coord_2D == _place_FEAGI_has and new_coord_2D != _coordinates_2D: # read again, nothing new
+		return
+	_place_FEAGI_has = null
 	if _coordinates_2D == new_coord_2D:
 		return
 	_coordinates_2D = new_coord_2D

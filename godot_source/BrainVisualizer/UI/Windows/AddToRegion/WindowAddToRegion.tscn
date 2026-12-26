@@ -15,7 +15,7 @@ script = ExtResource("1_mvyuv")
 
 [node name="TitleBar" parent="." instance=ExtResource("2_qajk0")]
 layout_mode = 2
-title = "Select Target Neural Circuit"
+title = "Add to a Circuit"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2
@@ -50,7 +50,7 @@ alignment = 2
 custom_minimum_size = Vector2(128, 64)
 layout_mode = 2
 theme_type_variation = &"Button_big"
-text = " Create Neural Circuit "
+text = " Create Circuit "
 
 [node name="Gap" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
 layout_mode = 2

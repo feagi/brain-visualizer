@@ -25,9 +25,10 @@ func feagi_update(parameter_value: Dictionary, retrieved_internal_class: MORPHOL
 	super(parameter_value , retrieved_internal_class )
 
 ## Used when we update values and Feagi confirms it
-func feagi_confirmed_value_update(new_seed: Vector3i, new_pattern: Array[Vector2i]) -> void:
+func feagi_confirmed_value_update(new_seed: Vector3i, new_pattern: Array[Vector2i], new_mapper_morphology_name: StringName) -> void:
 	source_seed = new_seed
 	source_pattern = new_pattern
+	mapper_morphology_name = new_mapper_morphology_name
 	numerical_properties_updated.emit(self)
 
 func to_dictionary() -> Dictionary:

@@ -457,7 +457,7 @@ func _test_classifier_circuit_interior_stays_closed() -> int:
 	if not GenomeClassifier.circuit_interior_button_enabled(false):
 		push_error("other circuits must keep the open-interior button enabled")
 		return 1
-	if GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP != "this is an integrated circuit and internals are not visible":
+	if GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP != "A classifier is one closed unit. Its inside is not shown.":
 		push_error("classifier circuit tooltip must say the interior is not visible")
 		return 1
 	if GenomeClassifier.region_hides_interior(null):

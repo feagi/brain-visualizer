@@ -143,6 +143,12 @@ func _load_single_mapping(mapping: SingleMappingDefinition) -> void:
 	_LTP_multiplier.current_float = mapping.LTP_multiplier
 	_LTD_multiplier.current_float = mapping.LTD_multiplier
 	
+## False when the connection has rules this row has no room for. Saving it would delete them.
+func can_edit() -> bool:
+	_initialize_references()
+	return _row_container.visible
+
+
 func export_mappings() -> Array[SingleMappingDefinition]:
 	_initialize_references()
 	

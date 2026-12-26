@@ -35,7 +35,7 @@ crate-type = ["cdylib", "rlib"]
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+panic = "unwind" # a panic is caught at the edge and reported instead of closing BV. The web build overrides this.
 
 [profile.dev]
 opt-level = 0

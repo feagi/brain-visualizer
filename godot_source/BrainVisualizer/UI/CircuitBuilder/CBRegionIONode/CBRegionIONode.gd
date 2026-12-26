@@ -15,6 +15,8 @@ var _icon: TextureRect
 var _path: Button
 var _arrow: Button
 var _endpoint: CBLineEndpoint
+var _followed: GraphElement
+var _followed_at: Vector2
 
 
 
@@ -61,6 +63,9 @@ func _on_embedded_endpoint_deletion_requested(_ref: CBLineEndpoint) -> void:
 		return
 	if _outside != null and _outside.friendly_name_updated.is_connected(_outside_name_updated):
 		_outside.friendly_name_updated.disconnect(_outside_name_updated)
+	for object: GenomeObject in _path_between_objects:
+		if object.friendly_name_updated.is_connected(_name_on_path_updated):
+			object.friendly_name_updated.disconnect(_name_on_path_updated)
 	if _outside != null and _outside.parent_region_updated.is_connected(_path_updated):
 		_outside.parent_region_updated.disconnect(_path_updated)
 	if _inside != null and _inside.parent_region_updated.is_connected(_path_updated):
@@ -71,8 +76,31 @@ func _on_embedded_endpoint_deletion_requested(_ref: CBLineEndpoint) -> void:
 		return
 	queue_free()
 
+## Keeps its distance to the box it feeds or is fed by, wherever that goes.
+func follow(box: GraphElement) -> void:
+	_followed = box
+	_followed_at = box.position_offset
+	box.position_offset_changed.connect(_on_followed_moved)
+
+
+func level() -> float:
+	return _followed.position_offset.y
+
+
+func _on_followed_moved() -> void:
+	var step: Vector2 = _followed.position_offset - _followed_at
+	_followed_at = _followed.position_offset
+	if not selected: # else it is dragged along already
+		position_offset += step
+
+
 func _outside_name_updated(_new_name: StringName) -> void:
 	_update_arrow_label()
+
+func _name_on_path_updated(_new_name: StringName) -> void:
+	_toggle_path_button(_path.button_pressed)
+	_update_arrow_label()
+
 
 func _set_direction(is_input: bool) -> void:
 	_is_region_input = is_input
@@ -92,6 +120,9 @@ func _path_updated(_irrelevant1 = null, _irrelevant2 = null) -> void:
 		_path_between_objects = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_outside, _inside)
 	else:
 		_path_between_objects = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_inside, _outside)
+	for object: GenomeObject in _path_between_objects:
+		if not object.friendly_name_updated.is_connected(_name_on_path_updated):
+			object.friendly_name_updated.connect(_name_on_path_updated)
 	_toggle_path_button(_path.button_pressed)
 	_update_arrow_label()
 	_set_icon()

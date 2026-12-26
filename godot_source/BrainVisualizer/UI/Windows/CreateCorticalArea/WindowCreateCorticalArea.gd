@@ -14,7 +14,7 @@ var _add_button: Button
 var _validation_message_row: MarginContainer
 var _validation_message_label: Label
 ## Inline validation text (name missing / duplicate); avoids separate error popups for these cases.
-const _VALIDATION_ERROR_COLOR: Color = Color(0.95, 0.42, 0.38)
+const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 var _type_selected: AbstractCorticalArea.CORTICAL_AREA_TYPE
 var _BM_preview: UI_BrainMonitor_InteractivePreview
 var _context_region: BrainRegion = null
@@ -39,8 +39,14 @@ func _ready() -> void:
 	_validation_message_row = _window_internals.get_node("ValidationMessageRow")
 	_validation_message_label = _window_internals.get_node("ValidationMessageRow/ValidationMessageLabel")
 	
-	_selection_options.cortical_type_selected.connect(_step_2_set_details)
+	_selection_options.cortical_type_selected.connect(func(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
+		var in_circuit: bool = type in [AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY]
+		if not in_circuit or SelectionActions.check_holds_areas(_context_region if _context_region != null else SelectionActions.region_in_view()):
+			_step_2_set_details(type))
 	_IOPU_definition.unit_id_validation_changed.connect(_on_unit_id_validation_changed)
+	for part in [_IOPU_definition, _custom_definition, _memory_definition]:
+		part.on_preview_accepted = _user_requesing_creation
+		part.on_preview_cancelled = _user_requesting_exit
 	_run_center_when_laid_out()
 
 
@@ -163,7 +169,7 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 	
 	## All cases that a preview needs to be closed
 	var close_preview_signals: Array[Signal] = [
-		_window_internals.get_node("Buttons/Back").pressed,
+		_buttons.get_node("Back").pressed,
 		close_window_requesed_no_arg
 	]
 	
@@ -195,12 +201,12 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 	# Prefill location BEFORE creating preview so arrow/preview spawn at the right spot
 	var last_pos: Vector3i = BV.UI.last_created_cortical_location
 	var last_size: Vector3i = BV.UI.last_created_cortical_size
+	_IOPU_definition.location.current_vector = Vector3i.ZERO
+	var circuit: BrainRegion = host_bm.representing_region if host_bm != null else null
+	_custom_definition.location.current_vector = WindowCloneCorticalArea.place_for_new(Vector3i.ONE, circuit, last_pos)
+	_memory_definition.location.current_vector = _custom_definition.location.current_vector
 	if last_pos != Vector3i.ZERO:
 		match(cortical_type):
-			AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
-				_custom_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
-			AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-				_memory_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
 			AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
 				_IOPU_definition.location.current_vector = Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
 
@@ -219,6 +225,8 @@ func _step_2_set_details(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE)
 		_focus_and_hook_name_field(_custom_definition.cortical_name)
 	elif cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		_focus_and_hook_name_field(_memory_definition.cortical_name)
+	for part: Node in [_IOPU_definition, _custom_definition, _memory_definition]:
+		_create_on_enter(part)
 	
 
 func _set_header(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
@@ -246,6 +254,16 @@ func _set_header(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void
 			icon.texture = load("res://BrainVisualizer/UI/GenericResources/ButtonIcons/memory-game.png")
 			_header.visible = true
 		
+## Enter in a number box creates the area too, once the box has taken the number.
+func _create_on_enter(part: Node) -> void:
+	var fields: Array[Node] = part.find_children("*", "LineEdit", true, false)
+	for spin in part.find_children("*", "SpinBox", true, false):
+		fields.append((spin as SpinBox).get_line_edit())
+	for field in fields:
+		if not (field as LineEdit).text_submitted.is_connected(_on_name_enter_submit):
+			(field as LineEdit).text_submitted.connect(_on_name_enter_submit, CONNECT_DEFERRED)
+
+
 ## Focus a LineEdit and hook Enter to submit
 func _focus_and_hook_name_field(le: LineEdit) -> void:
 	if le == null:
@@ -314,7 +332,18 @@ func _user_requesting_exit() -> void:
 	_cleanup_creation_previews()
 	close_window()
 
+var _is_creating: bool = false
+
+## The Add button, Enter in the name, and the tick beside the preview. A second press while FEAGI works does nothing.
 func _user_requesing_creation() -> void:
+	if _is_creating:
+		return
+	_is_creating = true
+	await _create_area()
+	_is_creating = false
+
+
+func _create_area() -> void:
 	# 2D placement is owned by Circuit Builder's organizer. Do not store a scattered point here.
 	match(_type_selected):
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
@@ -353,7 +382,7 @@ func _user_requesing_creation() -> void:
 					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
-						_IOPU_definition.location.current_vector,
+						_IOPU_definition.location_for_feagi(),
 						false,
 						Vector2i.ZERO,
 						selected_unit_id,
@@ -410,7 +439,7 @@ func _user_requesing_creation() -> void:
 					var result: FeagiRequestOutput = await FeagiCore.requests.add_IOPU_cortical_area(
 						template,
 						int(_IOPU_definition.device_count.value),
-						_IOPU_definition.location.current_vector,
+						_IOPU_definition.location_for_feagi(),
 						false,
 						Vector2i.ZERO,
 						selected_unit_id,
@@ -433,7 +462,7 @@ func _user_requesing_creation() -> void:
 					_IOPU_definition._clear_all_previews()
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
 			# Checks...
-			if _custom_definition.cortical_name.text == "":
+			if _custom_definition.cortical_name.text.strip_edges() == "":
 				_show_inline_validation_error("Please define a name for your cortical area")
 				return
 			
@@ -462,7 +491,7 @@ func _user_requesing_creation() -> void:
 				
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 			# Checks...
-			if _memory_definition.cortical_name.text == "":
+			if _memory_definition.cortical_name.text.strip_edges() == "":
 				_show_inline_validation_error("Please define a name for your cortical area")
 				return
 			
@@ -476,6 +505,7 @@ func _user_requesing_creation() -> void:
 				return
 			
 			var parent_region_mem: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+			FeagiCore.requests.changes.begin("", self)
 			var create_result: FeagiRequestOutput = await FeagiCore.requests.add_custom_memory_cortical_area(
 				_memory_definition.cortical_name.text,
 				_memory_definition.location.current_vector,
@@ -485,6 +515,7 @@ func _user_requesing_creation() -> void:
 				Vector2i.ZERO
 			)
 			if create_result.has_errored:
+				FeagiCore.requests.changes.end(self)
 				var err_details = create_result.decode_response_as_generic_error_code()
 				var popup_create_fail: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup(
 					"ERROR",
@@ -495,9 +526,12 @@ func _user_requesing_creation() -> void:
 				return
 			var response_dict: Dictionary = create_result.decode_response_as_dict()
 			var new_cortical_id: StringName = StringName(str(response_dict.get("cortical_id", "")))
+			if new_cortical_id == &"":
+				FeagiCore.requests.changes.end(self)
 			if new_cortical_id != &"":
 				var mem_props: Dictionary = _memory_definition.get_memory_parameters_for_api()
 				var update_result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(new_cortical_id, mem_props)
+				FeagiCore.requests.changes.end(self)
 				if update_result.has_errored:
 					var upd_err = update_result.decode_response_as_generic_error_code()
 					var popup_upd_fail: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup(
@@ -526,3 +560,7 @@ func _cleanup_creation_previews() -> void:
 
 func _exit_tree() -> void:
 	_cleanup_creation_previews()
+
+
+func _footer() -> Control:
+	return _buttons

@@ -94,7 +94,9 @@ static func create(morphology_name: StringName, morphology_type: MORPHOLOGY_TYPE
 		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
 			return VectorMorphology.new(morphology_name, false, feagi_defined_internal_class, FEAGIUtils.array_of_arrays_to_vector3i_array(morphology_details["vectors"]))
 		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			return PatternMorphology.new(morphology_name, false, feagi_defined_internal_class, PatternVector3Pairs.raw_pattern_nested_array_to_array_of_PatternVector3s(morphology_details["patterns"]))
+			var pattern_rule := PatternMorphology.new(morphology_name, false, feagi_defined_internal_class, [])
+			pattern_rule.keep_raw(morphology_details["patterns"])
+			return pattern_rule
 		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
 			return CompositeMorphology.new(morphology_name, false, feagi_defined_internal_class, _safe_convert_to_vector3i(morphology_details["src_seed"], "src_seed"), FEAGIUtils.array_of_arrays_to_vector2i_array(morphology_details["src_pattern"]), morphology_details["mapper_morphology"])
 		_:

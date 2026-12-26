@@ -67,7 +67,7 @@ text = "Initial Neuron Lifespan"
 layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
-initial_int = 0
+initial_int = 100
 
 [node name="lifespan_growth_rate" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]
 layout_mode = 2
@@ -82,7 +82,7 @@ text = "Lifespan Growth Rate"
 layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
-initial_int = 0
+initial_int = 50
 
 [node name="longterm_memory_threshold" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]
 layout_mode = 2
@@ -97,7 +97,7 @@ text = "Longterm Memory Threshold"
 layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
-initial_int = 0
+initial_int = 200
 
 [node name="temporal_depth" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]
 layout_mode = 2

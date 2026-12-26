@@ -11,7 +11,7 @@ const IsolatedAreaInspectLib = preload("res://addons/UI_BrainMonitor/IsolatedAre
 ## Smallest size the user can drag to.
 const MIN_VIEW_SIZE: Vector2 = Vector2(280, 200)
 const RESIZE_EDGE: float = 14.0
-const BORDER_COLOR: Color = Color(0.72, 0.58, 0.28, 0.95)
+const BORDER_COLOR: Color = UIColors.BORDER_STRONG
 const BORDER_WIDTH: int = 2
 
 var _click_point: Vector2 = Vector2.ZERO
@@ -54,7 +54,7 @@ func setup(area: AbstractCorticalArea) -> void:
 	_window_internals.add_child(_monitor)
 	_monitor.enable_startup_camera_intro = false
 	_monitor.setup_isolated_cortical_area(area)
-	_monitor.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
+	_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
 	_monitor.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
 	_monitor.cortical_area_selected_neurons_changed.connect(BV.UI._handle_voxel_selection_changed)
 	_monitor.cortical_area_selected_neurons_changed_delta.connect(BV.UI._handle_voxel_selection_changed_delta)
@@ -95,11 +95,19 @@ func _place_when_laid_out() -> void:
 		var pos: Vector2 = IsolatedAreaInspectLib.top_left_for_click(
 			_click_point,
 			Vector2(window_size),
-			get_viewport().get_visible_rect(),
+			_room_above_status_bar(),
 			min_top,
 		)
 		position = Vector2i(roundi(pos.x), roundi(pos.y))
 	visible = true
+
+
+## The app window without the status bar, which has to stay readable.
+func _room_above_status_bar() -> Rect2:
+	var room := get_viewport().get_visible_rect()
+	if BV.UI._fps_label != null:
+		room.size.y = BV.UI._fps_label.get_global_rect().position.y - WindowManager.ANCHOR_PLACEMENT_MARGIN_PX - room.position.y
+	return room
 
 
 func _on_area_deleted() -> void:
@@ -110,15 +118,18 @@ func _apply_visible_border() -> void:
 	if _window_panel == null:
 		return
 	var border := StyleBoxFlat.new()
-	border.bg_color = Color(0, 0, 0, 0)
+	border.bg_color = UIColors.CLEAR
 	border.border_color = BORDER_COLOR
 	border.set_border_width_all(BORDER_WIDTH)
 	_window_panel.add_theme_stylebox_override(&"panel", border)
 
 
 func _add_resize_handles() -> void:
+	var overlay := Control.new() # containers would line the handles up as rows
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_window_panel.add_child(overlay)
 	var corner := _make_resize_handle("ResizeCorner", Control.CURSOR_FDIAGSIZE, RESIZE_EDGE, RESIZE_EDGE)
-	add_child(corner)
+	overlay.add_child(corner)
 	corner.z_index = 100
 	corner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	corner.offset_left = -RESIZE_EDGE
@@ -128,7 +139,7 @@ func _add_resize_handles() -> void:
 	corner.draw.connect(_draw_resize_grip.bind(corner))
 
 	var right_edge := _make_resize_handle("ResizeRight", Control.CURSOR_HSIZE, RESIZE_EDGE, 0)
-	add_child(right_edge)
+	overlay.add_child(right_edge)
 	right_edge.z_index = 99
 	right_edge.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	right_edge.offset_left = -RESIZE_EDGE
@@ -137,7 +148,7 @@ func _add_resize_handles() -> void:
 	right_edge.offset_bottom = -RESIZE_EDGE
 
 	var bottom_edge := _make_resize_handle("ResizeBottom", Control.CURSOR_VSIZE, 0, RESIZE_EDGE)
-	add_child(bottom_edge)
+	overlay.add_child(bottom_edge)
 	bottom_edge.z_index = 99
 	bottom_edge.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bottom_edge.offset_left = 0
@@ -176,7 +187,7 @@ func _on_resize_handle_gui_input(event: InputEvent) -> void:
 func _apply_resize() -> void:
 	var delta := get_global_mouse_position() - _resize_start_mouse
 	var new_size: Vector2 = IsolatedAreaInspectLib.resized_size(_resize_start_size, delta, MIN_VIEW_SIZE)
-	var room := get_viewport().get_visible_rect().end - Vector2(position)
+	var room := _room_above_status_bar().end - Vector2(position)
 	new_size.x = minf(new_size.x, maxf(MIN_VIEW_SIZE.x, room.x))
 	new_size.y = minf(new_size.y, maxf(MIN_VIEW_SIZE.y, room.y))
 	custom_minimum_size = new_size
@@ -186,7 +197,7 @@ func _apply_resize() -> void:
 
 
 func _draw_resize_grip(handle: Control) -> void:
-	var color := Color(0.75, 0.78, 0.82, 0.9)
+	var color := UIColors.GRIP
 	var inset := 3.0
 	handle.draw_line(Vector2(inset, RESIZE_EDGE - inset), Vector2(RESIZE_EDGE - inset, inset), color, 1.5)
 	handle.draw_line(Vector2(inset + 4.0, RESIZE_EDGE - inset), Vector2(RESIZE_EDGE - inset, inset + 4.0), color, 1.5)

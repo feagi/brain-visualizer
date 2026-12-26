@@ -19,7 +19,7 @@ window_spawn_location = Vector2i(900, 400)
 
 [node name="TitleBar" parent="." instance=ExtResource("10_smykg")]
 layout_mode = 2
-title = "Clone Cortical Area"
+title = "Duplicate Area"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2
@@ -87,7 +87,7 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
-text = "Auto wire mappings"
+text = "Copy Connections"
 
 [node name="AutoWiring" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4"]
 custom_minimum_size = Vector2(60, 0)
@@ -102,6 +102,6 @@ script = ExtResource("8_tgbtn")
 [node name="Clone_button" type="Button" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 theme_type_variation = &"Button_big"
-text = "Clone Cortical Area"
+text = "Duplicate"
 
 [connection signal="pressed" from="WindowPanel/WindowMargin/WindowInternals/Clone_button" to="." method="_clone_pressed"]

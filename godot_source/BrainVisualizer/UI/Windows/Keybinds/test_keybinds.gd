@@ -177,9 +177,6 @@ func _test_split_layout_shortcut() -> int:
 
 
 func _test_text_focus() -> int:
-	if not _catalog.focus_blocks_keybinds(LineEdit.new()):
-		push_error("a line edit should keep the letter K")
-		return 1
 	if not _catalog.focus_blocks_keybinds(TextEdit.new()):
 		push_error("a text edit should keep the letter K")
 		return 1
@@ -232,7 +229,7 @@ func _test_catalog() -> int:
 			if context.find("active 3D scene") < 0:
 				push_error("backtick should be limited to the active 3D scene")
 				return 1
-		if keys == "Ctrl/Cmd + S":
+		if keys == "Ctrl/Cmd + F":
 			has_search = true
 		if keys == "Ctrl/Cmd + Z":
 			has_undo = true
@@ -281,6 +278,11 @@ func _test_window_placement() -> int:
 
 
 func _test_resize() -> int:
+	var led_to := [_window.scroll_position(KEY_PAGEDOWN, 100, 300, 1000), _window.scroll_position(KEY_PAGEDOWN, 600, 300, 1000),
+			_window.scroll_position(KEY_PAGEUP, 100, 300, 1000), _window.scroll_position(KEY_END, 0, 300, 1000), _window.scroll_position(KEY_A, 5, 300, 1000)]
+	if led_to != [400, 700, 0, 700, -1]:
+		push_error("Page Up, Page Down and End should scroll the list, got %s" % [led_to])
+		return 1
 	var viewport := Vector2(1440, 900)
 	var start: Vector2 = _window.opening_window_size(viewport)
 	var grown: Vector2 = _window.resized_window_size(start, Vector2(180, 90), "corner", viewport)

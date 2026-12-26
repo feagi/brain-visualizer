@@ -49,6 +49,19 @@ func make_HTTP_call(request_definition: APIRequestWorkerDefinition) -> APIReques
 	worker.retrying_connection.connect(_worker_retrying)
 	return worker
 
+## Is a change to the brain on its way, without an answer yet? Heartbeats and firing by hand change nothing that is saved.
+func is_changing_the_brain() -> bool:
+	for child in get_children():
+		var worker := child as APIRequestWorker
+		if worker == null or worker.is_queued_for_deletion() or worker._request_definition == null or worker._output_response != null:
+			continue
+		var asks: APIRequestWorkerDefinition = worker._request_definition
+		var address := String(asks.full_address)
+		if asks.method != HTTPClient.METHOD_GET and asks.call_type == APIRequestWorker.CALL_PROCESS_TYPE.SINGLE and not address.contains("/agent/") and not address.contains("stimulation"):
+			return true
+	return false
+
+
 ## Expose the configured headers for custom requests (e.g., multipart uploads).
 func get_headers() -> PackedStringArray:
 	return _headers_to_use.duplicate()

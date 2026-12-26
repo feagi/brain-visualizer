@@ -8,7 +8,7 @@
 [node name="SelectGenomeObject" type="VBoxContainer"]
 offset_right = 252.0
 offset_bottom = 40.0
-custom_minimum_size = Vector2(1300, 0)
+custom_minimum_size = Vector2(980, 0)
 size_flags_horizontal = 0
 size_flags_vertical = 0
 theme_override_constants/separation = 0
@@ -43,7 +43,7 @@ script = ExtResource("3_ypcw4")
 layout_mode = 2
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(1300, 0)
+custom_minimum_size = Vector2(980, 0)
 layout_mode = 2
 text = "Please Select"
 autowrap_mode = 3

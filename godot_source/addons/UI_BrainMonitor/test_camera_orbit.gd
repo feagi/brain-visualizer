@@ -20,6 +20,7 @@ func _run_tests() -> void:
 	failures += _test_pitch_stops_short_of_the_poles()
 	failures += _test_yaw_keeps_height_and_level_horizon()
 	failures += _test_pivot_order()
+	failures += _test_zoom_keeps_the_pointed_at_thing_under_the_pointer()
 	failures += _test_camera_orbit_press_never_reaches_the_scene()
 	failures += _test_camera_orbit_ends_when_button_is_released_elsewhere()
 	failures += _test_camera_orbit_turns_three_times_the_in_place_rate()
@@ -215,3 +216,16 @@ func _test_camera_orbit_ends_when_button_is_released_elsewhere() -> int:
 		failures += 1
 	cam.queue_free()
 	return failures
+
+
+func _test_zoom_keeps_the_pointed_at_thing_under_the_pointer() -> int:
+	var ray := Vector3(0.3, -0.2, -1.0).normalized()
+	var closer: Vector3 = PancakeCameraScript.zoom_offset(ray, -5.0)
+	var thing := ray * 40.0 # from the camera, along the pointer
+	if not (thing - closer).normalized().is_equal_approx(ray) or not is_equal_approx(closer.z, -5.0):
+		push_error("Zooming in must go %s toward the thing under the pointer" % closer)
+		return 1
+	if not (closer + PancakeCameraScript.zoom_offset(ray, 5.0)).is_zero_approx():
+		push_error("Zooming out must go back the same way")
+		return 1
+	return 0

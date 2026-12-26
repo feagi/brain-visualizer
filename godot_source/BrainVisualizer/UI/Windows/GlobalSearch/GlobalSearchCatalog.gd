@@ -29,22 +29,22 @@ const KEY_ACTION := "action"
 const KEY_PAYLOAD := "payload"
 
 ## Dark ink that stays readable on every pastel chip.
-const CHIP_INK := Color(0.17, 0.2, 0.28, 1.0)
-const CHIP_CORE := Color(0.773, 0.808, 0.965, 1.0)
-const CHIP_IPU := Color(0.718, 0.894, 0.78, 1.0)
-const CHIP_OPU := Color(0.973, 0.788, 0.659, 1.0)
-const CHIP_MEMORY := Color(0.718, 0.867, 0.961, 1.0)
-const CHIP_INTERCONNECT := Color(0.878, 0.765, 0.988, 1.0)
-const CHIP_MODULATOR := Color(0.965, 0.757, 0.831, 1.0)
-const CHIP_AREA := Color(0.78, 0.82, 0.91, 1.0)
-const CHIP_CIRCUIT := Color(0.965, 0.906, 0.659, 1.0)
-const CHIP_RULE := Color(0.659, 0.902, 0.831, 1.0)
-const CHIP_CLASSIFIER := Color(0.965, 0.722, 0.69, 1.0)
+const CHIP_INK := UIColors.TEXT
+const CHIP_CORE := UIColors.CORE
+const CHIP_IPU := UIColors.INPUT
+const CHIP_OPU := UIColors.OUTPUT
+const CHIP_MEMORY := UIColors.MEMORY
+const CHIP_INTERCONNECT := UIColors.CUSTOM
+const CHIP_MODULATOR := UIColors.MODULATOR
+const CHIP_AREA := UIColors.BUTTON
+const CHIP_CIRCUIT := UIColors.CIRCUIT
+const CHIP_RULE := UIColors.RULE
+const CHIP_CLASSIFIER := UIColors.CLASSIFIER
 
 
-## Ctrl/Cmd+S. Shift and Alt stay free. Echoes are ignored so a held key does not toggle.
+## Ctrl/Cmd+F. Shift and Alt stay free. Echoes are ignored so a held key does not toggle.
 static func is_search_shortcut(keycode: Key, with_command: bool, shift_pressed: bool, alt_pressed: bool, pressed: bool, echo: bool) -> bool:
-	if keycode != KEY_S or not with_command or shift_pressed or alt_pressed or not pressed or echo:
+	if keycode != KEY_F or not with_command or shift_pressed or alt_pressed or not pressed or echo:
 		return false
 	return true
 
@@ -248,7 +248,7 @@ static func _entry_for_area(area: AbstractCorticalArea) -> Dictionary:
 
 
 static func _entry_for_region(region: BrainRegion) -> Dictionary:
-	var label := String(region.friendly_name).strip_edges()
+	var label := String(region.shown_name).strip_edges()
 	if label.is_empty():
 		return {}
 	return _entry(label, KIND_CIRCUIT, region)

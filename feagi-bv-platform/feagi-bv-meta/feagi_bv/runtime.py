@@ -121,6 +121,13 @@ def _linux_runtime_package(machine: str) -> str:
     )
 
 
+def _macos_runtime_package(machine: str) -> str:
+    """Return the installed macOS wheel module for this CPU."""
+    if machine.lower() in ("arm64", "aarch64"):
+        return "feagi_bv_macos_arm64"
+    return "feagi_bv_macos_x86_64"
+
+
 def _first_existing_path(candidates: Tuple[Path, ...]) -> Optional[Path]:
     """Return the first path that exists."""
     for candidate in candidates:
@@ -139,7 +146,7 @@ def _resolve_bv_binary() -> Tuple[Path, Path]:
     elif system == "linux":
         package_name = _linux_runtime_package(machine)
     elif system == "darwin":
-        package_name = "feagi_bv_macos"
+        package_name = _macos_runtime_package(machine)
     else:
         raise BrainVisualizerLaunchError(f"Unsupported platform: {system}")
 
@@ -152,9 +159,14 @@ def _resolve_bv_binary() -> Tuple[Path, Path]:
 
     package_dir = Path(spec.origin).resolve().parent
     if system == "windows":
-        bin_dir = package_dir / "bin" / "windows"
-        binary = bin_dir / "BrainVisualizer.exe"
-        working_dir = bin_dir
+        # The release puts BrainVisualizer-Remote.exe straight into bin
+        candidates = tuple(
+            package_dir / "bin" / subdir / name
+            for subdir in ("", "windows")
+            for name in ("BrainVisualizer-Remote.exe", "BrainVisualizer.exe")
+        )
+        binary = _first_existing_path(candidates) or candidates[0]
+        working_dir = binary.parent
     elif system == "linux":
         binary_names = (
             "BrainVisualizer",
@@ -177,9 +189,14 @@ def _resolve_bv_binary() -> Tuple[Path, Path]:
             )
         working_dir = binary.parent
     else:
-        bin_dir = package_dir / "bin" / "macos"
-        app_dir = bin_dir / "BrainVisualizer-Remote.app"
-        binary = app_dir / "Contents" / "MacOS" / "Brain Visualizer"
+        # The release names the app after its CPU
+        arch = package_name.rsplit("macos_", 1)[1]
+        candidates = tuple(
+            package_dir / "bin" / subdir / app / "Contents" / "MacOS" / "Brain Visualizer"
+            for subdir in ("", "macos")
+            for app in (f"BrainVisualizer-Remote-{arch}.app", "BrainVisualizer-Remote.app")
+        )
+        binary = _first_existing_path(candidates) or candidates[0]
         working_dir = binary.parent
 
     if not binary.exists():

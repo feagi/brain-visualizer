@@ -5,6 +5,10 @@ const _IoPerDeviceDimensions = preload("res://BrainVisualizer/UI/Windows/CreateC
 
 signal calculated_dimensions_updated(new_size: Vector3i)
 signal location_changed_from_dropdown(new_location: Vector3i)
+
+## What the tick and the cross beside the preview do.
+var on_preview_accepted: Callable = Callable()
+var on_preview_cancelled: Callable = Callable()
 signal unit_id_validation_changed(is_valid: bool, message: String)
 
 var location: Vector3iSpinboxField
@@ -43,7 +47,7 @@ func _ready() -> void:
 	data_type_variant = $HBoxContainer/Fields/DataTypeVariant
 	frame_handling = $HBoxContainer/Fields/FrameHandling
 	positioning = $HBoxContainer/Fields/Positioning
-	_iopu_image = $HBoxContainer/TextureRect
+	_iopu_image = $HBoxContainer2/TextureRect
 	_device_name_label = $HBoxContainer2/TopSection/DeviceName
 	_unit_id_status_label = $UnitIDStatus
 	_ensure_subunit_configs_container()
@@ -88,10 +92,7 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Create initial placeholder preview (1x1x1 at current location)
 	var move_signals: Array[Signal] = [location.user_updated_vector, location_changed_from_dropdown]
 	var resize_signals: Array[Signal] = [calculated_dimensions_updated]
-	if _is_IPU_not_OPU:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["i__inf"])
-	else:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["o__mot"])
+	_iopu_image.texture = UIManager.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
 	
 	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
 	preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
@@ -144,13 +145,12 @@ func _create_preview_boxes_from_topology() -> void:
 		for unit_idx in sorted_unit_indices:
 			var subunit_index: int = int(unit_idx)
 			var unit_data: Dictionary = topology[unit_idx]
-			var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
 			var topology_dims: Array = unit_data.get("dimensions", [])
 			var dims := _preview_dimensions_for_subunit(subunit_index, topology_dims)
 			if dims == Vector3i.ZERO:
 				push_error("PartSpawnCorticalAreaIOPU: Subunit %d has no preview dimensions" % subunit_index)
 				continue
-			var abs_position: Vector3i = base_position + Vector3i(int(rel_pos[0]), int(rel_pos[1]), int(rel_pos[2]))
+			var abs_position: Vector3i = base_position + _from_first(unit_idx)
 			specs.append({"position": abs_position, "dimensions": dims, "subunit": subunit_index})
 	if specs.is_empty():
 		return
@@ -175,11 +175,13 @@ func _activate_relocation_on_primary_preview() -> void:
 	for preview in _preview_boxes:
 		if preview != null and is_instance_valid(preview):
 			_relocation_anchor_preview = preview
-			if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-				_active_brain_monitor.start_cortical_preview_relocation(
+			if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+				_active_brain_monitor.transforms.start_cortical_preview_relocation(
 					_relocation_anchor_preview,
 					location.current_vector,
-					Callable(self, "_on_preview_moved_via_gizmo")
+					Callable(self, "_on_preview_moved_via_gizmo"),
+					on_preview_accepted,
+					on_preview_cancelled
 				)
 			return
 
@@ -211,9 +213,7 @@ func _sync_non_anchor_previews_from_base_location(new_location: Vector3i) -> voi
 		if preview == _relocation_anchor_preview:
 			continue
 		var unit_idx = sorted_unit_indices[i]
-		var unit_data: Dictionary = topology[unit_idx]
-		var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-		var abs_position: Vector3i = new_location + Vector3i(rel_pos[0], rel_pos[1], rel_pos[2])
+		var abs_position: Vector3i = new_location + _from_first(unit_idx)
 		preview.set_new_position(abs_position)
 
 func _get_anchor_relative_offset() -> Vector3i:
@@ -230,19 +230,42 @@ func _get_anchor_relative_offset() -> Vector3i:
 	sorted_unit_indices.sort()
 	if anchor_index >= sorted_unit_indices.size():
 		return Vector3i.ZERO
-	var anchor_unit_idx = sorted_unit_indices[anchor_index]
-	var unit_data: Dictionary = topology.get(anchor_unit_idx, {})
-	var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-	if rel_pos.size() < 3:
+	return _from_first(sorted_unit_indices[anchor_index])
+
+
+## FEAGI adds an offset of its own to the location of every kind of device. The fields show where the first area really lands.
+static func _offset_in(topology: Dictionary, subunit: Variant) -> Vector3i:
+	var offset: Array = (topology.get(subunit, {}) as Dictionary).get("relative_position", [0, 0, 0])
+	return Vector3i(int(offset[0]), int(offset[1]), int(offset[2])) if offset.size() >= 3 else Vector3i.ZERO
+
+
+static func subunit_offset(template: CorticalTemplate, subunit: int) -> Vector3i:
+	for key in template.unit_default_topology:
+		if int(key) == subunit:
+			return _offset_in(template.unit_default_topology, key)
+	return Vector3i.ZERO
+
+
+static func first_offset(template: CorticalTemplate) -> Vector3i:
+	if template == null or template.unit_default_topology.is_empty():
 		return Vector3i.ZERO
-	return Vector3i(int(rel_pos[0]), int(rel_pos[1]), int(rel_pos[2]))
+	return _offset_in(template.unit_default_topology, template.unit_default_topology.keys().min())
+
+
+func _from_first(subunit: Variant) -> Vector3i:
+	return _offset_in(_selected_template.unit_default_topology, subunit) - first_offset(_selected_template)
+
+
+## What to send, so that the first area lands at the location in the fields.
+func location_for_feagi() -> Vector3i:
+	return location.current_vector - first_offset(_selected_template)
 
 
 func _stop_preview_relocation() -> void:
 	if _relocation_anchor_preview == null:
 		return
-	if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-		_active_brain_monitor.stop_cortical_preview_relocation(_relocation_anchor_preview)
+	if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.stop_cortical_preview_relocation(_relocation_anchor_preview)
 	_relocation_anchor_preview = null
 
 func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
@@ -284,6 +307,7 @@ func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 	if cortical_template == null:
 		push_warning("PartSpawnCorticalAreaIOPU: Received null cortical template")
 		return
+	location.current_vector += first_offset(cortical_template) - first_offset(_selected_template)
 	_selected_template = cortical_template
 	_iopu_image.texture = UIManager.get_icon_texture_by_ID(cortical_template.ID, _is_IPU_not_OPU)
 	if _device_name_label != null:
@@ -324,9 +348,7 @@ func _on_location_changed(new_location: Vector3i) -> void:
 	
 	for i in range(min(sorted_unit_indices.size(), _preview_boxes.size())):
 		var unit_idx = sorted_unit_indices[i]
-		var unit_data: Dictionary = topology[unit_idx]
-		var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-		var abs_position: Vector3i = new_location + Vector3i(rel_pos[0], rel_pos[1], rel_pos[2])
+		var abs_position: Vector3i = new_location + _from_first(unit_idx)
 		
 		if _preview_boxes[i] != null and is_instance_valid(_preview_boxes[i]):
 			_preview_boxes[i].set_new_position(abs_position)
@@ -413,16 +435,16 @@ func _validate_unit_id() -> void:
 			if existing_unit_id == selected_unit_id:
 				# Found a match - this unit ID is already used!
 				var area_name: String = existing_areas[cortical_id].friendly_name
-				var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area_name]
+				var message: String = "⚠ Unit Index %d is already in use (%s)" % [selected_unit_id, area_name]
 				_unit_id_status_label.text = message
-				_unit_id_status_label.modulate = Color(1.0, 0.5, 0.5)  # Red tint
+				_unit_id_status_label.modulate = UIColors.ERROR
 				unit_id_validation_changed.emit(false, message)
 				return
 	
-	# Unit ID is available
-	var message: String = "✓ Unit ID %d is available" % selected_unit_id
+	# Unit Index is available
+	var message: String = "✓ Unit Index %d is available" % selected_unit_id
 	_unit_id_status_label.text = message
-	_unit_id_status_label.modulate = Color(0.5, 1.0, 0.5)  # Green tint
+	_unit_id_status_label.modulate = UIColors.GOOD
 	unit_id_validation_changed.emit(true, "")
 
 func get_selected_unit_id() -> int:
@@ -459,7 +481,7 @@ func _fetch_template_metadata() -> void:
 		print("PartSpawnCorticalAreaIOPU: ✓ Fetched template metadata for %d types" % _template_metadata.size())
 		print("PartSpawnCorticalAreaIOPU: Available template keys: %s" % str(_template_metadata.keys()))
 	else:
-		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.error)
+		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.decode_response_as_string())
 		_template_metadata = {}
 
 func _ensure_subunit_configs_container() -> void:
@@ -496,16 +518,32 @@ func _ensure_subunit_configs_container() -> void:
 	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header_container.add_child(header_label)
+	header_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	header_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	header_label.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			toggle_button.pressed.emit())
 	
 	# Create the actual container for subunit configs (initially hidden)
 	_subunit_configs_container = VBoxContainer.new()
 	_subunit_configs_container.name = "SubunitConfigs"
 	_subunit_configs_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_subunit_configs_container.visible = false  # Start collapsed
-	collapsible_wrapper.add_child(_subunit_configs_container)
+	var scroll := ScrollContainer.new() # a device of nine areas has more than fits on the screen
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_subunit_configs_container)
+	collapsible_wrapper.add_child(scroll)
+	var fit := func() -> void:
+		scroll.visible = _subunit_configs_container.visible
+		scroll.custom_minimum_size.y = minf(_subunit_configs_container.get_combined_minimum_size().y, BV.UI.screen_size.y * 0.35) if scroll.visible else 0.0
+	_subunit_configs_container.minimum_size_changed.connect(fit)
+	_subunit_configs_container.visibility_changed.connect(fit)
+	fit.call()
 	
 	# Connect toggle button
 	toggle_button.pressed.connect(func():
+		scroll.visible = true
 		var is_open = !_subunit_configs_container.visible
 		_subunit_configs_container.visible = is_open
 		# Update triangle direction
@@ -606,6 +644,11 @@ func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 		var subunit_vbox = VBoxContainer.new()
 		subunit_vbox.add_theme_constant_override("separation", 6)
 		subunit_margin.add_child(subunit_vbox)
+
+		if sorted_keys.size() > 1:
+			var number := Label.new()
+			number.text = "Area %d of %d" % [sorted_keys.find(subunit_key) + 1, sorted_keys.size()]
+			subunit_vbox.add_child(number)
 
 		var dimension_spins: Array = []
 		if dimension_bounds["ok"]:

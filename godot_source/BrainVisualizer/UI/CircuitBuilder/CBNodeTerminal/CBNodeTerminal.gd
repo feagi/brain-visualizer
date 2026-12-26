@@ -39,6 +39,8 @@ func setup(terminal_type_: TYPE, terminal_text: StringName, parent_node: CBNodeC
 	
 	_terminal_type = terminal_type_
 	update_text(terminal_text)
+	mouse_filter = Control.MOUSE_FILTER_PASS # what the row itself doesn't use belongs to the box
+	_button.mouse_filter = Control.MOUSE_FILTER_PASS
 	match(_terminal_type):
 		TYPE.RECURSIVE:
 			_tex_recursive.visible = true
@@ -93,6 +95,12 @@ func assign_graph_port(input_side: bool, port_index: int) -> void:
 
 func update_text(new_text: StringName) -> void:
 	_button.text = new_text
+
+
+## The row shows the name of [param object], also after that is renamed.
+func follow_name_of(object: GenomeObject) -> void:
+	if object != null:
+		object.friendly_name_updated.connect(update_text)
 
 ## In the case of open ports, register the partial mapping such that this port doesnt need to be instructed by a [CBLineInterTerminal] to do things
 func register_partial_mapping(partial_mapping: PartialMappingSet) -> void:

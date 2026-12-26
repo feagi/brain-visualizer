@@ -10,11 +10,14 @@ function load(withParent) {
   const posts = [];
   const listeners = {};
   const intervals = [];
-  const win = { addEventListener: (n, f) => { listeners[n] = f; }, requestAnimationFrame: () => 1 };
+  const win = { addEventListener: (n, f) => { listeners[n] = f; }, requestAnimationFrame: () => 1, reloads: 0 };
+  const kept = {};
+  win.sessionStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } };
+  win.location = { reload: () => { win.reloads += 1; } };
   win.parent = withParent ? { postMessage: (m, o) => posts.push({ m, o }) } : win;
-  const con = { error: () => {} };
+  const con = { error: () => {}, warn: () => {} };
   const ctx = {
-    window: win, console: con, Object, String, Array,
+    window: win, console: con, Object, String, Array, JSON, Date,
     document: { visibilityState: 'visible', addEventListener: () => {}, getElementById: () => null },
     setInterval: (f, ms) => { intervals.push({ f, ms }); return 1; },
     MutationObserver: undefined,
@@ -65,4 +68,26 @@ test('no parent: no posts, API still defined', () => {
   assert.equal(t.intervals.length, 0);
   t.win.__bvHostReport.engineTick();
   assert.equal(t.posts.length, 0);
+});
+
+test('a crash opens the page again, at most three times', () => {
+  const t = load(false);
+  const crash = Object.assign(new Error('Out of bounds memory access'), { name: 'RuntimeError' });
+  t.listeners.error({ error: crash });
+  assert.equal(t.win.reloads, 1);
+  t.con.error(crash);
+  assert.equal(t.win.reloads, 2);
+  for (let i = 0; i < 5; i++) t.listeners.unhandledrejection({ reason: crash });
+  assert.equal(t.win.reloads, 3);
+});
+
+test('an ordinary error or an embedded page is left alone', () => {
+  const t = load(false);
+  t.listeners.error({ error: new TypeError('x') });
+  t.con.error('RuntimeError in a text');
+  assert.equal(t.win.reloads, 0);
+  const inside = load(true);
+  inside.listeners.error({ error: Object.assign(new Error('x'), { name: 'RuntimeError' }) });
+  assert.equal(inside.win.reloads, 0);
+  assert.equal(inside.posts.length, 1);
 });

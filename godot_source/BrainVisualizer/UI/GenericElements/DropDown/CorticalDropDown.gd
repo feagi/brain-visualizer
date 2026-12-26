@@ -53,6 +53,7 @@ func clear_all_cortical_areas() -> void:
 
 ## Replace cortical area listing with a new one (sorted by display name or ID per export).
 func overwrite_cortical_areas(new_areas: Array[AbstractCorticalArea]) -> void:
+	_only_types = []
 	var sorted: Array[AbstractCorticalArea] = new_areas.duplicate()
 	sorted.sort_custom(_compare_cortical_areas_by_display_name)
 	_rebuild_items_from_area_array(sorted)
@@ -112,6 +113,9 @@ func list_cortical_area_types(types_to_show: Array[AbstractCorticalArea.CORTICAL
 	for array_type in types_to_show:
 		areas_to_show.append_array(FeagiCore.feagi_local_cache.cortical_areas.search_for_available_cortical_areas_by_type(array_type))
 	overwrite_cortical_areas(areas_to_show)
+	_only_types = types_to_show
+
+var _only_types: Array[AbstractCorticalArea.CORTICAL_AREA_TYPE] = [] ## Areas that are added later join the list only when they are of these. Empty: all
 
 func _user_selected_option(index: int) -> void:
 	var area_index: int = index - _none_offset
@@ -126,7 +130,7 @@ func _cortical_area_was_deleted_from_cache(deleted_cortical: AbstractCorticalAre
 	remove_cortical_area(deleted_cortical)
 
 func _cortical_area_was_added_to_cache(added_cortical: AbstractCorticalArea) -> void:
-	if added_cortical in _listed_areas:
+	if added_cortical in _listed_areas or (not _only_types.is_empty() and added_cortical.cortical_type not in _only_types):
 		return
 	var merged: Array[AbstractCorticalArea] = _listed_areas.duplicate()
 	merged.append(added_cortical)

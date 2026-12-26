@@ -8,7 +8,7 @@ class_name GenomeClassifier
 
 const SAMPLE_INPUT_MORPHOLOGY: StringName = &"classifier_sample"
 const CLASS_INPUT_MORPHOLOGY: StringName = &"classifier_class"
-const INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP: String = "this is an integrated circuit and internals are not visible"
+const INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP: String = "A classifier is one closed unit. Its inside is not shown."
 
 
 ## Sample memory is the classifier face on a region input plate.
@@ -53,6 +53,8 @@ static func classifiers_hosted_by_region(region: BrainRegion) -> Array[GenomeCla
 			continue
 		if classifier.current_parent_region == region:
 			found.append(classifier)
+			continue
+		if classifier.own_circuit() != null: # an area of it that stands elsewhere, like a class output, makes no second host
 			continue
 		for area in region.contained_cortical_areas:
 			if classifier.owns_area_id(area.cortical_ID):
@@ -169,6 +171,7 @@ static func from_feagi_dict(data: Dictionary, parent_region: BrainRegion) -> Gen
 	classifier.apply_feagi_dict(data)
 	if parent_region != null:
 		classifier._init_self_to_brain_region(parent_region)
+		classifier.follow_circuit()
 	return classifier
 
 
@@ -197,6 +200,33 @@ func apply_feagi_dict(data: Dictionary) -> void:
 	if data.has("reward_modulator_ids"):
 		_reward_modulator_ids = _id_list_from_feagi(data["reward_modulator_ids"])
 	sync_layout_from_stamp()
+	follow_circuit()
+
+
+## The circuit that FEAGI made around this classifier alone, or null.
+func own_circuit() -> BrainRegion:
+	return current_parent_region if current_parent_region != null and current_parent_region.is_classifier_circuit else null
+
+
+## The circuit the classifier stands in.
+func outer_circuit() -> BrainRegion:
+	return own_circuit().current_parent_region if own_circuit() != null else current_parent_region
+
+
+## The name and place of its own circuit are those of the classifier. FEAGI's record of the classifier keeps the first ones,
+## because FEAGI rebuilds the memories, and so forgets all training, whenever that record is written.
+func follow_circuit() -> void:
+	var circuit := own_circuit()
+	if circuit != null:
+		for changed: Signal in [circuit.friendly_name_updated, circuit.coordinates_3D_updated]: # by an undo, or another program
+			if not changed.is_connected(_follow_circuit_again):
+				changed.connect(_follow_circuit_again.unbind(1))
+		FEAGI_change_friendly_name(circuit.friendly_name)
+		FEAGI_change_coordinates_3D(circuit.coordinates_3D)
+
+
+func _follow_circuit_again() -> void:
+	follow_circuit()
 
 
 ## Name, position, and parent, plus the reward list already on this classifier.
@@ -509,6 +539,14 @@ func FEAGI_prepare_delete() -> void:
 		_parent_region = null
 
 
+
+## The circuit that FEAGI makes around a classifier stands for the classifier. Any other object is returned as it is.
+static func of_circuit(object: GenomeObject) -> GenomeObject:
+	var circuit := object as BrainRegion
+	if circuit != null and circuit.is_classifier_circuit and circuit.contained_classifiers.size() == 1:
+		return circuit.contained_classifiers[0]
+	return object
+
 ## The open-interior control stays disabled on a classifier circuit.
 static func circuit_interior_button_enabled(is_classifier_circuit: bool) -> bool:
 	return not is_classifier_circuit
@@ -523,7 +561,7 @@ static func circuit_interior_closed(is_classifier_circuit: bool, holds_classifie
 ## A classifier circuit is the region FEAGI marks, or the region that holds the classifier.
 ## Area names do not close an ordinary circuit.
 static func region_hides_interior(region: BrainRegion) -> bool:
-	if region == null:
+	if region == null or region.is_root_region(): # the whole brain can hold a classifier and is still open
 		return false
 	var holds_classifier := not region.contained_classifiers.is_empty()
 	if not holds_classifier:
@@ -577,7 +615,9 @@ static func cortical_type_can_feed_classifier(
 static func destination_classifier_from_selection(objects: Array[GenomeObject], ctrl_held: bool) -> GenomeClassifier:
 	if ctrl_held or objects == null or objects.is_empty():
 		return null
-	var classifiers: Array[GenomeClassifier] = GenomeObject.filter_classifiers(objects)
+	var picked: Array[GenomeObject] = []
+	picked.assign(objects.map(of_circuit)) # a click on its plate gives the circuit
+	var classifiers: Array[GenomeClassifier] = GenomeObject.filter_classifiers(picked)
 	if classifiers.is_empty():
 		return null
 	return classifiers[0]

@@ -32,6 +32,11 @@ func run() -> int:
 	split = WindowConfirmDeletion.split_replay_twins(only, cache)
 	failures += _expect((split["others"] as Array).is_empty() and split["memory"][TWIN] == mem, "twin-only selection leaves nothing to delete")
 	failures += _expect(WindowConfirmDeletion.twin_block_text(twin, mem) == "n_%s is a replay twin. FEAGI creates it for memory area n_%s. To remove it, delete the connection into n_%s." % [TWIN, MEM, MEM], "block text matches")
+	mem.FEAGI_apply_detail_dictionary({"memory_twin_areas": {String(PLAIN): String(TWIN)}})
+	mem._afferent_mappings[plain] = null
+	for going: Array[AbstractCorticalArea] in [[mem] as Array[AbstractCorticalArea], [plain] as Array[AbstractCorticalArea]]:
+		failures += _expect(WindowConfirmDeletion.twins_that_go_along(going, cache) == [twin], "the question names the twin that goes along")
+	failures += _expect(WindowConfirmDeletion.twins_that_go_along([mem, twin] as Array[AbstractCorticalArea], cache).is_empty(), "a twin in the selection is not named twice")
 	if failures == 0:
 		print("Confirm deletion replay twin tests: PASS")
 	else:

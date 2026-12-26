@@ -9,13 +9,12 @@
 [ext_resource type="Script" uid="uid://xuo7sffioktt" path="res://BrainVisualizer/UI/CircuitBuilder/TempSplit.gd" id="6_r3y8u"]
 [ext_resource type="PackedScene" uid="uid://bpam2w7i6dg8w" path="res://BrainVisualizer/UI/UIView/UIView.tscn" id="7_ee4d5"]
 [ext_resource type="Shader" uid="uid://b5oarw35cybvu" path="res://BrainVisualizer/UI/sky.tres" id="7_wiv4s"]
-[ext_resource type="PackedScene" path="res://BrainVisualizer/UI/ScaleControl/ScaleControl.tscn" id="8_scale"]
 [ext_resource type="Script" uid="uid://ceahb5atex4dj" path="res://BrainVisualizer/UI/Windows/WindowManager.gd" id="9_eg4r6"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ouwte"]
 shader = ExtResource("7_wiv4s")
-shader_parameter/HorizonColor = Color(0.08, 0.11, 0.15, 1)
-shader_parameter/SkyColor = Color(0.12, 0.16, 0.22, 1)
+shader_parameter/HorizonColor = Color(0.2495, 0.2495, 0.2495, 1)
+shader_parameter/SkyColor = Color(0.2909, 0.2909, 0.2909, 1)
 shader_parameter/Clamp = Vector3(0.2, 0.1, 0.5)
 
 [sub_resource type="Sky" id="Sky_btdg3"]
@@ -26,7 +25,7 @@ background_mode = 2
 sky = SubResource("Sky_btdg3")
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_rogx1"]
-bg_color = Color(0.117647, 0.14902, 0.203922, 1)
+bg_color = Color(0.2829, 0.2829, 0.2829, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_warning_panel"]
 content_margin_left = 18.0
@@ -72,13 +71,9 @@ layout_mode = 2
 [node name="NotificationSystem" parent="UIManager" instance=ExtResource("1_rjw0f")]
 
 [node name="TopBar" parent="UIManager" instance=ExtResource("1_yk4pp")]
-mouse_filter = 2
-
-[node name="ScaleControl" parent="UIManager" instance=ExtResource("8_scale")]
-layout_mode = 3
 
 [node name="FloatingWindowsLayer" type="CanvasLayer" parent="UIManager"]
-layer = 1
+layer = 2
 
 [node name="WindowManager" type="Node" parent="UIManager/FloatingWindowsLayer"]
 script = ExtResource("9_eg4r6")

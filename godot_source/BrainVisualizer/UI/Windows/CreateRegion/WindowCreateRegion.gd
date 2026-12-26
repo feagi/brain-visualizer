@@ -12,7 +12,7 @@ var _add_button: ButtonTextureRectScaling
 var _scroll_section: ScrollSectionGeneric
 var _validation_message_row: MarginContainer
 var _validation_message_label: Label
-const _VALIDATION_ERROR_COLOR: Color = Color(0.95, 0.42, 0.38)
+const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 var _preview: UI_BrainMonitor_BrainRegionPreview
 var _preview_host_bm: UI_BrainMonitor_3DScene = null
 var _parent_region: BrainRegion = null
@@ -41,6 +41,7 @@ func _ready():
 	if _name_box != null:
 		if not _name_box.text_changed.is_connected(_on_name_text_changed):
 			_name_box.text_changed.connect(_on_name_text_changed)
+	_name_box.text_submitted.connect(func(_text: String) -> void: _create_region_button_pressed())
 	call_deferred("_apply_anchored_placement_if_needed")
 	call_deferred("_apply_define_internals_add_button_size")
 
@@ -139,13 +140,15 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	# Do not auto-frame: reframing after adding the preview zooms the camera and can push existing circuit / region plates out of view or past the far plane.
 	if brain_monitor != null:
 		_preview_host_bm = brain_monitor
-		_preview = brain_monitor.create_brain_region_preview(temp_region, default_3d, false, false)
+		_preview = brain_monitor.create_brain_region_preview(temp_region, default_3d, false, false, true)
 		# Enable relocate gizmo for the transient preview so user can place before creation.
-		if _preview_host_bm.has_method("start_brain_region_preview_relocation"):
-			_preview_host_bm.start_brain_region_preview_relocation(
+		if _preview_host_bm.transforms.has_method("start_brain_region_preview_relocation"):
+			_preview_host_bm.transforms.start_brain_region_preview_relocation(
 				_preview,
 				default_3d,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_create_region_button_pressed,
+				_user_requesting_exit
 			)
 
 	# React to coordinate spinbox changes to move preview
@@ -153,6 +156,10 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	# Also remove preview once FEAGI confirms the region was added
 	FeagiCore.feagi_local_cache.brain_regions.region_added.connect(_on_region_added)
 		
+
+func _footer() -> Control:
+	return _window_internals.get_node_or_null("Buttons") as Control
+
 
 func _add_button_pressed() -> void:
 	var selected: Array[GenomeObject] = []
@@ -185,6 +192,7 @@ func _create_region_button_pressed() -> void:
 	if BV != null and BV.WM != null and BV.WM.has_method("set_suppress_auto_open_3d_tabs"):
 		# Keep suppression active beyond this window's lifetime; auto-reset if no region-add event occurs.
 		BV.WM.set_suppress_auto_open_3d_tabs(true, 8000)
+	SelectionActions.say_if_name_is_taken(region_name, SelectionActions.all_circuits())
 	FeagiCore.requests.create_region(region, selected, region_name, coords_2D, coords_3D)
 	_cleanup_region_preview_session()
 	close_window()
@@ -227,8 +235,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_region_preview_session() -> void:
 	if _preview:
-		if _preview_host_bm != null and _preview_host_bm.has_method("stop_brain_region_preview_relocation"):
-			_preview_host_bm.stop_brain_region_preview_relocation(_preview)
+		if _preview_host_bm != null and _preview_host_bm.transforms.has_method("stop_brain_region_preview_relocation"):
+			_preview_host_bm.transforms.stop_brain_region_preview_relocation(_preview)
 		_preview.cleanup()
 		_preview = null
 	_preview_host_bm = null

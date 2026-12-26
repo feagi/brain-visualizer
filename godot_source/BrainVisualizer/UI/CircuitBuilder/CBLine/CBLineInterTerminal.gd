@@ -2,13 +2,17 @@ extends CBLine
 class_name CBLineInterTerminal
 ## Connects 2 terminals together in CB
 
-const LINE_COLOR_PSPP: Color = Color.DARK_GREEN
-const LINE_COLOR_PSPN: Color = Color.DARK_RED
-const LINE_COLOR_EPISODIC: Color = Color(0.95, 0.82, 0.08, 1)
+const LINE_COLOR_PSPP: Color = UIColors.WIRE_EXCITATORY
+const LINE_COLOR_PSPN: Color = UIColors.WIRE_INHIBITORY
+const LINE_COLOR_EPISODIC: Color = UIColors.WIRE_EPISODIC
 const LINE_COLOR_TRANSPARENT: Color = Color(0,0,0,0)
 const LINE_COLOR_PARTIAL_MAPPING_TRANSPARENCY: float = 0.3
 
+var number: Button:
+	get: return _button
+
 var _button: Button
+var _move_queued: bool = false
 var _source_port # either [CBNodePort] or [CBLineEndpoint]
 var _destination_port # either [CBNodePort] or [CBLineEndpoint]
 var _link: ConnectionChainLink
@@ -33,8 +37,8 @@ func setup(source_port, destination_port, link: ConnectionChainLink) -> void:
 	_link = link
 	_link.about_to_be_removed.connect(_on_link_about_to_be_deleted)
 	_update_line_endpoint_positions()
-	_source_port.node_moved.connect(_update_line_endpoint_positions)
-	_destination_port.node_moved.connect(_update_line_endpoint_positions)
+	_source_port.node_moved.connect(_on_end_moved)
+	_destination_port.node_moved.connect(_on_end_moved)
 	#name = "Line_%s->%s" % [source_port.root_node.name,destination_port.root_node.name]
 	link.associated_mapping_set_updated.connect(_proxy_mapping_change_connection)
 	_button.pressed.connect(_user_pressed_button)
@@ -56,17 +60,25 @@ func setup_visual_alias(source_port, destination_port) -> void:
 	_link = null
 	_update_line_endpoint_positions()
 	if _source_port != null and _source_port.has_signal("node_moved"):
-		_source_port.node_moved.connect(_update_line_endpoint_positions)
+		_source_port.node_moved.connect(_on_end_moved)
 	if _destination_port != null and _destination_port.has_signal("node_moved"):
-		_destination_port.node_moved.connect(_update_line_endpoint_positions)
+		_destination_port.node_moved.connect(_on_end_moved)
 	_button.text = "  1  "
-	set_line_base_color(Color(LINE_COLOR_PSPP.r, LINE_COLOR_PSPP.g, LINE_COLOR_PSPP.b, LINE_COLOR_PSPP.a))
+	set_line_base_color(LINE_COLOR_PSPP)
 	set_line_dashing(false)
 	if not _button.pressed.is_connected(_user_pressed_visual_alias):
 		_button.pressed.connect(_user_pressed_visual_alias)
 
 
+## A box reports many changes in one frame while it is laid out. The line follows once.
+func _on_end_moved() -> void:
+	if not _move_queued:
+		_move_queued = true
+		_update_line_endpoint_positions.call_deferred()
+
+
 func _update_line_endpoint_positions() -> void:
+	_move_queued = false
 	if _is_disposing or is_queued_for_deletion():
 		return
 	if _source_port == null or _destination_port == null:
@@ -105,18 +117,14 @@ func _finalize_dispose() -> void:
 	_dispose_finalized = true
 	_is_disposing = true
 	if _source_port != null and is_instance_valid(_source_port):
-		if _source_port.node_moved.is_connected(_update_line_endpoint_positions):
-			_source_port.node_moved.disconnect(_update_line_endpoint_positions)
+		if _source_port.node_moved.is_connected(_on_end_moved):
+			_source_port.node_moved.disconnect(_on_end_moved)
 		_source_port.request_deletion()
 	if _destination_port != null and is_instance_valid(_destination_port):
-		if _destination_port.node_moved.is_connected(_update_line_endpoint_positions):
-			_destination_port.node_moved.disconnect(_update_line_endpoint_positions)
+		if _destination_port.node_moved.is_connected(_on_end_moved):
+			_destination_port.node_moved.disconnect(_on_end_moved)
 		_destination_port.request_deletion()
-	var p := get_parent()
-	if p is CircuitBuilder:
-		(p as CircuitBuilder).schedule_graph_element_removal(self)
-		return
-	call_deferred("queue_free")
+	queue_free.call_deferred()
 
 func _proxy_mapping_change_connection() -> void:
 	if _link == null:

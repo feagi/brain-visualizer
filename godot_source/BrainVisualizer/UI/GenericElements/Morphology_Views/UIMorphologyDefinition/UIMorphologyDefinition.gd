@@ -17,6 +17,7 @@ var composite_view: ElementMorphologyCompositeView
 var vectors_view: ElementMorphologyVectorsView
 var patterns_view: ElementMorphologyPatternView
 
+var _explanation: Label ## For built-in rules that have no vectors or patterns to show
 var _header_title: LineEdit
 var _header_type: LineEdit
 var _morphology_loaded: BaseMorphology
@@ -28,6 +29,10 @@ func _ready() -> void:
 	_header_title = $Header/HBoxContainer/Title_text
 	_header_type = $Header/HBoxContainer2/Pattern_Text
 
+	_explanation = Label.new()
+	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_explanation.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_explanation)
 	composite_view = $ElementMorphologyCompositeView
 	vectors_view = $ElementMorphologyVectorsView
 	patterns_view = $ElementMorphologyPatternView
@@ -47,6 +52,7 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	_morphology_loaded = morphology
 	_morphology_loaded.numerical_properties_updated.connect(_morphology_updated)
 	_header_title.text = _morphology_loaded.name
+	_explanation.text = ""
 	_header_type.text = BaseMorphology.MORPHOLOGY_TYPE.keys()[morphology.type]
 	match morphology.type:
 		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
@@ -71,11 +77,13 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			composite_view.visible = false
 			vectors_view.visible = false
 			patterns_view.visible = false
+			_explanation.text = BuiltInRules.text_for(morphology.name)
 		_:
 			composite_view.visible = false
 			vectors_view.visible = false
 			patterns_view.visible = false
-			push_error("Null or unknown Morphology type loaded into UIMorphologyDefinition!")
+			if not morphology is NullMorphology:
+				push_error("Unknown Morphology type loaded into UIMorphologyDefinition!")
 	print("UIMorphologyDefinition finished loading in Morphology of name " + morphology.name)
 
 ## Loads in a blank morphology of given type

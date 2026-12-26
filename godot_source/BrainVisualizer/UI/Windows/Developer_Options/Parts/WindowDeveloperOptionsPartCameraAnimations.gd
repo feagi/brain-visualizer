@@ -35,6 +35,7 @@ func _ready() -> void:
 		var restored_json: String = _load_persisted_animation_json_cache()
 		if not restored_json.is_empty():
 			_animation_save.text = restored_json
+	_read_positions_from_text()
 	if _animation_save != null and not _animation_save.text_changed.is_connected(_on_animation_save_text_changed):
 		_animation_save.text_changed.connect(_on_animation_save_text_changed)
 	# [method WindowCameraAnimations.setup] may set the camera after this; only fall back to the active monitor if unset.
@@ -61,7 +62,28 @@ func configure_from_brain_monitor(bm: UI_BrainMonitor_3DScene) -> void:
 		_camera = null
 	_sync_action_button_states()
 
+## The text is what gets played and kept, so the saved positions follow it. Text that can't be read leaves none.
+func _read_positions_from_text() -> void:
+	_stored_positions = []
+	_stored_rotations = []
+	_stored_times = []
+	var reader := JSON.new()
+	if _animation_save != null and reader.parse(_animation_save.text) == OK and reader.data is Array:
+		for frame: Variant in reader.data:
+			if not (frame is Dictionary and _is_numbers(frame.get("position"), 3) and _is_numbers(frame.get("rotation"), 4)):
+				continue
+			_stored_positions.append(FEAGIUtils.untyped_array_to_vector3(frame["position"]))
+			_stored_rotations.append(FEAGIUtils.untyped_array_to_quaternion(frame["rotation"]))
+			_stored_times.append(float(str(frame.get("time", 1.0))))
+	($HBoxContainer/num_animation_points as IntInput).current_int = _stored_positions.size()
+
+
+static func _is_numbers(value: Variant, count: int) -> bool:
+	return value is Array and value.size() == count and value.all(func(n: Variant) -> bool: return n is float or n is int)
+
+
 func _on_animation_save_text_changed() -> void:
+	_read_positions_from_text()
 	_persist_animation_json_cache()
 	_sync_action_button_states()
 
@@ -120,7 +142,10 @@ func _refresh_exported_animation_json() -> void:
 
 	for i in len(_stored_positions):
 		output_arr.append(_export_index_as_dict(i))
-	_animation_save.text = JSON.stringify(output_arr)
+	_animation_save.text = JSON.stringify(output_arr) if not output_arr.is_empty() else ""
+	_persisted_animation_json_cache = _animation_save.text
+	if BV != null and BV.UI != null:
+		BV.UI.set_meta(_PERSISTED_JSON_META_KEY, _animation_save.text)
 
 func execute_json() -> void:
 	var text_node: TextEdit = $AnimationSave
@@ -137,17 +162,17 @@ func execute_json() -> void:
 	var parsed_frames: Array[Dictionary] = []
 	for i in input_frames.size():
 		if not (input_frames[i] is Dictionary):
-			BV.NOTIF.add_notification("Invalid frame format at index %i!" % i)
+			BV.NOTIF.add_notification("Invalid frame format at index %d!" % i)
 			return
 		var frame: Dictionary = input_frames[i]
 		if "position" not in frame:
-			BV.NOTIF.add_notification("Missing 'position' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'position' in frame %d!" % i)
 			return
 		if "rotation" not in frame:
-			BV.NOTIF.add_notification("Missing 'rotation' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'rotation' in frame %d!" % i)
 			return
 		if "time" not in frame:
-			BV.NOTIF.add_notification("Missing 'time' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'time' in frame %d!" % i)
 			return
 		parsed_frames.append(frame.duplicate())
 	if parsed_frames.is_empty():

@@ -32,12 +32,18 @@ var _press_scroll: Vector2 = Vector2.ZERO
 var _prev_cursor: int = Control.CURSOR_ARROW
 
 
+## True once the user moved or zoomed the view. Until then it is fitted again whenever its space changes.
+var was_used: bool = false
+
+
 func is_panning() -> bool:
 	return _panning
 
 
 ## Returns true when the event was consumed (the caller must accept_event()).
 func handle_input(graph_edit: GraphEdit, event: InputEvent) -> bool:
+	if event is InputEventMouseButton or event is InputEventPanGesture or event is InputEventMagnifyGesture:
+		was_used = true
 	if event is InputEventMouseButton:
 		return _on_button(graph_edit, event as InputEventMouseButton)
 	if event is InputEventMouseMotion:
@@ -46,7 +52,10 @@ func handle_input(graph_edit: GraphEdit, event: InputEvent) -> bool:
 		var gesture: InputEventPanGesture = event as InputEventPanGesture
 		# Fingers up (delta.y < 0) zooms in, like wheel up. Horizontal part is dropped.
 		if gesture.delta.y != 0.0:
-			zoom_at(graph_edit, pow(PAN_GESTURE_ZOOM_BASE, -gesture.delta.y), gesture.position)
+			zoom_at(graph_edit, pow(PAN_GESTURE_ZOOM_BASE, -gesture.delta.y * UI_BrainMonitor_PancakeCamera.scroll_speed()), gesture.position)
+		return true
+	if event is InputEventMagnifyGesture:
+		zoom_at(graph_edit, (event as InputEventMagnifyGesture).factor, (event as InputEventMagnifyGesture).position)
 		return true
 	return false
 
@@ -67,7 +76,7 @@ func _on_button(graph_edit: GraphEdit, mb: InputEventMouseButton) -> bool:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if mb.pressed:
 				var step: float = maxf(graph_edit.zoom_step, 1.0001)
-				zoom_at(graph_edit, step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / step, mb.position)
+				zoom_at(graph_edit, pow(step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / step, UI_BrainMonitor_PancakeCamera.notches(mb)), mb.position)
 			return true
 		MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
 			return true
@@ -135,6 +144,8 @@ func _reset(graph_edit: GraphEdit) -> void:
 static func _is_empty_space(graph_edit: GraphEdit, pos: Vector2) -> bool:
 	for child in graph_edit.get_children():
 		if not (child is GraphElement) or not (child as GraphElement).visible:
+			continue
+		if (child as GraphElement).mouse_filter == Control.MOUSE_FILTER_IGNORE: # a layer of lines
 			continue
 		if (child as GraphElement).get_rect().grow(NODE_HIT_MARGIN_PX).has_point(pos):
 			return false

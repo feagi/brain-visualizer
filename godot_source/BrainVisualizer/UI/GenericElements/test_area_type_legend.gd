@@ -1,5 +1,5 @@
 extends SceneTree
-## Modulator boxes are dark green in Circuit Builder and Circuit Schematic, and the legend lists that color.
+## Modulator boxes have a color of their own in Circuit Builder and Circuit Schematic, and the legend lists that color.
 ## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/GenericElements/test_area_type_legend.gd
 
 
@@ -9,8 +9,8 @@ func _initialize() -> void:
 	if modulator == CBNodeCorticalArea.CORE_BOX_COLOR:
 		push_error("modulator must not use the core color")
 		failures += 1
-	if modulator.g <= modulator.r or modulator.g <= modulator.b or modulator.g < 0.25 or modulator.g > 0.55:
-		push_error("modulator color is not a dark green: %s" % modulator)
+	if modulator != UIColors.MODULATOR:
+		push_error("modulator color is not the palette's: %s" % modulator)
 		failures += 1
 	if modulator == CBLineInterTerminal.LINE_COLOR_PSPP:
 		push_error("modulator color matches excitatory wires")

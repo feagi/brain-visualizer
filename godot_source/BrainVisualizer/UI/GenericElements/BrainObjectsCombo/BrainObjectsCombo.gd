@@ -49,9 +49,9 @@ var _camera_animations_button: ButtonTextureRectScaling
 
 const HOVER_SCALE := Vector2(1.15, 1.15)
 const NORMAL_SCALE := Vector2(1.0, 1.0)
-const BACKPLATE_COLOR := Color("252525")
+const BACKPLATE_COLOR := UIColors.FIELD
 ## Fill of inspectors_S.jpg / camera_S.jpg so Elements matches those icon buttons.
-const ICON_BUTTON_PLATE_COLOR := Color8(67, 67, 67)
+const ICON_BUTTON_PLATE_COLOR := UIColors.PANEL
 ## Horizontal inset so "Elements" is not flush against the plate.
 const CONNECTOME_PLATE_PAD_X: int = 12
 ## In-place text pop. Scale avoids a layout resize that cancels hover.
@@ -624,6 +624,19 @@ func _strip_proportion() -> float:
 	return _control_size_from_theme(_theme_for_this_strip()).x / loaded_width
 
 
+static var _icon_material: ShaderMaterial = null
+
+## The colored pictures of the categories in the light grey of the buttons beside them.
+static func _one_color_icon() -> ShaderMaterial:
+	if _icon_material == null:
+		var shader := Shader.new()
+		shader.code = "shader_type canvas_item;\nuniform vec4 ink : source_color = vec4(1.0);\nvoid fragment() { COLOR = vec4(ink.rgb, texture(TEXTURE, UV).a * COLOR.a); }"
+		_icon_material = ShaderMaterial.new()
+		_icon_material.shader = shader
+		_icon_material.set_shader_parameter("ink", UIColors.TEXT)
+	return _icon_material
+
+
 ## Buttons use TextureButton_TopBar from the loaded theme. Category icons are a fraction of that size.
 func _apply_uniform_control_size(node: Node, theme_button_size: Vector2) -> void:
 	for child in node.get_children():
@@ -631,6 +644,7 @@ func _apply_uniform_control_size(node: Node, theme_button_size: Vector2) -> void
 			var icon := child as Control
 			var full_bleed := bool(child.get_meta("full_bleed_icon", false))
 			icon.custom_minimum_size = COMBO_STYLER.category_icon_size(theme_button_size, full_bleed)
+			icon.material = _one_color_icon()
 			icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		elif child is TextureButton:
@@ -982,7 +996,7 @@ func _update_monitor_tools_visibility() -> void:
 
 func _on_monitor_activity_mode_changed(action: StringName, enabled: bool) -> void:
 	if action == ActivityVisualizationDropDown.ACTION_GENOME_SEARCH:
-		BV.WM.spawn_global_search()
+		BV.UI.open_search()
 		return
 	if _bm_scene == null:
 		return
@@ -1272,7 +1286,7 @@ func _add_interconnect_area() -> void:
 	if _global_topbar_mode:
 		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, anchor)
 		return
-	if context_region == null:
+	if context_region == null or not SelectionActions.check_holds_areas(context_region):
 		return
 	print("BrainObjectsCombo: Opening create interconnect window for region:", context_region.region_ID)
 	BV.WM.spawn_create_cortical_with_type_for_region(context_region, AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM, anchor)
@@ -1282,7 +1296,7 @@ func _add_memory_area() -> void:
 	if _global_topbar_mode:
 		BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY, anchor)
 		return
-	if context_region == null:
+	if context_region == null or not SelectionActions.check_holds_areas(context_region):
 		return
 	print("BrainObjectsCombo: Opening create memory window for region:", context_region.region_ID)
 	BV.WM.spawn_create_cortical_with_type_for_region(context_region, AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY, anchor)
@@ -1323,9 +1337,11 @@ func _request_relayout() -> void:
 	var cb := _cb_scene if _cb_scene != null else _get_active_cb_from_ui()
 	if cb == null:
 		return
-	var popup_message: StringName = "This will rearrange all nodes in the Circuit Builder view and update their saved 2D positions.\n\nProceed?"
+	var popup_message: StringName = "This will rearrange all nodes of %s in the Circuit Builder and update their saved 2D positions.\n\nProceed?" % cb.representing_region.shown_name
 	var cancel_button := ConfigurablePopupDefinition.create_close_button("Cancel")
-	var rearrange_button := ConfigurablePopupDefinition.create_action_button(func(): cb.relayout_nodes(), "Rearrange")
+	var rearrange_button := ConfigurablePopupDefinition.create_action_button(func() -> void:
+		if is_instance_valid(cb): # its tab may be closed by now
+			cb.relayout_nodes(), "Rearrange")
 	var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.new(
 		"Circuit organizer",
 		popup_message,

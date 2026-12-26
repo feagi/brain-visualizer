@@ -3,13 +3,14 @@ class_name WindowGuide
 
 const WINDOW_NAME: StringName = "guide_window"
 ## Smallest size the user can drag to. Wide enough for the chapter list and the article.
-const MIN_WINDOW_SIZE: Vector2 = Vector2(960, 560)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(600, 400)
 ## Size used on a normal display: chapter list plus a readable article column.
-const OPENING_PREFERRED: Vector2 = Vector2(1320, 860)
+const OPENING_PREFERRED: Vector2 = Vector2(1000, 760)
 ## Cap so a very large display does not open the guide across the whole screen.
-const OPENING_MAX: Vector2 = Vector2(1680, 1040)
+const OPENING_MAX: Vector2 = Vector2(1280, 900)
 const OPENING_WIDTH_RATIO: float = 0.62
 const OPENING_HEIGHT_RATIO: float = 0.70
+const READING_WIDTH: float = 760.0
 const OPENING_EDGE_MARGIN: float = 48.0
 const _RESIZE_EDGE: float = 14.0
 
@@ -29,6 +30,11 @@ var _font_size_increase_btn: Button
 var _groups: Array[Dictionary] = []
 var _active_button: GuideTopicButton
 var _active_path: String = ""
+var _active_heading: String = ""
+var _nothing_found: Label
+var _back_button: Button = null
+var _visited: Array = [] ## [path, heading] of what was open before
+var _going_back: bool = false
 var _font_size_scale: float = 1.0  # User-adjustable font scale multiplier
 
 # Window resizing
@@ -36,8 +42,31 @@ var _resizing: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
 var _resize_start_size: Vector2 = Vector2.ZERO
 var _resize_edge: String = ""
-var _chosen_size: Vector2 = Vector2.ZERO
 var _opening_applied: bool = false
+## All text of the guide in small letters, and its words as the search takes them.
+var _guide_text: String = ""
+var _guide_words: Dictionary = {}
+
+## Say nothing about what is looked for.
+const FILLER_WORDS: PackedStringArray = ["how", "do", "does", "i", "a", "an", "the", "my", "to", "of", "is", "it", "in", "on", "and", "for", "can", "what", "where", "something", "make", "dont", "not", "with", "me", "you", "two", "change", "area", "areas"]
+## What people type, and what the guide calls it.
+const OTHER_WORDS: Dictionary = {"colour": "color", "colours": "color", "remove": "delete", "erase": "delete", "resize": "size", "wire": "connect", "link": "connect", "rename": "name", "hotkeys": "shortcuts"}
+
+## Where these lead is no matter of which section has the word most often. The keys are what [method search_words] makes of it.
+const MEANT: Dictionary = {
+	"zoom": ["camera_controls.md", "Moving the Camera"],
+	"webcam": ["getting_started.md", "Connect a Robot or Sensor"],
+	"delet": ["quick_menu.md", "One Area"],
+	"copy": ["quick_menu.md", "One Area"],
+	"nam": ["cortical_area_details.md", "Summary"],
+	"connect": ["mapping_connections.md", "Quick Connect"],
+	"connect neuron": ["mapping_connections.md", "Quick Connect"],
+	"learn": ["mapping_connections.md", "Learning"],
+	"neuron fir": ["navigation.md", "Picking and Firing Neurons"],
+	"fir neuron": ["navigation.md", "Picking and Firing Neurons"],
+	"mov": ["navigation.md", "Tidying Up a Circuit"],
+	"speed": ["ui_controls.md", "Status Bar"],
+}
 
 ## Initialize and setup the guide window.
 func setup() -> void:
@@ -57,18 +86,39 @@ func setup() -> void:
 	
 	# Wire signals
 	_search_bar.text_changed.connect(_on_search_changed)
+	_search_bar.text_submitted.connect(_open_best_match)
+	_search_bar.keep_editing_on_text_submit = true
+	_search_bar.grab_focus.call_deferred() # what is typed would work as shortcuts otherwise
 	_markdown_view.markdown_link_clicked.connect(_on_markdown_link_clicked)
 	_font_size_decrease_btn.pressed.connect(_on_decrease_font_size)
 	_font_size_increase_btn.pressed.connect(_on_increase_font_size)
 	
+	_back_button = Button.new()
+	_back_button.text = "Back"
+	_back_button.tooltip_text = "Back to what you read before"
+	_back_button.disabled = true
+	_back_button.pressed.connect(_go_back)
+	_search_bar.get_parent().add_child(_back_button)
+	_search_bar.get_parent().move_child(_back_button, 0)
+
 	# Style the font size buttons to show A at different sizes
 	_apply_font_size_button_styles()
 	
 	_setup_resize_handle()
 	
+	_font_size_scale = float(UserLayout.read("guide", "text_size", 1.0))
+	_apply_text_size()
+	_nothing_found = Label.new()
+	_nothing_found.text = "Nothing found"
+	_nothing_found.visible = false
+	_topic_container.get_parent().get_parent().add_child(_nothing_found)
+	_topic_container.get_parent().get_parent().move_child(_nothing_found, 0)
 	_refresh_topics()
 	call_deferred("_update_sidebar_width")
 	resized.connect(_update_sidebar_width)
+	BV.UI.theme_changed.connect(func(_theme: Theme) -> void:
+		_apply_text_size()
+		_refresh_topics())
 
 ## Keep the size the user chose. The base window would otherwise collapse this control.
 func _delay_shrink_window() -> void:
@@ -92,27 +142,29 @@ func _input(event: InputEvent) -> void:
 	super._input(event)
 
 
+## The chapter list beside an article.
+func wanted_view_width() -> float:
+	return READING_WIDTH * BV.UI.loaded_theme_scale.x
+
+
 ## Open at a reading size. A later drag replaces it.
 func _apply_opening_size() -> void:
 	if _resizing or _opening_applied:
 		return
-	var viewport_size := _viewport_size()
+	var viewport_size: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var target := opening_window_size(viewport_size)
+	viewport_size.x = maxf(viewport_size.x, READING_WIDTH + OPENING_EDGE_MARGIN) # the side panels give way
+	var target := opening_window_size(viewport_size) * BV.UI.loaded_theme_scale
 	_apply_window_size(target)
 	_opening_applied = true
-	var pos := Vector2(position)
-	pos.x = clampf(pos.x, 0.0, maxf(viewport_size.x - target.x, 0.0))
-	pos.y = clampf(pos.y, 0.0, maxf(viewport_size.y - target.y, 0.0))
-	position = Vector2i(roundi(pos.x), roundi(pos.y))
 
 
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
 	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
+		minf(MIN_WINDOW_SIZE.x * BV.UI.loaded_theme_scale.x, new_size.x),
+		minf(MIN_WINDOW_SIZE.y * BV.UI.loaded_theme_scale.y, new_size.y),
 	)
 	size = new_size
 
@@ -161,7 +213,6 @@ func _setup_resize_handle() -> void:
 	var overlay := Control.new()
 	overlay.name = "ResizeOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
 	_window_panel.add_child(overlay)
 	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
 	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
@@ -214,7 +265,7 @@ func _apply_resize_drag() -> void:
 
 ## Draw resize grip indicator in bottom-right corner.
 func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
+	var grip_color := UIColors.GRIP
 	var inset := 3.0
 	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
 	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)
@@ -247,6 +298,7 @@ func _refresh_topics() -> void:
 			})
 		group["sections"] = sections
 		_groups.append(group)
+	_collect_words()
 	if _groups.is_empty():
 		_markdown_view.show_message("No guide topics found.")
 		return
@@ -256,6 +308,18 @@ func _refresh_topics() -> void:
 		return
 	var first_section: Dictionary = first_sections[0]
 	_activate_section(_groups[0]["path"], str(first_section["heading"]))
+
+
+func _collect_words() -> void:
+	_guide_text = ""
+	_guide_words.clear()
+	for group in _groups:
+		_guide_text += " " + str(group["title"]).to_lower()
+		for section in group["sections"]:
+			_guide_text += " %s %s" % [str(section["title"]).to_lower(), section["body"]]
+	for one in RegEx.create_from_string("[a-z]{4,}").search_all(_guide_text):
+		for word in search_words(one.get_string()):
+			_guide_words[word] = true
 
 
 ## Build one cortical-style expander for a guide file.
@@ -272,6 +336,8 @@ func _add_topic_group(title: String, markdown_path: String) -> Dictionary:
 	var toggle: TextureButton = collapsible.get_node("VerticalCollapsible/HBoxContainer/Collapsible_Toggle")
 	toggle.custom_minimum_size = Vector2(_SECTION_TOGGLE_SIZE, _SECTION_TOGGLE_SIZE)
 	_topic_container.add_child(collapsible)
+	for part in ["VerticalCollapsible/HBoxContainer", "VerticalCollapsible/HBoxContainer/Section_Title"]:
+		collapsible.get_node(part).gui_input.connect(_on_page_name_input.bind(collapsible, markdown_path))
 	var header_size := title_label.get_theme_font_size("font_size", "Label_Header")
 	if header_size > 0:
 		title_label.add_theme_font_size_override("font_size", header_size)
@@ -288,6 +354,15 @@ func _add_topic_group(title: String, markdown_path: String) -> Dictionary:
 		"holder": holder,
 		"sections": [],
 	}
+
+
+## A click on a page's name unfolds its sections, and shows the page.
+func _on_page_name_input(event: InputEvent, section: VerticalCollapsibleHiding, markdown_path: String) -> void:
+	var click := event as InputEventMouseButton
+	if click == null or click.button_index != MOUSE_BUTTON_LEFT or not click.pressed or markdown_path == _active_path:
+		return
+	section.is_open = true
+	_activate_section(markdown_path, "")
 
 
 ## Inset the expanded section list so its labels read as children of the chapter.
@@ -308,36 +383,118 @@ func _update_sidebar_width() -> void:
 	var sidebar_width := int(total_width * 0.25)
 	_sidebar.custom_minimum_size.x = sidebar_width
 
-## Filter sections by title or body. A matching topic title shows all of its sections.
+## Shows the sections that have the typed words in their page title, title or text. Enter opens the best one.
 func _on_search_changed(query: String) -> void:
-	var normalized := query.strip_edges().to_lower()
-	var visible_count := 0
+	var words := _words_in_guide(query)
+	var most := _most_words_found(words)
 	for group in _groups:
-		var group_title := str(group["title"]).to_lower()
-		var group_match := normalized != "" and group_title.find(normalized) >= 0
 		var any_section := false
-		var sections: Array = group["sections"]
-		for section in sections:
-			var button: GuideTopicButton = section["button"]
-			var show := normalized == "" or group_match
-			if not show:
-				show = str(section["title"]).to_lower().find(normalized) >= 0
-			if not show:
-				show = str(section["body"]).find(normalized) >= 0
-			button.visible = show
-			if show:
-				any_section = true
-				visible_count += 1
+		for section in group["sections"]:
+			var shown := words.is_empty() or (most > 0 and match_rank(words, group["title"], section["title"], section["body"]).x == most)
+			section["button"].visible = shown
+			any_section = any_section or shown
 		var section_node: VerticalCollapsibleHiding = group["section"]
 		section_node.visible = any_section
-		if normalized != "":
-			section_node.is_open = any_section
-		else:
-			section_node.is_open = str(group["path"]) == _active_path
-	if normalized != "":
-		_search_bar.placeholder_text = "Search guides... (%d results)" % visible_count
-	else:
-		_search_bar.placeholder_text = "Search guides..."
+		section_node.is_open = any_section if not words.is_empty() else str(group["path"]) == _active_path
+	_nothing_found.visible = most == 0 and not words.is_empty()
+
+
+## The typed words that say what is looked for, without their endings: the text may have another form of them.
+static func search_words(query: String) -> PackedStringArray:
+	var words := PackedStringArray()
+	var typed := query.to_lower().replace("'", "").replace("?", " ").split(" ", false)
+	for word in typed:
+		if word in FILLER_WORDS and typed.size() > 1:
+			continue
+		word = OTHER_WORDS.get(word, word)
+		if word.length() > 3:
+			word = word.trim_suffix("s")
+		for ending in ["ing", "ed", "e"]:
+			if word.length() > ending.length() + (2 if ending == "e" else 3) and word.ends_with(ending):
+				word = word.trim_suffix(ending)
+				break
+		if not words.has(word):
+			words.append(word)
+	return words
+
+
+## [method search_words], where a word the guide does not have is taken for the most similar one it has.
+func _words_in_guide(query: String) -> PackedStringArray:
+	var words := search_words(query)
+	for i in words.size():
+		if words[i].length() >= 4 and not _guide_words.is_empty() and not _guide_text.contains(words[i]):
+			words[i] = nearest_word(words[i], _guide_words)
+	return words
+
+
+## [param word] itself when nothing is similar enough to be meant.
+static func nearest_word(word: String, known: Dictionary) -> String:
+	var best := word
+	var most := 0.7
+	for other: String in known:
+		if absi(other.length() - word.length()) > 2:
+			continue
+		var similar := word.similarity(other)
+		if similar > most:
+			most = similar
+			best = other
+	return best
+
+
+## x: how many of the words the section has. y: the higher, the more of them stand in a title.
+static func match_rank(words: PackedStringArray, page: String, section: String, body: String) -> Vector2i:
+	var rank := Vector2i.ZERO
+	for word in words:
+		if section.to_lower().contains(word):
+			rank += Vector2i(1, 2)
+		elif page.to_lower().contains(word):
+			rank += Vector2i(1, 1)
+		elif body.to_lower().contains(word):
+			rank += Vector2i(1, 0)
+	return rank
+
+
+## Sections with all words are shown. When there are none, those that have the most of them.
+func _most_words_found(words: PackedStringArray) -> int:
+	var most := 0
+	for group in _groups:
+		for section in group["sections"]:
+			most = maxi(most, match_rank(words, group["title"], section["title"], section["body"]).x)
+	return most
+
+
+func _open_best_match(query: String) -> void:
+	var best := best_match(query)
+	if not best.is_empty():
+		_activate_section(best["path"], best["heading"])
+
+
+## The section that has the most of the typed words, best in its title. Of several, the one that has them most often for its length.
+func best_match(query: String) -> Dictionary:
+	var words := _words_in_guide(query)
+	var meant: Array = MEANT.get(" ".join(search_words(query)), [])
+	for group in _groups:
+		for section in group["sections"]:
+			if not meant.is_empty() and str(group["path"]).get_file() == meant[0] and str(section["heading"]) == meant[1]:
+				return {"page": group["title"], "title": section["title"], "path": group["path"], "heading": section["heading"]}
+	var best_rank := Vector2i.ZERO
+	var best_density := 0.0
+	var best := {}
+	for group in _groups:
+		for section in group["sections"]:
+			var rank := match_rank(words, group["title"], section["title"], section["body"])
+			if rank.x == 0 or rank < best_rank:
+				continue
+			var count := 0
+			for word in words:
+				count += (str(section["title"]).to_lower() + " " + section["body"]).count(word)
+			var density := count / sqrt(100.0 + section["body"].length())
+			if rank > best_rank or density > best_density:
+				best_rank = rank
+				best_density = density
+				best = {"page": group["title"], "title": section["title"], "path": group["path"], "heading": section["heading"]}
+	return best
+
 
 ## Open the selected guide section.
 func _on_section_selected(markdown_path: String, heading: String) -> void:
@@ -345,8 +502,14 @@ func _on_section_selected(markdown_path: String, heading: String) -> void:
 
 ## Resolve markdown links to other guide files.
 func _on_markdown_link_clicked(target_path: String) -> void:
-	if _is_markdown_path(target_path):
-		_activate_section(target_path, "")
+	var page := target_path.get_slice("#", 0) # page.md#a-heading
+	if _is_markdown_path(page):
+		var heading := target_path.get_slice("#", 1).replace("-", " ") if target_path.contains("#") else ""
+		for group in _groups:
+			for section in group["sections"]:
+				if str(group["path"]) == page and str(section["heading"]).to_lower() == heading.to_lower():
+					heading = str(section["heading"])
+		_activate_section(page, heading)
 
 ## Open a guide file by filename (e.g. ``pattern_connectivity.md``).
 ## `heading` scrolls the page to that markdown heading after it loads.
@@ -364,8 +527,22 @@ func open_guide_file(guide_filename: String, heading: String = "") -> void:
 		section_node.is_open = false
 	_activate_section(markdown_path, heading)
 
+func _go_back() -> void:
+	if _visited.is_empty():
+		return
+	var last: Array = _visited.pop_back()
+	_going_back = true
+	_activate_section(last[0], last[1])
+	_going_back = false
+
+
 ## Expand the topic and show `heading`. An empty heading shows the top of the page.
 func _activate_section(markdown_path: String, heading: String) -> void:
+	if not _going_back and not _active_path.is_empty() and (markdown_path != _active_path or heading != _active_heading):
+		_visited.append([_active_path, _active_heading])
+	if _back_button != null:
+		_back_button.disabled = _visited.is_empty()
+	_active_heading = heading
 	_active_path = markdown_path
 	for group in _groups:
 		if str(group["path"]) != markdown_path:
@@ -517,10 +694,17 @@ func _is_markdown_path(path: String) -> bool:
 func _on_increase_font_size() -> void:
 	_font_size_scale += 0.1
 	_font_size_scale = min(_font_size_scale, 2.0)  # Max 2x scale
-	_markdown_view.set_font_scale(_font_size_scale)
+	_apply_text_size()
+	UserLayout.write("guide", "text_size", _font_size_scale)
 
 ## Decrease the font size scale for markdown content.
 func _on_decrease_font_size() -> void:
 	_font_size_scale -= 0.1
 	_font_size_scale = max(_font_size_scale, 0.5)  # Min 0.5x scale
-	_markdown_view.set_font_scale(_font_size_scale)
+	_apply_text_size()
+	UserLayout.write("guide", "text_size", _font_size_scale)
+
+
+## The page follows a large interface. A small one leaves it readable.
+func _apply_text_size() -> void:
+	_markdown_view.set_font_scale(_font_size_scale * maxf(BV.UI.loaded_theme_scale.x, 1.0))

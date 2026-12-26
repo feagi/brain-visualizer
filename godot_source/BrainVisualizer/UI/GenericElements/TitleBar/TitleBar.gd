@@ -139,23 +139,40 @@ func _process_mouse_click_event(mouse_event: InputEventMouseButton) -> void:
 			_is_dragging = true
 			clicked.emit()
 			drag_started.emit(_window_parent.position, _viewport.get_mouse_position())
-			_prev_window_minus_mouse_position = _window_parent.position - _viewport.get_mouse_position()
+			_prev_window_minus_mouse_position = _window_parent.position - mouse_event.global_position
 		else:
 			_is_dragging = false
 			released.emit()
-			if !is_titlebar_within_view_bounds():
-				_window_parent.position = _window_parent.window_spawn_location
+			_pull_inside()
 			drag_finished.emit(_window_parent.position, _viewport.get_mouse_position())
 			
 
 ## Processes Mouse Dragging (mouse movement while _is_dragging is true)
-func _process_mouse_drag_event(_mouse_event: InputEventMouseMotion) -> void:
-	_window_parent.position = _prev_window_minus_mouse_position + _viewport.get_mouse_position()
+func _process_mouse_drag_event(mouse_event: InputEventMouseMotion) -> void:
+	var to: Vector2 = _prev_window_minus_mouse_position + mouse_event.global_position
+	_window_parent.moved_by_user = true
+	_window_parent.position = Vector2(to.x, maxf(to.y, BV.WM.window_room().position.y))
 
 func _close_window_from_close_button() -> void:
 	close_pressed.emit()
 	_window_parent.close_window()
 
 func set_in_bounds_with_window_size_change() -> void:
-	if !is_titlebar_within_view_bounds():
-		_window_parent.position = _window_parent.window_spawn_location
+	_pull_inside()
+
+
+## A window let go past an edge moves back just far enough to have its title bar in view.
+func _pull_inside() -> void:
+	if is_titlebar_within_view_bounds():
+		return
+	var bar := get_global_rect().grow(-screen_edge_buffer).abs()
+	var shift := Vector2.ZERO
+	if enforce_right_bound:
+		shift.x = minf(shift.x, BV.UI.screen_size.x - bar.end.x)
+	if enforce_bottom_bound:
+		shift.y = minf(shift.y, BV.UI.screen_size.y - bar.end.y)
+	if enforce_left_bound:
+		shift.x = maxf(shift.x, -bar.position.x)
+	if enforce_top_bound:
+		shift.y = maxf(shift.y, -bar.position.y)
+	_window_parent.position += shift

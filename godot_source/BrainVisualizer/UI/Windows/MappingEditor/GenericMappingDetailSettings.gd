@@ -13,7 +13,7 @@ const ESTABLISHED_SCROLL_APPROX_ROWS_AT_MIN_HEIGHT: float = 3.0
 ## Operate-mode table: single source of truth for column geometry. Used for the header label cells here and for
 ## the MainRow cells in [MappingEditorRowGeneric], so header and fields line up by construction.
 ## Order: mapping (dropdown 240 + 4 + edit 32), scalar (3 x 56 + 2 x 4), PSP, delay, inhibitory, modulators (min, expands), plasticity, actions.
-const COLUMN_WIDTHS: Array[int] = [276, 176, 96, 64, 80, 280, 128, 32]
+const COLUMN_WIDTHS: Array[int] = [276, 176, 96, 64, 80, 200, 128, 32]
 const COLUMN_GAP_PX: int = 16
 const COLUMN_EXPANDING_INDEX: int = 5
 const FIELD_HEIGHT_PX: float = 32.0
@@ -81,6 +81,7 @@ func _apply_header_column_layout() -> void:
 	var cells: Array[Node] = header_root.get_children()
 	for i in mini(cells.size(), COLUMN_WIDTHS.size()):
 		var cell: Control = cells[i] as Control
+		cell.set_meta(&"skip_scale_applier", true) # already scaled here, like the row cells
 		cell.custom_minimum_size = Vector2(scaled_px(COLUMN_WIDTHS[i]), 0)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL if i == COLUMN_EXPANDING_INDEX else Control.SIZE_SHRINK_BEGIN
 		var lab := cell as Label

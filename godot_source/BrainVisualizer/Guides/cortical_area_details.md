@@ -1,697 +1,126 @@
-# Cortical Area Details Window
+# Cortical Area Details
 
-The **Cortical Area Details** window is the most comprehensive interface for viewing and editing cortical area properties. It provides access to all parameters that control how a cortical area behaves, processes information, and connects to other areas.
+Every setting of a cortical area is in the properties panel on the right. Select an area to see it. **N** shows or hides the panel.
 
-## Opening the Details Window
+## How Changes Work
 
-There are several ways to access this window:
+There is no save button. A change goes to FEAGI when you press **Enter**, leave the field or flip a switch. Positions and sizes wait a moment, so that typing X, Y and Z is one change.
 
-**From Circuit Builder:**
-- Right-click a cortical area → **Details**
-- Double-click a cortical area node
+- **Escape** while typing puts the old value back
+- **Ctrl+Z** takes a change back
+- If FEAGI refuses a change, an **Apply Update** button appears, to try again
+- **Unit Index** and the coding settings of a device ask first
+- Click the title of a section to open or close it
+- Some settings only show in **Advanced Mode**, under **File > Settings... > General**
 
-**From Brain Monitor:**
-- Right-click a cortical volume → **Details**
+**Several areas at once**: a change goes to all of them and is one undo step. Where they differ, the field shows * or **Multiple Selected**. Name, position, connections, **IO Preset**, **Device Count**, **Unit Index** and the coding can only be changed one area at a time.
 
-**From Quick Menu:**
-- Select area(s) → Quick Menu → **Details**
+**Core areas** can only be moved and connected. Brain Power also has a few signal settings.
 
-## Window Features
+## Neurons
 
-The window consists of multiple collapsible sections, each controlling different aspects of cortical area behavior:
+This grid shows one layer of the area. Here you pick single neurons. Memory areas do not have it.
 
-1. **Summary** - Basic properties and dimensions
-2. **Neuron Coding** - Neural encoding parameters (IPU/OPU only)
-3. **Neuron Firing Parameters** - How neurons fire and accumulate charge
-4. **Memory Parameters** - Memory behavior (Memory areas only)
-5. **Post-Synaptic Potential Parameters** - Connection strength dynamics
-6. **Cortical Monitoring** - Visualization and data collection settings
-7. **Connections** - View and manage connections (single-select only)
-8. **Advanced** - Advanced properties and destructive operations
+1. Choose the axis to cut along: **X**, **Y** or **Z**
+2. Choose the layer with the slider, or type its number. The 3D view then shows only this layer firing
+3. Click a neuron, or drag over several. **Shift** adds to what is picked. **Ctrl+A** with the pointer on the grid picks the whole layer
+4. Press **Space** to fire them, **Ctrl+C** to copy them, **Delete** to drop them
 
-Each section can be **collapsed** or **expanded** by clicking the triangle button in its header.
+**Show All Layers** goes back to seeing every layer fire.
 
----
+The **wheel** zooms the grid, and dragging with the middle button moves it. Drag the strip under the grid to make it taller. Double-click the strip for the automatic height.
 
-## Summary Section
+With one neuron picked, you read below the grid why it fired or stayed silent, its charge, its threshold and what feeds it. If the voxel holds several neurons, you see the one with the most inputs.
 
-The **Summary** section contains the most commonly edited properties.
+The picked neurons can be copied with **Ctrl+C**. Point at another area in a 3D view and press **Ctrl+V** to pick the same places there.
 
-### Basic Information
+## Summary
 
-**Name**
-- The friendly display name
-- Used in Circuit Builder and Brain Monitor
-- Can contain spaces and special characters
-- Editable for all cortical types
+- **Name**: change it here or with **F2**
+- **Parent Circuit**: the circuit it is in. Click to move it into another
+- **Type**: input, output, interconnect, memory or core
+- **Learning**, only for memory areas: off means that no new memories are made. It works at once, and lasts until the project is loaded again. It is not saved with the project
+- **Neuron Count**, **Incoming Synapse Count**, **Outgoing Synapse Count**: to read only
+- **Dimension**: the size in voxels. More voxels means more neurons. For inputs and outputs it is **Dimensions Per Device** (**Segment dimensions** for the parts of a camera picture), and **Device Count** says how many
+- **Position**: where it stands in 3D. It does not change how the area works
+- **Voxel Neuron Density**: neurons per voxel, normally 1
+- **Synaptic Attractivity**: the chance, in percent, that a synapse is really made when a rule asks for it. FEAGI does not let you change it at the moment
+- **IO Preset**: whether other circuits may connect to this area. **Input** lets them connect into it, **Output** lets it connect out to them, **Input & output** does both, and **Interconnect** keeps it inside its circuit
+- **Unit Index**: which unit of the same kind this is.
+- **Visualization Voxel Granularity**: how coarse the area is drawn. 1 1 1 is normal. It does not change how it works
 
-**Region**
-- Shows the parent brain circuit
-- Click to change which circuit contains this area
-- Affects organization in Circuit Builder hierarchy
+A new size makes the neurons and their synapses again, so what was learned there is lost.
 
-**Cortical ID**
-- Unique identifier (read-only)
-- Generated by FEAGI
-- Used internally for all operations
-- Shown in **Advanced** section (Advanced Mode)
+The nine areas of segmented vision belong together. Changing the size or position of one adjusts the others. BV first checks that FEAGI has room for the neurons of all nine. If not, a warning says so and nothing changes.
 
-**Cortical Type**
-- IPU (Input), OPU (Output), Memory, Custom, or Core
-- Read-only after creation
-- Determines which sections are available
+## Connections
 
-### Dimensions
+The title shows how many connections go in and out. Below it are three lists: **Recursive** (the area to itself), **Incoming** and **Outgoing**.
 
-**Dimensions (X, Y, Z)**
-- Size of the cortical volume in voxels
-- Larger dimensions = more neurons
-- Total neurons = X × Y × Z × neurons per voxel
-- Changes affect neuron count and NPU capacity
+- Click a connection to edit it in the [Mapping Editor](mapping_connections.md#mapping-editor)
+- The **+** makes a new one
+- The delete button removes all mappings to or from that area
 
-**For IPU/OPU Areas:**
-- Shows **Dimensions Per Device**
-- Total dimensions = dimensions per device × device count
-- Allows creating multi-camera or multi-sensor setups
+## Neural Coding
 
-**Device Count** (IPU/OPU only)
-- Number of input/output devices
-- Example: 2 cameras, 4 motors
-- Each device gets its own dimensional space
+Only for inputs and outputs: how a value is turned into firing. **Coding Format** is the kind of value, **Coding Behavior** is **Absolute** (the value now) or **Incremental** (a change), and **Coding Type** is **Linear** or **Fractional**. See [Cortical Areas](cortical_areas.md).
 
-### Position
+The robot or program must use the same coding. The coding is part of the Cortical ID, so the ID changes with it. A device that is using the area can stop working.
 
-**Position (X, Y, Z)**
-- 3D coordinates in the genome space
-- Used for visual organization
-- Does not affect neural processing
-- Freely editable (even for Core areas)
+## Neuron Firing Parameters
 
-### Advanced Properties
+A neuron collects charge (its membrane potential) and fires when it has enough.
 
-**Neurons Per Voxel**
-- How many neurons exist in each voxel
-- Default: 1
-- Higher values increase processing density
-- Hidden for IPU/OPU areas (they use different encoding)
+| Setting | What it does |
+|---|---|
+| **Firing Threshold** | The charge a neuron needs to fire. Lower means it fires more easily |
+| **Firing Threshold Limit** | With more charge than this, the neuron does not fire. 0 means no limit |
+| **Neuron Excitability** | The chance that a neuron fires once it has enough charge |
+| **MP Accumulation** | On: a neuron adds up its input over several bursts until it fires, and input that comes to less than zero in a burst is ignored. Off: it starts from zero in every burst, and inhibition can lower it |
+| **Leak Constant** | How much charge is lost at every burst, in percent. 0 keeps all, 100 forgets at once |
+| **Leak Variability** | Meant to make the leak differ between neurons. Is stored, but has no effect at the moment |
+| **Refractory Period** | How many bursts a neuron stays silent after it fired |
+| **Consecutive Fire Count** | How many times a neuron may fire in a row before it has to rest. 0 means no limit |
+| **Snooze Period** | How many extra bursts it rests after that |
+| **Degeneracy Constant** | How much of its strength a neuron loses each time it fires. 0 means none. What is lost stays lost, also after setting it back to 0. **Reset Cortical Area** on this area restores it |
+| **Firing Threshold Increment** | Makes the threshold higher along X, Y or Z. With a Z increment of 5, layer 3 needs 15 more than layer 0 |
 
-**Synaptic Attractivity**
-- How attractive this area is for incoming connections
-- Range: typically 1-100
-- Higher values encourage more connections
-- Affects automatic synapse formation
+## Post Synaptic Potential Parameters
 
-**Visualization Voxel Granularity**
-- Controls rendering detail in Brain Monitor
-- Higher values = coarser visualization, better performance
-- Lower values = finer detail, more GPU load
-- Does not affect neural computation
+How strong a signal this area sends. Each synapse delivers its weight times the PSP, and minus that if it inhibits.
 
-### Live 3D Preview
+| Setting | What it does |
+|---|---|
+| **Post-Synaptic Potential (PSP)** | The strength of all signals this area sends. A change works at once on every synapse going out |
+| **PSP Uniformity** | On: every synapse gets the full strength. Off: the strength is shared among all synapses of a neuron, so more connections means a weaker signal on each |
+| **MP Driven PSP** | On: a neuron sends its own charge as the strength, and the PSP field is not used |
+| **PSP Max** | Is stored, but does not limit anything at the moment |
 
-When editing **Position** or **Dimensions**, a live preview appears in the Brain Monitor showing:
-- The cortical volume at its new location/size
-- Real-time updates as you adjust values
-- Visual feedback for spatial planning
+Learning changes the weights, never the PSP.
 
----
+## Memory Tunables
 
-## Neuron Coding Section
+Only for memory areas, in Advanced Mode.
 
-**Available for:** IPU and OPU areas only
+A memory is made for one exact pattern. If a single neuron more or less fires, that is another pattern and gets its own memory.
 
-Controls how sensory data is encoded into neural activity (IPU) or decoded from neural activity (OPU).
+| Setting | What it does |
+|---|---|
+| **Initial Neuron Lifespan** | How many bursts a new memory lives |
+| **Lifespan Growth Rate** | How much longer it lives each time its pattern comes back |
+| **Longterm Memory Threshold** | A memory that reaches this lifespan stays for good |
+| **Temporal Depth** | How many bursts in a row make up one pattern. 1 looks at single moments, more learns sequences |
+| **Max neurons** | The most memories the area may hold. 0 means no limit |
+| **LTM eviction** | What happens when it is full: with **LRU** the memory not used for the longest time goes. With **None** nothing goes |
+| **MP Encoding** | Whether the charge of the source neurons is part of the pattern, not only whether they fired. The two modes that look at change need a Temporal Depth of 2 or more |
 
-### Data Type
+## Modulators
 
-What kind of value the area carries, for example a percentage, a signed percentage, or a picture. It sets the shape of the area.
+Which modulators act on this area, and how strongly. See [Modulators](cortical_areas.md#modulators).
 
-### Absolute or Incremental
+## Advanced
 
-- **Absolute** - The reading or command right now
-- **Incremental** - A change since the last reading
-
-### Linear or Fractional
-
-How a percentage is laid out along Z:
-- **Linear** - One neuron fires, and its position along Z is the value
-- **Fractional** - Several Z neurons can fire, each worth half of the one before it
-
-See [Cortical Areas](cortical_areas.md) for how each is encoded.
-
-**Note:** Changing coding parameters will update the Cortical ID automatically to reflect the new encoding scheme.
-
----
-
-## Neuron Firing Parameters Section
-
-**Available for:** Custom and Memory areas (not IPU/OPU)
-
-Controls the fundamental behavior of individual neurons - how they accumulate charge, when they fire, and how they recover.
-
-### Membrane Potential Accumulation
-
-**Toggle:** ON/OFF
-
-- **ON** - Negative input is ignored, so inhibition cannot push the membrane potential below where it already is
-- **OFF** - Negative input lowers the membrane potential like any other input
-
-Charge builds up over bursts the same way in both modes. The toggle only decides what happens to negative input.
-
-Most areas use **ON** for temporal integration of signals.
-
-### Fire Threshold
-
-**Range:** Typically 0.0 - 1.0
-
-The membrane potential level at which a neuron fires:
-- Lower values = neurons fire more easily
-- Higher values = neurons require stronger input
-- Critical for controlling area sensitivity
-
-### Threshold Limit
-
-**Range:** Integer value
-
-The highest membrane potential at which a neuron can still fire:
-- A neuron fires only when threshold <= potential <= threshold limit
-- If the input pushes the potential above the limit, the spike is blocked and the neuron keeps its charge
-- The default (the largest value) means there is no upper bound
-
-### Neuron Excitability
-
-**Range:** 0-100 (percentage)
-
-How easily neurons respond to input:
-- 100% = maximally responsive
-- 0% = completely inhibited
-- Useful for modulating entire area activity
-
-### Refractory Period
-
-**Range:** Typically 0-50 (bursts)
-
-Time a neuron cannot fire after firing:
-- Prevents continuous firing
-- Creates temporal spacing between spikes
-- Measured in FEAGI burst cycles
-
-### Leak Coefficient
-
-**Range:** 0-100 (percentage)
-
-How quickly neurons lose accumulated charge:
-- 0% = no leak, perfect integration
-- 100% = rapid decay, short-term only
-- Determines temporal integration window
-
-### Leak Variability
-
-**Range:** 0-100 (percentage)
-
-Randomness in leak rate across neurons:
-- 0% = all neurons leak uniformly
-- 100% = maximum variation
-- Adds heterogeneity to temporal dynamics
-
-### Consecutive Fire Count
-
-**Range:** Integer value
-
-Maximum times a neuron can fire consecutively before entering snooze:
-- Prevents sustained over-activation
-- Enforces temporal diversity
-- 0 = unlimited consecutive firing
-
-### Snooze Period
-
-**Range:** Integer value (bursts)
-
-Rest time after reaching consecutive fire limit:
-- Longer than refractory period
-- Prevents neuron exhaustion
-- Encourages distributed activation
-
-### Fire Threshold Increment
-
-**3D Vector:** (x, y, z) values
-
-How much the firing threshold grows with a neuron's position in the area:
-- A neuron's threshold is the base threshold + x * X increment + y * Y increment + z * Z increment
-- Neurons further along an axis are harder to fire
-- The threshold does not change as a neuron fires
-
----
-
-## Memory Parameters Section
-
-**Available for:** Memory cortical areas only
-
-Controls how memories form, persist, and strengthen over time.
-
-### Initial Neuron Lifespan
-
-**Range:** Integer (bursts)
-
-How long a new memory trace persists:
-- Short lifespan = working memory
-- Long lifespan = persistent memory
-- Starting point before growth mechanisms
-
-### Lifespan Growth Rate
-
-**Range:** Integer (bursts per activation)
-
-How much lifespan increases when memory is accessed:
-- Higher values = faster memory consolidation
-- Zero = no strengthening (fixed lifespan)
-- Positive feedback mechanism
-
-### Long-term Memory Threshold
-
-**Range:** Integer (bursts)
-
-Lifespan at which memory becomes permanent:
-- Memories above threshold never decay
-- Simulates long-term potentiation
-- Critical for persistent learning
-
-### Temporal Depth
-
-**Range:** Integer (bursts)
-
-How far back in time the memory can recall:
-- Larger values = longer temporal window
-- Affects sequence learning capacity
-- Memory buffer size
-
----
-
-## Post-Synaptic Potential
-
-**Available for:** All cortical areas
-
-Controls the strength and behavior of synaptic connections.
-
-### Post-Synaptic Potential (PSP)
-
-**Range:** Typically 0.0 - 1.0
-
-Strength multiplier of this area's OUTGOING synapses (it is set on the source area):
-- A synapse delivers `weight x PSP x sign` (sign is -1 for inhibitory)
-- The value is stamped on each outgoing synapse when it is created; changing it later affects only synapses created afterwards (including learned ones)
-- If PSP Uniformity is OFF, the contribution is divided by the source neuron's number of outgoing synapses
-- Overridden by the membrane potential if MP-Driven PSP is ON
-- Plasticity never changes PSP; a synapse is silent if its weight or PSP is 0
-
-### PSP Max
-
-**Range:** Typically 0.0 - 2.0
-
-Upper bound value stored in the genome and editable here:
-- The burst engine does not currently enforce it
-- It does not cap weights; the weight cap is the mapping's max_weight (set via API/MCP)
-
-### Degeneracy Coefficient
-
-**Range:** Typically 0.0 - 1.0
-
-Amount subtracted from a source neuron's outgoing PSP each time it fires:
-- Per fire, not per time (floored at 0)
-- 0 = no degeneration
-- Does not change synapse weight
-
-### PSP Uniformity
-
-**Toggle:** ON/OFF
-
-- **ON** - Each synapse delivers its full `weight x PSP x sign`
-- **OFF** - That contribution is divided by the source neuron's number of outgoing synapses
-
-### MP-Driven PSP
-
-**Toggle:** ON/OFF
-
-- **ON** - The source neuron's membrane potential is used instead of the stored PSP
-- **OFF** - The stored PSP value is used
-
----
-
-## Cortical Monitoring Section
-
-**Available in:** Advanced Mode only
-
-Controls visualization and data collection for analysis.
-
-### Membrane Potential Monitoring
-
-**Toggle:** ON/OFF
-**Requires:** InfluxDB connection
-
-- Logs membrane potential values over time
-- Enables time-series analysis
-- Stored in InfluxDB for historical data
-- Higher performance cost when enabled
-
-### Post-Synaptic Monitoring
-
-**Toggle:** ON/OFF
-**Requires:** InfluxDB connection
-
-- Logs synaptic activity over time
-- Tracks connection strength changes
-- Useful for plasticity analysis
-- Performance impact similar to membrane monitoring
-
-### Render Activity
-
-**Toggle:** ON/OFF
-
-- Controls visibility in Brain Monitor 3D view
-- ON: Show neural activity as colored highlights
-- OFF: Hide activity visualization
-- Does not affect neural computation
-- Improves performance for unused areas
-
----
-
-## Connections Section
-
-**Available when:** Single cortical area selected only
-
-View and manage all neural connections to and from this cortical area.
-
-### Afferent Connections (Inputs)
-
-Lists all cortical areas that send signals **TO** this area:
-
-**For each connection:**
-- Shows source cortical area name
-- Click name to open **Mapping Editor** window
-- View/edit connection parameters
-- ![Delete Icon](../UI/GenericResources/ButtonIcons/Delete_C.png) Delete button to remove all mappings from that source
-
-**Add New Input:**
-- Click **+** button in section header
-- Opens Mapping Editor to create new input connection
-
-### Efferent Connections (Outputs)
-
-Lists all cortical areas that receive signals **FROM** this area:
-
-**For each connection:**
-- Shows destination cortical area name
-- Click name to open **Mapping Editor** window
-- View/edit connection parameters
-- ![Delete Icon](../UI/GenericResources/ButtonIcons/Delete_C.png) Delete button to remove all mappings to that destination
-
-**Add New Output:**
-- Click **+** button in section header
-- Opens Mapping Editor to create new output connection
-
-### Recursive Connections
-
-Shows if the area connects to itself:
-- **"None Recursive"** - No self-connection
-- **"Recursive Connection"** - Area connects to itself
-- Click button to create/edit recursive mapping
-
-**Use cases for recursive connections:**
-- Pattern completion
-- Iterative refinement
-- Temporal integration
-- Attractor dynamics
-
-### Connection Navigation
-
-Click any connected area's name to:
-1. Open the Mapping Editor for that specific connection
-2. View connection topology and parameters
-3. Edit connectivity rule and pattern
-4. Adjust connection strength and plasticity
-
----
-
-## Advanced Section
-
-**Available in:** Advanced Mode only
-
-Contains advanced properties and destructive operations that cannot be easily undone.
-
-### Delete Cortical Area
-
-![Delete Icon](../UI/GenericResources/ButtonIcons/Delete_C.png) **Delete Button**
-
-Permanently removes the cortical area:
-
-**Confirmation dialog offers two options:**
-
-1. **Delete Area Only**
-   - Removes the cortical area
-   - Preserves all connections (broken but stored)
-   - Other areas remain intact
-
-2. **Delete Area and All Connections**
-   - Removes the cortical area
-   - Deletes all afferent connections (inputs)
-   - Deletes all efferent connections (outputs)
-   - Clean removal with no orphaned connections
-
-**Ctrl+Z** (Cmd+Z on macOS) restores a deleted custom, memory, or input/output area and its mappings. The restored area gets a new id. Learned synapse weights are not restored. This lasts for the current genome session.
-
-**Note:** Core areas have this button disabled - they cannot be deleted.
-
-### Reset Cortical Area
-
-![Reset Icon](../UI/GenericResources/ButtonIcons/Reset_C.jpg) **Reset Button**
-
-Resets neural state to initial conditions:
-
-**What gets reset:**
-- All neuron membrane potentials → 0
-- All neuron activation states → inactive
-- Accumulated charges and pending input cleared
-- Refractory and consecutive-fire counters cleared
-- Outgoing PSP restored to the area's configured value
-- Memory neurons (for Memory areas)
-
-**What is preserved:**
-- All connections
-- All parameter values
-- Learned synaptic weights
-- Position and dimensions
-- Cortical area structure
-
-**Use cases:**
-- Clear memory neurons and leftover activity
-- Start fresh training
-- Remove corrupted neural states
-- Debugging network behavior
-
-**Note:** Core areas have this button disabled.
-
-### Additional Properties
-
-The Advanced section also displays:
-
-**Cortical ID** (Read-only)
-- Unique identifier for API calls
-- Base64 encoded internal name
-
-**Unit Code** (Read-only, IPU/OPU only)
-- Subtype identifier for device type
-
-**Subunit ID** (Read-only, IPU/OPU only)
-- Individual unit index within device group
-
----
-
-## Multi-Selection Mode
-
-When multiple cortical areas are selected, the Details window adapts:
-
-### What Works in Multi-Select:
-
-**Dimensions:**
-- Edit dimensions for all selected areas at once
-- All areas get the same new dimensions
-- Useful for batch resizing
-
-**Parameters:**
-- All firing parameters
-- All memory parameters
-- All PSP parameters
-- All monitoring settings
-
-**Batch Operations:**
-- Changes apply to all selected areas
-- Conflicting values shown as "Multiple Selected"
-- Send button updates all areas simultaneously
-
-### What's Disabled in Multi-Select:
-
-**Name:** Cannot rename multiple areas at once
-**Position:** Cannot batch move (each area needs unique position)
-**Connections Section:** Only available for single-select
-**Device Count:** Cannot edit for multiple areas
-
-### Visual Indicators:
-
-**"Multiple Selected"** appears in fields when:
-- Selected areas have different values
-- Field cannot be batch-edited
-- No common value exists
-
-**Apply Button:**
-- Stays disabled until changes are made
-- Clicking sends update to all selected areas
-- Shows progress/error for batch operations
-
----
-
-## Special Features
-
-### Segmented Vision (isvi) Management
-
-When editing segmented vision areas (9-segment vision systems):
-
-**Automatic Layout:**
-- Editing the center segment repositions all 8 peripheral segments
-- Editing any peripheral adjusts all 8 peripheral segments
-- Layout maintains proper spacing and alignment
-
-**Capacity Checking:**
-- System validates NPU capacity before allowing resize
-- Warns if resize would exceed available neurons
-- Prevents changes that would crash FEAGI
-- Shows current/max neuron counts
-
-**Visual Feedback:**
-- All 9 segments show live preview during editing
-- Warning color indicates capacity overflow
-- Apply button disabled if changes are unsafe
-
-### Core Area Restrictions
-
-**Core areas** (built-in FEAGI areas) have restrictions:
-
-**Read-Only:**
-- Name (cannot rename)
-- Region assignment (cannot move)
-- Dimensions (cannot resize)
-- All neuron parameters
-- All memory parameters
-- All PSP parameters
-- Monitoring settings
-
-**Editable:**
-- Position (can reposition for organization)
-- Connections (can modify mappings)
-
-**Disabled Operations:**
-- Delete (Core areas are permanent)
-- Reset (Core areas maintain state)
-
-This prevents accidental damage to essential FEAGI components.
-
----
-
-## Apply vs. Live Updates
-
-Understanding when changes take effect:
-
-### Immediate Updates (Live)
-
-These update instantly without clicking Apply:
-- Collapsing/expanding sections
-- Navigating between tabs
-- Opening connection editors
-- Changing focus between areas
-
-### Staged Updates (Apply Required)
-
-These require clicking the section's **Apply** button:
-- Any parameter changes
-- Dimension modifications
-- Position changes
-- Name edits
-- IO preset (Input, Output, or Interconnect)
-- Monitoring toggles
-
-**Apply buttons are disabled until changes are made**
-
-### Section-Specific Apply Buttons
-
-Each section has its own Apply button:
-- **Summary** - Position, dimensions, name, IO preset, etc.
-- **Neuron Coding** - Coding parameters
-- **Neuron Firing** - Firing parameters
-- **Memory** - Memory parameters
-- **PSP** - Synaptic parameters
-- **Monitoring** - Visualization settings
-
-This allows changing multiple sections and applying them independently.
-
----
-
-## Tips and Best Practices
-
-### General Usage
-
-**Start with Summary:**
-- Get familiar with basic properties first
-- Understand the area's role before tuning parameters
-
-**Collapse Unused Sections:**
-- Reduces visual clutter
-- Focuses attention on relevant controls
-- Window remembers your collapse states
-
-**Use Multi-Select Wisely:**
-- Great for batch parameter tuning
-- Be careful - affects all selected areas
-- Verify selection before applying changes
-
-### Parameter Tuning
-
-**Fire Threshold:**
-- Lower threshold = more sensitive
-- Start around 0.5 and adjust
-- Watch activity in Brain Monitor
-
-**Leak Coefficient:**
-- High leak = short-term memory
-- Low leak = temporal integration
-- Match to task requirements
-
-**PSP Values:**
-- Start with uniform PSP
-- Enable learning only when needed
-- Monitor for runaway strengthening
-
-### Performance
-
-**Disable Monitoring:**
-- Turn off membrane/synaptic monitoring when not analyzing
-- Significant performance improvement
-- Only enable for specific debugging
-
-**Render Activity:**
-- Disable for areas you're not watching
-- Reduces GPU load in Brain Monitor
-- No effect on neural computation
-
-**Visualization Voxel Granularity:**
-- Increase for large areas
-- Reduce rendering load
-- Maintain detail only where needed
-
----
-
-## Related Topics
-
-- [Creating Cortical Areas](cortical_areas.md) - How to create new areas
-- [Mapping Connections](mapping_connections.md) - Connecting areas together
-- [Circuit Builder](circuit_builder.md) - 2D workspace for building networks
-- [Brain Monitor](brain_monitor.md) - 3D visualization of activity
-- [Connectivity Rules](connectivity_rules.md) - Connection patterns and templates
+- **Cortical ID** and **Unit Code**: names FEAGI uses
+- **Reset Cortical Area**: empties the neurons and, in a memory area, deletes the memories. Connections, settings and learned weights stay. It also restores strength lost through the **Degeneracy Constant**
+- **Reset learned weights (incoming)**: undoes learning on the connections coming in
+- **DELETE Cortical Area**: deletes it with its connections. **Ctrl+Z** brings it back with its connections, but not what was learned. Core areas cannot be deleted

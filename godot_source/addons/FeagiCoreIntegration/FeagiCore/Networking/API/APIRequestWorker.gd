@@ -22,6 +22,7 @@ var _request_definition: APIRequestWorkerDefinition
 var _output_response: FeagiRequestOutput
 var _number_retries_done: int = 0
 var _was_killed: bool = false
+static var last_answer_msec: int = 0 ## When FEAGI last answered anything
 
 ## Setup and execute the worker as per the request definition
 func setup_and_run_from_definition(call_header: PackedStringArray, request_definition: APIRequestWorkerDefinition) -> void:
@@ -30,6 +31,9 @@ func setup_and_run_from_definition(call_header: PackedStringArray, request_defin
 	_outgoing_headers = call_header
 	_request_definition = request_definition
 	timeout = request_definition.http_timeout
+	if request_definition.content_type != "":
+		_outgoing_headers = PackedStringArray(Array(call_header).filter(func(header: String) -> bool: return not header.to_lower().begins_with("content-type")))
+		_outgoing_headers.append("Content-Type: " + request_definition.content_type)
 	
 	
 	# Setup and run call
@@ -55,26 +59,13 @@ func _poll_call_from_timer() -> void:
 ## data is either a Dictionary or stringable Array, and is sent for POST, PUT, and DELETE requests
 ## This function is called externally by [SingleCallWorker]
 func _make_call_to_FEAGI(requestAddress: StringName, method: HTTPClient.Method, data: Variant = null) -> void:
-
-	match(method):
-		HTTPClient.METHOD_GET:
-			request(requestAddress, _outgoing_headers, method)
-			return
-		HTTPClient.METHOD_POST:
-			# uncomment / breakpoint below to easily debug dictionary data
-			# var debug_JSON = JSON.stringify(data)
-			request(requestAddress, _outgoing_headers, method, JSON.stringify(data))
-			return
-		HTTPClient.METHOD_PUT:
-			# uncomment / breakpoint below to easily debug dictionary data
-			# var debug_JSON = JSON.stringify(data)
-			request(requestAddress, _outgoing_headers, method, JSON.stringify(data))
-			return
-		HTTPClient.METHOD_DELETE:
-			# uncomment / breakpoint below to easily debug dictionary data
-			# var debug_JSON = JSON.stringify(data)
-			request(requestAddress, _outgoing_headers, method, JSON.stringify(data))
-			return
+	if data is PackedByteArray:
+		if request_raw(requestAddress, _outgoing_headers, method, data) != OK:
+			_call_complete.call_deferred(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+		return
+	var body: String = "" if method == HTTPClient.METHOD_GET else JSON.stringify(data)
+	if request(requestAddress, _outgoing_headers, method, body) != OK:
+		_call_complete.call_deferred(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 
 ## Returns whatever the worker got from FEAGI (or didn't if timed out), then deletes the worker
 func retrieve_output_and_close() -> FeagiRequestOutput:
@@ -93,12 +84,26 @@ func retrieve_output_and_continue() -> FeagiRequestOutput:
 
 ## Kills the worker early
 func kill_worker() -> void:
+	if _was_killed:
+		return
 	_was_killed = true
 	cancel_request()
 	queue_free()
+	if _output_response == null: # someone is still waiting for this call
+		_output_response = FeagiRequestOutput.response_no_response(false)
+		worker_done.emit()
+
+## Reading twice is harmless. Anything that changes FEAGI is only sent again when it certainly never arrived.
+func _may_send_again(result: HTTPRequest.Result) -> bool:
+	if _request_definition.call_type == CALL_PROCESS_TYPE.POLLING or _request_definition.method == HTTPClient.METHOD_GET or _request_definition.only_reads:
+		return true
+	return _was_never_sent(result)
+
+static func _was_never_sent(result: HTTPRequest.Result) -> bool:
+	return result == HTTPRequest.RESULT_CANT_CONNECT or result == HTTPRequest.RESULT_CANT_RESOLVE
 
 ## Called when FEAGI returns data from call (or HTTP call timed out)
-func _call_complete(_result: HTTPRequest.Result, response_code: int, _incoming_headers: PackedStringArray, body: PackedByteArray):
+func _call_complete(result: HTTPRequest.Result, response_code: int, _incoming_headers: PackedStringArray, body: PackedByteArray):
 	if _was_killed:
 		return
 	
@@ -106,6 +111,11 @@ func _call_complete(_result: HTTPRequest.Result, response_code: int, _incoming_h
 	
 	# Unresponsive FEAGI 
 	if response_code == 0:
+		if not _may_send_again(result):
+			push_warning("FEAGI NETWORK HTTP: No answer from %s within %d s. Not sending it again, because FEAGI may have acted on it." % [_request_definition.full_address, int(_request_definition.http_timeout)])
+			_output_response = FeagiRequestOutput.response_no_response(false)
+			worker_done.emit()
+			return
 		_number_retries_done += 1
 		if _number_retries_done >= _request_definition.number_of_retries_allowed:
 			push_warning("FEAGI NETWORK HTTP: FEAGI failed to respond more times than retries allowed! Signaling disconnection")
@@ -119,8 +129,9 @@ func _call_complete(_result: HTTPRequest.Result, response_code: int, _incoming_h
 			# Critical: emit self so FEAGIHTTPAPI can correctly clear retry tracking and update HTTP health.
 			worker_failed_to_recover_from_retrying.emit(self)
 			return
-		# Retry connection
-		retrying_connection.emit(_number_retries_done + 1, _request_definition.number_of_retries_allowed, _request_definition, self)
+		# One slow call says nothing about the connection. The health poll and refused connections do.
+		if _request_definition.call_type == CALL_PROCESS_TYPE.POLLING or _was_never_sent(result):
+			retrying_connection.emit(_number_retries_done + 1, _request_definition.number_of_retries_allowed, _request_definition, self)
 		match(_request_definition.call_type):
 			CALL_PROCESS_TYPE.SINGLE:
 				# single call
@@ -131,6 +142,7 @@ func _call_complete(_result: HTTPRequest.Result, response_code: int, _incoming_h
 				_make_call_to_FEAGI(_request_definition.full_address, _request_definition.method, _request_definition.data_to_send_to_FEAGI)
 		return
 	
+	last_answer_msec = Time.get_ticks_msec()
 	if _number_retries_done != 0:
 		# We were retying, but not anymore
 		worker_recovered_from_retrying.emit(self)

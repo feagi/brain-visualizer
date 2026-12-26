@@ -124,6 +124,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_step3_panel.visible = true
 			_setting_morphology()
 
+func _footer() -> Control:
+	return _step4_button
+
+
 func setup(cortical_source_if_picked: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
 	if cortical_source_if_picked != null:
@@ -166,7 +170,20 @@ func _on_user_selection(objects: Array[GenomeObject], context: SelectionSystem.S
 		_:
 			return
 
+var _is_establishing: bool = false
+
+
 func establish_connection_button() -> void:
+	if _is_establishing:
+		return
+	_is_establishing = true
+	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	await _establish_connection_button_in_one_step()
+	FeagiCore.requests.changes.end(self)
+	_is_establishing = false
+
+
+func _establish_connection_button_in_one_step() -> void:
 	print("UI: WINDOW: QUICKCONNECT: User Requesting quick connection...")
 	if _source == null:
 		return
@@ -191,7 +208,7 @@ func establish_connection_button() -> void:
 	# the next call. Without await, the first await inside set_mappings_between_corticals would yield
 	# and this function would hit close_window() immediately — breaking confirm/cancel and causing 500s.
 	var use_advanced: bool = _advanced_mapping != null and _advanced_mapping.visible and _advanced_mapping.is_advanced_enabled()
-	for destination_area in _destinations:
+	for destination_area in _destinations.duplicate():
 		if destination_area == null:
 			continue
 		var out: FeagiRequestOutput
@@ -216,6 +233,7 @@ func establish_connection_button() -> void:
 			return
 		if not out.success:
 			return
+		_destinations.erase(destination_area) # done, also when a later one fails and this is pressed again
 	close_window()
 
 # State Machine
@@ -278,7 +296,7 @@ func _setting_destination() -> void:
 	_destination = null
 	_destination_classifier = null
 	_destinations.clear()
-	_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+	_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 	_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 	_step4_button.disabled = true
 	_release_quick_connect_stick()
@@ -287,8 +305,8 @@ func _setting_destination() -> void:
 	if _source != null:
 		var bm: UI_BrainMonitor_3DScene = _quick_connect_scene_for(_source)
 		_stop_quick_connect_guides_outside(bm)
-		if bm != null and bm.has_method("start_quick_connect_guide"):
-			bm.start_quick_connect_guide(_source)
+		if bm != null and bm.quick_connect.has_method("start_quick_connect_guide"):
+			bm.quick_connect.start_quick_connect_guide(_source)
 			# Remember which BM started the guide; used to draw split-screen bridges later
 			BV.UI.qc_guide_source_bm = bm
 
@@ -377,6 +395,8 @@ func _setting_morphology() -> void:
 	if restrictions != null and restrictions.has_restricted_morphologies():
 		# Use restricted morphologies
 		_step3_scroll.set_morphologies(restrictions.get_morphologies_restricted_to())
+		if restrictions.get_morphologies_restricted_to().is_empty():
+			_step3_label.text = " This brain has no rule for this: %s" % ", ".join(restrictions.restricted_to_morphology_of_names)
 	else:
 		# No restrictions - populate with all available morphologies from cache
 		_step3_scroll.repopulate_from_cache()
@@ -579,15 +599,15 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 	border_style.border_width_right = 1
 	border_style.border_width_top = 1
 	border_style.border_width_bottom = 1
-	border_style.border_color = Color(0.7, 0.7, 0.7, 1)
-	border_style.bg_color = Color(0, 0, 0, 0)
+	border_style.border_color = UIColors.BORDER_STRONG
+	border_style.bg_color = UIColors.CLEAR
 	var selected_border_style := StyleBoxFlat.new()
 	selected_border_style.border_width_left = 1
 	selected_border_style.border_width_right = 1
 	selected_border_style.border_width_top = 1
 	selected_border_style.border_width_bottom = 1
-	selected_border_style.border_color = Color(0.2, 0.8, 0.45, 1)
-	selected_border_style.bg_color = Color(0, 0, 0, 0)
+	selected_border_style.border_color = UIColors.TEXT_STRONG
+	selected_border_style.bg_color = UIColors.CLEAR
 	var border_panel := PanelContainer.new()
 	border_panel.custom_minimum_size = Vector2(256, 192) # 20% smaller than the previous 320x240 tile
 	border_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -790,7 +810,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -836,7 +856,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -884,7 +904,7 @@ func _on_destination_explorer_selection(genome_objects: Array[GenomeObject]) -> 
 
 func _update_destination_label() -> void:
 	if _destinations.is_empty():
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		return
 	var target_names: PackedStringArray = []
 	for area in _destinations:
@@ -954,8 +974,8 @@ func _stop_quick_connect_guide() -> void:
 		var scene_visible: bool = visible.has(bm) or bm == BV.UI.temp_root_bm
 		if not DestinationPick.must_stop_guide_on_scene(started_this, owns_source, scene_visible):
 			continue
-		if bm.has_method("stop_quick_connect_guide"):
-			bm.stop_quick_connect_guide()
+		if bm.quick_connect.has_method("stop_quick_connect_guide"):
+			bm.quick_connect.stop_quick_connect_guide()
 	BV.UI.qc_guide_source_bm = null
 
 
@@ -996,10 +1016,10 @@ func _stop_quick_connect_guides_outside(keep: UI_BrainMonitor_3DScene) -> void:
 	for bm in monitors:
 		if bm == null or bm == keep:
 			continue
-		if bm.has_method("stop_quick_connect_guide"):
-			bm.stop_quick_connect_guide()
-		if bm.has_method("release_quick_connect_end_stick"):
-			bm.release_quick_connect_end_stick()
+		if bm.quick_connect.has_method("stop_quick_connect_guide"):
+			bm.quick_connect.stop_quick_connect_guide()
+		if bm.quick_connect.has_method("release_quick_connect_end_stick"):
+			bm.quick_connect.release_quick_connect_end_stick()
 
 
 ## Lock the live guide on the classifier stamp so it stays attached after the click.
@@ -1013,14 +1033,14 @@ func _stick_quick_connect_guide_to_classifier(classifier: GenomeClassifier) -> v
 	if stamp == null:
 		return
 	var source_bm: UI_BrainMonitor_3DScene = BV.UI.qc_guide_source_bm
-	if source_bm != null and source_bm.has_method("stick_quick_connect_end_to_area") and source_bm.stick_quick_connect_end_to_area(stamp):
+	if source_bm != null and source_bm.quick_connect.has_method("stick_quick_connect_end_to_area") and source_bm.quick_connect.stick_quick_connect_end_to_area(stamp):
 		_qc_stuck_bm = source_bm
 		_stop_quick_connect_guides_outside(source_bm)
 
 
 func _release_quick_connect_stick() -> void:
-	if _qc_stuck_bm != null and is_instance_valid(_qc_stuck_bm) and _qc_stuck_bm.has_method("release_quick_connect_end_stick"):
-		_qc_stuck_bm.release_quick_connect_end_stick()
+	if _qc_stuck_bm != null and is_instance_valid(_qc_stuck_bm) and _qc_stuck_bm.quick_connect.has_method("release_quick_connect_end_stick"):
+		_qc_stuck_bm.quick_connect.release_quick_connect_end_stick()
 	_qc_stuck_bm = null
 
 func _is_ctrl_modifier_held() -> bool:
@@ -1052,6 +1072,12 @@ func _set_completion_state():
 	_finished_selecting = true
 	_step4_button.visible = true
 		
+## Also when BV closes the window itself, for instance because another brain was loaded.
+func _exit_tree() -> void:
+	if BV.UI != null and is_instance_valid(BV.UI) and BV.UI.is_inside_tree():
+		_stop_quick_connect_guide()
+
+
 func close_window():
 	_stop_quick_connect_guide()
 	super()

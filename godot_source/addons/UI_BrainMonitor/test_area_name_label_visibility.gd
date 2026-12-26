@@ -33,7 +33,7 @@ func _test_every_area_is_a_candidate_by_default() -> int:
 		push_error("With no hover, no Ctrl and no latch, every area must be a candidate")
 		failures += 1
 	# Ctrl held changes nothing: should_show takes no input, and the scene no longer reads the key.
-	var src := FileAccess.get_file_as_string("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd")
+	var src := FileAccess.get_file_as_string("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd") + FileAccess.get_file_as_string("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNames.gd")
 	if src.contains("_area_name_reveal_modifier_held") or src.contains("ctrl_held()"):
 		push_error("The scene must not read Ctrl for area names")
 		failures += 1

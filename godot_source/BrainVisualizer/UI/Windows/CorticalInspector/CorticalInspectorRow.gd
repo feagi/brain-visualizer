@@ -68,7 +68,7 @@ func is_on() -> bool:
 
 ## Lock the value slider, number, or toggle. Min and max stay editable.
 func set_value_editable(enabled: bool) -> void:
-	var tint := Color.WHITE if enabled else Color(0.62, 0.62, 0.62, 1.0)
+	var tint := UIColors.MODULATE_NONE if enabled else UIColors.MODULATE_OFF
 	if _slider != null:
 		_slider.editable = enabled
 		_slider.modulate = tint
@@ -130,7 +130,7 @@ func _build_slider_row() -> void:
 		_min_field.float_confirmed.connect(_on_min_confirmed)
 	_slider = HSlider.new()
 	_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_slider.custom_minimum_size = Vector2(140, 24)
+	_slider.custom_minimum_size = Vector2(90, 24)
 	_slider.step = float(_spec["step"])
 	if str(_spec["kind"]) == "int":
 		_slider.rounded = true

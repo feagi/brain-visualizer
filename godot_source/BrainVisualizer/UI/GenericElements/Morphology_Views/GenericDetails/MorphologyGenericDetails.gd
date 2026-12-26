@@ -5,14 +5,12 @@ class_name MorphologyGenericDetails
 ## TODO if someone edits connecitons with this window open, we should update mapping view!
 ## TODO add a signal if someone edits the description so we know somehting has been edited
 
-const MORPHOLOGY_ICON_PATH: StringName = &"res://BrainVisualizer/UI/GenericResources/MorphologyIcons/"
 
 @export var editable: bool = false
 
 var details_text: StringName:
 	get: return _morphology_details_view.text
 
-var _available_morphology_images: PackedStringArray
 var _morphology_mappings_view: TextEdit
 var _morphology_details_view: TextEdit
 var _morphology_texture_view: TextureRect
@@ -24,8 +22,8 @@ func _ready() -> void:
 	_morphology_details_view = $Description
 	_texture_container = get_node_or_null("UsageAndImage/VBoxContainer2")
 	_morphology_texture_view = get_node_or_null("UsageAndImage/VBoxContainer2/Current_Morphology_image")
-	_available_morphology_images = DirAccess.get_files_at(MORPHOLOGY_ICON_PATH)
 	_morphology_details_view.editable = editable
+	_show_description()
 
 ## Update details window with the details of the given morphology
 func load_morphology(morphology: BaseMorphology) -> void:
@@ -37,6 +35,7 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	morphology.retrieved_usage.connect(_retrieved_morphology_mappings_from_feagi)
 	FeagiCore.requests.get_morphology_usage(morphology.name)
 	_morphology_details_view.text = morphology.description
+	_show_description()
 
 ## Wipes everything such that it is blank
 func clear_UI() -> void:
@@ -44,14 +43,19 @@ func clear_UI() -> void:
 	_update_image_with_morphology("")
 	_morphology_details_view.text = ""
 
+## FEAGI sends no descriptions at present. An empty box that nobody can type in says nothing.
+func _show_description() -> void:
+	_morphology_details_view.visible = editable or _morphology_details_view.text != ""
+	$Description_Label.visible = _morphology_details_view.visible
+
+
 ## Updates the image of the description (if no image, just hides the rect)
 func _update_image_with_morphology(morphology_name: StringName) -> void:
 	if _texture_container == null or _morphology_texture_view == null:
 		return
-	var morphology_image_name: StringName = morphology_name + &".png"
-	var index: int = _available_morphology_images.find(morphology_image_name)
+	var picture: Texture2D = UIMorphologyImage.picture_of(morphology_name)
 
-	if index == -1:
+	if picture == null:
 		# no image found
 		if _texture_container.visible:
 			# we are changing size by doing this. Shrink as much as possible
@@ -63,7 +67,7 @@ func _update_image_with_morphology(morphology_name: StringName) -> void:
 		# we are changing size by doing this. Shrink as much as possible
 		size = Vector2(0,0)
 	_texture_container.visible = true
-	_morphology_texture_view.texture = load(MORPHOLOGY_ICON_PATH + morphology_image_name)
+	_morphology_texture_view.texture = picture
 
 func _retrieved_morphology_mappings_from_feagi(usage: Array[PackedStringArray], _is_being_used: bool, _self_reference: BaseMorphology):
 	_morphology_mappings_view.text = _usage_array_to_string(usage)

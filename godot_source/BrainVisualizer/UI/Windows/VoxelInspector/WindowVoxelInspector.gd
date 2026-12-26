@@ -5,10 +5,8 @@ class_name WindowVoxelInspector
 
 const WINDOW_NAME: StringName = "voxel_inspector"
 
-## Default size: 1.5x prior width (520), 2x prior height (380).
-const DEFAULT_WINDOW_SIZE: Vector2 = Vector2(780, 980)
-const MIN_WINDOW_WIDTH: int = 400
-const MIN_WINDOW_HEIGHT: int = 280
+const OPENING_SIZE: Vector2 = Vector2(400, 640)
+const LEAST_SIZE: Vector2 = Vector2(320, 280)
 
 var _hint_label: Label
 var _summary_neuron_count_value: IntInput
@@ -45,12 +43,6 @@ var _last_query_coord: Vector3i = Vector3i.ZERO
 var _displayed_synapse_page: int = 0
 ## From the last successful response: any neuron had more synapse rows (used to re-enable Next after a failed page fetch).
 var _last_synapse_has_more: bool = false
-
-var _resize_handle: Panel
-var _resizing: bool = false
-var _resize_start_mouse: Vector2 = Vector2.ZERO
-var _resize_start_size: Vector2 = Vector2.ZERO
-const _RESIZE_MARGIN: int = 16
 
 ## Voxel `/v1/cortical_area/voxel_neurons` neuron[] fields for the dynamics block (API: get_neuron_properties).
 const _DYNAMICS_SPECS: Array[Dictionary] = [
@@ -102,10 +94,7 @@ func setup() -> void:
 	_live_inspector_toggle = $WindowPanel/WindowMargin/WindowInternals/InspectorControls/LiveInspectorRow/LiveInspectorToggle
 	_live_synapse_inspector_toggle = $WindowPanel/WindowMargin/WindowInternals/InspectorControls/LiveSynapseInspectorRow/LiveSynapseInspectorToggle
 	_json_text.editable = false
-	custom_minimum_size = DEFAULT_WINDOW_SIZE
-	size = DEFAULT_WINDOW_SIZE
-	_setup_resize_handle()
-	call_deferred("_deferred_apply_initial_window_size")
+	make_resizable(OPENING_SIZE, LEAST_SIZE)
 	call_deferred("_refresh_cortical_list_and_selection")
 	_inspect_btn.pressed.connect(_on_inspect_pressed)
 	_page_prev_btn.pressed.connect(_on_page_prev_pressed)
@@ -131,8 +120,11 @@ func _setup_dynamics_summary_rows(host: VBoxContainer) -> void:
 		var name_lbl := Label.new()
 		name_lbl.text = str(spec.get("label", spec.get("key", "")))
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS # in a narrow window
+		name_lbl.tooltip_text = name_lbl.text
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		var ve := LineEdit.new()
-		ve.custom_minimum_size = Vector2(280, 0)
+		ve.custom_minimum_size = Vector2(100.0 * BV.UI.loaded_theme_scale.x, 0)
 		ve.editable = false
 		row.add_child(name_lbl)
 		row.add_child(ve)
@@ -146,62 +138,11 @@ func _refresh_cortical_list_and_selection() -> void:
 	if FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.cortical_areas != null:
 		_cortical_dropdown.list_all_cached_areas()
 	if _cortical_dropdown.get_item_count() > 0:
+		var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
+		if not selected.is_empty():
+			_cortical_dropdown.set_selected_cortical_area(selected[0])
 		if _cortical_dropdown.selected < 0:
 			_cortical_dropdown.select(0)
-
-
-func _deferred_apply_initial_window_size() -> void:
-	# BaseDraggableWindow may shrink the window on theme apply; restore intended default.
-	custom_minimum_size = DEFAULT_WINDOW_SIZE
-	size = DEFAULT_WINDOW_SIZE
-
-
-func _setup_resize_handle() -> void:
-	_resize_handle = Panel.new()
-	_resize_handle.name = "ResizeHandle"
-	_resize_handle.custom_minimum_size = Vector2(_RESIZE_MARGIN, _RESIZE_MARGIN)
-	_resize_handle.mouse_filter = Control.MOUSE_FILTER_PASS
-	_resize_handle.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
-	_resize_handle.gui_input.connect(_on_resize_handle_gui_input)
-	var grip_icon := Control.new()
-	grip_icon.name = "ResizeGripIcon"
-	grip_icon.custom_minimum_size = Vector2(_RESIZE_MARGIN, _RESIZE_MARGIN)
-	grip_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grip_icon.draw.connect(_draw_resize_grip.bind(grip_icon))
-	_resize_handle.add_child(grip_icon)
-	add_child(_resize_handle)
-	_resize_handle.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_resize_handle.offset_left = -_RESIZE_MARGIN
-	_resize_handle.offset_top = -_RESIZE_MARGIN
-	_resize_handle.z_index = 1000
-
-
-func _on_resize_handle_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_resizing = true
-				_resize_start_mouse = get_global_mouse_position()
-				_resize_start_size = size
-			else:
-				_resizing = false
-	elif event is InputEventMouseMotion and _resizing:
-		var delta := get_global_mouse_position() - _resize_start_mouse
-		var new_size := _resize_start_size + delta
-		new_size.x = maxf(new_size.x, float(MIN_WINDOW_WIDTH))
-		new_size.y = maxf(new_size.y, float(MIN_WINDOW_HEIGHT))
-		size = new_size
-		custom_minimum_size = new_size
-
-
-func _draw_resize_grip(control: Control) -> void:
-	var grip_color := Color(0.6, 0.6, 0.6, 0.9)
-	var square_size := 8
-	var x_pos := _RESIZE_MARGIN - square_size
-	var y_pos := (_RESIZE_MARGIN - square_size) / 2.0
-	var rect := Rect2(Vector2(x_pos, y_pos), Vector2(square_size, square_size))
-	control.draw_rect(rect, grip_color, true)
 
 
 func _on_inspect_pressed() -> void:

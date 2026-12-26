@@ -7,6 +7,8 @@ class_name MappingEditorModulatorChips
 
 signal subscriptions_changed()
 
+const _Effect = preload("res://BrainVisualizer/UI/Windows/CreateModulator/ModulatorEffect.gd")
+
 const SYNAPTIC_PREFIX: String = "synaptic."
 const TYPE_REWARD: String = "synaptic.reward"
 const SYNAPTIC_TYPES: Array[String] = [
@@ -20,24 +22,36 @@ const _TEX_PLUS_NORMAL: Texture2D = preload("res://BrainVisualizer/UI/GenericRes
 const _TEX_PLUS_PRESSED: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_C.png")
 const _TEX_PLUS_HOVER: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_H.png")
 const _TEX_PLUS_DISABLED: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Plus_D.png")
-const _PLACEHOLDER_TEXT: String = "Add modulator…"
+const PLACEHOLDER_TEXT: String = "Add modulator…"
 const _CHIP_HEIGHT: float = 24.0
 const _CHIP_GAP: int = 6
 const _DOT_COLORS: Dictionary = {
-	"reward_plus": Color(0.30, 0.78, 0.40),
-	"reward_minus": Color(0.90, 0.32, 0.32),
-	"gate": Color(0.35, 0.60, 1.0),
-	"transmission_gain": Color(0.65, 0.65, 0.65),
-	"learning_rate": Color(0.98, 0.72, 0.20),
+	"reward_plus": UIColors.REWARD,
+	"reward_minus": UIColors.PUNISHMENT,
+	"gate": UIColors.GATE,
+	"transmission_gain": UIColors.GAIN,
+	"learning_rate": UIColors.LEARNING_RATE,
 }
-const _DOT_COLOR_UNKNOWN: Color = Color(0.65, 0.65, 0.65)
+const _DOT_COLOR_UNKNOWN: Color = UIColors.GAIN
 
 ## Synaptic types offered in the menu and the create window. Empty offers every synaptic type.
 var allowed_types: Array[String] = []
 ## 1 offers only positive magnitudes, -1 only negative ones, 0 any. "+ New..." starts at that sign.
 var magnitude_sign: int = 0
+## Tooltip of the "+"
+var add_tooltip: String = "Subscribe a synaptic modulator (gain, reward / punishment, learning rate, gate)"
+## Shown in the empty field
+var placeholder_text: String = PLACEHOLDER_TEXT
+## Rewards have fields of their own: they stay subscribed but are not listed in this one.
+var rewards_elsewhere: bool = false:
+	set(value):
+		if rewards_elsewhere != value:
+			rewards_elsewhere = value
+			if _chips != null:
+				_rebuild_chips()
+				_rebuild_menu()
 var _ids: Array[String] = []
-## modulator instance id -> {"type": String, "magnitude_percent": float}. Only synaptic instances.
+## modulator instance id -> {"type": String, "magnitude_percent": float}.
 var _known: Dictionary = {}
 var _chips: HFlowContainer
 var _chip_labels: Array[Label] = []
@@ -102,7 +116,7 @@ func _ready() -> void:
 	_add_button.texture_disabled = _TEX_PLUS_DISABLED
 	_add_button.ignore_texture_size = true
 	_add_button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	_add_button.tooltip_text = "Subscribe a synaptic modulator (gain, reward / punishment, learning rate, gate)"
+	_add_button.tooltip_text = add_tooltip
 	_add_button.pressed.connect(_open_add_menu)
 	_add_holder.add_child(_add_button)
 	_field.resized.connect(_update_label_widths)
@@ -177,6 +191,37 @@ func set_ids(ids: Array[String]) -> void:
 		_rebuild_chips()
 		_rebuild_menu()
 
+## The subscribed rewards (1) or punishments (-1). One whose type is not known yet is in neither.
+func reward_ids(sign_of_magnitude: int) -> Array[String]:
+	var found: Array[String] = []
+	for id in _ids:
+		if _is_reward(id) and (float(_known[id].get("magnitude_percent", 0.0)) < 0.0) == (sign_of_magnitude < 0):
+			found.append(id)
+	return found
+
+
+func _is_reward(id: String) -> bool:
+	return _known.has(id) and str(_known[id].get("type", "")) == TYPE_REWARD
+
+
+## Takes over what [param other] shows for rewards or punishments, the ones it offers.
+func take_rewards_from(other: MappingEditorModulatorChips) -> void:
+	_known.merge(other._known, true)
+	var wanted := other.get_ids()
+	var kept := reward_ids(other.magnitude_sign)
+	if wanted == kept:
+		return
+	for id in kept:
+		if id not in wanted:
+			_ids.erase(id)
+	for id in wanted:
+		if id not in _ids:
+			_ids.append(id)
+	_rebuild_chips()
+	_rebuild_menu()
+	subscriptions_changed.emit()
+
+
 func get_ids() -> Array[String]:
 	return _ids.duplicate()
 
@@ -229,7 +274,7 @@ func refresh_known_modulators() -> void:
 	InterCorticalMappingSet.reward_modulator_magnitudes.clear()
 	for instance_id in payload.keys():
 		var body: Variant = payload[instance_id]
-		if body is Dictionary and str(body.get("type", "")).begins_with(SYNAPTIC_PREFIX):
+		if body is Dictionary:
 			_known[str(instance_id)] = {
 				"type": str(body.get("type", "")),
 				"magnitude_percent": float(body.get("magnitude_percent", 0.0)),
@@ -255,6 +300,8 @@ func describe_id(id: String) -> String:
 			hint = "gain"
 		"synaptic.learning_rate":
 			hint = "eta"
+		var other when not other.begins_with(SYNAPTIC_PREFIX):
+			hint = str(_Effect.type_info(other)["label"]).to_lower()
 	if hint.is_empty():
 		return id
 	return "%s (%s)" % [id, hint]
@@ -271,17 +318,18 @@ func _rebuild_chips() -> void:
 		_chips.remove_child(child)
 		child.queue_free()
 	_chip_labels.clear()
-	if _ids.is_empty():
+	var listed: Array[String] = _ids.filter(func(id: String) -> bool: return not (rewards_elsewhere and _is_reward(id)))
+	if listed.is_empty():
 		var placeholder := Label.new()
-		placeholder.text = _PLACEHOLDER_TEXT
-		placeholder.modulate = Color(1, 1, 1, 0.45)
+		placeholder.text = placeholder_text
+		placeholder.modulate = UIColors.MODULATE_OFF
 		placeholder.size_flags_vertical = Control.SIZE_FILL
 		placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		placeholder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chips.add_child(placeholder)
 		return
 	var chip_style := StyleBoxFlat.new()
-	chip_style.bg_color = Color(1, 1, 1, 0.14)
+	chip_style.bg_color = UIColors.BORDER_FAINT
 	chip_style.set_corner_radius_all(12)
 	chip_style.content_margin_left = 10
 	chip_style.content_margin_right = 10
@@ -289,7 +337,7 @@ func _rebuild_chips() -> void:
 	chip_style.content_margin_bottom = 0
 	var font: Font = get_theme_font(&"font", &"Label")
 	var font_size: int = get_theme_font_size(&"font_size", &"Label")
-	for id in _ids:
+	for id in listed:
 		# Each flow item is one full line tall; the chip is centred inside it like the old single line.
 		var chip_h: float = minf(_CHIP_HEIGHT, maxf(_line_h - 8.0, 12.0))
 		var slot := MarginContainer.new()
@@ -342,6 +390,8 @@ func _describe_tooltip(id: String) -> String:
 		return id
 	var info: Dictionary = _known[id]
 	var kind: String = str(info.get("type", "")).trim_prefix(SYNAPTIC_PREFIX)
+	if "." in kind:
+		kind = str(_Effect.type_info(kind)["label"]).to_lower()
 	return "%s — %s %s%%" % [id, kind, str(snappedf(float(info.get("magnitude_percent", 0.0)), 0.1))]
 
 func _dot_color_for(id: String) -> Color:
@@ -366,7 +416,7 @@ func _rebuild_menu() -> void:
 	popup.clear()
 	var index: int = 0
 	for id in _known.keys():
-		if id in _ids or not _type_allowed(str(_known[id].get("type", ""))) or not _sign_allowed(float(_known[id].get("magnitude_percent", 0.0))):
+		if id in _ids or (rewards_elsewhere and _is_reward(id)) or not _type_allowed(str(_known[id].get("type", ""))) or not _sign_allowed(float(_known[id].get("magnitude_percent", 0.0))):
 			continue
 		popup.add_item(describe_id(id), index)
 		popup.set_item_metadata(popup.get_item_index(index), id)
@@ -376,7 +426,7 @@ func _rebuild_menu() -> void:
 	popup.add_item("+ New...", _NEW_ENTRY_ID)
 
 func _type_allowed(type_name: String) -> bool:
-	return allowed_types.is_empty() or type_name in allowed_types
+	return type_name.begins_with(SYNAPTIC_PREFIX) if allowed_types.is_empty() else type_name in allowed_types
 
 func _sign_allowed(magnitude_percent: float) -> bool:
 	return magnitude_sign == 0 or signf(magnitude_percent) == float(magnitude_sign)
@@ -397,6 +447,8 @@ func _on_menu_id_pressed(menu_id: int) -> void:
 
 func _open_create_window() -> void:
 	var types: Array[String] = SYNAPTIC_TYPES if allowed_types.is_empty() else allowed_types
+	if rewards_elsewhere:
+		types = types.filter(func(type: String) -> bool: return type != TYPE_REWARD)
 	var preset: float = NAN if magnitude_sign == 0 else 100.0 * magnitude_sign
 	var window: WindowCreateModulator = BV.WM.spawn_create_modulator(_field, types, TYPE_REWARD if TYPE_REWARD in types else types[0], preset)
 	if window != null:

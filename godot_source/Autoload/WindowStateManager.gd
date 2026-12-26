@@ -70,9 +70,7 @@ func _on_window_changed() -> void:
 
 func _on_window_close_requested() -> void:
 	# Save immediately on close
-	_save_window_state()
-	# Allow the window to close
-	get_tree().quit()
+	_save_window_state() # BrainVisualizer decides whether to quit: it asks about unsaved changes first
 
 func _load_window_state() -> void:
 	if not FileAccess.file_exists(STATE_FILE_PATH):

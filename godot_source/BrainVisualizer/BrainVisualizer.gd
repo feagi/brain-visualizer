@@ -117,7 +117,8 @@ func _notification(what: int) -> void:
 		get_tree().set_auto_accept_quit(false)
 		
 		# Start async shutdown sequence
-		_perform_shutdown_async()
+		if await _UI_manager.genome_saver.may_quit():
+			_perform_shutdown_async()
 
 ## Perform async shutdown with UI updates
 func _perform_shutdown_async() -> void:

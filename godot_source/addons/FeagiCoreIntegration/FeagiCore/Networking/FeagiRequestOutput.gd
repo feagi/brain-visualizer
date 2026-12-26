@@ -4,7 +4,7 @@ class_name FeagiRequestOutput
 
 var failed_requirement_key: StringName = "" ## If defined, the request was never made, the request terminated early due to a failed requirement. Use this to define the failure reason
 var has_timed_out: bool = false ## Did FEAGI not respond?
-var has_errored: bool = false ## Did feagi return an error (HTTP 400)
+var has_errored: bool = false ## The request did not succeed: FEAGI refused it, did not answer, or it was never sent
 var is_mid_poll: bool = false ## Is this a polling call output that isnt finished?
 var response_body: PackedByteArray = [] # The raw data FEAGI returned to us
 var response_code: int = 0 # HTTP response code (0 = no response, 200 = success, 4xx/5xx = error)
@@ -23,7 +23,7 @@ func _init(timed_out: bool, errored: bool, mid_poll: bool, data: PackedByteArray
 
 ## We didn't even make a call, this is just used by [FEAGIRequests] to handle a precondition failure
 static func requirement_fail(reason_failed_key: StringName) -> FeagiRequestOutput:
-	return FeagiRequestOutput.new(false, false, false, [], reason_failed_key, 0)
+	return FeagiRequestOutput.new(false, true, false, [], reason_failed_key, 0)
 
 ## Generate a sucessful response
 static func response_success(http_response: PackedByteArray, is_mid_poll: bool, http_code: int = 200) -> FeagiRequestOutput: 
@@ -31,7 +31,7 @@ static func response_success(http_response: PackedByteArray, is_mid_poll: bool, 
 
 ## Generate a response where feagi didnt respond to the http call
 static func response_no_response(is_mid_poll: bool) -> FeagiRequestOutput:
-	return FeagiRequestOutput.new(true, false, is_mid_poll, [], "", 0)
+	return FeagiRequestOutput.new(true, true, is_mid_poll, [], "", 0)
 
 ## Generate a response where feagi responded with an error
 static func response_error_response(http_response: PackedByteArray, is_mid_poll: bool, http_code: int = 400) -> FeagiRequestOutput:
@@ -80,6 +80,10 @@ func decode_response_as_generic_error_code() -> PackedStringArray:
 	
 	# Check if response is empty
 	if response_string == "":
+		if failed_requirement:
+			return PackedStringArray([failed_requirement_key, "The request was not sent."])
+		if has_timed_out:
+			return PackedStringArray(["NO_ANSWER", "FEAGI did not answer."])
 		return PackedStringArray([error_code, friendly_description])
 	
 	var trimmed_response: String = response_string.strip_edges()

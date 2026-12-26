@@ -9,6 +9,7 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			_loaded_morphology.retrieved_description.disconnect(_description_updated)
 	_loaded_morphology = morphology
 	text = morphology.description
+	visible = text != "" # FEAGI sends none at present
 	#TODO enable editing?
 
 func clear_morphology() -> void:

@@ -397,8 +397,8 @@ func _test_help_opens_classifier_guide_section() -> int:
 	if not text.contains("## " + Tunables.CLASSIFIER_GUIDE_HEADING):
 		push_error("integrated circuits guide is missing the Edit a Classifier section")
 		return 1
-	if not text.contains("Cortical Area Explorer"):
-		push_error("classifier guide must describe the area explorer edit icon")
+	if not text.contains("Learn from right/wrong answers"): # the rows with the area explorer button are hidden
+		push_error("classifier guide must describe reward training as the window shows it")
 		return 1
 	return 0
 

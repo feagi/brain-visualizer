@@ -701,24 +701,6 @@ func _test_category_icons_are_twenty_percent_smaller() -> int:
 	if combo_source.find("theme_type_variation = COMBO_STYLER.TOP_BAR_CONTROL_THEME") < 0:
 		push_error("Combo buttons must take their size from TextureButton_TopBar")
 		return 1
-	var top_bar_source := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Top_Bar/TopBar.tscn")
-	if top_bar_source.find("theme_type_variation = &\"TextureButton_TopBar\"") < 0:
-		push_error("Connectivity Rules + must use TextureButton_TopBar")
-		return 1
-	var top_bar_scene: PackedScene = load("res://BrainVisualizer/UI/Top_Bar/TopBar.tscn")
-	var top_bar_state: SceneState = top_bar_scene.get_state()
-	var rules_icon_is_category := false
-	for i in range(top_bar_state.get_node_count()):
-		if str(top_bar_state.get_node_path(i, false)).find("BrainAreasList") < 0:
-			continue
-		if str(top_bar_state.get_node_name(i)) != "TextureRect":
-			continue
-		for p in range(top_bar_state.get_node_property_count(i)):
-			if str(top_bar_state.get_node_property_name(i, p)) == "metadata/category_icon" and bool(top_bar_state.get_node_property_value(i, p)):
-				rules_icon_is_category = true
-	if not rules_icon_is_category:
-		push_error("Connectivity Rules icon must use the same category icon size as Circuits, Inputs, and Outputs")
-		return 1
 	return 0
 
 
@@ -813,13 +795,6 @@ func _test_category_lists_use_guide_button_instead_of_tooltips() -> int:
 		if combo_source.find(phrase) >= 0:
 			push_error("Category dropdown tooltip must be removed: %s" % phrase)
 			return 1
-	var top_bar_source := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Top_Bar/TopBar.gd")
-	if top_bar_source.find("View all connectivity rules") >= 0:
-		push_error("Connectivity Rules dropdown must not keep a tooltip")
-		return 1
-	if top_bar_source.find("ModulatorsList\", \"Modulators\"") >= 0:
-		push_error("Modulators dropdown must not keep a tooltip")
-		return 1
 	var popup_scene: PackedScene = load("res://BrainVisualizer/UI/GenericElements/DropDown/FilterableListPopup.tscn")
 	var popup_state: SceneState = popup_scene.get_state()
 	var guide_index := _find_node_index_by_name(popup_state, "GuideButton")
@@ -875,10 +850,6 @@ func _test_plus_icons_are_twenty_percent_smaller() -> int:
 	])
 	if _count_plus_icons(COMBO_SCENE_PATH, required) != required.size():
 		push_error("Every combo + button must be marked plus_icon")
-		return 1
-	var top_bar_plus := PackedStringArray(["BrainAreasRow", "ModulatorsRow"])
-	if _count_plus_icons("res://BrainVisualizer/UI/Top_Bar/TopBar.tscn", top_bar_plus) != top_bar_plus.size():
-		push_error("Connectivity Rules and Modulators + must be marked plus_icon")
 		return 1
 	return 0
 

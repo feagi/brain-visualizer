@@ -20,6 +20,9 @@ var _generic_mapping_settings_partial: GenericMappingDetailSettingsPartial
 var _set_mapping_button: Button
 var _classifier_destination: GenomeClassifier = null
 var _reset_weights_button: Button
+var _loaded_source: GenomeObject = null
+var _loaded_destination: GenomeObject = null
+var _saved_mapping_values: Array = []
 
 
 ## Source / Destination cortical are or region, or null.
@@ -53,10 +56,65 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	_source_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	_destination_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	set_ends(source, destination)
-	return
+	BV.UI.selection_system.objects_selection_event_called.connect(_on_selected_elsewhere)
+	BV.UI.selection_system.highlighted_object_added.connect(_on_highlighted_elsewhere)
+	var known := FeagiCore.feagi_local_cache.mapping_data
+	known.mapping_created.connect(_on_mapping_changed_elsewhere)
+	known.mapping_updated.connect(_on_mapping_changed_elsewhere)
+	known.mapping_deleted.connect(_on_mapping_changed_elsewhere)
+
+
+## Undo, or another window, changed the connection shown here. Edits that are not set yet stay.
+func _on_mapping_changed_elsewhere(mapping: InterCorticalMappingSet) -> void:
+	if mapping.source_cortical_area != _loaded_source or mapping.destination_cortical_area != _loaded_destination or _setting:
+		return
+	if not has_unsaved_changes():
+		_show_again.call_deferred()
+
+
+func _show_again() -> void:
+	if is_inside_tree() and is_instance_valid(_loaded_source) and is_instance_valid(_loaded_destination):
+		set_ends(_loaded_source, _loaded_destination)
+
+
+var _setting: bool = false ## Set Mapping was pressed and FEAGI has not answered yet
+
+
+func _on_selected_elsewhere(objects: Array[GenomeObject], _context: SelectionSystem.SOURCE_CONTEXT, _usecases: Array[SelectionSystem.OVERRIDE_USECASE]) -> void:
+	if objects.size() == 1:
+		_fill_missing_end(objects[0])
+
+
+## The list only highlights what is clicked in it.
+func _on_highlighted_elsewhere(object: GenomeObject) -> void:
+	if object != _loaded_source and object != _loaded_destination:
+		_fill_missing_end(object)
+
+
+func misses_one_end() -> bool:
+	return (_loaded_source == null) != (_loaded_destination == null)
+
+
+## While one end is missing, the area that is clicked in a view or in the list becomes it.
+func _fill_missing_end(object: GenomeObject) -> void:
+	if not misses_one_end() or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
+		return
+	if not object is AbstractCorticalArea:
+		return
+	if _loaded_source == null:
+		_change_ends(object, _loaded_destination)
+	else:
+		_change_ends(_loaded_source, object)
 
 
 func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> void:
+	_loaded_source = source
+	_loaded_destination = destination
+	_load_ends(source, destination, partial_mapping)
+	_saved_mapping_values = _mapping_values()
+
+
+func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet) -> void:
 	_classifier_destination = null
 	# Learning needs a plain cortical-area pair; cleared here, set again below for that case only.
 	_generic_mapping_settings.set_learning_pair(null, null)
@@ -67,6 +125,8 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 	
 	if source == null or destination == null:
 		_invalid_message.visible = true
+		(_invalid_message.get_child(0) as Label).text = "Choose an area for both ends of the connection." if source == destination else \
+			"Click the area to connect %s, in a view or in the list." % ("from" if source == null else "to")
 		_set_mapping_button.disabled = true
 		_arrow.texture = TEXTURE_ARROW_INVALID
 		_arrow.tooltip_text = "Only connections between 2 cortical areas is possible."
@@ -135,6 +195,8 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 	# The UI will handle null values gracefully
 	
 	var current_mappings: Array[SingleMappingDefinition] = source.get_mapping_array_toward_cortical_area(destination)
+	if _reset_weights_button != null and current_mappings.is_empty():
+		_reset_weights_button.disabled = true # there is nothing learned yet
 	
 	var destination_is_memory: bool = destination is MemoryCorticalArea
 	var source_is_memory: bool = source is MemoryCorticalArea
@@ -142,12 +204,19 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 		_generic_mapping_settings.visible = false
 		_memory_mapping_setting.visible = true
 		_memory_mapping_setting.load_mappings(current_mappings)
+		if not _memory_mapping_setting.can_edit():
+			_set_mapping_button.disabled = true
+			BV.NOTIF.add_notification("This connection has rules that a memory area does not normally have. It can't be edited here and stays as it is.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 		return
 	else:
 		_generic_mapping_settings.visible = true
 		_memory_mapping_setting.visible = false
 		_generic_mapping_settings.set_learning_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		_generic_mapping_settings.load_mappings(current_mappings, restrictions, defaults)
+
+
+func _footer() -> Control:
+	return _reset_weights_button.get_parent()
 
 
 func _user_pressed_reset_weights() -> void:
@@ -194,11 +263,13 @@ func _user_pressed_set_mappings() -> void:
 		mappings = _generic_mapping_settings.export_mappings()
 	else: # assume memory
 		mappings = _memory_mapping_setting.export_mappings()
+	_setting = true
 	var out: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(
 		_source_button.current_selected as AbstractCorticalArea,
 		_destination_button.current_selected as AbstractCorticalArea,
 		mappings,
 	)
+	_setting = false
 	if out.failed_requirement and out.failed_requirement_key in [
 		&"USER_CANCELLED_ALL_TO_ALL",
 	]:
@@ -207,13 +278,34 @@ func _user_pressed_set_mappings() -> void:
 		close_window()
 
 
+## The mapping as FEAGI would receive it, so only real differences count as edits.
+func _mapping_values() -> Array:
+	if _generic_mapping_settings.visible:
+		return SingleMappingDefinition.to_FEAGI_JSON_array(_generic_mapping_settings.export_mappings())
+	if _memory_mapping_setting.visible:
+		return SingleMappingDefinition.to_FEAGI_JSON_array(_memory_mapping_setting.export_mappings())
+	return []
+
+func has_unsaved_changes() -> bool:
+	return _generic_mapping_settings != null and _mapping_values() != _saved_mapping_values
+
 func _source_button_picked(genome_object: GenomeObject) -> void:
-	set_ends(genome_object, _destination_button.current_selected)
+	_change_ends(genome_object, _destination_button.current_selected)
 	#_source_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 func _destination_button_picked(genome_object: GenomeObject) -> void:
-	set_ends(_source_button.current_selected, genome_object)
+	_change_ends(_source_button.current_selected, genome_object)
 	#_destination_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
+
+## Picking another end loads another mapping, so edits to the current one are asked about first.
+func _change_ends(source: GenomeObject, destination: GenomeObject) -> void:
+	if not has_unsaved_changes():
+		set_ends(source, destination)
+		return
+	# The picker already shows the new end. Show the end being edited until the user decides.
+	_source_button.update_selection_no_signal(_loaded_source)
+	_destination_button.update_selection_no_signal(_loaded_destination)
+	ask_to_discard_changes(set_ends.bind(source, destination))
 
 func _import_partial_mapping(mapping: SingleMappingDefinition) -> void:
 	_generic_mapping_settings.import_single_mapping(mapping)

@@ -6,9 +6,9 @@ class_name TeamBranchBadge
 ## Hidden unless a team experiment is running. Live teammate changes to the
 ## collaborative genome are shown through the notification system.
 
-const COLLABORATIVE_COLOR: Color = Color(0.25, 0.55, 0.95)
-const FORK_COLOR: Color = Color(0.8, 0.45, 0.9)
-const NEUTRAL_COLOR: Color = Color(0.6, 0.6, 0.6)
+const COLLABORATIVE_COLOR: Color = UIColors.MINE
+const FORK_COLOR: Color = UIColors.FORK
+const NEUTRAL_COLOR: Color = UIColors.NOBODY
 
 var _label: Label
 

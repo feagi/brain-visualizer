@@ -22,11 +22,17 @@ func _ready() -> void:
 func setup(config: SelectGenomeObjectSettings) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_selection_config = config
+	if config.target_type == GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION:
+		_titlebar.title = "Select a Circuit"
 	_scroll_genome_object.setup_from_starting_region(_selection_config)
 	_instructions.text = _selection_config.pick_instructions
 	_updated_selected_objects(config.preselected_objects)
 	_select.disabled = len(config.preselected_objects) == 0
 	_listen_for_scene_picks()
+	for field: LineEdit in find_children("*", "LineEdit", true, false): # the filter: what is typed belongs there
+		if field.is_visible_in_tree():
+			field.grab_focus.call_deferred()
+			break
 
 func _exit_tree() -> void:
 	_stop_listening_for_scene_picks()
@@ -75,7 +81,7 @@ func _updated_selected_objects(selected: Array[GenomeObject]) -> void:
 	
 	var text: String = "Selected: " 
 	for object: GenomeObject in _scroll_genome_object.selected_objects:
-		text += object.friendly_name + ", "
+		text += ((object as BrainRegion).shown_name if object is BrainRegion else String(object.friendly_name)) + ", "
 	text = text.erase(len(text) - 2)
 	_selection_label.text = text
 	_select.disabled = false

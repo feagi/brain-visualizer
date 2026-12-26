@@ -1,99 +1,91 @@
-# Navigation Action Reference
+# Navigation Actions Reference
 
-Use this quick lookup for navigation and camera actions currently implemented in Brain Visualizer.
+All keys and mouse actions. **K** shows the shortcuts inside BV. On macOS use **Cmd** for **Ctrl** and **Option** for **Alt**.
 
-## Global Navigation Actions
+While you type in a text field, only **Escape**, **Ctrl+F** and the keys for New, Open and Save do something in BV.
 
-- **Open or close Search** -> Ctrl+S (Cmd+S on macOS). Type part of a name. Click a row, or press Enter, to open it. Escape closes Search and leaves the 3D selection in place
-- **Show or hide every mapping** -> Backtick (`` ` ``), or hover Inspectors and choose the connection inspector. Draws every mapping in Brain Monitor. Does not type into a text field. Press backtick again, press Escape, or use Stop Inspector to hide them
-- **Jump to a searched cortical area** -> Search -> choose the area. The camera moves to it, a red 3D arrow points at it, and the area title stays visible while that arrow is showing. An area inside a sub-circuit opens that circuit's tab first
-- **Jump to a searched circuit** -> Search -> choose the circuit. The current view moves to it
-- **Open a searched connectivity rule** -> Search -> choose the rule. The Connectivity Rules Manager opens on that rule
-- **Open a searched classifier** -> Search -> choose the classifier. The classifier editor opens
-- **Jump to an input area** -> Hover Inputs on the root scene top bar (or on a main-circuit tab) -> choose area
-- **Jump to a circuit** -> Hover Circuits -> choose circuit. The current view focuses on it. This does not open a new tab.
-- **Jump to an output area** -> Hover Outputs on the root scene top bar (or on a main-circuit tab) -> choose area
-- **Jump to an interconnect or memory area** -> Hover that title on a Circuit Builder or Brain Monitor tab bar -> choose area
-- **Open one connectivity rule** -> Hover Connectivity Rules on the root scene top bar -> choose rule. The manager opens on that rule.
-- **Deselect voxels and cortical areas** -> Escape. Also stops continuous voxel fire and closes the quick menu. If a move, resize, or box select is in progress, Escape cancels that instead. With nothing selected, Escape closes the front window.
+## Files and Editing
 
-## 2D Navigation
+| Action | Input |
+|---|---|
+| New project | **Ctrl+N** |
+| Open a file | **Ctrl+O** |
+| Save / save to another file | **Ctrl+S** / **Shift+Ctrl+S** |
+| Undo | **Ctrl+Z** |
+| Redo | **Ctrl+Y** or **Shift+Ctrl+Z** |
+| Open the Add menu at the pointer | **Shift+A** |
+| New connectivity rule | **Ctrl+Shift+R** |
+| Duplicate the selected area or circuit | **Ctrl+D** |
+| Rename the selected object | **F2** |
+| Delete the selected areas and circuits | **Delete**, with no neurons picked |
+| Organize the selected areas on a level | **S**, then **X**, **Y** or **Z**, then **0** |
+| Confirm a dialog, a move or a resize | **Enter** |
 
-- **Pan** -> Middle Drag or Shift + Left Drag
-- **Zoom** -> Mouse Wheel
-- **Fit all objects** -> Right-click empty space -> Fit All
-- **Open region in Brain Monitor** -> Right-click region -> Open 3D Tab
+## Views and Panels
+
+| Action | Input |
+|---|---|
+| Main view only | **1** |
+| Main view and tabs side by side | **2** |
+| Main view above the tabs | **3** |
+| Show or hide the explorer | **O** |
+| Show or hide the properties | **N** |
+| Go to the search field | **Ctrl+F** |
+| Show or hide all connections in the view under the pointer | Backtick (the key left of **1** on a US keyboard) |
+| Keyboard shortcuts | **K** |
+| Stop an inspector, close the front window, cancel a drag, or clear the selection | **Escape** |
 
 ## 3D Camera Controls
 
-- **Pan camera** -> Left Drag
-- **Rotate camera** -> Right Drag
-- **Orbit around the selected areas** -> Middle Drag, or Option/Alt + Left Drag. With nothing selected, orbits the area under the screen center, or else the whole brain
-- **Zoom camera** -> Mouse Wheel Up/Down
-- **Zoom camera at double speed** -> Shift + mouse wheel, or Shift + trackpad scroll
-- **Move camera in X/Z plane** -> W/A/S/D or Arrow Keys
-- **Move camera faster** -> Hold Shift while moving (speed boost)
-- **Keep mapping lines and open one** -> Hold Shift over a cortical area. The lines stay after the pointer leaves. Click the count in the middle of a line to open the mapping editor. Release Shift and the lines hide, unless the pointer is still over the area
-- **Frame the whole brain** -> Home (when mouse is over that Brain Monitor viewport). Faces the front
-- **Top view** -> T (mouse over that viewport)
-- **Bottom view** -> B (mouse over that viewport)
-- **Front view** -> F (mouse over that viewport)
-- **Left view** -> L (mouse over that viewport)
-- **Right view** -> R (mouse over that viewport)
+The pointer must be over the 3D view.
 
-## 3D Focus Planes
+| Action | Input |
+|---|---|
+| Move sideways, up or down | Left-drag |
+| Turn in place | Right-drag |
+| Orbit around the selection | Middle-drag, or **Alt** and left-drag |
+| Move closer or farther | Wheel. **Shift** doubles it |
+| Fly | **W A S D** or arrow keys, **E** up, **Q** down. **Shift** is faster |
+| Frame everything from the front | **Home** |
+| Top, bottom, front, left, right | **T**, **B**, **F**, **L**, **R** |
+| Look at an area along one axis | **Ctrl** and **1** (XY), **2** (XZ) or **3** (YZ), and click it |
 
-- **Focus clicked cortical area on XY plane** -> Ctrl + 1 + Click
-- **Focus clicked cortical area on XZ plane** -> Ctrl + 2 + Click
-- **Focus clicked cortical area on YZ plane** -> Ctrl + 3 + Click
-- **Focus clicked brain region frame** -> Ctrl + Click on region frame
+## 3D Selecting
 
-## 3D Selection and Firing
+| Action | Input |
+|---|---|
+| Select | Click |
+| Add an area or circuit to the selection, or take it out | **Ctrl** and click |
+| Select areas in a rectangle | **Shift** and left-drag |
+| Keep the connection lines of an area | Hold **Shift** over it, then click a number to edit that connection |
+| See one area alone in a small window | **Shift+Ctrl** and click |
+| Quick menu | Right-click |
+| Open a circuit in its own view | Double-click it |
 
-- **Select cortical area** -> Left Click on cortical volume
-- **Select brain region frame** -> Left Click on region frame
-- **Add/remove cortical area from multi-selection** -> Ctrl + Click on cortical area (Cmd + Click on macOS)
-- **Box-select multiple cortical areas** -> Shift + Left Drag a rectangle in the 3D scene
-- **Open floating 3D view of one cortical area** -> Shift + Ctrl + Click on the area (Shift + Command + Click on macOS). Click elsewhere to close it
-- **Toggle voxel selection (additive)** -> Hold Shift, then Click voxels
-- **Fire selected voxels once** -> Space (release Shift first if you were picking voxels)
-- **Start continuous fire of selected voxels** -> Shift + Space
-- **Stop continuous fire** -> Space (or Shift + Space)
-- **Deselect voxels and cortical areas** -> Escape (also stops continuous fire and closes the quick menu)
-- **Clear all selected voxels** -> Delete (also stops continuous fire; cortical-area highlights stay)
+## Neurons
 
-## 3D Voxel Clipboard
+| Action | Input |
+|---|---|
+| Pick or drop a neuron | **Shift** and click in 3D, or click in the **Neurons** grid |
+| Pick a whole layer | **Ctrl+A** over the **Neurons** grid |
+| Fire once | **Space** |
+| Fire every burst / stop | **Shift+Space** / **Space** |
+| Drop all picked neurons | **Delete** or **Escape** |
+| Copy | **Ctrl+C** |
+| Paste into the area under the pointer | **Ctrl+V** |
+| Open Voxel Selection Capture panel | **Inspect > Voxel Selection Capture** |
+| Record which neurons fire | **Inspect > Area Firing Recorder** |
 
-- **Open Voxel Selection Capture panel** -> Select 2+ voxels with Shift + Click
-- **Copy selected voxels JSON to clipboard** -> Ctrl + C (Cmd + C on macOS), or Voxel Selection Capture panel -> Copy JSON to clipboard
-- **Open Area Firing Recorder panel** -> Ctrl + Click one or more cortical areas
-- **Record fired voxels during simulation** -> Area Firing Recorder -> Start Recording
-- **Stop recording and copy fired voxels JSON** -> Area Firing Recorder -> Stop + Copy
-- **Paste clipboard voxels into hovered cortical area** -> Hover target area, then Ctrl + V (Cmd + V on macOS)
-- **Paste clipboard voxels into Quick Connect mapping step** -> Quick Connect Neuron window -> Paste button on source/destination side
+## Circuit Builder
 
-## Arrange, Undo, and Redo
-
-- **Align selected areas on X, Y, or Z** -> Multi-select 2 or more areas in one circuit -> Quick Menu -> Arrange -> Align
-- **Distribute selected areas on X, Y, or Z** -> Multi-select 3 or more areas in one circuit -> Quick Menu -> Arrange -> Distribute
-- **Undo last saved move or area delete** -> Ctrl+Z (Cmd+Z on macOS)
-- **Redo that step** -> Shift+Ctrl+Z (Shift+Cmd+Z)
-
-Align snaps the chosen axis to the lowest value in the selection. Distribute keeps the outermost areas fixed. Reserved core areas cannot be arranged. Text fields keep their own undo. History clears when another genome loads. See [Navigation Basics](navigation.md).
-
-## Manipulation Shortcuts
-
-- **Confirm manipulation** -> Enter
-- **Cancel manipulation** -> Escape
-
-## Notes
-
-- **Home** frames the whole brain from the front while the mouse is over that Brain Monitor.
-- Some controls are only active when the relevant panel/viewport has focus or hover.
-- **Ctrl + C** voxel copy requires at least one selected voxel and does not run while a text field is focused.
-- **Ctrl + V** voxel paste requires a cortical area under the mouse in Brain Monitor and does not run while a text field is focused.
-- Clipboard paste into a hovered area unions voxels from all areas in the JSON and additively selects them (Shift+click behavior).
-
-For additional behavior details, see [Navigation Basics](navigation.md), [Camera Controls](camera_controls.md), and [Brain Monitor](brain_monitor.md).
-
-[Back to Overview](index.md)
+| Action | Input |
+|---|---|
+| Move the view | Left-drag on empty space, or middle-drag |
+| Zoom | Wheel, two-finger scroll or pinch |
+| Select, move | Click, drag the box |
+| Add to the selection | **Ctrl** or **Shift** and click |
+| Select in a rectangle | **Shift** and drag. **Ctrl** and drag adds |
+| Connect two areas | Drag from the right side of one to the left side of the other |
+| Edit a connection | Click the number on its line |
+| Open a circuit | Double-click it |
+| Show everything | Right-click empty space, **Fit All** |

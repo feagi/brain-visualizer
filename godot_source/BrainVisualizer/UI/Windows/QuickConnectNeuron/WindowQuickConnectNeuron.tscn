@@ -131,6 +131,7 @@ layout_mode = 2
 [node name="confirm" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 custom_minimum_size = Vector2(512, 192)
 layout_mode = 2
+theme_type_variation = &"PanelContainer_QC_incomplete"
 
 [node name="step3" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/confirm"]
 layout_mode = 2
@@ -139,7 +140,7 @@ layout_mode = 2
 custom_minimum_size = Vector2(300, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Waiting..."
+text = "Mapping"
 
 [node name="TextureButton" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/confirm/step3"]
 custom_minimum_size = Vector2(54, 54)

@@ -20,6 +20,7 @@ var _has_endpoints: bool = false
 
 func line_setup() -> void:
 	_line = $Line2D
+	mouse_filter = Control.MOUSE_FILTER_IGNORE # only the number takes clicks
 	# Duplicate the material to make it independent
 	var mat: Material = _line.material
 	var unique_line_material: Material = mat.duplicate()
@@ -45,10 +46,21 @@ func set_line_dashing(is_dashed: bool) -> void:
 ## Sets the endpoints of the line
 func set_line_endpoints(left: Vector2, right: Vector2) -> void:
 	position_offset = (left + right - (size / 2.0)) / 2.0
+	position = position_offset # the line layer moves and scales with the graph, not the line itself
 	_left_local = left - position_offset
 	_right_local = right - position_offset
 	_has_endpoints = true
 	_rebuild_points()
+	var builder := _builder()
+	if builder != null:
+		builder.culling.request()
+
+## Where the curve is, in graph coordinates.
+func curve_rect() -> Rect2:
+	var bends: float = absf(LINE_INPUT_X_OFFSET)
+	var rect := Rect2(_left_local, Vector2.ZERO).expand(_right_local).grow_individual(bends, WAVE_AMPLITUDE_PX, bends, WAVE_AMPLITUDE_PX)
+	return Rect2(position_offset + rect.position, rect.size)
+
 
 ## Makes the line a smooth static sine wave (associative memory).
 func set_line_wavy(is_wavy: bool) -> void:
@@ -74,6 +86,11 @@ func _update_dash_scale() -> void:
 	var pair: float = MappingLineStyle.DASH_LENGTH_PX + MappingLineStyle.DASH_GAP_PX
 	var periods: float = maxf(_screen_length() / pair, 1.0)
 	_line.material.set_shader_parameter(&"numDivisions", periods)
+
+
+func _builder() -> CircuitBuilder:
+	var canvas := get_parent() # in the line layer of the builder
+	return canvas.get_parent().get_parent() as CircuitBuilder if canvas != null and canvas.get_parent() != null else null
 
 
 func _screen_length() -> float:

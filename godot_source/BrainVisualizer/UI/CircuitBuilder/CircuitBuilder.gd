@@ -19,12 +19,14 @@ const PREFAB_NODE_TERMINAL: PackedScene = preload("res://BrainVisualizer/UI/Circ
 const PREFAB_ENDPOINT: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CBLineEndpoint/CBLineEndPoint.tscn")
 const PREFAB_NODE_PORT: PackedScene = preload("res://BrainVisualizer/UI/CircuitBuilder/CBLine/CBLineInterTerminal.tscn")
 const BOX_SIZE := preload("res://BrainVisualizer/UI/GraphLayout/LayoutBoxSize.gd")
+const FREE_SPOT := preload("res://BrainVisualizer/UI/GraphLayout/FreeSpot.gd")
 const LAYOUT_COLUMN_GAP: float = 480.0
 const LAYOUT_ROW_GAP: float = 48.0
 ## Horizontal spacing between hierarchical layers inside the interconnect (middle) zone.
 const LAYOUT_MIDDLE_LAYER_GAP: float = 480.0
 ## Frames to wait for GraphNode to report a size before placing with the authored cortical box.
 const LAYOUT_SIZE_WAIT_FRAMES: int = 8
+const SETTLE_FRAMES_MAX: int = 10
 ## Duration of the modulate-only focus flash when centering from the combo (no transform; wires stay aligned).
 const FOCUS_FLASH_DURATION_S: float = 1.0
 
@@ -36,6 +38,11 @@ var subregion_nodes: Dictionary: ## All subregion nodes on CB, key'd by their re
 	get: return _subregion_nodes
 var classifier_nodes: Dictionary: ## Classifier assembly nodes, key'd by classifier ID
 	get: return _classifier_nodes
+
+var culling: CircuitBuilderCulling = CircuitBuilderCulling.new(self)
+## All lines, behind the boxes, in one element, so that scrolling moves that instead of a thousand lines.
+var lines: Control = Control.new()
+var _line_layer: GraphElement = _make_line_layer(lines)
 
 var _cortical_nodes: Dictionary = {}
 var _subregion_nodes: Dictionary = {}
@@ -54,18 +61,16 @@ var _multi_relocate_anchor_mouse: Vector2 = Vector2.ZERO
 var _multi_relocate_node_start_positions: Dictionary = {}
 var _multi_relocate_nodes: Array[CBNodeConnectableBase] = []
 var _suppress_move_buffer: bool = false
-## True while [setup] is populating nodes/links so we do not run auto hierarchical layout (preserves saved 2D coords).
+## True while [setup] is populating nodes/links so saved 2D coordinates are kept.
 var _cb_setup_in_progress: bool = false
-## Coalesces deferred auto-layout runs when multiple topology events occur in one frame.
-var _auto_layout_scheduled_id: int = 0
 var _initial_fit_done: bool = false
 var _initial_fit_in_progress: bool = false
+const TAB_STRIP_HEIGHT: float = 40.0
 const INITIAL_FIT_RETRY_MAX: int = 12
 const META_CB_GRAPH_TEARDOWN_SCHEDULED: StringName = &"_cb_graph_teardown_scheduled"
 
 var _mouse_clicked_background: bool = false
 var _mouse_clicked_prev_position: Vector2
-var _combo: BrainObjectsCombo = null
 ## Prevents duplicate CBLine / terminals for the same ConnectionChainLink (phantom overlapping connections).
 var _active_connection_link_render_ids: Dictionary = {}
 
@@ -81,7 +86,24 @@ func get_custom_tooltip_manager() -> Node:
 	return null
 
 
+static func _make_line_layer(canvas: Control) -> GraphElement:
+	var layer := GraphElement.new()
+	layer.name = "Lines"
+	layer.draggable = false
+	layer.selectable = false
+	canvas.name = "Canvas" # the element is a container and would arrange the lines itself
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(canvas)
+	return layer
+
+
 func _ready():
+	_watch_wires()
+	add_child(_line_layer)
+	move_child(_line_layer, 0)
+	_line_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE # GraphEdit has just turned it on
+	lines.child_order_changed.connect(culling.request)
+	(get_menu_hbox().get_parent() as Control).position.y += TAB_STRIP_HEIGHT # Circuits, Inputs... are above it and got no clicks
 	_move_timer = $Timer
 	_move_timer.wait_time = move_time_delay_before_update_FEAGI
 	_move_timer.one_shot = true
@@ -91,16 +113,19 @@ func _ready():
 	connection_request.connect(_on_connection_request)
 	node_selected.connect(_node_select)
 	node_deselected.connect(_node_deselect)
+	zoom_min = 0.04 # Godot stops at 0.23, which cannot show a circuit of a hundred boxes whole
 	visibility_changed.connect(_attempt_initial_fit)
-	resized.connect(_attempt_initial_fit)
+	resized.connect(func() -> void:
+		if not _nav.was_used:
+			_initial_fit_done = false
+		_attempt_initial_fit())
+	popup_request.connect(_show_empty_space_menu)
 	resized.connect(_update_minimap_size_from_ratio)
 	child_entered_tree.connect(_attempt_initial_fit)
+	child_order_changed.connect(culling.request)
+	node_selected.connect(culling.request.unbind(1))
+	node_deselected.connect(culling.request.unbind(1))
 	_update_minimap_size_from_ratio()
-	if has_node("BrainObjectsCombo"):
-		_combo = $BrainObjectsCombo
-		if _representing_region != null:
-			_combo.set_2d_context(self, _representing_region)
-		_sync_tab_menu_visibility()
 	AreaTypeLegend.add_to(self, CBNodeClassifier.CLASSIFIER_BOX_COLOR)
 	set_process(is_visible_in_tree())
 
@@ -108,28 +133,13 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_VISIBILITY_CHANGED:
 		return
 	set_process(is_visible_in_tree())
-	_sync_tab_menu_visibility()
+	culling.forget()
 	if is_visible_in_tree():
 		request_initial_fit()
 
 
-## Show this tab's menu only while the pointer is on this Circuit Builder.
 func _process(_delta: float) -> void:
-	_sync_tab_menu_visibility()
-
-
-## Hide the strip when the pointer leaves. Keep it while a menu from the strip is open.
-func _sync_tab_menu_visibility() -> void:
-	if _combo == null or not is_instance_valid(_combo):
-		return
-	_combo.sync_tab_strip_visibility(_pointer_inside_this_tab())
-
-
-func _pointer_inside_this_tab() -> bool:
-	if not is_visible_in_tree():
-		return false
-	return get_global_rect().has_point(get_global_mouse_position())
-
+	culling.update()
 
 
 ## Binds this GraphEdit to region and spawns graph nodes/lines. Call only after this node is in the
@@ -139,9 +149,6 @@ func setup(region: BrainRegion) -> void:
 	_cb_setup_in_progress = true
 	_representing_region = region
 	_initial_fit_done = false
-	if _combo:
-		_combo.set_2d_context(self, _representing_region)
-	
 	for area: AbstractCorticalArea in _representing_region.contained_cortical_areas:
 		_CACHE_add_cortical_area(area)
 	
@@ -167,7 +174,7 @@ func setup(region: BrainRegion) -> void:
 		_CACHE_link_parent_output_added(parent_output)
 	
 	
-	name = region.friendly_name
+	_CACHE_this_region_name_update(region.friendly_name)
 	
 	if not region.friendly_name_updated.is_connected(_CACHE_this_region_name_update):
 		region.friendly_name_updated.connect(_CACHE_this_region_name_update)
@@ -194,6 +201,7 @@ func setup(region: BrainRegion) -> void:
 	if not region.output_open_link_added.is_connected(_CACHE_link_region_output_open_added):
 		region.output_open_link_added.connect(_CACHE_link_region_output_open_added)
 	_cb_setup_in_progress = false
+	_boxes_placed = false
 	call_deferred("_attempt_initial_fit")
 	
 
@@ -246,9 +254,10 @@ func _CACHE_add_one_classifier_twin_visual(classifier: GenomeClassifier, twin: A
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_node.title, PREFAB_NODE_TERMINAL)
 	if source_terminal == null or destination_terminal == null:
 		return
+	source_terminal.follow_name_of(twin)
+	destination_terminal.follow_name_of(classifier)
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
-	add_child(line)
-	move_child(line, 0)
+	lines.add_child(line)
 	line.call_deferred("setup_visual_alias", source_terminal.active_port, destination_terminal.active_port)
 	_classifier_twin_visual_ids[twin.cortical_ID] = true
 
@@ -288,8 +297,7 @@ func _CACHE_add_cortical_area(area: AbstractCorticalArea) -> void:
 		var owner: GenomeClassifier = FeagiCore.feagi_local_cache.get_classifier_owning_area(area.cortical_ID)
 		if owner != null and (owner.is_class_output_id(area.cortical_ID) or owner.is_answer_area_id(area.cortical_ID)):
 			_CACHE_add_classifier_twin_visual(owner)
-	if not _cb_setup_in_progress:
-		_request_auto_layout_after_topology_change()
+	_uncover_new_node(cortical_node)
 
 func _CACHE_remove_cortical_area(area: AbstractCorticalArea) -> void:
 	if !(area.cortical_ID in cortical_nodes.keys()):
@@ -313,8 +321,7 @@ func _CACHE_add_classifier(classifier: GenomeClassifier) -> void:
 	classifier_node.setup(classifier)
 	classifier_node.node_moved.connect(_genome_object_moved)
 	_CACHE_add_classifier_twin_visual(classifier)
-	if not _cb_setup_in_progress:
-		_request_auto_layout_after_topology_change()
+	_uncover_new_node(classifier_node)
 
 func _CACHE_remove_classifier(classifier: GenomeClassifier) -> void:
 	if classifier == null:
@@ -342,14 +349,12 @@ func _CACHE_add_subregion(subregion: BrainRegion) -> void:
 	region_node.setup(subregion)
 	region_node.double_clicked.connect(_user_double_clicked_region)
 	region_node.node_moved.connect(_genome_object_moved)
-	subregion.subregion_removed_from_region.connect(_CACHE_remove_subregion)
 	for link: ConnectionChainLink in subregion.input_open_chain_links:
 		_CACHE_link_region_input_open_added(link)
 	for link: ConnectionChainLink in subregion.output_open_chain_links:
 		_CACHE_link_region_output_open_added(link)
 	#TODO  _CACHE_link_region_input_open_added _CACHE_link_region_output_open_added need to be signal responsive!
-	if not _cb_setup_in_progress:
-		_request_auto_layout_after_topology_change()
+	_uncover_new_node(region_node)
 
 func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 	if !(subregion.region_ID in subregion_nodes.keys()):
@@ -364,7 +369,10 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 
 ## The name of the region this instance of CB has changed. Updating the Node name causes the tab name to update too
 func _CACHE_this_region_name_update(new_name: StringName) -> void:
-	name = new_name
+	name = new_name # Godot adds a number when another tab has the name, so the title is set as well
+	var tabs := get_parent() as TabContainer
+	if tabs != null:
+		tabs.set_tab_title(tabs.get_tab_idx_from_control(self), _representing_region.shown_name)
 
 func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	if link.parent_region != representing_region:
@@ -390,9 +398,9 @@ func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 
 	if source_node == destination_node:
 		#This is a recursive connection
-		source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.RECURSIVE, source_node.title, PREFAB_NODE_TERMINAL)
-		if not _cb_setup_in_progress:
-			_request_auto_layout_after_topology_change()
+		var loop: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.RECURSIVE, source_node.title, PREFAB_NODE_TERMINAL)
+		if loop != null:
+			loop.follow_name_of(_object_of(source_node))
 		return
 	
 	var source_title: StringName
@@ -407,13 +415,20 @@ func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	
 	var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_title, PREFAB_NODE_TERMINAL)
+	source_terminal.follow_name_of(_object_of(destination_node))
+	destination_terminal.follow_name_of(_object_of(source_node))
 	
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
-	add_child(line)
-	move_child(line, 0)
+	lines.add_child(line)
 	line.call_deferred("setup", source_terminal.active_port, destination_terminal.active_port, link)
-	if not _cb_setup_in_progress:
-		_request_auto_layout_after_topology_change()
+
+
+static func _object_of(node: CBNodeConnectableBase) -> GenomeObject:
+	if node is CBNodeRegion:
+		return (node as CBNodeRegion).representing_region
+	if node is CBNodeClassifier:
+		return (node as CBNodeClassifier).representing_classifier
+	return (node as CBNodeCorticalArea).representing_cortical_area if node is CBNodeCorticalArea else null
 
 func _CACHE_link_parent_input_added(link: ConnectionChainLink) -> void:
 	if _representing_region != null and _representing_region.is_root_region():
@@ -447,10 +462,11 @@ func _CACHE_link_parent_input_added(link: ConnectionChainLink) -> void:
 	#var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
 	var source_endpoint: CBLineEndpoint = source_node.add_output_endpoint(PREFAB_ENDPOINT, CBLineEndpoint.PORT_STYLE.FULL)
 	var destination_terminal: CBNodeTerminal = destination_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.INPUT, source_title, PREFAB_NODE_TERMINAL)
+	if source_title != &"":
+		destination_terminal.follow_name_of(link.parent_chain.source)
 	
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
-	add_child(line)
-	move_child(line, 0)
+	lines.add_child(line)
 	line.call_deferred("setup", source_endpoint, destination_terminal.active_port, link)
 
 func _CACHE_link_parent_output_added(link: ConnectionChainLink) -> void:
@@ -483,11 +499,12 @@ func _CACHE_link_parent_output_added(link: ConnectionChainLink) -> void:
 		pass
 	
 	var source_terminal: CBNodeTerminal = source_node.CB_add_connection_terminal(CBNodeTerminal.TYPE.OUTPUT, destination_title, PREFAB_NODE_TERMINAL)
+	if destination_title != &"":
+		source_terminal.follow_name_of(link.parent_chain.destination)
 	var destination_endpoint: CBLineEndpoint = destination_node.add_input_endpoint(PREFAB_ENDPOINT, CBLineEndpoint.PORT_STYLE.FULL)
 
 	var line: CBLineInterTerminal = PREFAB_NODE_PORT.instantiate()
-	add_child(line)
-	move_child(line, 0)
+	lines.add_child(line)
 	line.call_deferred("setup", source_terminal.active_port, destination_endpoint, link)
 
 # This is called from the Brain Region nodes directly
@@ -512,7 +529,7 @@ func _CACHE_link_region_input_open_added(link: ConnectionChainLink) -> void:
 		CBNodeTerminal.TYPE.INPUT_OPEN,
 		link.parent_chain.partial_mapping_set.internal_target_cortical_area.friendly_name,
 		PREFAB_NODE_TERMINAL
-	)
+	).follow_name_of(link.parent_chain.partial_mapping_set.internal_target_cortical_area)
 	
 # This is called from the Brain Region nodes directly
 func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
@@ -536,7 +553,7 @@ func _CACHE_link_region_output_open_added(link: ConnectionChainLink) -> void:
 		CBNodeTerminal.TYPE.OUTPUT_OPEN,
 		link.parent_chain.partial_mapping_set.internal_target_cortical_area.friendly_name,
 		PREFAB_NODE_TERMINAL
-	)
+	).follow_name_of(link.parent_chain.partial_mapping_set.internal_target_cortical_area)
 	
 
 #endregion
@@ -547,6 +564,25 @@ signal user_request_viewing_subregion(region: BrainRegion)
 
 const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
 var _nav: GraphEditNavScript = GraphEditNavScript.new()
+
+var _wire_from: StringName = &"" ## The box a wire is being dragged from
+
+
+func _watch_wires() -> void:
+	connection_drag_started.connect(func(from: StringName, _port: int, _is_output: bool) -> void: _wire_from = from)
+	connection_drag_ended.connect(func() -> void: _wire_from = &"")
+
+
+func _input(event: InputEvent) -> void:
+	if _wire_from != &"" and event.is_action_pressed(&"ui_cancel"):
+		_drop_wire()
+		get_viewport().set_input_as_handled()
+
+
+func _drop_wire() -> void:
+	force_connection_drag_end()
+	_wire_from = &""
+
 
 func _gui_input(event):
 	if _multi_relocate_active:
@@ -580,32 +616,64 @@ func _gui_input(event):
 				BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG)
 
 
+## Right click on empty space.
+func _show_empty_space_menu(at: Vector2) -> void:
+	if _representing_region == null or _multi_relocate_active:
+		return
+	var menu := PopupMenu.new()
+	menu.name = "EmptySpaceMenu"
+	menu.theme = BV.UI.loaded_theme
+	menu.add_item("Create Cortical Area", 0)
+	menu.add_item("Create Circuit", 1)
+	menu.add_separator()
+	menu.add_item("Fit All", 2)
+	menu.add_item("Arrange...", 3)
+	menu.set_item_disabled(menu.get_item_index(0), _representing_region.is_display_only)
+	menu.set_item_disabled(menu.get_item_index(1), _representing_region.is_display_only)
+	var actions: Array[Callable] = [
+		BV.WM.spawn_create_cortical_for_region.bind(_representing_region),
+		BV.WM.spawn_select_region_template.bind(_representing_region),
+		_fit_circuit_to_viewport,
+		ask_to_arrange,
+	]
+	menu.id_pressed.connect(func(id: int) -> void: actions[id].call())
+	menu.popup_hide.connect(menu.queue_free, CONNECT_DEFERRED)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(get_screen_position() + at), Vector2i.ZERO))
+
+
 func _node_select(element: GraphElement) -> void:
 	if element is CBNodeRegion:
 		print("CB Selected " + (element as CBNodeRegion).representing_region.friendly_name)
-		BV.UI.selection_system.add_to_highlighted((element as CBNodeRegion).representing_region)
+		if not (element as CBNodeRegion).representing_region.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.add_to_highlighted((element as CBNodeRegion).representing_region)
 		return
 	if element is CBNodeCorticalArea:
 		print("CB Selected " + (element as CBNodeCorticalArea).representing_cortical_area.friendly_name)
-		BV.UI.selection_system.add_to_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
+		if not (element as CBNodeCorticalArea).representing_cortical_area.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.add_to_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
 		return
 	if element is CBNodeClassifier:
 		print("CB Selected " + (element as CBNodeClassifier).representing_classifier.friendly_name)
-		BV.UI.selection_system.add_to_highlighted((element as CBNodeClassifier).representing_classifier)
+		if not (element as CBNodeClassifier).representing_classifier.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.add_to_highlighted((element as CBNodeClassifier).representing_classifier)
 		return
 
 func _node_deselect(element: GraphElement) -> void:
 	if element is CBNodeRegion:
 		print("CB Deselected " + (element as CBNodeRegion).representing_region.friendly_name)
-		BV.UI.selection_system.remove_from_highlighted((element as CBNodeRegion).representing_region)
+		if (element as CBNodeRegion).representing_region.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.remove_from_highlighted((element as CBNodeRegion).representing_region)
 		return
 	if element is CBNodeCorticalArea:
 		print("CB Deselected " + (element as CBNodeCorticalArea).representing_cortical_area.friendly_name)
-		BV.UI.selection_system.remove_from_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
+		if (element as CBNodeCorticalArea).representing_cortical_area.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.remove_from_highlighted((element as CBNodeCorticalArea).representing_cortical_area)
 		return
 	if element is CBNodeClassifier:
 		print("CB Deselected " + (element as CBNodeClassifier).representing_classifier.friendly_name)
-		BV.UI.selection_system.remove_from_highlighted((element as CBNodeClassifier).representing_classifier)
+		if (element as CBNodeClassifier).representing_classifier.UI_is_highlighted: # else the box only follows the selection
+			BV.UI.selection_system.remove_from_highlighted((element as CBNodeClassifier).representing_classifier)
 		return
 
 ## Ensure only the provided element remains selected in GraphEdit.
@@ -681,6 +749,8 @@ func _schedule_graph_node_removal(node: Node) -> void:
 	if node.get_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED, false):
 		return
 	node.set_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED, true)
+	if node.name == _wire_from:
+		_drop_wire()
 	call_deferred("_deferred_remove_graph_child", node)
 
 
@@ -730,32 +800,37 @@ func _flush_move_buffer() -> void:
 	_move_flush_pending = false
 	if _moved_genome_objects_buffer.is_empty():
 		return
-	var payload := _moved_genome_objects_buffer
+	var moves := _moved_genome_objects_buffer
 	_moved_genome_objects_buffer = {}
-	var position_edit := _position_edit_for_2d_payload("Move", payload, _move_origin_2d)
-	for genome_object in payload.keys():
+	var origins: Dictionary = {}
+	for genome_object in moves:
+		origins[genome_object] = _move_origin_2d.get(genome_object, genome_object.coordinates_2D)
 		_move_origin_2d.erase(genome_object)
-	print("Sending change of 2D positions for %d objects(s)" % len(payload.keys()))
-	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(payload)
-	if result.has_errored:
-		print("CB_RELAYOUT_DEBUG: move save failed -> ", result.decode_response_as_generic_error_code())
-		BV.NOTIF.add_notification(
-			"Move failed to save positions.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.ERROR
-		)
+	await _send_moves("Move", moves, origins)
+
+
+## Tells FEAGI about boxes that already moved on screen. Boxes FEAGI refuses go back.
+## [param moves] and [param origins]: genome object -> Vector2i.
+func _send_moves(label: String, moves: Dictionary, origins: Dictionary) -> void:
+	print("Sending change of 2D positions for %d objects(s)" % moves.size())
+	var all_moves: Dictionary = moves.duplicate()
+	for placed: GenomeObject in _unsaved_places:
+		if placed.current_parent_region == _representing_region: # it may be gone by now
+			all_moves.get_or_add(placed, _unsaved_places[placed])
+	_unsaved_places.clear()
+	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(all_moves)
+	if result != null and not result.has_errored:
+		_record_position_edit(PositionEdit.from_2d_moves(label, origins, moves))
+		FeagiCore.requests.save_genome_soon()
 		return
-	_record_position_edit(position_edit)
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	if save_result.has_errored:
-		print("CB_RELAYOUT_DEBUG: genome save failed -> ", save_result.decode_response_as_generic_error_code())
-		BV.NOTIF.add_notification(
-			"Move saved positions but failed to save genome.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING
-		)
-		return
+	print("CB_RELAYOUT_DEBUG: %s save failed -> " % label.to_lower(), result.decode_response_as_generic_error_code() if result != null else "no answer")
+	for genome_object: GenomeObject in moves:
+		var node: CBNodeConnectableBase = _get_associated_connectable_graph_node(genome_object)
+		if node != null:
+			node.CACHE_updated_2D_position(genome_object.coordinates_2D)
 	BV.NOTIF.add_notification(
-		"Move saved positions to genome.",
-		NotificationSystemNotification.NOTIFICATION_TYPE.INFO
+		"FEAGI did not accept the new 2D positions, so the boxes went back.",
+		NotificationSystemNotification.NOTIFICATION_TYPE.ERROR
 	)
 
 func start_multi_relocate(selection: Array[GenomeObject]) -> void:
@@ -802,57 +877,18 @@ func _end_multi_relocate(commit: bool) -> void:
 	call_deferred("_commit_multi_relocate")
 
 func _commit_multi_relocate() -> void:
-	var relocate_origins: Dictionary = _multi_relocate_model_starts.duplicate()
+	var origins: Dictionary = _multi_relocate_model_starts.duplicate()
 	_multi_relocate_model_starts.clear()
-	if _multi_relocate_nodes.is_empty():
-		return
-	var cortical_payload: Dictionary = {}
-	var region_payload: Dictionary = {}
+	var moves: Dictionary = {}
 	for node in _multi_relocate_nodes:
-		if node is CBNodeCorticalArea:
-			cortical_payload[(node as CBNodeCorticalArea).representing_cortical_area] = Vector2i(node.position_offset)
-		elif node is CBNodeRegion:
-			region_payload[(node as CBNodeRegion).representing_region] = Vector2i(node.position_offset)
-	if cortical_payload.is_empty() and region_payload.is_empty():
-		return
-	var position_edit := PositionEdit.new()
-	position_edit.label = "Move"
-	if not cortical_payload.is_empty():
-		print("Sending change of 2D positions for %d cortical area(s)" % len(cortical_payload.keys()))
-		var cortical_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(cortical_payload)
-		if cortical_result.has_errored:
-			print("CB_RELAYOUT_DEBUG: move save failed -> ", cortical_result.decode_response_as_generic_error_code())
-			BV.NOTIF.add_notification(
-				"Relocate failed to save cortical areas.",
-				NotificationSystemNotification.NOTIFICATION_TYPE.ERROR
-			)
-			return
-		position_edit.append_2d_moves(relocate_origins, cortical_payload)
-	if not region_payload.is_empty():
-		print("Sending change of 2D positions for %d region(s)" % len(region_payload.keys()))
-		var region_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(region_payload)
-		if region_result.has_errored:
-			print("CB_RELAYOUT_DEBUG: move save failed -> ", region_result.decode_response_as_generic_error_code())
-			BV.NOTIF.add_notification(
-				"Relocate failed to save regions.",
-				NotificationSystemNotification.NOTIFICATION_TYPE.ERROR
-			)
-			_record_position_edit(position_edit)
-			return
-		position_edit.append_2d_moves(relocate_origins, region_payload)
-	_record_position_edit(position_edit)
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	if save_result.has_errored:
-		print("CB_RELAYOUT_DEBUG: genome save failed -> ", save_result.decode_response_as_generic_error_code())
-		BV.NOTIF.add_notification(
-			"Relocate saved positions but failed to save genome.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING
-		)
-		return
-	BV.NOTIF.add_notification(
-		"Relocate saved positions to genome.",
-		NotificationSystemNotification.NOTIFICATION_TYPE.INFO
-	)
+		var model: GenomeObject = _relocate_model_object(node)
+		if model == null:
+			continue
+		moves[model] = Vector2i(node.position_offset)
+		if node is CBNodeClassifier:
+			(node as CBNodeClassifier).representing_classifier.FEAGI_change_coordinates_2D(moves[model])
+	if not moves.is_empty():
+		await _send_moves("Move", moves, origins)
 
 func _relocate_model_object(node: CBNodeConnectableBase) -> GenomeObject:
 	if node is CBNodeCorticalArea:
@@ -865,10 +901,6 @@ func _relocate_model_object(node: CBNodeConnectableBase) -> GenomeObject:
 			return null
 		return classifier.get_stamp_area()
 	return null
-
-
-func _position_edit_for_2d_payload(move_label: String, destinations: Dictionary, origins: Dictionary) -> PositionEdit:
-	return PositionEdit.from_2d_moves(move_label, origins, destinations)
 
 
 func _record_position_edit(edit: PositionEdit) -> void:
@@ -917,6 +949,7 @@ func _spawn_and_position_region_IO_node(is_region_input: bool, target_node: CBNo
 		IO_node.position_offset = target_node.position_offset - CBRegionIONode.CONNECTED_NODE_OFFSET + Vector2(0, (y_offset_index * CBRegionIONode.CONNECTED_NODE_OFFSET.y))
 	else:
 		IO_node.position_offset = target_node.position_offset + CBRegionIONode.CONNECTED_NODE_OFFSET - Vector2(0, (y_offset_index * CBRegionIONode.CONNECTED_NODE_OFFSET.y))
+	IO_node.follow(target_node)
 	return IO_node
 
 func _toggle_draggability_based_on_focus() -> void:
@@ -955,269 +988,41 @@ func _deferred_center_and_emphasize(node: CBNodeConnectableBase) -> void:
 	_center_on_graph_element(node)
 	_bring_node_to_front_and_flash(node)
 
+## Asks first, because every box moves.
+func ask_to_arrange() -> void:
+	var question: WindowConfigurablePopup = BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		"Arrange",
+		"Put the boxes of %s in order, inputs left and outputs right? The places in 3D stay the same." % _representing_region.shown_name,
+		func() -> void:
+			if is_instance_valid(self): # its tab may be closed by now
+				relayout_nodes(),
+		"Arrange",
+		"Cancel"
+	))
+	question.set_enter_confirms_button("Arrange")
+
+
 ## Rearrange nodes: inputs left, outputs right; interconnect in layered columns by bridge direction
 ## (downstream right); cycles share a layer via SCC + longest path on the component DAG.
+## Runs only when the user asks for it.
 func relayout_nodes() -> void:
-	await apply_hierarchical_layout(true)
-
-
-## Applies hierarchical layout to all graph nodes and persists 2D positions to FEAGI when [param show_success_notification] is used for the manual rearrange action; auto-layout passes false to avoid toasts.
-func apply_hierarchical_layout(show_success_notification: bool = true) -> void:
 	var layout_positions: Dictionary = _compute_relayout_positions()
-	if layout_positions.is_empty():
-		return
-	if show_success_notification:
-		_log_relayout_debug(layout_positions)
-	var update_payload: Dictionary = {}
-	for node in layout_positions.keys():
-		var new_pos: Vector2 = layout_positions[node]
-		if node.position_offset != new_pos:
-			node.position_offset = new_pos
-		if node is CBNodeCorticalArea:
-			update_payload[(node as CBNodeCorticalArea).representing_cortical_area] = Vector2i(new_pos)
-		elif node is CBNodeRegion:
-			update_payload[(node as CBNodeRegion).representing_region] = Vector2i(new_pos)
-	if update_payload.is_empty():
-		return
-	var layout_origins: Dictionary = {}
-	for genome_object in update_payload.keys():
-		if genome_object is GenomeObject:
-			layout_origins[genome_object] = (genome_object as GenomeObject).coordinates_2D
-	var position_edit := PositionEdit.from_2d_moves("Arrange", layout_origins, update_payload)
-	print("CB_RELAYOUT_DEBUG: saving %d objects to FEAGI" % update_payload.size())
-	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(update_payload)
-	if result.has_errored:
-		print("CB_RELAYOUT_DEBUG: save failed -> ", result.decode_response_as_generic_error_code())
-		BV.NOTIF.add_notification(
-			"Auto-arrange failed to save positions.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.ERROR
-		)
-		return
-	_record_position_edit(position_edit)
-	print("CB_RELAYOUT_DEBUG: saving genome after relayout")
-	var save_result: FeagiRequestOutput = await FeagiCore.requests.save_genome()
-	if save_result.has_errored:
-		print("CB_RELAYOUT_DEBUG: genome save failed -> ", save_result.decode_response_as_generic_error_code())
-		BV.NOTIF.add_notification(
-			"Auto-arrange saved positions but failed to save genome.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING
-		)
-		return
-	if show_success_notification:
-		BV.NOTIF.add_notification(
-			"Auto-arrange saved positions to genome.",
-			NotificationSystemNotification.NOTIFICATION_TYPE.INFO
-		)
-
-
-func _request_auto_layout_after_topology_change() -> void:
-	if not is_inside_tree():
-		return
-	_auto_layout_scheduled_id += 1
-	var run_id: int = _auto_layout_scheduled_id
-	call_deferred("_run_auto_layout_deferred", run_id)
-
-
-func _run_auto_layout_deferred(run_id: int) -> void:
-	var frames_waited := 0
-	while frames_waited < LAYOUT_SIZE_WAIT_FRAMES:
-		if run_id != _auto_layout_scheduled_id:
-			return
-		await get_tree().process_frame
-		frames_waited += 1
-		if run_id != _auto_layout_scheduled_id:
-			return
-		if _reported_layout_sizes_ready():
-			break
-	if run_id != _auto_layout_scheduled_id:
-		return
-	await apply_hierarchical_layout(false)
-
-
-## Place this circuit after a member was created. The property fetch that follows creation
-## can write a placeholder coordinate; this run is scheduled after that fetch.
-func arrange_after_member_created() -> void:
-	_request_auto_layout_after_topology_change()
-
-
-## Place [param region] with the organizer. An open Circuit Builder measures its boxes.
-## A closed one still saves the same column layout so the diagram is readable when opened.
-static func arrange_region(region: BrainRegion) -> void:
-	if region == null:
-		return
-	var builder: CircuitBuilder = null
-	if BV != null and BV.UI != null:
-		builder = BV.UI.get_circuit_builder_for_region(region)
-	if builder != null:
-		builder.arrange_after_member_created()
-		return
-	var positions: Dictionary = layout_positions_for_region(region)
-	if positions.is_empty():
-		return
-	var move_result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(positions)
-	if move_result == null or move_result.has_errored:
-		return
-	await FeagiCore.requests.save_genome()
-
-
-## Column layout for a region's areas and child circuits, using the authored box size.
-## Keys are genome objects. Values are Vector2i positions. Classifiers are spaced but not returned;
-## mass move only accepts areas and regions.
-static func layout_positions_for_region(region: BrainRegion) -> Dictionary:
-	if region == null:
-		return {}
-	var items: Array = []
-	var included: Dictionary = {}
-	var saveable: Dictionary = {}
-	for area in region.contained_cortical_areas:
-		if area == null or GenomeClassifier.should_hide_area_in_circuit_builder(area):
+	var moves: Dictionary = {}
+	var origins: Dictionary = {}
+	for node in layout_positions:
+		var genome_object: GenomeObject = _relocate_model_object(node) if node is CBNodeConnectableBase else null
+		if genome_object == null:
 			continue
-		var column: LayeredGraphLayout.COLUMN = CorticalLayoutSide.layout_column(area)
-		var priority: int = 0
-		if column != LayeredGraphLayout.COLUMN.MIDDLE:
-			priority = CorticalLayoutSide.io_priority(area, column == LayeredGraphLayout.COLUMN.INPUT)
-		items.append({
-			"key": area,
-			"size": BOX_SIZE.UNMEASURED,
-			"position": Vector2(area.coordinates_2D),
-			"column": column,
-			"priority": priority,
-		})
-		saveable[area] = true
-		included[area] = true
-	for child in region.contained_regions:
-		if child == null:
-			continue
-		items.append({
-			"key": child,
-			"size": BOX_SIZE.UNMEASURED,
-			"position": Vector2(child.coordinates_2D),
-			"column": LayeredGraphLayout.COLUMN.MIDDLE,
-		})
-		saveable[child] = true
-		included[child] = true
-	for classifier in region.contained_classifiers:
-		if classifier == null:
-			continue
-		items.append({
-			"key": classifier,
-			"size": BOX_SIZE.UNMEASURED,
-			"position": Vector2(classifier.coordinates_2D),
-			"column": LayeredGraphLayout.COLUMN.MIDDLE,
-		})
-		included[classifier] = true
-	var edges: Array = []
-	for link in region.bridge_chain_links:
-		if link == null or link.source == null or link.destination == null:
-			continue
-		if not included.has(link.source) or not included.has(link.destination):
-			continue
-		edges.append([link.source, link.destination])
-	var placed: Dictionary = LayeredGraphLayout.compute(items, edges, LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
-	var positions: Dictionary = {}
-	for key in placed.keys():
-		if not saveable.has(key):
-			continue
-		var pos: Vector2 = placed[key]
-		positions[key] = Vector2i(int(pos.x), int(pos.y))
-	return positions
+		moves[genome_object] = Vector2i(layout_positions[node])
+		origins[genome_object] = genome_object.coordinates_2D
+		if node is CBNodeClassifier:
+			(node as CBNodeClassifier).representing_classifier.FEAGI_change_coordinates_2D(moves[genome_object])
+	_show_layout(layout_positions)
+	request_initial_fit()
+	_log_relayout_debug(layout_positions)
+	if not moves.is_empty():
+		await _send_moves("Arrange", moves, origins)
 
-
-## Compute layout positions with [LayeredGraphLayout]: IPU/OPU fixed columns, region IO in the inner
-## columns, interconnect in directed-bridge SCC layers (longest path on the condensation DAG) for
-## increasing X, barycenter Y within each layer. Returns graph node -> Vector2.
-func _compute_relayout_positions() -> Dictionary:
-	var items: Array = []
-	for node: CBNodeConnectableBase in _cortical_nodes.values():
-		items.append(_layout_item(node))
-	for node: CBNodeConnectableBase in _subregion_nodes.values():
-		items.append(_layout_item(node))
-	for node: CBNodeConnectableBase in _classifier_nodes.values():
-		items.append(_layout_item(node))
-	for io_node: CBAbstractNode in _collect_region_io_nodes():
-		var io_column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.INNER_INPUT if _is_region_io_input(io_node) else LayeredGraphLayout.COLUMN.INNER_OUTPUT
-		items.append({"key": io_node, "size": _measured_layout_size(io_node), "position": io_node.position_offset, "column": io_column})
-	return LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
-
-
-func _layout_item(node: CBNodeConnectableBase) -> Dictionary:
-	var column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.MIDDLE
-	var priority: int = 0
-	if node is CBNodeCorticalArea:
-		var area: AbstractCorticalArea = (node as CBNodeCorticalArea).representing_cortical_area
-		column = CorticalLayoutSide.layout_column(area)
-		if column != LayeredGraphLayout.COLUMN.MIDDLE:
-			priority = CorticalLayoutSide.io_priority(area, column == LayeredGraphLayout.COLUMN.INPUT)
-	return {"key": node, "size": _measured_layout_size(node), "position": node.position_offset, "column": column, "priority": priority}
-
-
-func _layout_target_nodes() -> Array:
-	var nodes: Array = []
-	for node in _cortical_nodes.values():
-		nodes.append(node)
-	for node in _subregion_nodes.values():
-		nodes.append(node)
-	for node in _classifier_nodes.values():
-		nodes.append(node)
-	for io_node in _collect_region_io_nodes():
-		nodes.append(io_node)
-	return nodes
-
-
-func _reported_layout_sizes_ready() -> bool:
-	for node in _layout_target_nodes():
-		if node == null or not is_instance_valid(node):
-			continue
-		if node.size.x < 1.0 or node.size.y < 1.0:
-			return false
-	return true
-
-
-func _measured_layout_size(node: Control) -> Vector2:
-	if node == null or not is_instance_valid(node):
-		return BOX_SIZE.UNMEASURED
-	return BOX_SIZE.measure(node.size, node.get_combined_minimum_size())
-
-
-## Directed bridge edges between this region's graph nodes, in link order (FEAGI direction: source -> destination).
-func _build_bridge_edges() -> Array:
-	var edges: Array = []
-	if _representing_region == null:
-		return edges
-	for link: ConnectionChainLink in _representing_region.bridge_chain_links:
-		if _is_hidden_classifier_internal_mapping(link.source, link.destination):
-			continue
-		var source_node: CBNodeConnectableBase = _node_for_genome_object(link.source)
-		var destination_node: CBNodeConnectableBase = _node_for_genome_object(link.destination)
-		if source_node == null or destination_node == null:
-			continue
-		edges.append([source_node, destination_node])
-	return edges
-
-
-func _node_for_genome_object(obj: GenomeObject) -> CBNodeConnectableBase:
-	var resolved: GenomeObject = _resolve_visual_connectable(obj)
-	if resolved is AbstractCorticalArea:
-		return _cortical_nodes.get((resolved as AbstractCorticalArea).cortical_ID, null)
-	if resolved is BrainRegion:
-		return _subregion_nodes.get((resolved as BrainRegion).region_ID, null)
-	if resolved is GenomeClassifier:
-		return _classifier_nodes.get((resolved as GenomeClassifier).classifier_id, null)
-	return null
-
-func _collect_region_io_nodes() -> Array[CBAbstractNode]:
-	var nodes: Array[CBAbstractNode] = []
-	for child in get_children():
-		if child is CBRegionIONode or child is CBNodeRegionIO:
-			nodes.append(child)
-	return nodes
-
-func _is_region_io_input(node: Node) -> bool:
-	if node is CBRegionIONode:
-		return (node as CBRegionIONode)._is_region_input
-	if node is CBNodeRegionIO:
-		return (node as CBNodeRegionIO)._is_input
-	return false
 
 func _log_relayout_debug(layout_positions: Dictionary) -> void:
 	var inputs: Array[String] = []
@@ -1264,6 +1069,24 @@ func _log_relayout_debug(layout_positions: Dictionary) -> void:
 	}
 	print("CB_RELAYOUT_DEBUG: %s" % JSON.stringify(log_entry))
 
+func _cortical_type_to_label(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> String:
+	match(cortical_type):
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
+			return "IPU"
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
+			return "OPU"
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
+			return "CUSTOM"
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
+			return "MEMORY"
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE:
+			return "CORE"
+		AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
+			return "MODULATOR"
+		_:
+			return "UNKNOWN"
+
+
 func _format_relayout_entry(node: GraphElement, layout_positions: Dictionary) -> String:
 	var pos: Vector2 = layout_positions.get(node, node.position_offset)
 	if node is CBNodeCorticalArea:
@@ -1284,27 +1107,254 @@ func _format_relayout_entry(node: GraphElement, layout_positions: Dictionary) ->
 	if node is CBRegionIONode:
 		var io_label := "INPUT" if _is_region_io_input(node as CBAbstractNode) else "OUTPUT"
 		return "REGION_IO|%s|%s" % [io_label, str(pos)]
-	if node is CBNodeRegionIO:
-		var internal_label := "INPUT" if _is_region_io_input(node as CBAbstractNode) else "OUTPUT"
-		return "REGION_INTERNAL_IO|%s|%s" % [internal_label, str(pos)]
 	return "NODE|%s|%s" % [String(node.name), str(pos)]
 
-func _cortical_type_to_label(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> String:
-	match(cortical_type):
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
-			return "IPU"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-			return "OPU"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
-			return "CUSTOM"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
-			return "MEMORY"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE:
-			return "CORE"
-		AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
-			return "MODULATOR"
-		_:
-			return "UNKNOWN"
+
+## Boxes at their saved places. Those without one are laid out, and none lies on another. Nothing is saved by this.
+var _unsaved_places: Dictionary[GenomeObject, Vector2i] = {}
+var _boxes_placed: bool = false
+
+func _put_boxes_in_place() -> void:
+	await FeagiCore.requests.learn_2d_places(_representing_region.contained_cortical_areas.duplicate())
+	if not is_inside_tree():
+		return
+	var sizes: Array = []
+	for i in SETTLE_FRAMES_MAX: # the rows of a box come in over a few frames, and it grows with them
+		for frame in 3:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+		var sizes_now: Array = _layout_target_nodes().filter(is_instance_valid).map(_measured_layout_size)
+		if sizes_now == sizes:
+			break
+		sizes = sizes_now
+	var boxes: Array[CBNodeConnectableBase] = []
+	for box in _layout_target_nodes():
+		if box is CBNodeConnectableBase and is_instance_valid(box) and not box.is_queued_for_deletion():
+			boxes.append(box)
+	if boxes.size() < 2:
+		return
+	var taken: Array[Rect2] = []
+	var covering: Array[CBNodeConnectableBase] = []
+	for box in boxes:
+		var place := Rect2(box.position_offset, _measured_layout_size(box))
+		if taken.any(func(other: Rect2) -> bool: return other.intersects(place)):
+			covering.append(box)
+		else:
+			taken.append(place)
+	if covering.size() * 2 >= boxes.size(): # a pile, not an arrangement somebody made
+		var layout: Dictionary = _compute_relayout_positions()
+		for box in boxes:
+			_take_place(box, layout.get(box, box.position_offset))
+		_show_layout(layout)
+	else:
+		for box in covering:
+			var room: Vector2 = _measured_layout_size(box)
+			var spot: Vector2 = FREE_SPOT.find(box.position_offset, room, taken, LAYOUT_ROW_GAP)
+			_take_place(box, spot)
+			taken.append(Rect2(spot, room))
+		_put_arrows_beside(taken)
+
+
+## What comes in stands left of all boxes, what goes out right of them, each level with its own box.
+func _put_arrows_beside(boxes: Array[Rect2]) -> void:
+	var whole: Rect2 = boxes[0]
+	for box in boxes:
+		whole = whole.merge(box)
+	var taken: Array[Rect2] = []
+	for arrow in _collect_region_io_nodes():
+		if not (arrow is CBRegionIONode) or arrow.is_queued_for_deletion():
+			continue
+		var room: Vector2 = _measured_layout_size(arrow)
+		var x: float = whole.position.x - LAYOUT_COLUMN_GAP - room.x if _is_region_io_input(arrow) else whole.end.x + LAYOUT_COLUMN_GAP
+		arrow.position_offset = FREE_SPOT.find(Vector2(x, (arrow as CBRegionIONode).level()), room, taken, LAYOUT_ROW_GAP)
+		taken.append(Rect2(arrow.position_offset, room))
+
+
+## Gives a box a place FEAGI hears of only when the user moves something here.
+func _take_place(box: CBNodeConnectableBase, spot: Vector2) -> void:
+	box.apply_model_position_offset(Vector2i(spot))
+	var shown: GenomeObject = (box as CBNodeClassifier).representing_classifier if box is CBNodeClassifier else _relocate_model_object(box)
+	if shown == null:
+		return
+	shown.show_in_2D_place(Vector2i(spot))
+	if shown is AbstractCorticalArea or shown is BrainRegion:
+		_unsaved_places[shown] = Vector2i(spot)
+
+
+## The arrow boxes last: they follow the box they belong to.
+func _show_layout(positions: Dictionary) -> void:
+	for box in positions:
+		if box is CBNodeConnectableBase:
+			box.apply_model_position_offset(Vector2i(positions[box]))
+	for box in positions:
+		if not (box is CBNodeConnectableBase):
+			box.position_offset = positions[box]
+
+
+## A box that appears on top of others is shown in the nearest free spot. Nothing else moves and nothing is saved.
+func _uncover_new_node(node: CBNodeConnectableBase) -> void:
+	if _cb_setup_in_progress or not is_inside_tree():
+		return
+	if BV.UI != null and not BV.UI.genome_history.is_accepting(): # undo brought it back: it stands where it stood
+		return
+	for i in LAYOUT_SIZE_WAIT_FRAMES:
+		await get_tree().process_frame
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			return
+		if node.size.x >= 1.0 and node.size.y >= 1.0:
+			break
+	var taken: Array[Rect2] = []
+	for other in _layout_target_nodes():
+		if other != node and is_instance_valid(other):
+			taken.append(Rect2(other.position_offset, _measured_layout_size(other)))
+	var spot: Vector2 = FREE_SPOT.find(node.position_offset, _measured_layout_size(node), taken, LAYOUT_ROW_GAP)
+	if spot != node.position_offset:
+		node.CACHE_updated_2D_position(Vector2i(spot))
+	var in_view := Rect2(scroll_offset / zoom, size / zoom)
+	if not in_view.encloses(Rect2(spot, node.size)): # else it looks as if nothing was made
+		scroll_offset = (spot + node.size * 0.5) * zoom - size * 0.5
+
+
+## Gives objects the user just created a free spot in [param region]'s 2D view and saves it. Everything else stays put.
+## Works whether or not the region's Circuit Builder is open.
+static func place_new_members(region: BrainRegion, members: Array) -> void:
+	if region == null:
+		return
+	await FeagiCore.requests.learn_2d_places(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return area not in members))
+	var taken: Array[Rect2] = []
+	var column_x: Dictionary = {} # layout column -> x of the boxes already in it
+	var others: Array = [] # untyped: circuits and classifiers go in as well
+	others.append_array(region.contained_cortical_areas.filter(func(area: AbstractCorticalArea) -> bool: return not GenomeClassifier.should_hide_area_in_circuit_builder(area)))
+	others.append_array(region.contained_regions)
+	others.append_array(region.contained_classifiers)
+	var builder: CircuitBuilder = BV.UI.get_circuit_builder_for_region(region) if BV != null and BV.UI != null else null
+	for other: GenomeObject in others:
+		if other in members:
+			continue
+		var node: CBNodeConnectableBase = builder._node_for_genome_object(other) if builder != null else null
+		taken.append(Rect2(Vector2(other.coordinates_2D), builder._measured_layout_size(node) if node != null else BOX_SIZE.UNMEASURED))
+		var column: int = _layout_column(other)
+		column_x[column] = minf(column_x.get(column, INF), other.coordinates_2D.x)
+	var moves: Dictionary = {}
+	for member in members:
+		if member == null or not (member is AbstractCorticalArea or member is BrainRegion):
+			continue
+		var wanted: Vector2 = Vector2(member.coordinates_2D)
+		if wanted == Vector2.ZERO: # no place was chosen for it: under the boxes of its own kind
+			wanted.x = column_x.get(_layout_column(member), 0.0)
+		var spot: Vector2 = FREE_SPOT.find(wanted, BOX_SIZE.UNMEASURED, taken, LAYOUT_ROW_GAP)
+		taken.append(Rect2(spot, BOX_SIZE.UNMEASURED))
+		if Vector2i(spot) != member.coordinates_2D:
+			moves[member] = Vector2i(spot)
+	if moves.is_empty():
+		return
+	var result: FeagiRequestOutput = await FeagiCore.requests.mass_move_genome_objects_2D(moves)
+	if result != null and not result.has_errored:
+		FeagiCore.requests.save_genome_soon()
+	else:
+		print("CB_RELAYOUT_DEBUG: placing new boxes failed -> ", result.decode_response_as_generic_error_code() if result != null else "no answer")
+
+
+static func _layout_column(genome_object: GenomeObject) -> int:
+	if genome_object is AbstractCorticalArea:
+		return CorticalLayoutSide.layout_column(genome_object as AbstractCorticalArea)
+	return LayeredGraphLayout.COLUMN.MIDDLE
+
+
+## Compute layout positions with [LayeredGraphLayout]: IPU/OPU fixed columns, region IO in the inner
+## columns, interconnect in directed-bridge SCC layers (longest path on the condensation DAG) for
+## increasing X, barycenter Y within each layer. Returns graph node -> Vector2.
+func _compute_relayout_positions() -> Dictionary:
+	var items: Array = []
+	for node: CBNodeConnectableBase in _cortical_nodes.values():
+		items.append(_layout_item(node))
+	for node: CBNodeConnectableBase in _subregion_nodes.values():
+		items.append(_layout_item(node))
+	for node: CBNodeConnectableBase in _classifier_nodes.values():
+		items.append(_layout_item(node))
+	for io_node: CBAbstractNode in _collect_region_io_nodes():
+		var io_column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.INNER_INPUT if _is_region_io_input(io_node) else LayeredGraphLayout.COLUMN.INNER_OUTPUT
+		items.append({"key": io_node, "size": _measured_layout_size(io_node), "position": io_node.position_offset, "column": io_column})
+	var layout: Dictionary = LayeredGraphLayout.compute(items, _build_bridge_edges(), LAYOUT_COLUMN_GAP, LAYOUT_ROW_GAP, LAYOUT_MIDDLE_LAYER_GAP)
+	var corner_now := Vector2(INF, INF)
+	var corner_then := Vector2(INF, INF)
+	for item in items:
+		corner_now = corner_now.min(item["position"])
+		corner_then = corner_then.min(layout.get(item["key"], item["position"]))
+	for key in layout: # where the boxes are now, or they wander off a little further each time
+		layout[key] = (layout[key] + corner_now - corner_then).round()
+	return layout
+
+
+func _layout_item(node: CBNodeConnectableBase) -> Dictionary:
+	var column: LayeredGraphLayout.COLUMN = LayeredGraphLayout.COLUMN.MIDDLE
+	var priority: int = 0
+	if node is CBNodeCorticalArea:
+		var area: AbstractCorticalArea = (node as CBNodeCorticalArea).representing_cortical_area
+		column = CorticalLayoutSide.layout_column(area)
+		if column != LayeredGraphLayout.COLUMN.MIDDLE:
+			priority = CorticalLayoutSide.io_priority(area, column == LayeredGraphLayout.COLUMN.INPUT)
+	return {"key": node, "size": _measured_layout_size(node), "position": node.position_offset, "column": column, "priority": priority}
+
+
+func _layout_target_nodes() -> Array:
+	var nodes: Array = []
+	for node in _cortical_nodes.values():
+		nodes.append(node)
+	for node in _subregion_nodes.values():
+		nodes.append(node)
+	for node in _classifier_nodes.values():
+		nodes.append(node)
+	for io_node in _collect_region_io_nodes():
+		nodes.append(io_node)
+	return nodes
+
+
+func _measured_layout_size(node: Control) -> Vector2:
+	if node == null or not is_instance_valid(node):
+		return BOX_SIZE.UNMEASURED
+	var needed: Vector2 = node.get_combined_minimum_size() # grows with new rows before the box itself does
+	return BOX_SIZE.measure(node.size.max(needed), needed)
+
+
+## Directed bridge edges between this region's graph nodes, in link order (FEAGI direction: source -> destination).
+func _build_bridge_edges() -> Array:
+	var edges: Array = []
+	if _representing_region == null:
+		return edges
+	for link: ConnectionChainLink in _representing_region.bridge_chain_links:
+		if _is_hidden_classifier_internal_mapping(link.source, link.destination):
+			continue
+		var source_node: CBNodeConnectableBase = _node_for_genome_object(link.source)
+		var destination_node: CBNodeConnectableBase = _node_for_genome_object(link.destination)
+		if source_node == null or destination_node == null:
+			continue
+		edges.append([source_node, destination_node])
+	return edges
+
+
+func _node_for_genome_object(obj: GenomeObject) -> CBNodeConnectableBase:
+	var resolved: GenomeObject = _resolve_visual_connectable(obj)
+	if resolved is AbstractCorticalArea:
+		return _cortical_nodes.get((resolved as AbstractCorticalArea).cortical_ID, null)
+	if resolved is BrainRegion:
+		return _subregion_nodes.get((resolved as BrainRegion).region_ID, null)
+	if resolved is GenomeClassifier:
+		return _classifier_nodes.get((resolved as GenomeClassifier).classifier_id, null)
+	return null
+
+func _collect_region_io_nodes() -> Array[CBAbstractNode]:
+	var nodes: Array[CBAbstractNode] = []
+	for child in get_children():
+		if child is CBRegionIONode:
+			nodes.append(child)
+	return nodes
+
+func _is_region_io_input(node: Node) -> bool:
+	if node is CBRegionIONode:
+		return (node as CBRegionIONode)._is_region_input
+	return false
 
 ## Ensure the chosen node is on top and visually emphasized.
 func _bring_node_to_front_and_flash(node: GraphElement) -> void:
@@ -1353,6 +1403,14 @@ func _center_on_graph_element(element: GraphElement) -> void:
 	var viewport_center_px: Vector2 = viewport_px * 0.5
 	scroll_offset = (node_center_graph * zoom_value) - viewport_center_px
 
+## Home shows everything again, as in the 3D views.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_HOME and is_visible_in_tree() \
+			and get_global_rect().has_point(get_global_mouse_position()):
+		_fit_circuit_to_viewport()
+		get_viewport().set_input_as_handled()
+
+
 func _fit_circuit_to_viewport() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1363,47 +1421,29 @@ func _fit_circuit_to_viewport() -> void:
 		return
 	var elements: Array[GraphElement] = []
 	for child in get_children():
-		if child is GraphElement:
+		if child is GraphElement and child != _line_layer:
 			elements.append(child)
 	if elements.is_empty():
 		return
 	var min_pos: Vector2 = elements[0].position_offset
 	var max_pos: Vector2 = elements[0].position_offset + elements[0].size
-	var sum_centers: Vector2 = Vector2.ZERO
-	var element_count: int = 0
 	for element in elements:
 		min_pos.x = min(min_pos.x, element.position_offset.x)
 		min_pos.y = min(min_pos.y, element.position_offset.y)
 		max_pos.x = max(max_pos.x, element.position_offset.x + element.size.x)
 		max_pos.y = max(max_pos.y, element.position_offset.y + element.size.y)
-		sum_centers += element.position_offset + (element.size * 0.5)
-		element_count += 1
 	var bounds_size: Vector2 = max_pos - min_pos
 	var viewport_px: Vector2 = view_px
 	var padded_size: Vector2 = bounds_size + initial_fit_padding
 	var fit_zoom_x: float = viewport_px.x / max(padded_size.x, 1.0)
 	var fit_zoom_y: float = viewport_px.y / max(padded_size.y, 1.0)
-	var target_zoom: float = min(fit_zoom_x, fit_zoom_y) * 0.5
+	var target_zoom: float = minf(minf(fit_zoom_x, fit_zoom_y), 1.0) # never larger than drawn
 	target_zoom = clamp(target_zoom, zoom_min, zoom_max)
 	self.zoom = target_zoom
 	var bounds_center: Vector2 = min_pos + (bounds_size * 0.5)
-	var average_center: Vector2 = bounds_center
-	if element_count > 0:
-		average_center = sum_centers / float(element_count)
 	var zoom_value: float = max(self.zoom, 0.0001)
 	var viewport_center_px: Vector2 = viewport_px * 0.5
-	scroll_offset = (average_center * zoom_value) - viewport_center_px
-	if not _initial_fit_done:
-		print(
-			"CB_FIT_DEBUG: avg_center=",
-			average_center,
-			" zoom=",
-			zoom_value,
-			" viewport_center_px=",
-			viewport_center_px,
-			" scroll_offset=",
-			scroll_offset
-		)
+	scroll_offset = (bounds_center * zoom_value) - viewport_center_px
 
 func _get_visible_global_rect(base_rect: Rect2) -> Rect2:
 	var visible_rect: Rect2 = base_rect
@@ -1430,9 +1470,12 @@ func _update_minimap_size_from_ratio() -> void:
 
 ## Attempts initial layout fit, ignoring optional signal args.
 func _attempt_initial_fit(_node: Node = null) -> void:
-	if _initial_fit_done or _initial_fit_in_progress or !is_visible_in_tree():
-		return
+	if _initial_fit_done or _initial_fit_in_progress or !is_visible_in_tree() or _representing_region == null:
+		return # setup() asks again once it has its circuit
 	_initial_fit_in_progress = true
+	if not _boxes_placed: # not before it is seen: the main one is set up while the connections are still loading
+		_boxes_placed = true
+		await _put_boxes_in_place()
 	await _run_initial_fit_retries()
 	_initial_fit_in_progress = false
 
@@ -1450,7 +1493,7 @@ func _try_fit_once() -> bool:
 		return false
 	var elements: Array[GraphElement] = []
 	for child in get_children():
-		if child is GraphElement:
+		if child is GraphElement and child != _line_layer:
 			elements.append(child)
 	if elements.is_empty():
 		return false

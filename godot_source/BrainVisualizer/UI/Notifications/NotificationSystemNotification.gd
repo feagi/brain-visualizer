@@ -5,6 +5,7 @@ const ERROR_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/N
 const WARNING_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/NotificationIcons/warning.png"
 const INFO_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/NotificationIcons/info.png"
 const MAX_DISPLAY_MESSAGE_CHARS: int = 180
+const MAX_LINES: int = 5
 
 
 enum NOTIFICATION_TYPE {
@@ -24,7 +25,7 @@ func _ready():
 	_timer = $Timer
 	_icon = $MarginContainer/HBoxContainer/icon
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label.max_lines_visible = 2
+	_label.max_lines_visible = MAX_LINES
 	_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -78,9 +79,10 @@ func apply_shared_width(card_width: float) -> void:
 	_label.custom_minimum_size.x = inner
 	if inner > 0.0 and _text_width() > inner:
 		_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_label.max_lines_visible = clampi(_lines_at(inner), 1, MAX_LINES) # before its layout, the label wants all it may have
 	else:
 		_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	custom_minimum_size.x = card_width
+	custom_minimum_size = Vector2(card_width, 0.0)
 	var min_size: Vector2 = get_combined_minimum_size()
 	if min_size.y > 0.0:
 		custom_minimum_size.y = min_size.y
@@ -90,6 +92,12 @@ func _refresh_row_minimum_size() -> void:
 	var host := get_parent()
 	if host is NotificationSystem:
 		host.sync_card_widths()
+
+func _lines_at(width: float) -> int:
+	var font: Font = _label.get_theme_font("font")
+	var font_size: int = _label.get_theme_font_size("font_size")
+	return roundi(font.get_multiline_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, width, font_size).y / font.get_height(font_size))
+
 
 func _text_width() -> float:
 	if _label == null:

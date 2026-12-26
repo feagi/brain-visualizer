@@ -74,6 +74,8 @@ static func from_FEAGI_JSON_array(hints: Array, is_input: bool, brain_region: Br
 	# Complex format: dictionary with mapping details
 	for hint in hints:
 		var mapping: SingleMappingDefinition = SingleMappingDefinition.from_FEAGI_JSON(hint)
+		if mapping == null: # its rule is not in this brain
+			continue
 		if !hint[internal_key] in mappings_collection:
 			mappings_collection[hint[internal_key]] = {}
 		if !hint[external_key] in mappings_collection[hint[internal_key]]:
@@ -95,7 +97,12 @@ static func from_FEAGI_JSON_array(hints: Array, is_input: bool, brain_region: Br
 	return output
 
 func FEAGI_deleted_mapping_set() -> void:
-	mappings_about_to_be_deleted.emit(self) # This causes a cascade that will free this object from memory
+	mappings_about_to_be_deleted.emit(self)
+	let_go_of_chain()
+
+## The chain and its links hold each other, so without this they stay in memory after the hint is replaced.
+func let_go_of_chain() -> void:
+	_connection_chain.FEAGI_prepare_to_delete()
 
 ## Returns true if any other internal mappings are plastic
 func is_any_mapping_plastic() -> bool:

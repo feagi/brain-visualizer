@@ -135,7 +135,7 @@ func toggle_all_visiblity(show: bool) -> void:
 func get_all_spawned_children_of_container() -> Array[ScrollSectionGenericItem]:
 	var output: Array[ScrollSectionGenericItem]
 	for child in _container.get_children():
-		if child is ScrollSectionGenericItem:
+		if child is ScrollSectionGenericItem and not child.is_queued_for_deletion():
 			output.append(child)
 	return output
 

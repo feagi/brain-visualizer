@@ -114,6 +114,12 @@ func FEAGI_prepare_to_delete() -> void:
 			_source.FEAGI_input_remove_link(self)
 			_destination.FEAGI_input_remove_link(self)
 
+		LINK_TYPE.PARENTS_OUTPUT_OPEN:
+			(_source as BrainRegion).FEAGI_output_open_remove_link(self)
+
+		LINK_TYPE.PARENTS_INPUT_OPEN:
+			(_destination as BrainRegion).FEAGI_input_open_remove_link(self)
+
 func is_source_cortical_area() -> bool:
 	return _source is AbstractCorticalArea
 

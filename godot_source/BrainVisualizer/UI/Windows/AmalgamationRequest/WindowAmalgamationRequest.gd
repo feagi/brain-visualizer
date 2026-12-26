@@ -61,13 +61,17 @@ func setup(amalgamation_ID: StringName, genome_title: StringName, circuit_size: 
 func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, default_position: Vector3i = Vector3i(0, 0, 0)) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_is_pre_submit_clone = true
+	_titlebar.title = "Duplicate Circuit"
+	_import_button.text = "Duplicate"
 	_source_region_for_clone = source_region
 	_amalgamation_ID = &"" # No pending yet
 	_circuit_size = Vector3i(1,1,1) # Unknown until server computes; preview minimal
 	_field_title.text = suggested_title
 	_field_3d_location.current_vector = default_position
-	var root_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	_region_button.setup(root_region, GenomeObject.SINGLE_MAKEUP.SINGLE_BRAIN_REGION)
+	var beside_it: BrainRegion = source_region.current_parent_region
+	if beside_it == null:
+		beside_it = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+	_region_button.setup(beside_it, GenomeObject.SINGLE_MAKEUP.SINGLE_BRAIN_REGION)
 	_connect_parent_circuit_selection()
 	_field_3d_location.user_updated_vector.connect(func(new_vec: Vector3i):
 		if _region_preview != null:
@@ -76,6 +80,16 @@ func setup_for_clone(source_region: BrainRegion, suggested_title: StringName, de
 	FeagiCore.about_to_reload_genome.connect(func():
 		_cleanup_placement_previews()
 	)
+	if not beside_it.is_root_region() and BV.UI.get_brain_monitor_for_region(beside_it) == null:
+		await _ensure_brain_monitor_for_parent_circuit(beside_it)
+		var better: Vector3i = default_position
+		for frame in 40: # until the circuit is drawn there
+			await get_tree().process_frame
+			better = BV.WM.place_beside(source_region)
+			if better != default_position:
+				break
+		if _field_3d_location.current_vector == default_position:
+			_field_3d_location.current_vector = better
 	await _attach_placement_preview()
 
 
@@ -97,21 +111,7 @@ func _ensure_brain_monitor_for_parent_circuit(parent_region: BrainRegion) -> UI_
 		if root_bm != null:
 			return root_bm
 		return BV.UI.temp_root_bm
-	var root_UI_view: UIView = BV.UI.root_UI_view
-	if root_UI_view == null:
-		return BV.UI.get_brain_monitor_for_region(parent_region)
-	if root_UI_view.mode != UIView.MODE.SPLIT:
-		root_UI_view.setup_as_split()
-	var temp_split: TempSplit = BV.UI.get_node("CB_Holder") as TempSplit
-	if temp_split != null and temp_split.current_state == TempSplit.STATES.CB_CLOSED:
-		temp_split.set_view(TempSplit.STATES.CB_HORIZONTAL)
-	var primary_tab_container: UITabContainer = root_UI_view._get_primary_child() as UITabContainer
-	var secondary_tab_container: UITabContainer = root_UI_view.get_secondary_tab_container()
-	if primary_tab_container == null or secondary_tab_container == null:
-		push_error("WindowAmalgamationRequest: Tab containers not found after split setup")
-		return BV.UI.get_brain_monitor_for_region(parent_region)
-	root_UI_view.show_or_create_CB_of_region(parent_region, primary_tab_container)
-	root_UI_view.show_or_create_BM_of_region(parent_region, secondary_tab_container)
+	BV.UI.open_circuit_in_3d(parent_region)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	return BV.UI.get_brain_monitor_for_region(parent_region)
@@ -153,11 +153,13 @@ func _attach_placement_preview() -> void:
 			false,
 			false
 		)
-		if bm.has_method("start_brain_region_preview_relocation"):
-			bm.start_brain_region_preview_relocation(
+		if bm.transforms.has_method("start_brain_region_preview_relocation"):
+			bm.transforms.start_brain_region_preview_relocation(
 				_region_preview,
 				_field_3d_location.current_vector,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_import_pressed,
+				close_window
 			)
 	else:
 		_preview_host_bm = bm
@@ -173,11 +175,13 @@ func _attach_placement_preview() -> void:
 			false
 		)
 		_interactive_preview.connect_UI_signals(move_signals, resize_signals, closed_signals)
-		if bm.has_method("start_cortical_preview_relocation"):
-			bm.start_cortical_preview_relocation(
+		if bm.transforms.has_method("start_cortical_preview_relocation"):
+			bm.transforms.start_cortical_preview_relocation(
 				_interactive_preview,
 				placement,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_import_pressed,
+				close_window
 			)
 
 
@@ -190,13 +194,13 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_placement_previews() -> void:
 	if _region_preview != null and is_instance_valid(_region_preview):
-		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.has_method("stop_brain_region_preview_relocation"):
-			_preview_host_bm.stop_brain_region_preview_relocation(_region_preview)
+		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.transforms.has_method("stop_brain_region_preview_relocation"):
+			_preview_host_bm.transforms.stop_brain_region_preview_relocation(_region_preview)
 		_region_preview.cleanup()
 	_region_preview = null
 	if _interactive_preview != null and is_instance_valid(_interactive_preview):
-		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.has_method("stop_cortical_preview_relocation"):
-			_preview_host_bm.stop_cortical_preview_relocation(_interactive_preview)
+		if _preview_host_bm != null and is_instance_valid(_preview_host_bm) and _preview_host_bm.transforms.has_method("stop_cortical_preview_relocation"):
+			_preview_host_bm.transforms.stop_cortical_preview_relocation(_interactive_preview)
 		_interactive_preview.queue_free()
 		_interactive_preview = null
 	_preview_host_bm = null
@@ -235,6 +239,14 @@ func _import_pressed():
 			_cancel_button.disabled = false
 		return
 	
+	var classifier := GenomeClassifier.of_circuit(_source_region_for_clone) as GenomeClassifier if _is_pre_submit_clone else null
+	if classifier != null:
+		var new_name := _field_title.text
+		var place := _field_3d_location.current_vector
+		close_window(false)
+		await BV.UI.hold_undo_for(FeagiCore.requests.duplicate_classifier.bind(classifier, new_name, place, selected_region, wiring_mode))
+		return
+
 	print("🔧 DEBUG: Selected region: %s" % selected_region.friendly_name)
 	print("🔧 DEBUG: Selected region genome ID: %s" % selected_region.genome_ID)
 	
@@ -258,7 +270,7 @@ func _import_pressed():
 			if _cancel_button != null:
 				_cancel_button.disabled = false
 			return
-		var pending_out: FeagiRequestOutput = await FeagiCore.requests.clone_brain_region_pending(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0))
+		var pending_out: FeagiRequestOutput = await BV.UI.hold_undo_for(FeagiCore.requests.clone_brain_region_pending.bind(_source_region_for_clone, _field_title.text, _field_3d_location.current_vector, Vector2i(0,0)))
 		if FeagiCore.requests._return_if_HTTP_failed_and_automatically_handle(pending_out):
 			push_error("WindowAmalgamationRequest: Failed to initiate region clone pending")
 			if BV != null and BV.NOTIF != null:
@@ -288,7 +300,7 @@ func _import_pressed():
 	print("🚨 WINDOW DEBUG: Parameters - position: %s, amalgamation_ID: %s, parent_region_ID: %s, wiring_mode: %s" % [_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode])
 	print("🚨 WINDOW DEBUG: FeagiCore.requests exists: %s" % (FeagiCore.requests != null))
 	
-	var result = await FeagiCore.requests.request_import_amalgamation(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode)
+	var result = await BV.UI.hold_undo_for(FeagiCore.requests.request_import_amalgamation.bind(_field_3d_location.current_vector, _amalgamation_ID, selected_region.genome_ID, wiring_mode, _source_region_for_clone if _is_pre_submit_clone else null))
 	print("🚨 WINDOW DEBUG: request_import_amalgamation call completed: %s" % (result != null))
 	if result == null or not result.success:
 		if BV != null and BV.NOTIF != null:
@@ -343,7 +355,7 @@ func _start_flashing_preview() -> void:
 		print("❌ FLASH: No brain monitor for parent circuit")
 		_is_flashing = false
 		return
-	_flashing_preview = main_bm.create_brain_region_preview(_source_region_for_clone, target_position)
+	_flashing_preview = main_bm.create_brain_region_preview(_source_region_for_clone, target_position, false, false)
 	if _flashing_preview == null:
 		_is_flashing = false
 		return

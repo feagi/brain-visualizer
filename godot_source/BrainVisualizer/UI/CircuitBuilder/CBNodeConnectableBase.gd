@@ -41,6 +41,12 @@ func _gui_input(event):
 	if !(event is InputEventMouseButton):
 		return
 	var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+		accept_event() # or the menu for empty space opens
+		if mouse_event.pressed:
+			_dragged = false
+			_on_single_left_click()
+		return
 	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 
@@ -77,6 +83,7 @@ func _gui_input(event):
 	_on_single_left_click()
 
 func setup_base(recursive_path: NodePath, input_path: NodePath, output_path: NodePath) -> void:
+	_queue_slot_refresh() # an area without connections has ports too
 	dragged.connect(_on_finish_drag)
 	_inputs = get_node_or_null(input_path)
 	_outputs = get_node_or_null(output_path)
@@ -129,18 +136,32 @@ func CB_add_connection_terminal(connection_type: CBNodeTerminal.TYPE, text: Stri
 	add_child(terminal)
 	move_child(terminal, _tree_index_for_terminal(connection_type, terminal))
 	terminal.setup(connection_type, text, self, position_signal)
-	_refresh_terminal_slots()
 	terminal.button.resized.connect(_on_node_move)
-	_on_node_move()
+	_queue_slot_refresh()
 	return terminal
+
+
+var _slot_refresh_queued: bool = false
+
+
+## Once per frame, however many rows were added or removed.
+func _queue_slot_refresh() -> void:
+	if not _slot_refresh_queued:
+		_slot_refresh_queued = true
+		_refresh_slots_and_lines.call_deferred()
+
+
+func _refresh_slots_and_lines() -> void:
+	_slot_refresh_queued = false
+	_refresh_terminal_slots()
+	_on_node_move()
 
 
 func _on_terminal_left() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	_force_shrink()
-	_refresh_terminal_slots()
-	_on_node_move()
+	_queue_slot_refresh()
 
 
 ## Recursive rows, then inputs, then outputs. Hidden group containers are skipped by the layout.
@@ -168,12 +189,18 @@ func _terminal_rank(connection_type: CBNodeTerminal.TYPE) -> int:
 func _refresh_terminal_slots() -> void:
 	var input_index := 0
 	var output_index := 0
+	var next_slot := 0 # hidden children have none
 	for child: Node in get_children():
-		var terminal := child as CBNodeTerminal
-		if terminal == null or not is_instance_valid(terminal):
+		if child is not Control or not (child as Control).visible:
 			continue
-		var slot_index := GraphNodeStyle.visible_slot_index(self, terminal)
-		if slot_index < 0:
+		var slot_index := next_slot
+		next_slot += 1
+		var terminal := child as CBNodeTerminal
+		if terminal == null:
+			if child.name == &"Top_Connector": # "Add Input" and "Add Output"
+				GraphNodeStyle.configure_row_slot(self, slot_index, true, true, GraphNodeStyle.port_icon(&"ring"))
+				input_index += 1
+				output_index += 1
 			continue
 		var left := false
 		var right := false
@@ -228,6 +255,9 @@ func _on_double_left_click() -> void:
 
 func _on_node_move() -> void:
 	queue_redraw()
+	var builder := get_parent() as CircuitBuilder
+	if builder != null:
+		builder.culling.request()
 	recursive_container_offset_changed.emit()
 	input_container_offset_changed.emit()
 	output_container_offset_changed.emit()

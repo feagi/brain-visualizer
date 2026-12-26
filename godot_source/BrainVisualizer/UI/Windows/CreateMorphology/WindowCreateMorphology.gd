@@ -50,7 +50,17 @@ func _ready():
 
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
+	track_unsaved_input()
+	_focus_first_choice.call_deferred()
+
+
+func _focus_first_choice() -> void:
+	(_options.get_child(0) as Control).grab_focus()
 	
+
+func _footer() -> Control:
+	return _bottom_buttons
+
 
 func _step_1_pick_type():
 	_options.visible = true
@@ -63,14 +73,14 @@ func _step_1_pick_type():
 	_bottom_buttons.visible = false
 	
 	_header_label.text = HEADER_CHOOSE_TYPE
+	_focus_first_choice()
 	shrink_window()
 
 func _step_2_input_properties(morphology_type: BaseMorphology.MORPHOLOGY_TYPE):
 	_selected_morphology_type = morphology_type
 	_options.visible = false
 	_name_holder.visible = true
-	_description_label.visible = true
-	_morphology_description.visible = true
+	_morphology_name.grab_focus()
 	_bottom_buttons.visible = true
 	
 	match morphology_type:
@@ -91,6 +101,9 @@ func _step_2_input_properties(morphology_type: BaseMorphology.MORPHOLOGY_TYPE):
 			
 	shrink_window()
 
+var _is_creating: bool = false
+
+
 func _on_create_morphology_pressed():
 
 	if _morphology_name.text == "":
@@ -104,18 +117,28 @@ func _on_create_morphology_pressed():
 		return
 	
 
+	var made: FeagiRequestOutput = null
 	match _selected_morphology_type:
 		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
 			if _vectors.get_number_rows() == 0:
 				var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup("No Vectors", "Please define at least one vector for your connectivity rule!")
 				BV.WM.spawn_popup(popup_definition)
 				return
-			FeagiCore.requests.add_vector_morphology(_morphology_name.text, _vectors.get_vector_array())
+			if _is_creating:
+				return
+			_is_creating = true
+			made = await FeagiCore.requests.add_vector_morphology(_morphology_name.text, _vectors.get_vector_array())
 		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
 			if _patterns.get_number_rows() == 0:
 				var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup("No Patterns", "Please define at least one pattern for your connectivity rule!")
 				BV.WM.spawn_popup(popup_definition)
 				return
-			FeagiCore.requests.add_pattern_morphology(_morphology_name.text, _patterns.get_pattern_pair_array())
+			if _is_creating:
+				return
+			_is_creating = true
+			made = await FeagiCore.requests.add_pattern_morphology(_morphology_name.text, _patterns.get_pattern_pair_array())
 	
+	_is_creating = false
+	if made != null and not made.success: # what was drawn stays, to try again
+		return
 	close_window()

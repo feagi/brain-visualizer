@@ -50,40 +50,17 @@ var _pulse_tweens: Array[Tween] = []  # Pulse tweens of voxel synapse curves
 var _shift_pin_holds_connections: bool = false
 const META_CURVE_ANCHOR := "curve_anchor_local"
 
-# I/O direction indicator (magenta pulsing arrow above boundary areas)
+# Mark over an area that takes in or gives out signals of its circuit. A child of the area, so it moves along.
+const IO_MARK_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/IOMark.gdshader")
 var _io_direction_indicator: Node3D = null
-var _io_direction_indicator_material: StandardMaterial3D = null
 var _io_direction_indicator_mode: StringName = &"none" # "none" | "input" | "output" | "bidirectional"
-var _io_direction_indicator_base_scale: Vector3 = Vector3.ONE
 var _io_direction_indicator_label: Label3D = null
 # One-shot diagnostic: if a plate-mounted area receives FEAGI position updates, signal wiring regressed.
 var _plate_signal_drift_log_emitted: bool = false
 # Per-instance deferred-call guards: prevent duplicate queue entries during bulk cortical area creation.
 var _io_indicator_refresh_pending: bool = false
 var _friendly_name_refresh_pending: bool = false
-# Caps the scale-compensation retry loop so a persistently-zero parent scale cannot
-# keep this area's deferred slot permanently occupied in the CallQueue.
-var _io_indicator_scale_retries: int = 0
 
-# Tunables for arrow look/feel
-const IO_ARROW_COLOR: Color = Color(0.827, 0.706, 0.196, 0.85)  # Mustard yellow, semi-transparent
-const IO_ARROW_EMISSION_COLOR: Color = Color(0.827, 0.706, 0.196, 1.0)
-const IO_ARROW_PULSE_PERIOD_MS: float = 3000.0
-const IO_ARROW_ALPHA_MIN: float = 0.15
-const IO_ARROW_ALPHA_MAX: float = 0.75
-const IO_ARROW_EMISSION_MIN: float = 1.2
-const IO_ARROW_EMISSION_MAX: float = 3.2
-const IO_ARROW_SIZE_MULTIPLIER: float = 3.0
-const IO_ARROW_SIZE_MIN_RADIUS: float = 0.07
-const IO_ARROW_SIZE_MAX_RADIUS: float = 0.22
-const IO_ARROW_SIZE_MIN_SHAFT_H: float = 0.18
-const IO_ARROW_SIZE_MAX_SHAFT_H: float = 0.85
-const IO_ARROW_SIZE_MIN_HEAD_H: float = 0.12
-const IO_ARROW_SIZE_MAX_HEAD_H: float = 0.55
-const IO_ARROW_SHAFT_RADIUS_MULTIPLIER: float = 0.50
-const IO_ARROW_LABEL_Y_GAP_MULT: float = 0.65  # Extra spacing above arrow head(s), in head-height units
-const IO_ARROW_MIN_PARENT_SCALE_FOR_COMPENSATION: float = 0.05
-const IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION: float = 4.0
 
 # Distance-based scaling for pulse spheres (flow animation)
 const PULSE_DISTANCE_SCALE_ENABLED: bool = true
@@ -157,6 +134,9 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			defined_cortical_area.dimensions_3D_updated.connect(_dda_renderer.update_dimensions)
 	
 	if _directpoints_renderer != null:
+		if _dda_renderer == null and FeagiCore.feagi_local_cache != null and FeagiCore.feagi_local_cache.get_classifier_owning_area(defined_cortical_area.cortical_ID) == null \
+				and not defined_cortical_area.friendly_name_updated.is_connected(_directpoints_renderer.update_friendly_name): # a stamp has its classifier's name
+			defined_cortical_area.friendly_name_updated.connect(_directpoints_renderer.update_friendly_name)
 		# Death / fatigue (slaved to power row): cache may carry non-layout FEAGI coords from API; visual position is
 		# owned by [_refresh_core_cluster_layout] via [method UI_BrainMonitor_3DScene.get_cortical_area_visualization]
 		# + [method set_new_position]. Do not move the mesh on every coordinates_3D_updated or selection refetch.
@@ -176,29 +156,6 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		if not defined_cortical_area.recieved_new_neuron_activation_data.is_connected(_dda_renderer.update_visualization_data):
 			defined_cortical_area.recieved_new_neuron_activation_data.connect(_dda_renderer.update_visualization_data)
 	
-	# Connect direct points data to DirectPoints renderer (for individual firing neurons)
-	if _directpoints_renderer.has_method("_on_received_direct_neural_points"):
-		if not defined_cortical_area.recieved_new_direct_neural_points.is_connected(_directpoints_renderer._on_received_direct_neural_points):
-			defined_cortical_area.recieved_new_direct_neural_points.connect(_directpoints_renderer._on_received_direct_neural_points)
-			# print("🔗 CONNECTED: Type 11 (Direct Neural Points) signal for DirectPoints renderer")  # Suppressed - causes output overflow
-	
-	# Connect bulk direct points data for optimized processing
-	if _directpoints_renderer.has_method("_on_received_direct_neural_points_bulk"):
-		if not defined_cortical_area.recieved_new_direct_neural_points_bulk.is_connected(_directpoints_renderer._on_received_direct_neural_points_bulk):
-			defined_cortical_area.recieved_new_direct_neural_points_bulk.connect(_directpoints_renderer._on_received_direct_neural_points_bulk)
-			# print("🚀 CONNECTED: Type 11 (Bulk Neural Points) signal for optimized DirectPoints rendering")  # Suppressed - causes output overflow
-
-	# Register DirectPoints renderer resources for the desktop WS fast-path (Rust -> MultiMesh).
-	# This does NOT change web export behavior (web uses WASM path).
-	if _directpoints_renderer != null and _directpoints_renderer.has_method("bv_get_multimesh"):
-		var mm := _directpoints_renderer.call("bv_get_multimesh") as MultiMesh
-		var dims := _directpoints_renderer.call("bv_get_dimensions") as Vector3
-		defined_cortical_area.BV_register_directpoints_renderer(_directpoints_renderer, mm, dims)
-		
-		# If renderer resources aren't ready yet (rare timing), retry registration on a deferred tick.
-		# This is important for memory areas: desktop WS Type11 fast-path only updates areas with a registered MultiMesh.
-		if mm == null or dims == Vector3.ZERO:
-			_schedule_directpoints_fastpath_registration_retry(defined_cortical_area)
 	
 	# print("✅ DUAL RENDERER SETUP: DDA (translucent structure) + DirectPoints (individual neurons)")  # Suppressed - causes output overflow
 
@@ -228,6 +185,8 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 	if defined_cortical_area:
 		if not defined_cortical_area.coordinates_3D_updated.is_connected(_refresh_io_direction_indicator):
 			defined_cortical_area.coordinates_3D_updated.connect(_refresh_io_direction_indicator)
+		if not defined_cortical_area.dimensions_3D_updated.is_connected(_keep_picks_after_resize): # after the renderers' own
+			defined_cortical_area.dimensions_3D_updated.connect(_keep_picks_after_resize)
 		if not defined_cortical_area.dimensions_3D_updated.is_connected(_refresh_io_direction_indicator):
 			defined_cortical_area.dimensions_3D_updated.connect(_refresh_io_direction_indicator)
 	# Guards prevent duplicate deferred calls when hundreds of cortical areas initialize in the same frame.
@@ -251,72 +210,15 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 			cache.brain_regions_reloaded.connect(_on_cache_reloaded)
 
 func _exit_tree() -> void:
-	# Unregister desktop WS fast-path references only on actual teardown.
-	#
-	# IMPORTANT:
-	# - This node is frequently re-parented (e.g. when brain-region plates "move" I/O areas onto plates).
-	# - Re-parenting triggers `_exit_tree()` even though the node is not being destroyed.
-	# - If we unregister on re-parent, FEAGI's desktop Type 11 fast-path no longer has a MultiMesh target,
-	#   so neuron activity appears "missing" until a new BrainMonitor tab is opened and re-registers.
-	#
+	# Moving an area between plates re-parents this node, which also calls _exit_tree().
 	# `is_queued_for_deletion()` is true for real teardown (queue_free / scene shutdown), but false for re-parent.
 	if _representing_cortial_area != null and is_queued_for_deletion():
-		_representing_cortial_area.BV_unregister_directpoints_renderer(_directpoints_renderer)
+		_representing_cortial_area.BV_unregister_renderer(_directpoints_renderer)
 
-func _process(_delta: float) -> void:
-	# Pulse the I/O indicator (if present) without relying on Tweens (robust to re-parenting).
-	if _io_direction_indicator_material == null or _io_direction_indicator == null:
-		return
-	if not is_instance_valid(_io_direction_indicator):
-		_io_direction_indicator = null
-		_io_direction_indicator_material = null
-		_io_direction_indicator_base_scale = Vector3.ONE
-		set_process(false)
-		return
-	var phase: float = float(Time.get_ticks_msec()) / IO_ARROW_PULSE_PERIOD_MS
-	var s: float = 0.5 - 0.5 * cos(phase * TAU)  # 0..1 smooth pulse
-	var c := _io_direction_indicator_material.albedo_color
-	c.a = lerpf(IO_ARROW_ALPHA_MIN, IO_ARROW_ALPHA_MAX, s)
-	_io_direction_indicator_material.albedo_color = c
-	_io_direction_indicator_material.emission_energy = lerpf(IO_ARROW_EMISSION_MIN, IO_ARROW_EMISSION_MAX, s)
-	# Keep the arrow from inheriting cortical-area scaling, but clamp compensation to avoid
-	# transient refresh/reparent frames producing oversized indicator flashes.
-	var stable_base := Vector3(
-		clampf(_io_direction_indicator_base_scale.x, 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
-		clampf(_io_direction_indicator_base_scale.y, 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
-		clampf(_io_direction_indicator_base_scale.z, 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION)
-	)
-	_io_direction_indicator.scale = stable_base * lerpf(0.95, 1.05, s)
-
-func _schedule_directpoints_fastpath_registration_retry(defined_cortical_area: AbstractCorticalArea) -> void:
-	# Keep retries bounded and quiet.
-	if defined_cortical_area == null or _directpoints_renderer == null:
-		return
-	if not has_meta("_bv_fastpath_reg_retry"):
-		set_meta("_bv_fastpath_reg_retry", 0)
-	var attempt: int = int(get_meta("_bv_fastpath_reg_retry"))
-	if attempt >= 10:
-		return
-	set_meta("_bv_fastpath_reg_retry", attempt + 1)
-	call_deferred("_retry_directpoints_fastpath_registration", defined_cortical_area)
-
-func _retry_directpoints_fastpath_registration(defined_cortical_area: AbstractCorticalArea) -> void:
-	if defined_cortical_area == null or _directpoints_renderer == null:
-		return
-	if not _directpoints_renderer.has_method("bv_get_multimesh"):
-		return
-	var mm := _directpoints_renderer.call("bv_get_multimesh") as MultiMesh
-	var dims := _directpoints_renderer.call("bv_get_dimensions") as Vector3
-	defined_cortical_area.BV_register_directpoints_renderer(_directpoints_renderer, mm, dims)
-
-## Creates/updates a magenta pulsing arrow above boundary I/O areas.
-## - Input: arrow points down toward the area
-## - Output: arrow points up away from the area
-## - Both: bidirectional (double-headed)
+## Puts the mark over an input or output area: down into an input, up out of an output, one of each for both.
 ## Skips indicators for areas currently positioned on brain-region plates.
 func _refresh_io_direction_indicator(_unused = null) -> void:
 	_io_indicator_refresh_pending = false
-	_io_indicator_scale_retries = 0
 	if not _io_direction_indicators_allowed_by_scene():
 		_clear_io_direction_indicator()
 		return
@@ -352,8 +254,8 @@ func _refresh_io_direction_indicator(_unused = null) -> void:
 		_clear_io_direction_indicator()
 		return
 
-	# If mode changed, rebuild geometry.
-	if mode != _io_direction_indicator_mode:
+	# Also when the body it hung on was replaced, which happens when the area moves to another circuit.
+	if mode != _io_direction_indicator_mode or not is_instance_valid(_io_direction_indicator):
 		_clear_io_direction_indicator()
 		_io_direction_indicator_mode = mode
 		_create_io_direction_indicator(mode)
@@ -364,137 +266,38 @@ func _create_io_direction_indicator(mode: StringName) -> void:
 	var parent_body := _get_best_static_body_for_indicator()
 	if parent_body == null:
 		return
-
-	var root := Node3D.new()
-	root.name = "IODirectionIndicator"
-
-	# Shared material for unibody arrow (single mesh, unshaded, transparent, emissive).
-	var mat := StandardMaterial3D.new()
-	mat.flags_unshaded = true
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.emission_enabled = true
-	mat.albedo_color = IO_ARROW_COLOR
-	mat.emission = IO_ARROW_EMISSION_COLOR
-	mat.emission_energy = IO_ARROW_EMISSION_MIN
-
-	var body := MeshInstance3D.new()
-	body.name = "ArrowBody"
-	body.mesh = _build_unibody_arrow_mesh(
-		mode,
-		IO_ARROW_SIZE_MIN_RADIUS,
-		IO_ARROW_SIZE_MIN_SHAFT_H,
-		IO_ARROW_SIZE_MIN_HEAD_H
-	)
-	body.material_override = mat
-	root.add_child(body)
-
-	parent_body.add_child(root)
-	_io_direction_indicator = root
-	_io_direction_indicator_material = mat
+	const StyleLib = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
+	var mark := MeshInstance3D.new()
+	mark.name = "IODirectionIndicator"
+	mark.mesh = QuadMesh.new()
+	mark.extra_cull_margin = 16.0 # the shader decides how big it is
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mark.set_meta("bv_exclude_from_scene_aabb", true)
+	var material := ShaderMaterial.new()
+	material.shader = IO_MARK_SHADER
+	material.set_shader_parameter("color", StyleLib.OUTPUT_TEXT_COLOR if mode == &"output" else StyleLib.INPUT_TEXT_COLOR)
+	material.set_shader_parameter("color_out", StyleLib.INPUT_TEXT_COLOR if mode == &"input" else StyleLib.OUTPUT_TEXT_COLOR)
+	material.set_shader_parameter("way", {&"input": Vector2(-1, -1), &"output": Vector2(1, 1)}.get(mode, Vector2(-1, 1)))
+	mark.material_override = material
+	parent_body.add_child(mark)
+	_io_direction_indicator = mark
 	_io_direction_indicator_label = _create_io_direction_indicator_label(mode)
-	set_process(true)
 
+
+## Over the middle of the area's top.
 func _update_io_direction_indicator_transform(mode: StringName) -> void:
 	if _io_direction_indicator == null or not is_instance_valid(_io_direction_indicator):
 		return
-
 	var parent_body := _get_best_static_body_for_indicator()
 	if parent_body == null:
 		return
-
-	# Compute visual bounds in WORLD space (so sizing is not affected by parent scaling).
-	var bounds_world := _compute_world_visual_aabb(parent_body, _io_direction_indicator)
-	if bounds_world.size.length() < 0.001:
+	var bounds := _compute_world_visual_aabb(parent_body, _io_direction_indicator)
+	if bounds.size.length() < 0.001:
 		_clear_io_direction_indicator()
 		return
-	var top_y_world: float = bounds_world.position.y + bounds_world.size.y
-	# Sizing decision must ignore Z (explicit requirement). Use only X/Y dimensions.
-	var base_width_x: float = maxf(0.01, bounds_world.size.x)
-	var base_height_y: float = maxf(0.01, bounds_world.size.y)
-
-	# Scale arrow relative to the cortical area's actual rendered size.
-	var radius: float = clampf(
-		base_width_x * 0.12 * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MIN_RADIUS * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MAX_RADIUS * IO_ARROW_SIZE_MULTIPLIER
-	)
-	var shaft_h: float = clampf(
-		base_height_y * 0.35 * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MIN_SHAFT_H * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MAX_SHAFT_H * IO_ARROW_SIZE_MULTIPLIER
-	)
-	var head_h: float = clampf(
-		base_height_y * 0.18 * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MIN_HEAD_H * IO_ARROW_SIZE_MULTIPLIER,
-		IO_ARROW_SIZE_MAX_HEAD_H * IO_ARROW_SIZE_MULTIPLIER
-	)
-	var gap: float = clampf(base_height_y * 0.08, 0.10, 0.45)
-
-	_update_io_direction_indicator_geometry(mode, radius, shaft_h, head_h)
-
-	# Place indicator immediately above the cortical area (small gap) in WORLD coordinates.
-	var total_height: float = shaft_h + head_h
-	if mode == &"bidirectional":
-		total_height = shaft_h + (2.0 * head_h)
-	var center_y_world: float = top_y_world + gap + (total_height * 0.5)
-	
-	# Align X with the friendly-name label's plated positioning (when available).
-	var label := _get_friendly_name_label()
-	var edge_world: Vector3 = parent_body.global_position
-	if label != null and is_instance_valid(label):
-		# Use the label's X/Z position since it is already camera-aware (snapped to camera-facing edge).
-		edge_world = Vector3(label.global_position.x, edge_world.y, label.global_position.z)
-	else:
-		# Fall back to the same camera-facing-edge logic used by the label renderers.
-		var viewport := get_viewport()
-		if viewport != null:
-			var cam := viewport.get_camera_3d()
-			if cam != null:
-				var cam_in_body_local: Vector3 = parent_body.to_local(cam.global_position)
-				var z_sign: float = -1.0 if cam_in_body_local.z < 0.0 else 1.0
-				# parent_body.global_transform.basis.z already includes scale; half-depth is basis.z * 0.5.
-				var half_depth_vec_world: Vector3 = parent_body.global_transform.basis.z * 0.5
-				var edge_pos_world: Vector3 = parent_body.global_position + (z_sign * half_depth_vec_world)
-				edge_world = Vector3(edge_pos_world.x, edge_world.y, edge_pos_world.z)
-
-	_io_direction_indicator.global_position = Vector3(edge_world.x, center_y_world, edge_world.z)
-
-	# Prevent inherited non-uniform scaling (especially Z) from thickening the arrow.
-	# Use parent local scale (stable across refresh/reparent churn) instead of global scale.
-	var parent_scale: Vector3 = parent_body.scale
-	if (
-		absf(parent_scale.x) < IO_ARROW_MIN_PARENT_SCALE_FOR_COMPENSATION
-		or absf(parent_scale.y) < IO_ARROW_MIN_PARENT_SCALE_FOR_COMPENSATION
-		or absf(parent_scale.z) < IO_ARROW_MIN_PARENT_SCALE_FOR_COMPENSATION
-	):
-		# During cache refresh there can be transient tiny scales; keep the previous stable scale
-		# value and retry once. The retry counter prevents an infinite re-queue loop if the parent
-		# scale never recovers (e.g. a permanently-zero-scale node during teardown).
-		const MAX_SCALE_RETRIES: int = 3
-		if _io_indicator_scale_retries < MAX_SCALE_RETRIES and not _io_indicator_refresh_pending:
-			_io_indicator_scale_retries += 1
-			_io_indicator_refresh_pending = true
-			call_deferred("_refresh_io_direction_indicator")
-		return
-	_io_direction_indicator_base_scale = Vector3(
-		clampf(1.0 / absf(parent_scale.x), 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
-		clampf(1.0 / absf(parent_scale.y), 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION),
-		clampf(1.0 / absf(parent_scale.z), 0.001, IO_ARROW_MAX_INVERSE_SCALE_COMPENSATION)
-	)
-	_update_io_direction_indicator_label(mode, shaft_h, head_h)
+	_io_direction_indicator.global_position = Vector3(bounds.get_center().x, bounds.end.y, bounds.get_center().z)
+	_update_io_direction_indicator_label(mode)
 	_update_io_direction_indicator_label_visibility()
-
-	# Orient direction
-	if mode == &"input":
-		# Input arrow points DOWN toward the area.
-		_io_direction_indicator.rotation = Vector3(PI, 0.0, 0.0)
-	elif mode == &"output":
-		# Output arrow points UP away from the area.
-		_io_direction_indicator.rotation = Vector3.ZERO
-	else:
-		# Bidirectional indicator is symmetric; keep upright.
-		_io_direction_indicator.rotation = Vector3.ZERO
 
 ## The one writer of the area-name label position while the 3D scene lays names out. [param world] is the point the label is
 ## drawn at (the scene computes it from the screen slot). Converted to the label's parent space and written at once;
@@ -544,7 +347,7 @@ func _owner_scene() -> Node:
 func notify_layout_inputs_changed() -> void:
 	var scene: Node = _owner_scene()
 	if scene != null:
-		scene.on_area_layout_inputs_changed(self)
+		scene.area_names.on_area_layout_inputs_changed(self)
 
 
 ## Writes the label position in its parent's space, unless the scene layout owns it (then the layout's next pass decides).
@@ -592,109 +395,17 @@ func _io_direction_indicator_label_text(mode: StringName) -> String:
 		return "Input/Output Area"
 	return ""
 
-func _update_io_direction_indicator_label(mode: StringName, shaft_h: float, head_h: float) -> void:
+func _update_io_direction_indicator_label(mode: StringName) -> void:
 	if _io_direction_indicator_label == null or not is_instance_valid(_io_direction_indicator_label):
 		return
-	if _io_direction_indicator == null or not is_instance_valid(_io_direction_indicator):
-		return
 	_io_direction_indicator_label.text = _io_direction_indicator_label_text(mode)
-	# Position label above the arrow in WORLD space (avoids inheriting arrow flips/scales).
-	var total_h: float = shaft_h + head_h
-	if mode == &"bidirectional":
-		total_h = shaft_h + (2.0 * head_h)
-	var y_above: float = (total_h / 2.0) + (head_h * IO_ARROW_LABEL_Y_GAP_MULT)
-	_io_direction_indicator_label.global_position = _io_direction_indicator.global_position + Vector3(0.0, y_above, 0.0)
+	_io_direction_indicator_label.global_position = _io_direction_indicator.global_position + Vector3(0.0, 4.0, 0.0)
 
 func _update_io_direction_indicator_label_visibility() -> void:
 	if _io_direction_indicator_label == null or not is_instance_valid(_io_direction_indicator_label):
 		return
 	# Only show label when the cortical area itself is hovered (consistent with hover highlighting).
 	_io_direction_indicator_label.visible = _is_volume_moused_over and _io_direction_indicator_mode != &"none"
-
-func _update_io_direction_indicator_geometry(mode: StringName, radius: float, shaft_h: float, head_h: float) -> void:
-	var body := _io_direction_indicator.get_node_or_null("ArrowBody") as MeshInstance3D
-	if body == null:
-		return
-	body.mesh = _build_unibody_arrow_mesh(mode, radius, shaft_h, head_h)
-
-func _build_unibody_arrow_mesh(mode: StringName, base_radius: float, shaft_h: float, head_h: float) -> ArrayMesh:
-	var shaft_radius := base_radius * IO_ARROW_SHAFT_RADIUS_MULTIPLIER
-	var tip_radius := maxf(0.001, base_radius * 0.06)
-	var head_radius := base_radius * 1.35
-	var transition_h := maxf(0.01, head_h * 0.35)
-
-	var profile: Array[Vector2] = []
-	if mode == &"bidirectional":
-		var total_h := shaft_h + (2.0 * head_h)
-		var bottom_tip_y := -total_h * 0.5
-		var bottom_head_base_y := bottom_tip_y + head_h
-		var shaft_top_y := bottom_head_base_y + shaft_h
-		var top_tip_y := total_h * 0.5
-		profile = [
-			Vector2(tip_radius, bottom_tip_y),
-			Vector2(head_radius * 0.22, bottom_tip_y + head_h * 0.22),
-			Vector2(head_radius * 0.52, bottom_tip_y + head_h * 0.52),
-			Vector2(head_radius, bottom_head_base_y),
-			Vector2(lerpf(head_radius, shaft_radius, 0.55), bottom_head_base_y + transition_h * 0.55),
-			Vector2(shaft_radius, bottom_head_base_y + transition_h),
-			Vector2(shaft_radius, shaft_top_y - transition_h),
-			Vector2(lerpf(head_radius, shaft_radius, 0.55), shaft_top_y - transition_h * 0.55),
-			Vector2(head_radius, shaft_top_y),
-			Vector2(head_radius * 0.52, shaft_top_y + head_h * 0.48),
-			Vector2(head_radius * 0.22, shaft_top_y + head_h * 0.78),
-			Vector2(tip_radius, top_tip_y),
-		]
-	else:
-		var total_h := shaft_h + head_h
-		var shaft_bottom_y := -total_h * 0.5
-		var shaft_top_y := shaft_bottom_y + shaft_h
-		var tip_y := total_h * 0.5
-		profile = [
-			Vector2(shaft_radius, shaft_bottom_y),
-			Vector2(shaft_radius, shaft_top_y - transition_h),
-			Vector2(lerpf(head_radius, shaft_radius, 0.55), shaft_top_y - transition_h * 0.55),
-			Vector2(head_radius, shaft_top_y),
-			Vector2(head_radius * 0.52, shaft_top_y + head_h * 0.48),
-			Vector2(head_radius * 0.22, shaft_top_y + head_h * 0.78),
-			Vector2(tip_radius, tip_y),
-		]
-	return _build_revolved_profile_mesh(profile, 14)
-
-func _build_revolved_profile_mesh(profile: Array[Vector2], radial_segments: int) -> ArrayMesh:
-	if profile.size() < 2:
-		return ArrayMesh.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	for ring_idx in range(profile.size()):
-		var radius := maxf(0.0, profile[ring_idx].x)
-		var y := profile[ring_idx].y
-		for seg_idx in range(radial_segments):
-			var t := float(seg_idx) / float(radial_segments)
-			var angle := t * TAU
-			var x := cos(angle) * radius
-			var z := sin(angle) * radius
-			st.set_uv(Vector2(t, float(ring_idx) / float(profile.size() - 1)))
-			st.add_vertex(Vector3(x, y, z))
-
-	for ring_idx in range(profile.size() - 1):
-		var ring_start := ring_idx * radial_segments
-		var next_ring_start := (ring_idx + 1) * radial_segments
-		for seg_idx in range(radial_segments):
-			var next_seg := (seg_idx + 1) % radial_segments
-			var a := ring_start + seg_idx
-			var b := ring_start + next_seg
-			var c := next_ring_start + seg_idx
-			var d := next_ring_start + next_seg
-			st.add_index(a)
-			st.add_index(c)
-			st.add_index(b)
-			st.add_index(b)
-			st.add_index(c)
-			st.add_index(d)
-
-	st.generate_normals()
-	return st.commit()
 
 ## Computes a merged local-space AABB for all MeshInstance3D descendants under `root`.
 ## Falls back to a small default AABB if no meshes are found yet.
@@ -754,10 +465,7 @@ func _clear_io_direction_indicator() -> void:
 	if _io_direction_indicator != null and is_instance_valid(_io_direction_indicator):
 		_io_direction_indicator.queue_free()
 	_io_direction_indicator = null
-	_io_direction_indicator_material = null
-	_io_direction_indicator_base_scale = Vector3.ONE
 	_io_direction_indicator_label = null
-	set_process(false)
 
 ## Computes a merged WORLD-space AABB for all MeshInstance3D descendants under `root`.
 func _compute_world_visual_aabb(root: Node3D, exclude_root: Node = null) -> AABB:
@@ -962,10 +670,10 @@ func seconds_since_last_firing() -> float:
 	return Time.get_ticks_msec() / 1000.0 - float(_directpoints_renderer.get_meta("_last_fire_time"))
 
 
-## Plate meshes occlude labels unless depth test is disabled; genome scene keeps normal depth on titles.
+## No block or wall cuts through a name. Where names go, and which are shown, is up to [UI_BrainMonitor_AreaNames].
 func _apply_friendly_name_label_depth_policy() -> void:
 	var on_plate := _is_on_brain_region_plate()
-	var ndt := on_plate
+	var ndt := true
 	var prio := 2 if on_plate else 1
 	if _dda_renderer != null and _dda_renderer.get("_friendly_name_label") != null:
 		var dda_lbl := _dda_renderer.get("_friendly_name_label") as Label3D
@@ -1016,6 +724,21 @@ func set_neuron_selection_state(neuron_coordinate: Vector3i, is_selected: bool) 
 		_dda_renderer.set_neuron_selections(_selected_neuron_coordinates)
 	if _directpoints_renderer != null:
 		_directpoints_renderer.set_neuron_selections(_selected_neuron_coordinates)
+
+## Replaces the whole selection in one go.
+## The renderers start empty after every size they are told, also when it is the same one again.
+func _keep_picks_after_resize(new_dimensions: Vector3i) -> void:
+	if not _selected_neuron_coordinates.is_empty():
+		set_neuron_selection_states(VoxelClipboardPayload.fitting(_selected_neuron_coordinates, new_dimensions))
+
+
+func set_neuron_selection_states(neuron_coordinates: Array[Vector3i]) -> void:
+	_selected_neuron_coordinates = neuron_coordinates.duplicate()
+	if _dda_renderer != null:
+		_dda_renderer.set_neuron_selections(_selected_neuron_coordinates)
+	if _directpoints_renderer != null:
+		_directpoints_renderer.set_neuron_selections(_selected_neuron_coordinates)
+
 
 # flips the neuron coordinate selection state, and returns the new state (if its selected now)
 func toggle_neuron_selection_state(neuron_coordinate: Vector3i) -> bool:
@@ -1125,6 +848,8 @@ func refresh_neural_connections_if_shown() -> bool:
 	if is_queued_for_deletion():
 		return false
 	if not neural_connections_should_show():
+		if _mapping_renderer() != null: # nothing to draw now, but the next look must not show the lines of before
+			_mapping_renderer().request_refresh()
 		return false
 	if _cortical_mapping_blocked_by_live_synapse_inspector():
 		return false
@@ -1168,6 +893,21 @@ func get_volume_world_aabb() -> AABB:
 	if size.x + size.y + size.z < 0.01:
 		return AABB()
 	return AABB(xf.origin - size * 0.5, size)
+
+
+## Half the size of the area as it is drawn, for lines that stop at its surface.
+func drawn_half_size() -> Vector3:
+	var special: Vector3 = _directpoints_renderer.special_half_size() if _directpoints_renderer != null else Vector3.ZERO
+	return special if special != Vector3.ZERO else get_volume_world_aabb().size * 0.5
+
+
+## World bounds of the area as it is drawn. Core and memory areas are drawn larger than their one neuron.
+func drawn_world_aabb() -> AABB:
+	var box := get_volume_world_aabb()
+	if box.size == Vector3.ZERO:
+		return box
+	var half: Vector3 = drawn_half_size()
+	return box.merge(AABB(box.get_center() - half, half * 2.0))
 
 
 func _volume_static_body() -> StaticBody3D:
@@ -1384,7 +1124,8 @@ func _create_connection_curve_variant(
 			curve_points.append(point1)
 		curve_points.append(point2)
 		connection_node.add_child(_create_curve_segment(point1, point2, i, segment_material))
-	_create_pulse_animation(connection_node, curve_points, connection_id, is_inhibitory)
+	var signal_color: Color = MappingCurveRenderer.INHIBITORY_SIGNAL_COLOR if is_inhibitory else MappingCurveRenderer.EXCITATORY_SIGNAL_COLOR
+	_create_pulse_animation(connection_node, curve_points, connection_id, is_inhibitory, signal_color, signal_color)
 	return connection_node
 
 ## Calculate point on quadratic Bezier curve
@@ -1433,17 +1174,17 @@ func _create_curve_material(is_inhibitory: bool = false, is_episodic: bool = fal
 	var material = StandardMaterial3D.new()
 	
 	if is_episodic:
-		# Episodic connections - Yellow
-		material.albedo_color = Color(1.0, 0.92, 0.15, 0.9)
-		material.emission = Color(0.95, 0.8, 0.05)
+		# Episodic connections - Sand
+		material.albedo_color = Color(0.84, 0.74, 0.50, 0.9)
+		material.emission = Color(0.84, 0.74, 0.50)
 	elif is_inhibitory:
 		# Inhibitory connections - Red color
-		material.albedo_color = Color(1.0, 0.2, 0.2, 0.9)  # Bright red
+		material.albedo_color = Color(0.86, 0.16, 0.14, 0.9)
 		material.emission = Color(0.8, 0.1, 0.1)
 	else:
-		# Excitatory (non-inhibitory) connections - Green color
-		material.albedo_color = Color(0.2, 1.0, 0.3, 0.9)  # Bright green
-		material.emission = Color(0.1, 0.8, 0.2)
+		# Excitatory connections - Light gray
+		material.albedo_color = Color(0.86, 0.86, 0.86, 0.9)
+		material.emission = Color(0.86, 0.86, 0.86)
 	
 	material.emission_enabled = true
 	material.emission_energy = 2.0

@@ -18,6 +18,7 @@ enum GENOME_LOAD_STATE {
 
 signal genome_load_state_changed(new_state: GENOME_LOAD_STATE, prev_state: GENOME_LOAD_STATE)
 signal delay_between_bursts_updated(new_delay: float)
+signal burst_rate_changed_elsewhere(delay_before: float, delay_now: float) ## By a robot or another program
 signal skip_rate_updated(new_skip_rate: int)
 signal skip_rate_updated_supression_threshold(new_supression_threshold: int)
 signal about_to_reload_genome()
@@ -73,8 +74,6 @@ var _viz_resync_wait_generation: int = 0
 ## Transport resync arrived before GENOME_READY; run once when genome becomes ready.
 var _pending_visualization_resync_after_transport: bool = false
 
-## Brain Monitor cortical volume rebuild: skip Type11 -> MultiMesh GPU apply while > 0 (paired with fast-path rescan).
-var _bv_type11_visual_rebuild_pause_depth: int = 0
 
 
 # FEAGICore initialization starts here before any external action
@@ -169,6 +168,8 @@ func attempt_connection_to_FEAGI(feagi_endpoint_details: FeagiEndpointDetails) -
 	# Start periodic HTTP health check for simulation_timestep (websocket doesn't have it)
 	_start_periodic_simulation_timestep_check()
 	
+	if not feagi_local_cache.genome_availability_or_brain_readiness_changed.is_connected(_if_brain_readiness_or_genome_availability_changes):
+		feagi_local_cache.genome_availability_or_brain_readiness_changed.connect(_if_brain_readiness_or_genome_availability_changes)
 	
 	if feagi_local_cache.genome_availability:
 		if feagi_local_cache.brain_readiness:
@@ -181,8 +182,6 @@ func attempt_connection_to_FEAGI(feagi_endpoint_details: FeagiEndpointDetails) -
 	else:
 		# No Genome!
 		_change_genome_state(GENOME_LOAD_STATE.NO_GENOME_AVAILABLE)
-	
-	feagi_local_cache.genome_availability_or_brain_readiness_changed.connect(_if_brain_readiness_or_genome_availability_changes)
 
 var _change_history_sequence: int = -1
 var _change_history_fetching: bool = false
@@ -230,6 +229,10 @@ func _fetch_change_history() -> void:
 	var changes: Array = page.get("changes", [])
 	var self_agent := JavaScriptIntegrations.get_launch_value("FEAGI_AGENT_ID")
 	var rows := TeamBranchText.events_from_ledger(changes, self_agent)
+	for row in rows: # FEAGI does not say which program asked for a burst rate
+		if row["operation"] == "set_simulation_timestep" and not requests.burst_delays_sent.any(func(sent: float) -> bool: return absf(sent - row["timestep_s"]) < 0.00001):
+			row["mine"] = false
+			row["actor_display_name"] = "Another program"
 	events_node.append_ledger_events(rows, int(page.get("latest_sequence", since)))
 	_change_history_sequence = int(events_node.ledger_cursor)
 	var pending := _change_history_pending_sequence
@@ -334,6 +337,24 @@ func disconnect_from_FEAGI() -> void:
 	
 func can_interact_with_feagi() -> bool:
 	return _genome_load_state == GENOME_LOAD_STATE.GENOME_READY
+
+
+## [start of FEAGI, number of the brain it loaded] of the brain that is shown.
+func loaded_signature() -> Array:
+	return [_applied_feagi_session, _applied_genome_num]
+
+
+## The same for what FEAGI runs right now. Empty when FEAGI does not answer.
+func running_signature() -> Array:
+	if network == null or network.http_API == null or network.http_API.address_list == null:
+		return []
+	var worker: APIRequestWorker = network.http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(network.http_API.address_list.GET_system_healthCheck))
+	await worker.worker_done
+	var output: FeagiRequestOutput = worker.retrieve_output_and_close()
+	if output.has_timed_out or not output.success:
+		return []
+	var health: Dictionary = output.decode_response_as_dict()
+	return [int(health["feagi_session"]) if health.get("feagi_session") != null else 0, int(health["genome_num"]) if health.get("genome_num") != null else 0]
 	
 
 #region Internal
@@ -398,7 +419,24 @@ func _start_genome_reload_if_needed() -> void:
 	if _reload_requested_while_busy and _genome_load_state == GENOME_LOAD_STATE.GENOME_RELOADING:
 		_reload_requested_while_busy = false
 		call_deferred("_start_genome_reload_if_needed")
+	elif _genome_load_state == GENOME_LOAD_STATE.GENOME_RELOADING:
+		_retry_failed_reload(current_reload_generation)
 	call_deferred("_evaluate_reload_coordinator", "reload-finished")
+
+
+const RELOAD_RETRY_SEC: float = 2.0
+
+
+## One of the reads failed. Nothing else would start the load again, and BV would show its loading screen for ever.
+func _retry_failed_reload(generation: int) -> void:
+	while true:
+		await get_tree().create_timer(RELOAD_RETRY_SEC).timeout
+		if generation != _reload_generation or _reload_in_progress or _genome_load_state != GENOME_LOAD_STATE.GENOME_RELOADING:
+			return
+		if _is_ready_for_deterministic_genome_reload():
+			push_warning("FEAGICORE: Loading the brain failed. Trying again.")
+			_start_genome_reload_if_needed()
+			return
 
 # Hacky
 func reload_genome_await(reload_generation: int):
@@ -498,6 +536,8 @@ func _if_brain_readiness_or_genome_availability_changes(available: bool, ready: 
 func feagi_retrieved_burst_rate(delay_bursts_apart: float) -> void:
 	_delay_between_bursts = delay_bursts_apart
 	delay_between_bursts_updated.emit(delay_bursts_apart)
+	if network != null and delay_bursts_apart > 0.0:
+		network.burst_rate_changed(1.0 / delay_bursts_apart)
 
 ## Propagate health-check driven simulation_timestep changes through the same channel
 ## used for explicit burst delay updates so all UI consumers (TopBar refresh-rate field,
@@ -505,9 +545,11 @@ func feagi_retrieved_burst_rate(delay_bursts_apart: float) -> void:
 func _on_simulation_timestep_changed_from_health(new_timestep: float) -> void:
 	if new_timestep <= 0.0:
 		return
-	if new_timestep == _delay_between_bursts:
+	if absf(new_timestep - _delay_between_bursts) < new_timestep * 0.001: # FEAGI rounds what it was sent
 		return
+	var before := _delay_between_bursts
 	feagi_retrieved_burst_rate(new_timestep)
+	burst_rate_changed_elsewhere.emit(before, new_timestep)
 
 func feagi_recieved_skip_rate(new_skip_rate: int) -> void:
 	_skip_rate = new_skip_rate
@@ -631,12 +673,15 @@ func _begin_same_session_genome_refresh() -> void:
 	)
 	if network:
 		network._invalidate_ws_retry_watchdog()
+	feagi_local_cache.is_replacing = true
 	feagi_local_cache.clear_whole_genome()
 	var genome_result = await requests.reload_genome()
+	feagi_local_cache.is_replacing = false
 	if generation != _reload_generation:
 		_reload_in_progress = false
 		return
 	if not genome_result.success:
+		await get_tree().create_timer(RELOAD_RETRY_SEC).timeout # not in every frame
 		_reload_in_progress = false
 		call_deferred("_evaluate_reload_coordinator", "same-session-refresh-failed")
 		return
@@ -694,7 +739,7 @@ func _ensure_visualization_link_after_reload(attempts: int) -> void:
 	)
 
 
-## After visualization transport rebind or recovery, refresh Type 11 fast-path maps and Brain Monitor cortical bindings.
+## After visualization transport rebind or recovery, refresh the Brain Monitor cortical bindings.
 ## Use when connectome hashes are unchanged (e.g. embodiment attach) so hash-driven cache reload does not run.
 func schedule_visualization_resync_after_transport() -> void:
 	_viz_transport_resync_generation += 1
@@ -730,11 +775,8 @@ func _perform_visualization_resync_after_transport() -> void:
 		_pending_visualization_resync_after_transport = true
 		return
 	_pending_visualization_resync_after_transport = false
-	var rc := str(OS.get_environment("BV_TYPE11_ROOTCAUSE")).strip_edges().to_lower()
-	if rc == "1" or rc == "true" or rc == "yes":
-		print("[TYPE11-ROOTCAUSE] transport resync: request_bv_fastpath_cache_rebuild + resync_all_brain_monitors_after_transport_recovery")
-	if network and network.visualization_sink:
-		network.visualization_sink.request_bv_fastpath_cache_rebuild()
+	if FEAGIVisualizationSink.is_type11_rootcause_enabled():
+		print("[TYPE11-ROOTCAUSE] transport resync: resync_all_brain_monitors_after_transport_recovery")
 	var ui: Variant = null
 	var bvn: Node = get_node_or_null("/root/BV")
 	if bvn != null:
@@ -745,20 +787,3 @@ func _perform_visualization_resync_after_transport() -> void:
 		return
 	ui.resync_all_brain_monitors_after_transport_recovery()
 
-
-## Begin pause around cortical 3D teardown/rebuild; [method bv_end_visual_rebuild_pause_one] runs after fast-path rescan or on cancel.
-func bv_begin_visual_rebuild_pause() -> void:
-	if OS.has_feature("web"):
-		return
-	_bv_type11_visual_rebuild_pause_depth += 1
-
-
-func bv_end_visual_rebuild_pause_one() -> void:
-	if OS.has_feature("web"):
-		return
-	if _bv_type11_visual_rebuild_pause_depth > 0:
-		_bv_type11_visual_rebuild_pause_depth -= 1
-
-
-func bv_is_type11_visual_rebuild_pause_active() -> bool:
-	return _bv_type11_visual_rebuild_pause_depth > 0

@@ -65,6 +65,10 @@ func close_window() -> void:
 		BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
 
 
+func has_unsaved_changes() -> bool:
+	return not _dirty_sections.is_empty() or _identity_changed()
+
+
 ## Selection changed while this editor is open.
 ## The same classifier keeps the form and reloads memory counts. Another classifier replaces the form.
 func apply_selection(classifier: GenomeClassifier) -> void:
@@ -74,6 +78,9 @@ func apply_selection(classifier: GenomeClassifier) -> void:
 	if classifier.classifier_id == open_id:
 		_editing_classifier = classifier
 		_refresh_memory_counts()
+		return
+	if has_unsaved_changes():
+		ask_to_discard_changes(BV.WM.reopen_classifier_editor.bind(classifier))
 		return
 	setup(classifier)
 
@@ -103,7 +110,7 @@ func _build_classifier_fields() -> void:
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH, 0)
+	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x, 0)
 	form.add_theme_constant_override("separation", 8)
 	internals.add_child(form)
 
@@ -180,6 +187,10 @@ func _build_classifier_fields() -> void:
 	buttons.add_child(cancel)
 	buttons.add_child(_update_button)
 	internals.add_child(buttons)
+
+
+func _footer() -> Control:
+	return _update_button.get_parent() as Control if _update_button != null else null
 
 
 func _on_help_pressed() -> void:
@@ -330,7 +341,7 @@ func _apply_fitted_size() -> void:
 		UIManager.MOUSE_CONTEXT_MARGIN_PX
 	)
 	var height: int = _Tunables.fitted_window_height(int(ceil(content_size.y)), available_height)
-	var width: int = maxi(_Tunables.WINDOW_CONTENT_WIDTH, int(ceil(content_size.x)))
+	var width: int = maxi(int(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.loaded_theme_scale.x), int(ceil(content_size.x)))
 	position.y = _Tunables.fitted_window_top(int(position.y), height, band_top, band_top + available_height)
 	custom_minimum_size = Vector2(width, 0)
 	size = Vector2i(width, height)
@@ -581,6 +592,9 @@ func _make_spec_control(spec: Dictionary) -> Control:
 		float_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		if spec.has("min"):
 			float_field.min_value = float(spec["min"])
+		if spec.has("max"):
+			float_field.max_value = float(spec["max"])
+		float_field.number_decimal_places = int(spec.get("decimals", 3))
 		return float_field
 	var int_field := IntInput.new()
 	int_field.custom_minimum_size = Vector2(120, 0)
@@ -730,8 +744,8 @@ func _refresh_memory_tunables_from_server() -> void:
 		return
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id)
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id)
+	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id, false)
+	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id, false)
 	if not is_instance_valid(self) or _editing_classifier == null:
 		return
 	_fill_memory_fields(_editing_classifier.sample_memory_id, _kernel_memory_fields, _Tunables.SECTION_KERNEL_MEMORY)
@@ -847,13 +861,13 @@ func _populate_parent_options() -> void:
 	regions.sort_custom(func(a: BrainRegion, b: BrainRegion) -> bool:
 		return String(a.friendly_name).to_lower() < String(b.friendly_name).to_lower()
 	)
-	var selected := 0
+	var selected := -1 # no circuit is better than a wrong one
 	for region in regions:
-		if region == null:
+		if region == null or region.is_classifier_circuit:
 			continue
-		_parent_option.add_item(String(region.friendly_name))
+		_parent_option.add_item(String(region.shown_name))
 		_region_ids.append(region.region_ID)
-		if _editing_classifier.current_parent_region != null and region.region_ID == _editing_classifier.current_parent_region.region_ID:
+		if region == _editing_classifier.outer_circuit():
 			selected = _region_ids.size() - 1
 	if _parent_option.item_count > 0:
 		_parent_option.select(selected)
@@ -973,6 +987,17 @@ func _on_press_cancel() -> void:
 	close_window()
 
 
+## True when the name, position or parent circuit in the form differs from the classifier.
+func _identity_changed() -> bool:
+	if _editing_classifier == null or _name_input == null or _vector == null:
+		return false
+	return (
+		_name_input.text.strip_edges() != String(_editing_classifier.friendly_name)
+		or _vector.current_vector != _editing_classifier.coordinates_3D
+		or _selected_region_id() != (_editing_classifier.outer_circuit().region_ID if _editing_classifier.outer_circuit() != null else &"")
+	)
+
+
 func _on_press_update() -> void:
 	if _editing_classifier == null or FeagiCore == null or FeagiCore.requests == null:
 		close_window()
@@ -981,15 +1006,14 @@ func _on_press_update() -> void:
 	var next_name: String = _name_input.text if _name_input != null else String(_editing_classifier.friendly_name)
 	var coords: Vector3i = _vector.current_vector if _vector != null else _editing_classifier.coordinates_3D
 	var next_parent: StringName = _selected_region_id()
-	var identity_changed: bool = (
-		next_name.strip_edges() != String(_editing_classifier.friendly_name)
-		or coords != _editing_classifier.coordinates_3D
-		or _editing_classifier.current_parent_region == null
-		or next_parent != _editing_classifier.current_parent_region.region_ID
-	)
+	var identity_changed: bool = _identity_changed()
 	var sections_dirty: bool = not _dirty_sections.is_empty()
 	_update_button.disabled = true
-	if not await _apply_dirty_sections():
+	FeagiCore.requests.changes.begin("change of classifier %s" % _editing_classifier.friendly_name, self)
+	var sections_applied: bool = await _apply_dirty_sections()
+	if not sections_applied or not is_instance_valid(self) or not identity_changed:
+		FeagiCore.requests.changes.end(self)
+	if not sections_applied:
 		if is_instance_valid(self):
 			_update_button.disabled = false
 		return
@@ -1003,6 +1027,7 @@ func _on_press_update() -> void:
 			next_parent,
 			false # refreshed once below
 		)
+		FeagiCore.requests.changes.end(self)
 		if not is_instance_valid(self):
 			return
 		if result == null or result.has_errored or result.failed_requirement:

@@ -18,7 +18,7 @@
 [ext_resource type="Texture2D" path="res://BrainVisualizer/UI/GenericResources/ButtonIcons/Delete_D.png" id="14_yxhwi"]
 
 [node name="MappingEditorRowGeneric" type="VBoxContainer"]
-offset_right = 1244.0
+offset_right = 1164.0
 offset_bottom = 32.0
 size_flags_horizontal = 3
 theme_override_constants/separation = 0
@@ -75,7 +75,7 @@ tooltip_text = "PSP multiplier: becomes the initial WEIGHT of each synapse this 
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
-min_value = 0.0
+min_value = -9999999999.0
 max_value = 9999999999.0
 number_decimal_places = 4
 
@@ -186,6 +186,7 @@ tooltip_text = "Constant: base size of each trace change per burst.\nBoth fired:
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+number_decimal_places = 0
 
 [node name="Label_LTP" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -201,6 +202,9 @@ tooltip_text = "LTP x: scales the trace increase when both neurons fired within 
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="Label_LTD" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -216,6 +220,9 @@ tooltip_text = "LTD x: scales the trace decrease when only one neuron fired with
 alignment = 1
 script = ExtResource("4_y0rve")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="EligibilityGroup" type="HBoxContainer" parent="SubRow/Panel/Fields"]
 layout_mode = 2

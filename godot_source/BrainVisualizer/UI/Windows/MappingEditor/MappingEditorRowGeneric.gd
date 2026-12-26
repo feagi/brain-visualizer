@@ -24,6 +24,7 @@ const _MODE_RSTDP: int = 2
 const _MODE_INDEX_TO_STRING: Array[String] = ["off", "stdp", "rstdp"]
 
 var _restrictions: MappingRestrictionCorticalMorphology
+const USUAL_RULE: StringName = &"block_to_block" ## For a new connection, unless the kind of area asks for another
 var _defaults: MappingRestrictionDefault
 
 var _morphologies: MorphologyDropDown
@@ -53,6 +54,11 @@ var _learning_state_label: Label
 var _learning_gap: Control
 ## True only when the owner knows the area pair (two cortical areas) and so can send the Learning request.
 var _learning_available: bool = false
+## R-STDP only: what counts as a reward and what as a punishment. Built when first needed. [member _modulators] holds all of them.
+var _reward_row: HBoxContainer = null
+var _reward_field: MappingEditorModulatorChips = null
+var _punishment_field: MappingEditorModulatorChips = null
+var _filling_rewards: bool = false
 
 func _ready() -> void:
 	_main_row = $MainRow
@@ -78,7 +84,7 @@ func _ready() -> void:
 		BV.UI.theme_changed.connect(_on_ui_theme_changed)
 	_style_sub_row()
 	_build_sub_row_spacing()
-	_modulators.subscriptions_changed.connect(_refresh_reward_warning)
+	_modulators.subscriptions_changed.connect(_refresh_reward_fields)
 	_build_learning_check()
 
 	# Populate the plasticity-mode dropdown. We do this in code (rather than in the .tscn)
@@ -109,6 +115,7 @@ func _apply_column_layout() -> void:
 		if cell == null:
 			continue
 		var is_text_input: bool = cell is LineEdit
+		cell.set_meta(&"skip_scale_applier", true) # scaled here, once is enough
 		cell.custom_minimum_size = Vector2(GenericMappingDetailSettings.scaled_px(widths[i]), 0.0 if is_text_input else field_h)
 		if i == GenericMappingDetailSettings.COLUMN_EXPANDING_INDEX:
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -263,8 +270,8 @@ func get_main_row() -> HBoxContainer:
 ## Subtle tinted panel with a left accent border so the sub-row reads as part of the row above.
 func _style_sub_row() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.04)
-	style.border_color = Color(0.45, 0.65, 1.0, 0.7)
+	style.bg_color = UIColors.HOVER_WASH
+	style.border_color = UIColors.BORDER_STRONG
 	style.border_width_left = 2
 	style.content_margin_left = 8
 	style.content_margin_right = 8
@@ -296,6 +303,8 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 
 	if defaults != null:
 		_morphologies.set_selected_morphology(defaults.try_get_default_morphology())
+	elif USUAL_RULE in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
+		_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[USUAL_RULE])
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
 	_select_plasticity_mode(_MODE_OFF)
@@ -375,14 +384,18 @@ func export_mapping() -> SingleMappingDefinition:
 
 ## Returns a user-facing message when this row cannot be sent to FEAGI, or "" when it is fine.
 func get_validation_error() -> String:
+	if _morphologies.get_selected_morphology_name() == &"": # deleted or undone while this window was open
+		return "Choose a connectivity rule first."
 	if _is_reward_modulator_missing():
-		return "R-STDP needs a reward modulator. Subscribe a synaptic.reward modulator in the Modulators column, or switch Plasticity Mode to STDP."
+		return "R-STDP needs a reward or a punishment to learn from. Add one under the connection, or switch Plasticity Mode to STDP."
 	return ""
 
-func _on_user_PSP(_value: float) -> void:
-	# FloatInput updates its internal value on validation; this exists to satisfy the
-	# scene-level signal connection.
-	pass
+## A strength has no sign here. Typing -3 means 3 and inhibitory.
+func _on_user_PSP(value: float) -> void:
+	if value < 0.0:
+		_PSP.current_float = -value
+		if not _inhibitory.disabled:
+			_inhibitory.button_pressed = true
 
 ## OptionButton.item_selected handler. Toggles edit-state of plasticity-related fields
 ## according to the new mode selection.
@@ -472,10 +485,62 @@ func _apply_mode_field_state(mode_index: int) -> void:
 	if _eligibility_gap != null:
 		_eligibility_gap.visible = rstdp_active
 	_eligibility_group.visible = rstdp_active
+	if rstdp_active and _reward_row == null:
+		_build_reward_row()
+	if _reward_row != null:
+		_reward_row.visible = rstdp_active
+	_modulators.rewards_elsewhere = rstdp_active
 	_refresh_learning_visibility()
-	_refresh_reward_warning()
-	if visibility_changed:
+	_refresh_reward_fields()
+	if visibility_changed or _reward_row != null: # the reward row makes it taller
 		sub_row_visibility_changed.emit()
+
+## Second line of the sub-row: the reward and the punishment this connection learns from.
+func _build_reward_row() -> void:
+	var fields: HBoxContainer = $SubRow/Panel/Fields
+	var lines := VBoxContainer.new()
+	lines.name = "Lines"
+	lines.add_theme_constant_override(&"separation", 8)
+	$SubRow/Panel.add_child(lines)
+	fields.reparent(lines, false)
+	_reward_row = HBoxContainer.new()
+	_reward_row.name = "RewardRow"
+	_reward_row.add_theme_constant_override(&"separation", 6)
+	lines.add_child(_reward_row)
+	_reward_field = _add_reward_field("Reward", 1, "What strengthens this connection. Pick a reward, or make one.")
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(4, 0)
+	_reward_row.add_child(gap)
+	_punishment_field = _add_reward_field("Punishment", -1, "What weakens this connection. You can leave it empty.")
+
+
+func _add_reward_field(title: String, magnitude_sign: int, tip: String) -> MappingEditorModulatorChips:
+	var label := Label.new()
+	label.text = title
+	label.tooltip_text = tip
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_reward_row.add_child(label)
+	var field := MappingEditorModulatorChips.new()
+	field.name = title
+	field.allowed_types = [MappingEditorModulatorChips.TYPE_REWARD]
+	field.magnitude_sign = magnitude_sign
+	field.placeholder_text = "Add %s…" % title.to_lower()
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reward_row.add_child(field)
+	field.subscriptions_changed.connect(func() -> void:
+		if not _filling_rewards:
+			_modulators.take_rewards_from(field))
+	return field
+
+
+func _refresh_reward_fields() -> void:
+	if _reward_field != null and not _filling_rewards:
+		_filling_rewards = true
+		_reward_field.set_ids(_modulators.reward_ids(1))
+		_punishment_field.set_ids(_modulators.reward_ids(-1))
+		_filling_rewards = false
+	_refresh_reward_warning()
+
 
 ## True when the learning sub-row is currently shown under this row.
 func is_sub_row_visible() -> bool:
@@ -490,8 +555,8 @@ func _refresh_reward_warning() -> void:
 	if _warning == null:
 		return
 	if _is_reward_modulator_missing():
-		_warning.text = "R-STDP needs a reward modulator (synaptic.reward)."
-		_warning.tooltip_text = "R-STDP needs a reward modulator (synaptic.reward). Subscribe one in the Modulators column, or switch Plasticity Mode to STDP."
+		_warning.text = "Add a reward or a punishment."
+		_warning.tooltip_text = "R-STDP needs a reward or a punishment to learn from. Add one below, or switch Plasticity Mode to STDP."
 	else:
 		_warning.text = ""
 		_warning.tooltip_text = ""

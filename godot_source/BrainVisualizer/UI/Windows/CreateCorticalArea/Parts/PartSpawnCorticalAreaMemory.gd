@@ -4,6 +4,10 @@ class_name PartSpawnCorticalAreaMemory
 signal user_selected_back()
 signal user_request_close_window()
 
+## What the tick and the cross beside the preview do.
+var on_preview_accepted: Callable = Callable()
+var on_preview_cancelled: Callable = Callable()
+
 ## Fixed 1×1×1 for memory cortical areas (matches API usage).
 const MEMORY_PREVIEW_DIMENSIONS: Vector3i = Vector3i(1, 1, 1)
 
@@ -67,11 +71,13 @@ func cortical_type_selected(_cortical_type: AbstractCorticalArea.CORTICAL_AREA_T
 		false
 	)
 	_preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
-	if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-		_active_brain_monitor.start_cortical_preview_relocation(
+	if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.start_cortical_preview_relocation(
 			_preview,
 			location.current_vector,
-			Callable(self, "_on_preview_moved_via_gizmo")
+			Callable(self, "_on_preview_moved_via_gizmo"),
+			on_preview_accepted,
+			on_preview_cancelled
 		)
 	for preview_signal in preview_close_signals:
 		var stop_callable := Callable(self, "_stop_preview_relocation")
@@ -86,8 +92,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 func _stop_preview_relocation() -> void:
 	if _preview == null:
 		return
-	if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-		_active_brain_monitor.stop_cortical_preview_relocation(_preview)
+	if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.stop_cortical_preview_relocation(_preview)
 	_preview = null
 
 

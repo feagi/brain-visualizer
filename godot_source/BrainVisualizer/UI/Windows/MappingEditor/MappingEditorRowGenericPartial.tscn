@@ -18,7 +18,7 @@
 [ext_resource type="Script" path="res://BrainVisualizer/UI/Windows/MappingEditor/MappingEditorModulatorChips.gd" id="mod_chips"]
 
 [node name="MappingEditorRowGenericPartial" type="VBoxContainer"]
-offset_right = 1244.0
+offset_right = 1164.0
 offset_bottom = 32.0
 size_flags_horizontal = 3
 theme_override_constants/separation = 0
@@ -189,6 +189,7 @@ tooltip_text = "Plasticity Constant"
 alignment = 1
 script = ExtResource("8_wad2m")
 initial_float = 1.0
+number_decimal_places = 0
 
 [node name="Label_LTP" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -204,6 +205,9 @@ tooltip_text = "Long-Term Potentiation Multiplier"
 alignment = 1
 script = ExtResource("8_wad2m")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="Label_LTD" type="Label" parent="SubRow/Panel/Fields"]
 layout_mode = 2
@@ -219,6 +223,9 @@ tooltip_text = "Long-Term Depression Multiplier"
 alignment = 1
 script = ExtResource("8_wad2m")
 initial_float = 1.0
+max_value = 127.0
+min_value = -128.0
+number_decimal_places = 0
 
 [node name="EligibilityGroup" type="HBoxContainer" parent="SubRow/Panel/Fields"]
 layout_mode = 2

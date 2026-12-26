@@ -30,10 +30,12 @@ const _PUT_SKIP: Array[String] = [
 ]
 
 var _areas: Array[Dictionary] = []
+var modulators_gone: PackedStringArray = [] ## Left out of the last undo, because they no longer exist.
+var _twins: Array = [] ## Replay twins that go with these areas. See [method DeleteAreaApplier.twins_between].
 
 
 func _init() -> void:
-	label = "Delete"
+	label = "deletion"
 
 
 func is_empty() -> bool:
@@ -46,6 +48,7 @@ func area_count() -> int:
 
 func add_area(snapshot: Dictionary) -> void:
 	_areas.append(snapshot)
+	label = "deletion of %s" % str((snapshot.get("properties", {}) as Dictionary).get("cortical_name", "an area")) if _areas.size() == 1 else "deletion of %d areas" % _areas.size()
 
 
 func snapshot_at(index: int) -> Dictionary:
@@ -67,6 +70,23 @@ func set_restored_id(index: int, restored_id: String) -> void:
 func clear_restored_ids() -> void:
 	for snapshot in _areas:
 		snapshot["restored_id"] = ""
+
+
+func remap_areas(ids: Dictionary) -> void:
+	for snapshot in _areas:
+		for field in ["original_id", "restored_id", "properties", "incoming"]:
+			if snapshot.has(field):
+				snapshot[field] = remapped(snapshot[field], ids)
+	_twins = remapped(_twins, ids)
+
+
+func add_twin(twin: Dictionary) -> void:
+	if not _twins.any(func(known: Dictionary) -> bool: return known["twin"] == twin["twin"]):
+		_twins.append(twin)
+
+
+func twins() -> Array:
+	return remapped(_twins, id_map())
 
 
 ## Original id to the id FEAGI issued on undo. Unrestored areas map to themselves.
@@ -114,6 +134,9 @@ func mapping_writes() -> Array[Dictionary]:
 	var originals: Dictionary = {}
 	for snapshot in _areas:
 		originals[String(snapshot["original_id"])] = true
+	var deleted_twins: Dictionary = {}
+	for twin in _twins:
+		deleted_twins[String(twin["twin"])] = true
 	var mapped := id_map()
 	var incoming_writes: Array[Dictionary] = []
 	var outgoing_writes: Array[Dictionary] = []
@@ -124,13 +147,13 @@ func mapping_writes() -> Array[Dictionary]:
 			if not (edge is Dictionary):
 				continue
 			var source_id := String((edge as Dictionary).get("source_id", ""))
-			if originals.has(source_id):
+			if originals.has(source_id) or deleted_twins.has(source_id):
 				continue
 			_append_mapping_write(incoming_writes, _mapped_id(source_id, mapped), restored_self, remap_value((edge as Dictionary).get("rules", []), mapped))
 		var outgoing := outgoing_map(snapshot["properties"])
 		var generated_twins := _generated_twin_ids(snapshot["properties"])
 		for destination_id in outgoing.keys():
-			if generated_twins.has(String(destination_id)):
+			if generated_twins.has(String(destination_id)) or deleted_twins.has(String(destination_id)):
 				continue
 			_append_mapping_write(outgoing_writes, restored_self, _mapped_id(String(destination_id), mapped), remap_value(outgoing[destination_id], mapped))
 	# Inbound mappings are written first. A mapping into memory makes FEAGI create the replay twin.

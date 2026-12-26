@@ -8,11 +8,11 @@ class_name WindowGenomeChangeHistory
 
 const WINDOW_NAME: StringName = "genome_change_history"
 ## Smallest size the user can drag to. Four columns still fit.
-const MIN_WINDOW_SIZE: Vector2 = Vector2(720, 400)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(560, 300)
 ## Size used on a normal display.
-const OPENING_PREFERRED: Vector2 = Vector2(920, 560)
+const OPENING_PREFERRED: Vector2 = Vector2(760, 460)
 ## Cap so a very large display does not open the list across the whole screen.
-const OPENING_MAX: Vector2 = Vector2(1200, 760)
+const OPENING_MAX: Vector2 = Vector2(1000, 700)
 const OPENING_WIDTH_RATIO: float = 0.55
 const OPENING_HEIGHT_RATIO: float = 0.62
 const OPENING_EDGE_MARGIN: float = 48.0
@@ -20,8 +20,8 @@ const _RESIZE_EDGE: float = 14.0
 const _TIME_SAMPLE: String = "0000-00-00 00:00:00"
 const _ACTION_WIDTH: float = 240.0
 const _TARGET_WIDTH: float = 180.0
-const _WHO_COLOR: Color = Color("8ab4f8")
-const _TARGET_COLOR: Color = Color("f5bd6b")
+const _WHO_COLOR: Color = UIColors.LINK
+const _TARGET_COLOR: Color = UIColors.WARNING
 
 var _rows: VBoxContainer
 var _header_time: Label
@@ -31,7 +31,6 @@ var _resizing: bool = false
 var _resize_start_mouse: Vector2 = Vector2.ZERO
 var _resize_start_size: Vector2 = Vector2.ZERO
 var _resize_edge: String = ""
-var _chosen_size: Vector2 = Vector2.ZERO
 var _opening_applied: bool = false
 
 
@@ -43,7 +42,7 @@ func setup() -> void:
 	_setup_resize_handle()
 	_window_internals.add_child(_header_row())
 	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.14)
+	rule.color = UIColors.BORDER_FAINT
 	rule.custom_minimum_size = Vector2(0, 1)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_window_internals.add_child(rule)
@@ -94,23 +93,19 @@ func _input(event: InputEvent) -> void:
 func _apply_opening_size() -> void:
 	if _resizing or _opening_applied:
 		return
-	var viewport_size := _viewport_size()
+	var viewport_size: Vector2 = BV.WM.opening_room().size / BV.UI.loaded_theme_scale
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var target := opening_window_size(viewport_size)
+	var target := opening_window_size(viewport_size) * BV.UI.loaded_theme_scale
 	_apply_window_size(target)
 	_opening_applied = true
-	var pos := Vector2(position)
-	pos.x = clampf(pos.x, 0.0, maxf(viewport_size.x - target.x, 0.0))
-	pos.y = clampf(pos.y, 0.0, maxf(viewport_size.y - target.y, 0.0))
-	position = Vector2i(roundi(pos.x), roundi(pos.y))
 
 
 func _apply_window_size(new_size: Vector2) -> void:
 	_chosen_size = new_size
 	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
+		minf(MIN_WINDOW_SIZE.x * BV.UI.loaded_theme_scale.x, new_size.x),
+		minf(MIN_WINDOW_SIZE.y * BV.UI.loaded_theme_scale.y, new_size.y),
 	)
 	size = new_size
 
@@ -151,7 +146,6 @@ func _setup_resize_handle() -> void:
 	var overlay := Control.new()
 	overlay.name = "ResizeOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
 	_window_panel.add_child(overlay)
 	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
 	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
@@ -203,7 +197,7 @@ func _apply_resize_drag() -> void:
 
 
 func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
+	var grip_color := UIColors.GRIP
 	var inset := 3.0
 	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
 	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)
@@ -244,22 +238,22 @@ func _refresh() -> void:
 
 func _header_row() -> HBoxContainer:
 	var row := _column_row()
-	var header_color := Color(0.62, 0.66, 0.72)
+	var header_color := UIColors.TEXT_FAINT
 	_header_time = _plain_cell("Time", _time_column_width(), false, false, header_color)
 	row.add_child(_header_time)
 	_header_who = _plain_cell("Who", _measure_text("Who", true), false, false, header_color)
 	row.add_child(_header_who)
-	row.add_child(_plain_cell("Target", _TARGET_WIDTH, true, false, header_color))
-	row.add_child(_plain_cell("Action", _ACTION_WIDTH, true, false, header_color))
+	row.add_child(_plain_cell("Target", _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
+	row.add_child(_plain_cell("Action", _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, header_color))
 	return row
 
 
 func _data_row(columns: Dictionary, time_width: float, who_width: float, tips: Dictionary = {}) -> HBoxContainer:
 	var row := _column_row()
-	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, Color(0.82, 0.84, 0.88)))
+	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, UIColors.TEXT_DIM))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("who", "")), who_width, false, true, _WHO_COLOR), str(tips.get("who", ""))))
-	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
-	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH, true, false, Color(0.9, 0.91, 0.93)))
+	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH * BV.UI.loaded_theme_scale.x, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
+	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH * BV.UI.loaded_theme_scale.x, true, false, UIColors.TEXT))
 	return row
 
 
@@ -397,5 +391,5 @@ func _cached_name(element_id: String) -> String:
 			var region_name := str(region_table[element_id].get("friendly_name")).strip_edges()
 			if region_name != "" and region_name != "<null>":
 				return region_name
-	return ""
+	return TeamBranchText.past_name(element_id)
 

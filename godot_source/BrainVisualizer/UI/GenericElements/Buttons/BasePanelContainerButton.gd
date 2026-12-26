@@ -3,7 +3,7 @@ class_name BasePanelContainerButton
 
 signal pressed()
 
-const DEFAULT_PLATE_COLOR: Color = Color("252525")
+const DEFAULT_PLATE_COLOR: Color = UIColors.FIELD
 const PLATE_PADDING: int = 5
 const HOVER_SCALE: float = 1.03
 const CONTENT_HOVER_SCALE: float = 1.1

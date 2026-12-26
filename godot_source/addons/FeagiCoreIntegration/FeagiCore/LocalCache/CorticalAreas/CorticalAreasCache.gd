@@ -27,6 +27,7 @@ func has_live_instance(area: AbstractCorticalArea) -> bool:
 	return live != null and live == area
 
 ## When true, UI notifications for mass updates should be suppressed.
+const MAX_TIME: int = 9223372036854775807
 var suppress_update_notifications: bool = false
 
 var _available_cortical_areas: Dictionary = {}
@@ -214,7 +215,7 @@ func FEAGI_add_cortical_area_from_dict(feagi_dictionary: Dictionary, brain_regio
 	var dimensions: Vector3i = _safe_convert_to_vector3i(feagi_dictionary["cortical_dimensions"], "cortical_dimensions")
 	# Memory cortical areas are represented as a special animated object and are invariant in FEAGI:
 	# they should always be 1x1x1 in voxel-space.
-	# Enforce this here so BV renderers and fast-path registration do not end up with zero dimensions.
+	# Enforce this here so BV renderers do not end up with zero dimensions.
 	if type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 		if dimensions != Vector3i(1, 1, 1):
 			print("DEBUG [%s]: Overriding MEMORY dimensions %s -> (1,1,1)" % [debug_cortical_id, str(dimensions)])
@@ -259,7 +260,8 @@ func FEAGI_add_cortical_area_from_dict(feagi_dictionary: Dictionary, brain_regio
 			push_error("FEAGI CACHE: Unable to spawn cortical area of unknown type %s! Skipping!" % type)
 
 ## Updates a cortical area by ID and emits a signal that this was done. Should only be called from FEAGI!
-func FEAGI_update_cortical_area_from_dict(all_cortical_area_properties: Dictionary) -> void:
+## [param asked_at] is when BV asked FEAGI for this (microseconds). The position of an area moved since then is left alone.
+func FEAGI_update_cortical_area_from_dict(all_cortical_area_properties: Dictionary, asked_at: int = MAX_TIME) -> void:
 	if "cortical_id" not in all_cortical_area_properties.keys():
 		push_error("No Cortical Area ID defined in input Dict to update! Skipping!")
 		return
@@ -271,6 +273,8 @@ func FEAGI_update_cortical_area_from_dict(all_cortical_area_properties: Dictiona
 	var changing_ID: StringName = all_cortical_area_properties["cortical_id"]
 	# print("FEAGI CACHE: Updating cortical area %s" % changing_ID)
 	
+	if _available_cortical_areas[changing_ID].moved_at > asked_at:
+		all_cortical_area_properties.erase("coordinates_3d")
 	_available_cortical_areas[changing_ID].FEAGI_apply_full_dictionary(all_cortical_area_properties)
 	cortical_area_mass_updated.emit(_available_cortical_areas[changing_ID])
 
@@ -370,7 +374,7 @@ func FEAGI_mass_update_2D_positions(IDs_to_locations: Dictionary) -> void:
 		if !(cortical.cortical_ID in _available_cortical_areas.keys()):
 			push_error("Unable to update position of %s due to this cortical area missing in cache" % cortical.cortical_ID)
 			continue
-		cortical.coordinates_2D = IDs_to_locations[cortical]
+		cortical.FEAGI_change_coordinates_2D(IDs_to_locations[cortical])
 
 ## Removes all cached cortical areas (and their connections). Should only be called during a reset
 func FEAGI_hard_wipe_available_cortical_areas():

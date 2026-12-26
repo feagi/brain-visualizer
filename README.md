@@ -112,19 +112,28 @@ pip install feagi-bv-windows  # Windows only
 - Rust toolchain (for Rust extensions)
 - Running FEAGI instance
 
-### Open in Godot Editor
+### Build and run
 
 ```bash
 git clone https://github.com/feagi/brain-visualizer.git
 cd brain-visualizer
 
-# Open in Godot
+# Native libraries. BV opens without them but cannot connect to FEAGI.
+python3 rust_extensions/build.py --release
+
 godot --path godot_source --editor
 ```
 
-### Build Distribution Packages
+Exporting and release builds: [BUILD.md](BUILD.md).
 
-See [DEPLOY.md](DEPLOY.md) for detailed build instructions.
+### Tests
+
+```bash
+python3 tests/run_godot_tests.py            # everything
+python3 tests/run_godot_tests.py -k Mapping # only paths that match
+```
+
+Godot is taken from `GODOT`, else from `PATH`. No running FEAGI is needed.
 
 ### Architecture
 
@@ -199,7 +208,7 @@ python agent.py --webcam --shared-mem --shared-mem-path /tmp/feagi_video_shm.bin
 - [Getting Started](https://docs.feagi.org/brain-visualizer)
 - [Video Tutorial](https://youtu.be/hH1KYexMQsA)
 - [Developer Guide](docs/Architecture.md)
-- [Build Instructions](DEPLOY.md)
+- [Build Instructions](BUILD.md)
 
 ---
 
@@ -221,9 +230,8 @@ We welcome contributions! See [CONTRIBUTING.md](https://github.com/feagi/feagi/b
 
 For Brain Visualizer development:
 1. Download [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/)
-2. Clone this repository
-3. Open `godot_source/project.godot` in Godot
-4. Ensure you have a running FEAGI instance
+2. Follow [Build and run](#build-and-run)
+3. Run the tests before opening a pull request
 
 See [Architecture.md](docs/Architecture.md) for developer notes.
 

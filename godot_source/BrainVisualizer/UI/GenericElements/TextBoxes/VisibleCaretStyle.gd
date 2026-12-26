@@ -6,7 +6,7 @@ class_name VisibleCaretStyle
 
 const DEFAULT_BLINK_INTERVAL: float = 0.4
 const DEFAULT_CARET_WIDTH: int = 3
-const DEFAULT_CARET_COLOR: Color = Color(1.0, 1.0, 1.0, 1.0)
+const DEFAULT_CARET_COLOR: Color = UIColors.TEXT_STRONG
 
 
 ## Depth-first: applies caret styling to every LineEdit, TextEdit, and SpinBox inner LineEdit under [param root].

@@ -5,9 +5,8 @@ class_name WindowMemoryInspector
 
 const WINDOW_NAME: StringName = "memory_inspector"
 
-const DEFAULT_WINDOW_SIZE: Vector2 = Vector2(780, 760)
-const MIN_WINDOW_WIDTH: int = 400
-const MIN_WINDOW_HEIGHT: int = 280
+const OPENING_SIZE: Vector2 = Vector2(420, 640)
+const LEAST_SIZE: Vector2 = Vector2(320, 280)
 const DEFAULT_PAGE_SIZE: int = 50
 
 var _hint_label: Label
@@ -32,12 +31,6 @@ var _displayed_page: int = 0
 var _last_has_more: bool = false
 var _page_size_used: int = DEFAULT_PAGE_SIZE
 
-var _resize_handle: Panel
-var _resizing: bool = false
-var _resize_start_mouse: Vector2 = Vector2.ZERO
-var _resize_start_size: Vector2 = Vector2.ZERO
-const _RESIZE_MARGIN: int = 16
-
 
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
@@ -60,10 +53,7 @@ func setup() -> void:
 	_fetch_neuron_btn = $WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow/FetchNeuronButton
 	_area_json.editable = false
 	_neuron_json.editable = false
-	custom_minimum_size = DEFAULT_WINDOW_SIZE
-	size = DEFAULT_WINDOW_SIZE
-	_setup_resize_handle()
-	call_deferred("_deferred_apply_initial_window_size")
+	make_resizable(OPENING_SIZE, LEAST_SIZE)
 	call_deferred("_refresh_cortical_list_and_selection")
 	_inspect_btn.pressed.connect(_on_inspect_pressed)
 	_page_prev_btn.pressed.connect(_on_page_prev_pressed)
@@ -85,61 +75,6 @@ func _refresh_cortical_list_and_selection() -> void:
 	if _cortical_dropdown.get_item_count() > 0:
 		if _cortical_dropdown.selected < 0:
 			_cortical_dropdown.select(0)
-
-
-func _deferred_apply_initial_window_size() -> void:
-	if not is_instance_valid(self) or not is_inside_tree():
-		return
-	custom_minimum_size = DEFAULT_WINDOW_SIZE
-	size = DEFAULT_WINDOW_SIZE
-
-
-func _setup_resize_handle() -> void:
-	_resize_handle = Panel.new()
-	_resize_handle.name = "ResizeHandle"
-	_resize_handle.custom_minimum_size = Vector2(_RESIZE_MARGIN, _RESIZE_MARGIN)
-	_resize_handle.mouse_filter = Control.MOUSE_FILTER_PASS
-	_resize_handle.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
-	_resize_handle.gui_input.connect(_on_resize_handle_gui_input)
-	var grip_icon := Control.new()
-	grip_icon.name = "ResizeGripIcon"
-	grip_icon.custom_minimum_size = Vector2(_RESIZE_MARGIN, _RESIZE_MARGIN)
-	grip_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grip_icon.draw.connect(_draw_resize_grip.bind(grip_icon))
-	_resize_handle.add_child(grip_icon)
-	add_child(_resize_handle)
-	_resize_handle.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_resize_handle.offset_left = -_RESIZE_MARGIN
-	_resize_handle.offset_top = -_RESIZE_MARGIN
-	_resize_handle.z_index = 1000
-
-
-func _on_resize_handle_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_resizing = true
-				_resize_start_mouse = get_global_mouse_position()
-				_resize_start_size = size
-			else:
-				_resizing = false
-	elif event is InputEventMouseMotion and _resizing:
-		var delta := get_global_mouse_position() - _resize_start_mouse
-		var new_size := _resize_start_size + delta
-		new_size.x = maxf(new_size.x, float(MIN_WINDOW_WIDTH))
-		new_size.y = maxf(new_size.y, float(MIN_WINDOW_HEIGHT))
-		size = new_size
-		custom_minimum_size = new_size
-
-
-func _draw_resize_grip(control: Control) -> void:
-	var grip_color := Color(0.6, 0.6, 0.6, 0.9)
-	var square_size := 8
-	var x_pos := _RESIZE_MARGIN - square_size
-	var y_pos := (_RESIZE_MARGIN - square_size) / 2.0
-	var rect := Rect2(Vector2(x_pos, y_pos), Vector2(square_size, square_size))
-	control.draw_rect(rect, grip_color, true)
 
 
 func _on_inspect_pressed() -> void:

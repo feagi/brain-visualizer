@@ -81,7 +81,7 @@ static func can_be_PatternVal(input: Variant) -> bool:
 		return true
 	if s in DIRECTION_PATTERNS:
 		return true
-	if s.is_valid_int():
+	if _is_int_in_reach(s):
 		return true
 	if _is_offset_pattern_static(s):
 		return true
@@ -90,6 +90,11 @@ static func can_be_PatternVal(input: Variant) -> bool:
 	if _is_absolute_range_pattern_static(s):
 		return true
 	return false
+
+## FEAGI counts positions in 32 bits.
+static func _is_int_in_reach(s: String) -> bool:
+	return s.is_valid_int() and s.length() <= 11 and absi(s.to_int()) <= 0x7fffffff
+
 
 static func are_pattern_vals_equal(A: PatternVal, B: PatternVal) -> bool:
 	return A.data == B.data
@@ -123,9 +128,9 @@ static func _is_offset_pattern_static(s: String) -> bool:
 		return false
 	if rest in ["+", "-", "+=", "-="]:
 		return false
-	if rest.contains(":"):
+	if rest.contains(":") or not (rest.begins_with("+") or rest.begins_with("-")):
 		return false
-	return rest.is_valid_int()
+	return _is_int_in_reach(rest)
 
 ## Check if string is a range pattern like "?-1:?+1"
 static func _is_range_pattern_static(s: String) -> bool:
@@ -145,7 +150,7 @@ static func _is_absolute_range_pattern_static(s: String) -> bool:
 		return false
 	var lo: String = s.substr(0, idx)
 	var hi: String = s.substr(idx + 2)
-	return lo.is_valid_int() and hi.is_valid_int()
+	return _is_int_in_reach(lo) and _is_int_in_reach(hi)
 
 func _is_offset_pattern(s: String) -> bool:
 	return PatternVal._is_offset_pattern_static(s)

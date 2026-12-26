@@ -21,6 +21,13 @@ static func name_is_always(really_hovered: bool, is_bottom_line_context: bool, i
 	return really_hovered or is_bottom_line_context or is_selected
 
 
+## In a circuit's own view its areas are named wherever a name fits. In the view of the whole brain, a name appears only for
+## a reason: the area is hovered, selected or on the bottom line, it is connected to one of those, or a focus arrow points
+## at it. Every other area is counted in its group label ("12 input areas").
+static func name_has_reason(in_own_circuit_view: bool, is_always: bool, is_connected_to_focus: bool, focus_arrow_holds: bool) -> bool:
+	return in_own_circuit_view or is_always or is_connected_to_focus or focus_arrow_holds
+
+
 ## Which areas must re-run their title visibility writer after the mouse-context area changed.
 ## Returns { "ids": Array (only these cortical ids) }.
 static func refresh_targets(prev_context_id: StringName, context_id: StringName) -> Dictionary:

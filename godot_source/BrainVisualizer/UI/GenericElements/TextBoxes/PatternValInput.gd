@@ -42,6 +42,14 @@ func _set_input_text_valid(input_text: String) -> String:
 		return input_text
 	return ""
 
+func _note_for(typed: String, used: String) -> String:
+	if used == "":
+		return "\"%s\" is not a position in a pattern, so %s stays. A range is written 1..98; * is every position and ? is the same as in the source." % [typed.left(20), previous_text]
+	if used.is_valid_int() and used.to_int() < min_int_value:
+		return "%s is the nearest value allowed here." % min_int_value
+	return ""
+
+
 func _proxy_emit_confirmed_value(value_as_string: String) -> void:
 	var pv: PatternVal = PatternVal.new(value_as_string)
 	if pv.isInt and int(pv.data) < min_int_value:

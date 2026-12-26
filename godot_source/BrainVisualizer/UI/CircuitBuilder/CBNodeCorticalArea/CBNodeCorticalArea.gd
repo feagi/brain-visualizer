@@ -68,13 +68,12 @@ func CACHE_updated_2D_position(new_position: Vector2i) -> void:
 
 #region Internal logic
 
-const IPU_BOX_COLOR: Color = Color(0.25882352941176473, 0.25882352941176473, 0.25882352941176473)
-const CUSTOM_BOX_COLOR: Color = Color(0, 0.32941176470588235, 0.5764705882352941)
-const MEMORY_BOX_COLOR: Color = Color(0.5803921568627451, 0.06666666666666667, 0)
-const OPU_BOX_COLOR: Color = Color(0.5803921568627451, 0.3215686274509804, 0)
-const CORE_BOX_COLOR: Color = Color(0.0, 0.204, 0.384)
-## Dark green. A little blue in it so it is not the same green as excitatory wires (Color.DARK_GREEN).
-const MODULATOR_BOX_COLOR: Color = Color8(0, 100, 32)
+const IPU_BOX_COLOR: Color = UIColors.INPUT
+const CUSTOM_BOX_COLOR: Color = UIColors.CUSTOM
+const MEMORY_BOX_COLOR: Color = UIColors.MEMORY
+const OPU_BOX_COLOR: Color = UIColors.OUTPUT
+const CORE_BOX_COLOR: Color = UIColors.CORE
+const MODULATOR_BOX_COLOR: Color = UIColors.MODULATOR
 
 ## Set the color depending on cortical type. Padding stays on the copied stylebox
 ## so the minimap can still read panel.bg_color. See [GraphNodeStyle].

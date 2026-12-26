@@ -11,7 +11,7 @@ const STAGE_SHORT_HZ: int = 3
 ## The right-hand panels sit in a popup behind a More button.
 const STAGE_OVERFLOW: int = 4
 
-const REFRESH_LABEL_FULL: String = "Refresh Rate (Hz)"
+const REFRESH_LABEL_FULL: String = "Burst Rate (Hz)"
 ## Appended inside the value field when the refresh title is hidden. Editing shows the number alone.
 const REFRESH_VALUE_SUFFIX: String = "Hz"
 
