@@ -7,6 +7,12 @@ var active_previews: Array[UI_BrainMonitor_InteractivePreview] = []
 var active_preview_indicators: Array[Node3D] = []
 
 
+## A preview that its window freed can still be in the lists.
+func shows_a_preview() -> bool:
+	return (active_previews as Array).any(func(preview: Variant) -> bool: return is_instance_valid(preview) and not preview.is_queued_for_deletion()) \
+		or (active_preview_indicators as Array).any(func(indicator: Variant) -> bool: return is_instance_valid(indicator) and not indicator.is_queued_for_deletion())
+
+
 ## Show a temporary focus indicator above a cortical area visualization.
 func flash_indicator_for_cortical_area(area: AbstractCorticalArea) -> void:
 	if area == null:

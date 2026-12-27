@@ -90,6 +90,8 @@ func _add_rows_of(menu: PopupMenu, typed: String, note: String) -> void:
 			continue
 		var opens_core := menu == _menu and menu.get_item_submenu_node(row) != null
 		var action := _open_core_areas if opens_core else _run_row.bind(menu, row)
+		if menu.get_item_tooltip(row) == TopBar.REMOVES_CORE_AREA:
+			text = "Remove " + text
 		var item := _add_row(text + ("  ›" if opens_core else ""), note, menu.get_item_icon(row), action, menu.get_item_tooltip(row))
 		if menu.is_item_disabled(row):
 			_list.set_item_disabled(item, true)

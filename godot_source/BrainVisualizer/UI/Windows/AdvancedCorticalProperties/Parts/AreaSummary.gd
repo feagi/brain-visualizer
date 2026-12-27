@@ -128,6 +128,8 @@ func init_summary() -> void:
 		# Always drive live 3D preview from details-panel edits in single-select mode.
 		vector_position.user_updated_vector.connect(panel.placement.setup_bm_prevew.unbind(1))
 		vector_dimensions_spin.user_updated_vector.connect(panel.placement.on_size_edited.unbind(1))
+		if not BV.UI.views.being_moved.is_connected(_follow_drag):
+			BV.UI.views.being_moved.connect(_follow_drag)
 
 		# Connect isvi layout handler for real-time updates
 		if panel.vision.is_isvi_segment:
@@ -249,6 +251,7 @@ func refresh_from_cache_summary() -> void:
 				_line_subunit_id.text = str(panel.cortical_area_refs[0].subunit_id)
 		vector_position.current_vector = panel.cortical_area_refs[0].coordinates_3D
 		vector_dimensions_spin.current_vector = panel.cortical_area_refs[0].dimensions_3D
+		_show_unfinished_move.call_deferred()
 		# Set visualization_voxel_granularity directly like position and dimensions
 		if vector_visualization_voxel_granularity != null:
 			var granularity_value = panel.cortical_area_refs[0].visualization_voxel_granularity
@@ -411,3 +414,20 @@ func _user_edit_region(selected_objects: Array[GenomeObject]) -> void:
 		return
 	region_button.text = (selected_objects[0] as BrainRegion).shown_name if selected_objects[0] is BrainRegion else selected_objects[0].friendly_name
 	panel.edits.add_to_dict_to_send(selected_objects[0].genome_ID, button_summary_send, "parent_region_id")
+
+
+## Selected again in the middle of a move: the numbers are those of the move, not of the genome.
+func _show_unfinished_move() -> void:
+	if not is_inside_tree():
+		return
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		view.transforms.tell_shown_places()
+
+
+## The numbers go along while the area is dragged in a 3D view.
+func _follow_drag(object: GenomeObject, place: Vector3i, size: Vector3i) -> void:
+	if panel.cortical_area_refs.size() != 1 or panel.cortical_area_refs[0] != object:
+		return
+	vector_position.current_vector = place
+	if panel.cortical_area_refs[0].cortical_type not in [AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU, AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU]: # theirs is per device
+		vector_dimensions_spin.current_vector = size

@@ -8,7 +8,7 @@ static var _file: ConfigFile = null
 
 static func read(section: String, key: String, fallback: Variant) -> Variant:
 	_load()
-	return _file.get_value(section, key, fallback)
+	return _file.get_value(section, key, fallback) if _file.has_section_key(section, key) else fallback
 
 
 static func write(section: String, key: String, value: Variant) -> void:

@@ -75,6 +75,10 @@ func focus_on_brain_region(region: BrainRegion) -> void:
 		if region_frame is Node3D:
 			_scene._pancake_cam.teleport_to_look_at_without_changing_angle((region_frame as Node3D).global_position)
 			return
+	var members := _scene.scene_bounds.boxes_of_members(region)
+	if not members.is_empty():
+		_frame_boxes(members)
+		return
 	var coords := Vector3(region.coordinates_3D)
 	_scene._pancake_cam.teleport_to_look_at_without_changing_angle(Vector3(coords.x, coords.y, -coords.z))
 
@@ -657,11 +661,11 @@ func resolve_orbit_pivot() -> Dictionary:
 
 
 func focus_plane_from_held_number_keys() -> StringName:
-	if _scene.Input.is_physical_key_pressed(KEY_1):
+	if Input.is_physical_key_pressed(KEY_1):
 		return &"xy"
-	if _scene.Input.is_physical_key_pressed(KEY_2):
+	if Input.is_physical_key_pressed(KEY_2):
 		return &"xz"
-	if _scene.Input.is_physical_key_pressed(KEY_3):
+	if Input.is_physical_key_pressed(KEY_3):
 		return &"yz"
 	return &""
 
@@ -691,8 +695,12 @@ func frame_selected() -> bool:
 	var boxes := _scene.scene_bounds.selected_boxes()
 	if boxes.is_empty() or _scene._pancake_cam == null:
 		return false
-	_scene._pancake_cam.global_transform = _fit_view(boxes, _scene._pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y)
+	_frame_boxes(boxes)
 	return true
+
+
+func _frame_boxes(boxes: Array[AABB]) -> void:
+	_scene._pancake_cam.global_transform = _fit_view(boxes, _scene._pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y)
 
 
 ## Camera placement for the whole brain. Names keep their size on screen and make way for each other downwards, so how much
@@ -832,6 +840,21 @@ func _look_for_lost_view() -> void:
 	var boxes := _scene.scene_bounds.boxes_in_view()
 	if not boxes.is_empty() and not boxes.any(func(box: AABB) -> bool: return is_in_view(box.get_center())):
 		_scene._pancake_cam.global_transform = fit_own_view()
+
+
+## Call before a position that was typed changes. An area that leaves the picture by it is brought back, with all the others.
+func show_after_move(area: AbstractCorticalArea) -> void:
+	if not _is_in_picture(place_of(area)):
+		return
+	await area.coordinates_3D_updated
+	if not is_inside_tree():
+		return
+	for frame in 6: # Compact places it first
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	if _scene._pancake_cam != null and place_of(area) != Vector3.INF and not _is_in_picture(place_of(area)):
+		_frame_boxes(_scene.scene_bounds.boxes_in_view())
 
 
 func is_in_view(point: Vector3) -> bool:

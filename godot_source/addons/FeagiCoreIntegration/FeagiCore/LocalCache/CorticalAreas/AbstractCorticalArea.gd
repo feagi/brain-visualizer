@@ -579,6 +579,10 @@ func FEAGI_delete_cortical_area() -> void:
 	#NOTE: Assumption is made that connections were already removed firstZ!
 	_parent_region.FEAGI_genome_object_deregister_as_child(self)
 	about_to_be_deleted.emit()
+	var circuit: BrainRegion = current_parent_region
+	while circuit != null: # circuits further out list it too
+		circuit.forget_ports_of(self)
+		circuit = circuit.current_parent_region
 	# [CorticalAreasCache] then deletes this object
 
 ## Applies every detail from the dictionary from FEAGI

@@ -66,15 +66,13 @@ static func remove_double_twins(copy: BrainRegion) -> void:
 	var memories: Array = cache.cortical_areas.available_cortical_areas.values().filter(func(area: AbstractCorticalArea) -> bool: return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	if memories.is_empty():
 		return
-	for memory in memories:
-		await FeagiCore.requests.areas.get_cortical_area(memory.cortical_ID, false) # says which twins are its own
-	for area in areas:
-		if area.cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM or cache.cortical_areas.find_memory_area_for_twin(area) != null:
+	await FeagiCore.requests.areas.read_areas(memories) # says which twins are their own
+	var plain: Array = areas.filter(func(area: AbstractCorticalArea) -> bool: return area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM and cache.cortical_areas.find_memory_area_for_twin(area) == null)
+	var told: Dictionary = await FeagiCore.requests.areas.read_areas(plain)
+	for area: AbstractCorticalArea in plain:
+		if not told.has(String(area.cortical_ID)):
 			continue
-		var read: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area.cortical_ID, false)
-		if read.has_errored or not read.success:
-			continue
-		var upstream := StringName(str(read.decode_response_as_dict().get("properties", {}).get("memory_twin_of", "")))
+		var upstream := StringName(str(told[String(area.cortical_ID)].get("properties", {}).get("memory_twin_of", "")))
 		for memory: AbstractCorticalArea in memories:
 			var twin: AbstractCorticalArea = cache.cortical_areas.available_cortical_areas.get(memory.memory_twin_of(upstream), null)
 			if twin not in areas: # that of the original

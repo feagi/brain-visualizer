@@ -485,6 +485,8 @@ func read_mapping_rules(source_id: StringName, destination_id: StringName, only_
 
 ## Without PSP Uniformity a large area can get too little to fire even when all of [param source] fires.
 func _say_when_too_weak(source: AbstractCorticalArea, destination: AbstractCorticalArea, rules: Array[Dictionary], synapses: int) -> void:
+	if not FeagiCore.requests.changes.active: # copied or brought back, not connected by hand
+		return
 	if BV.UI == null or source is MemoryCorticalArea or not destination.has_neuron_firing_parameters or destination is MemoryCorticalArea or synapses <= 0:
 		return
 	var sent := source.post_synaptic_potential_paramamters

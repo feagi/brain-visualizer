@@ -227,6 +227,7 @@ func _on_genome_cache_replaced() -> void:
 func _on_brain_replaced() -> void:
 	genome_saver.forget() # Ctrl+S must not write this brain over the file of the last one
 	voxel_capture.handle_voxel_selection_cleared() # else Ctrl+C copies neurons of the last brain
+	_selection_system.clear_all_highlighted() # and the panel would describe what is gone
 	UI_BrainMonitor_CorePlates.forget()
 	genome_saver.brain_is_ready()
 	if (get_node_or_null("CB_Holder") as TempSplit) != null and (get_node("CB_Holder") as TempSplit).current_state == TempSplit.STATES.CB_FULL:
@@ -435,12 +436,17 @@ func dismiss_scene_selection_on_escape() -> bool:
 
 
 ## Escape during a move, a resize or a box select is about that and nothing else. Placing something new belongs to the window
-## that adds it, which may be behind the one that got the key.
+## that adds it, which may be behind the one that got the key. A question or the quick menu on top goes first.
 func cancel_drag_on_escape() -> bool:
+	if _window_manager.has_open_popup():
+		return false
 	for brain_monitor in views.find_all_brain_monitors_in_scene_tree():
 		if brain_monitor.transforms.is_placing_new():
 			continue
 		if brain_monitor.transforms.is_transform_manipulation_active() or brain_monitor.box_session.is_box_select_active():
+			if QuickCorticalMenu.WINDOW_NAME in _window_manager.loaded_windows:
+				_window_manager.force_close_window(QuickCorticalMenu.WINDOW_NAME)
+				return true
 			return dismiss_scene_selection_on_escape()
 	return false
 
@@ -527,7 +533,7 @@ func _input(event):
 			return
 		if keyboard_event.pressed and not keyboard_event.echo:
 			if keyboard_event.keycode == KEY_ESCAPE or keyboard_event.physical_keycode == KEY_ESCAPE:
-				if cancel_drag_on_escape() or connection_inspector.stop_visible_inspector_on_escape(keyboard_event):
+				if cancel_drag_on_escape() or (not _window_manager.has_open_popup() and connection_inspector.stop_visible_inspector_on_escape(keyboard_event)): # a question comes first
 					get_viewport().set_input_as_handled()
 					return
 				var field := get_viewport().gui_get_focus_owner() as AbstractLineInput
@@ -542,6 +548,10 @@ func _input(event):
 					return
 				if firing_recorder.area_firing_recorder_wanted and not firing_recorder.area_firing_recorder.is_recording() and not _window_manager.has_open_popup():
 					firing_recorder.show_area_firing_recorder(false)
+					get_viewport().set_input_as_handled()
+					return
+				if voxel_capture.voxel_capture_wanted and not _window_manager.has_open_popup():
+					voxel_capture.show_voxel_capture(false)
 					get_viewport().set_input_as_handled()
 					return
 			if keyboard_event.keycode == KEY_ENTER or keyboard_event.keycode == KEY_KP_ENTER:
@@ -735,6 +745,7 @@ func _setup_workspace() -> void:
 	workspace.area_changed.connect(func(area: Rect2) -> void:
 		($CB_Holder as TempSplit).fit(area)
 		_notification_system.place_in(area, theming.screen_size)
+		connection_inspector.place_corner.call_deferred() # the views get their size after this
 		if _window_manager != null:
 			_window_manager.fit_windows.call_deferred())
 	($CB_Holder.get_child(0) as Control).item_rect_changed.connect(workspace.refresh_main_view)

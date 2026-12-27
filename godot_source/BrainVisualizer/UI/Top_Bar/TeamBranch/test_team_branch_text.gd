@@ -280,6 +280,21 @@ func _test_message_dispatch() -> int:
 	failures += _expect(events.change_history.is_empty() and events.unseen_own_count == 0, "another brain starts with an empty history")
 	events.append_ledger_events([{"kind": "genome_change", "mine": true, "actor_display_name": "You", "target_id": "vision"}], 8)
 	failures += _expect(events.unseen_own_count == 1, "changes to the new brain are counted")
+	events.count_own_step(1, false)
+	events.count_own_step(-1, true)
+	events.append_ledger_events([{"kind": "genome_change", "mine": true, "actor_display_name": "You", "target_id": "motor"}], 9)
+	failures += _expect(events.unseen_change_count == 0, "a change that was undone is not new, even when FEAGI lists the undo later")
+	events.count_own_step(1, true)
+	failures += _expect(events.unseen_change_count == 1, "redone, it is")
+	events.mark_change_history_seen()
+	events.mark_history_window_closed()
+	events.count_own_step(-1, true)
+	failures += _expect(events.unseen_change_count == 1, "undoing what was seen is a new change")
+	events.count_own_step(-1, true)
+	events.count_own_step(1, false)
+	failures += _expect(events.unseen_change_count == 3, "an edit after two of those counts up, not down")
+	events.count_own_step(-1, true)
+	failures += _expect(events.unseen_change_count == 2, "and is not new once it is undone")
 	events.free()
 	return failures
 
@@ -354,6 +369,7 @@ func _test_one_row_for_one_action() -> int:
 	var ledger := [
 		{"timestamp_ms": 10_000, "targets": [{"id": "aWQx"}], "after": {"name": "Alpha"}, "operation": {"kind": "create_cortical_areas"}},
 		{"timestamp_ms": 10_300, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"coordinate_2d": [1, 2]}}},
+		{"timestamp_ms": 10_400, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"neuron_post_synaptic_potential_max": 10000.0}}},
 		{"timestamp_ms": 12_900, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
 		{"timestamp_ms": 13_000, "targets": [{"id": "aWQx"}], "before": {"name": "Alpha"}, "after": {"name": "Beta"}, "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "Beta"}}},
 		{"timestamp_ms": 13_100, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": whole}},

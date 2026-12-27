@@ -3,6 +3,8 @@ class_name UndoSteps
 ## Ctrl+Z and Ctrl+Y: what may be undone, one step at a time, and what to say when FEAGI refuses.
 
 
+signal stepped() ## A step was undone or redone
+
 var position_history_busy: bool = false
 
 
@@ -70,6 +72,8 @@ func _say_when_rules_share(part: Dictionary) -> void:
 func record_genome_edit(edit: GenomeEdit) -> void:
 	ui.genome_saver.unsaved = true
 	ui.genome_history.record(edit)
+	if ui.genome_history.peek_undo() == edit: # not when it joined the step before
+		get_node("/root/DesktopTeamEvents").count_own_step(1, false)
 
 
 func record_position_edit(edit: PositionEdit) -> void:
@@ -155,12 +159,13 @@ func run_position_history(forward: bool) -> void:
 	await FeagiCore.requests.ports.end_many()
 	_set_history_accepting(was_accepting)
 	if not bool(outcome.get("ok", false)):
-		if not forward and _undo_that_failed == edit: # it would block every step before it
+		var hopeless := edit is GenomeChangeEdit and GenomeChangeApplier.needs_something_gone((edit as GenomeChangeEdit).parts)
+		if not forward and (hopeless or _undo_that_failed == edit): # it would block every step before it
 			_undo_that_failed = null
 			ui.genome_history.drop_undo()
 			ui._notification_system.add_notification("The %s can't be undone. Undo again for the step before it." % edit.label)
 			return
-		if forward and _redo_that_failed == edit: # nothing after it can be redone either
+		if forward and (hopeless or _redo_that_failed == edit): # nothing after it can be redone either
 			_redo_that_failed = null
 			ui.genome_history.drop_redo()
 			ui._notification_system.add_notification("The %s can't be redone." % edit.label)
@@ -174,9 +179,11 @@ func run_position_history(forward: bool) -> void:
 		ui.genome_history.confirm_redo()
 	else:
 		ui.genome_history.confirm_undo()
+	get_node("/root/DesktopTeamEvents").count_own_step(1 if forward else -1, true)
 	if not edit is PositionEdit: # an area that came back can be the trigger of a modulator, and stands with the circuit it works for
 		FeagiCore.requests.modulators.modulators_changed.emit()
 	ui.genome_saver.unsaved = true
+	stepped.emit()
 	var gone: PackedStringArray = outcome.get("gone", PackedStringArray())
 	if not gone.is_empty():
 		ui._notification_system.add_notification("%s the %s, because the modulator %s no longer exists." % ["Skipped" if outcome["skipped"] else "Only partly " + ("redid" if forward else "undid"), edit.label, " and ".join(gone)])

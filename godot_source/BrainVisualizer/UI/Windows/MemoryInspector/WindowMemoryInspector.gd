@@ -50,6 +50,7 @@ func setup() -> void:
 	_page_next_btn = $WindowPanel/WindowMargin/WindowInternals/PaginationRow/PageNextButton
 	_page_value_label = $WindowPanel/WindowMargin/WindowInternals/PaginationRow/PageValueLabel
 	_neuron_id_field = $WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow/NeuronIdField
+	_neuron_id_field.text_submitted.connect(func(_typed: String) -> void: _on_fetch_neuron_pressed())
 	_fetch_neuron_btn = $WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow/FetchNeuronButton
 	_area_json.editable = false
 	_neuron_json.editable = false

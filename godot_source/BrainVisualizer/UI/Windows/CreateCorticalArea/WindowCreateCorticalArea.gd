@@ -60,7 +60,7 @@ func set_placement_anchor_rect(anchor_rect: Rect2, exact_top_left: bool = false)
 	_placement_anchor_rect_exact_top_left = exact_top_left
 
 
-## Place the dialog after theme shrink and layout: anchored to the right, or centered.
+## Place the dialog after theme shrink and layout: anchored to the right, or in the corner.
 func _run_center_when_laid_out() -> void:
 	if _placement_anchor_rect.has_area() or (_placement_anchor != null and is_instance_valid(_placement_anchor)):
 		# WindowManager keeps us hidden and skips saved position; one layout frame then show at target.
@@ -73,12 +73,12 @@ func _run_center_when_laid_out() -> void:
 		elif _placement_anchor != null and is_instance_valid(_placement_anchor):
 			_position_to_right_of_anchor(_placement_anchor)
 		else:
-			_center_window_in_viewport()
+			_place_in_corner()
 		visible = true
 	else:
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_center_window_in_viewport()
+		_place_in_corner()
 
 
 func _position_to_right_of_anchor(anchor: Control) -> void:
@@ -91,7 +91,7 @@ func _position_to_right_of_anchor(anchor: Control) -> void:
 	if pos != Vector2i.ZERO:
 		position = pos
 	else:
-		_center_window_in_viewport()
+		_place_in_corner()
 
 
 func _position_to_right_of_anchor_rect(anchor_rect: Rect2) -> void:
@@ -104,7 +104,7 @@ func _position_to_right_of_anchor_rect(anchor_rect: Rect2) -> void:
 	if pos != Vector2i.ZERO:
 		position = pos
 	else:
-		_center_window_in_viewport()
+		_place_in_corner()
 
 
 func _position_at_anchor_rect_top_left(anchor_rect: Rect2) -> void:
@@ -117,21 +117,12 @@ func _position_at_anchor_rect_top_left(anchor_rect: Rect2) -> void:
 	if pos != Vector2i.ZERO:
 		position = pos
 	else:
-		_center_window_in_viewport()
+		_place_in_corner()
 
 
-func _center_window_in_viewport() -> void:
-	var rect: Rect2 = get_viewport().get_visible_rect()
-	var window_size: Vector2i = size
-	if window_size.x < 2 or window_size.y < 2:
-		window_size = get_combined_minimum_size()
-	if window_size.x < 2 or window_size.y < 2:
-		return
-	var pos := Vector2i(
-		int(floor(rect.position.x + (rect.size.x - float(window_size.x)) * 0.5)),
-		int(floor(rect.position.y + (rect.size.y - float(window_size.y)) * 0.5))
-	)
-	position = pos
+## In the corner of the view: the new area shows in the middle, and this window is about that.
+func _place_in_corner() -> void:
+	position = Vector2i(BV.WM.opening_room().position + WindowManager.OPENING_MARGIN * BV.UI.theming.loaded_theme_scale)
 
 
 func setup() -> void:

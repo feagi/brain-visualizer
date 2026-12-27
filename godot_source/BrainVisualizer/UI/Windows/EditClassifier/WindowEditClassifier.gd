@@ -40,6 +40,8 @@ var _class_memory_count: IntInput
 var _memory_count_generation: int = 0
 ## Sections the user changed since opening; Update applies each of them before closing.
 var _dirty_sections: Dictionary = {}
+var _loaded_identity: Array = [] ## Name, place and circuit when the form was filled
+var _applying: bool = false
 var _reward_row: HBoxContainer
 var _punishment_row: HBoxContainer
 ## Positive Reward modulators the classifier learns from, including its correct-answer one.
@@ -58,6 +60,34 @@ func _ready() -> void:
 	visible = true
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
+		FeagiCore.feagi_local_cache.classifiers_reloaded.connect(_on_changed_elsewhere, CONNECT_DEFERRED)
+		FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_changed_elsewhere, CONNECT_DEFERRED) # another project
+		BV.UI.undo.stepped.connect(_on_changed_elsewhere, CONNECT_DEFERRED)
+
+
+## Undo, or a new connection, changed the classifier, or it is gone. Edits that are not applied yet stay.
+func _on_changed_elsewhere() -> void:
+	if _editing_classifier == null or _applying or is_queued_for_deletion() or not is_inside_tree():
+		return
+	var now: GenomeClassifier = FeagiCore.feagi_local_cache.classifiers.get(_editing_classifier.classifier_id)
+	if now == null:
+		close_window()
+		return
+	if not has_unsaved_changes():
+		setup(now)
+
+
+## Renamed with F2 or moved in a view.
+func _follow_changes_of(object: GenomeObject) -> void:
+	if object == null:
+		return
+	for change: Signal in [object.friendly_name_updated, object.coordinates_3D_updated]:
+		if not change.is_connected(_on_object_edited):
+			change.connect(_on_object_edited, CONNECT_DEFERRED)
+
+
+func _on_object_edited(_new_value: Variant) -> void:
+	_on_changed_elsewhere()
 
 
 func _init() -> void:
@@ -112,8 +142,11 @@ func setup(editing_classifier: GenomeClassifier) -> void:
 		close_window()
 		return
 	_editing_classifier = editing_classifier
+	_follow_changes_of(_editing_classifier)
+	_follow_changes_of(_editing_classifier.own_circuit())
 	_build_classifier_fields()
 	_fit_window_to_content()
+	_loaded_identity = _identity()
 	_refresh_memory_tunables_from_server()
 
 
@@ -200,7 +233,7 @@ func _build_classifier_fields() -> void:
 	cancel.pressed.connect(_on_press_cancel)
 	_update_button = Button.new()
 	_update_button.text = "Update"
-	_update_button.tooltip_text = "Apply every changed section to this classifier in FEAGI, then close the window."
+	_update_button.tooltip_text = "Apply every changed section to this classifier in FEAGI."
 	_update_button.pressed.connect(_on_press_update)
 	buttons.add_child(help)
 	buttons.add_child(button_spacer)
@@ -1019,14 +1052,21 @@ func _on_press_cancel() -> void:
 func _identity_changed() -> bool:
 	if _editing_classifier == null or _name_input == null or _vector == null:
 		return false
-	return (
-		_name_input.text.strip_edges() != String(_editing_classifier.friendly_name)
-		or _vector.current_vector != _editing_classifier.coordinates_3D
-		or _selected_region_id() != (_editing_classifier.outer_circuit().region_ID if _editing_classifier.outer_circuit() != null else &"")
-	)
+	return _identity() != _loaded_identity
+
+
+func _identity() -> Array:
+	return [_name_input.text.strip_edges(), _vector.current_vector, _selected_region_id()]
 
 
 func _on_press_update() -> void:
+	_applying = true
+	await _update()
+	if is_instance_valid(self):
+		_applying = false
+
+
+func _update() -> void:
 	if _editing_classifier == null or FeagiCore == null or FeagiCore.requests == null:
 		close_window()
 		return
@@ -1067,4 +1107,7 @@ func _on_press_update() -> void:
 		if not is_instance_valid(self):
 			return
 	_editing_classifier.sync_layout_from_stamp()
-	close_window()
+	if docked: # the classifier is still selected
+		setup(_editing_classifier)
+	else:
+		close_window()

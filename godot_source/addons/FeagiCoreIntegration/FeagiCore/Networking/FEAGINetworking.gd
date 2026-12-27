@@ -960,6 +960,8 @@ func _on_heartbeat_watcher_timeout() -> void:
 		return
 	if _ws_recovery_in_progress:
 		return
+	if http_API != null and http_API.is_changing_the_brain():
+		return # FEAGI is busy with what BV asked for. Look again once it has answered.
 	print("[FEAGI] [TRANSPORT] Agent heartbeat is dead: %s" % str(_agent_client.get_heartbeat_error()))
 	_ws_recovery_in_progress = true
 	await _recover_ws_transport_after_disconnect()

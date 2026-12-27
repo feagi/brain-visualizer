@@ -2,6 +2,7 @@ extends RefCounted
 class_name SelectionActions
 ## What the keyboard does with the selected areas, circuits and classifiers.
 
+static var neurons_are_newest: bool = false ## Neurons were picked after the last area or circuit was selected
 static var neurons_cleared_in: int = -10 ## The frame in which Delete cleared neurons. The same key press must not delete their area too
 static var _line_up: String = "" ## What is typed of S, axis, 0
 
@@ -35,6 +36,7 @@ static func run(action: StringName) -> bool:
 		&"add":
 			if [KEY_W, KEY_S, KEY_D, KEY_Q, KEY_E].any(func(key: Key) -> bool: return Input.is_physical_key_pressed(key)):
 				return false # flying fast through the view
+			use_view(BV.UI.get_viewport().gui_get_hovered_control()) # it opens at the pointer
 			BV.UI.top_bar.show_add_menu()
 			return true
 		&"new_rule":
@@ -42,14 +44,13 @@ static func run(action: StringName) -> bool:
 			return true
 	var selected := BV.UI.selection_system.get_highlighted()
 	if selected.is_empty():
-		return action == &"delete" and _delete_modulator_row()
+		return (action == &"delete" and _delete_modulator_row()) or (action == &"rename" and BV.UI.explorer.edit_modulator_row())
 	match action:
 		&"delete":
 			if Engine.get_process_frames() - neurons_cleared_in <= 1:
 				return true
-			for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree():
-				if monitor.has_selected_neurons(): # then Delete clears those
-					return false
+			if delete_is_for_neurons():
+				return false
 			BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
 			BV.WM.spawn_confirm_deletion(selected)
 		&"duplicate":
@@ -57,6 +58,16 @@ static func run(action: StringName) -> bool:
 		&"rename":
 			_ask_name(selected)
 	return true
+
+
+## Delete first unpicks neurons, but not when something else was selected after them: then it is about that.
+static func delete_is_for_neurons() -> bool:
+	var selected := BV.UI.selection_system.get_highlighted()
+	for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		for id: StringName in monitor.repeated_firing._collect_selected_neuron_coordinates_by_area():
+			if neurons_are_newest or selected.is_empty() or selected.any(func(object: GenomeObject) -> bool: return object is AbstractCorticalArea and object.cortical_ID == id):
+				return true
+	return false
 
 
 ## A modulator is not an object of the scene, so it is only ever selected in the Explorer.

@@ -5,6 +5,8 @@ class_name APIRequestWorkerDefinition
 const DEF_SECONDS_BETWEEN_POLLS: float = 5.0
 ## Creating, changing and deleting can take FEAGI long on a large genome, and such a call is not sent twice.
 const WRITE_TIMEOUT_SECONDS: float = 60.0
+## For adding a whole circuit. FEAGI finishes it even when nobody waits, and then it could not be undone.
+const CIRCUIT_TIMEOUT_SECONDS: float = 900.0
 
 # Often Required
 var full_address: StringName ## Full web address to call

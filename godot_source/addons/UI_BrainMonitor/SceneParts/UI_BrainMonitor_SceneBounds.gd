@@ -338,16 +338,32 @@ func selected_boxes() -> Array[AABB]:
 			if region_viz != null and is_instance_valid(region_viz):
 				box = region_viz.circuit_box()
 				box.position += region_viz.global_position
+			else:
+				boxes.append_array(boxes_of_members(selected as BrainRegion))
 		elif selected is AbstractCorticalArea:
-			var id: StringName = (selected as AbstractCorticalArea).cortical_ID
-			var viz := _scene.get_cortical_area_visualization(String(id))
-			var inside: UI_BrainMonitor_CircuitInside = _scene.circuit_boxes.inside_of(id) if viz == null else null
-			if viz != null:
-				box = viz.get_volume_world_aabb()
-			elif inside != null:
-				box = AABB(inside.world_center_of(id) - inside.world_size_of(id) * 0.5, inside.world_size_of(id))
+			box = box_of_area((selected as AbstractCorticalArea).cortical_ID)
 		if box.size != Vector3.ZERO:
 			boxes.append(box)
+	return boxes
+
+
+## Where the area is drawn in this view, also as part of a circuit. Without a size when it is not.
+func box_of_area(id: StringName) -> AABB:
+	var viz := _scene.get_cortical_area_visualization(String(id))
+	if viz != null:
+		return viz.get_volume_world_aabb()
+	var inside: UI_BrainMonitor_CircuitInside = _scene.circuit_boxes.inside_of(id)
+	return AABB(inside.world_center_of(id) - inside.world_size_of(id) * 0.5, inside.world_size_of(id)) if inside != null else AABB()
+
+
+## A circuit in a circuit has no box of its own in the views around it. Its areas do.
+func boxes_of_members(region: BrainRegion) -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	for circuit: BrainRegion in [region] + region.get_all_subregions_recursive():
+		for area: AbstractCorticalArea in circuit.contained_cortical_areas:
+			var box := box_of_area(area.cortical_ID)
+			if box.size != Vector3.ZERO:
+				boxes.append(box)
 	return boxes
 
 

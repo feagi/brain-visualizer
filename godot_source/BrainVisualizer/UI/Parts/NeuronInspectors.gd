@@ -78,7 +78,7 @@ func _voxel_inspector_query_async(cortical_id: StringName, coord: Vector3i, syna
 		if win.is_voxel_synapse_visualization_enabled() and not _live_synapse_viz_active:
 			_voxel_inspector_apply_synapse_visualization(d)
 	else:
-		win.set_error_line(out.decode_response_as_string())
+		win.set_error_line(out.decode_response_as_generic_error_code()[1])
 		win.restore_pagination_after_failed_fetch()
 
 
@@ -548,7 +548,7 @@ func _memory_inspector_query_async(cortical_id: StringName, page: int, page_size
 		win.update_summary_from_response(d)
 		win.update_area_pagination_from_response(d)
 	else:
-		win.set_error_line(out.decode_response_as_string())
+		win.set_error_line(out.decode_response_as_generic_error_code()[1])
 		win.restore_pagination_after_failed_fetch()
 
 
@@ -579,4 +579,4 @@ func _memory_neuron_query_async(neuron_id: int, gen: int) -> void:
 		var d: Dictionary = out.decode_response_as_dict()
 		win.set_neuron_json_content(_format_voxel_inspector_response(d))
 	else:
-		win.set_neuron_error_line(out.decode_response_as_string())
+		win.set_neuron_error_line("There is no memory neuron %d." % neuron_id if out.response_code == 404 else "FEAGI could not look up neuron %d: %s" % [neuron_id, out.decode_response_as_generic_error_code()[1]])

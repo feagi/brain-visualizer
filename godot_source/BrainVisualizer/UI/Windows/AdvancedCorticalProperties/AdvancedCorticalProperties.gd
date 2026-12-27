@@ -46,6 +46,7 @@ func _ready():
 	add_child(count_timer)
 	super()
 	_ensure_window_content_scroll_container()
+	_window_internals.minimum_size_changed.connect(_refit, CONNECT_DEFERRED)
 	BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CORTICAL_PROPERTIES)
 
 
@@ -119,6 +120,12 @@ func fit_to_dock() -> void:
 	if was_docked:
 		position = _floating_position if _floating_position != Vector2.INF else rect.position
 	position = position.clamp(room.position, (room.end - size).max(room.position))
+
+
+## The theme for another interface size reaches the fields after the panel has its new place.
+func _refit() -> void:
+	if docked and is_inside_tree() and not is_equal_approx(scale.x, minf(BV.UI.workspace.dock_rect(Workspace.SIDE.RIGHT).size.x / _content_width(), 1.0)):
+		fit_to_dock()
 
 
 func _delay_shrink_window() -> void:

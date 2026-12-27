@@ -265,7 +265,9 @@ func emit_tab_hover_event() -> void:
 	var local_rect := Rect2(Vector2.ZERO, Vector2(subviewport.size))
 	var is_root_bm: bool = BV.UI.temp_root_bm == _scene
 	var tab_has_mouse: bool = BV.UI.views.is_mouse_over_tab_brain_monitor() if is_root_bm else false
-	if not FEAGIUtils.should_synthesize_brain_monitor_hover(
+	var under: Control = BV.UI.get_viewport().gui_get_hovered_control()
+	var is_window_above: bool = under != null and BV.WM != null and BV.WM.is_ancestor_of(under)
+	if is_window_above or not FEAGIUtils.should_synthesize_brain_monitor_hover(
 		is_root_bm,
 		tab_has_mouse,
 		is_mouse_hovering_viewport,
@@ -273,7 +275,8 @@ func emit_tab_hover_event() -> void:
 	):
 		if is_root_bm and tab_has_mouse:
 			hide_all_region_description_labels()
-		if not previously_moused_over_volumes.is_empty(): # the view changed under the pointer, or a tab took its place
+		if not previously_moused_over_volumes.is_empty() or not _last_hover_view.is_empty(): # the view changed under the pointer, or a tab took its place
+			_last_hover_view = []
 			process_user_input([])
 		return
 	
@@ -787,7 +790,7 @@ func _show_plate(hit_body: StaticBody3D) -> void:
 
 ## A mouse button or one of the keys of this view went down or up.
 func _click(event: UI_BrainMonitor_InputEvent_Click, over_areas: Array[UI_BrainMonitor_CorticalArea]) -> void:
-	if event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.CLEAR_ALL_SELECTED_NEURONS && event.button_pressed:
+	if event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.CLEAR_ALL_SELECTED_NEURONS && event.button_pressed and SelectionActions.delete_is_for_neurons():
 		_clear_selected_neurons()
 	if _click_gizmo(event):
 		return
@@ -869,9 +872,7 @@ func _light_up_areas(currently_moused_over_volumes: Array[UI_BrainMonitor_Cortic
 	)
 	for previously_moused_over_volume in prev_valid_volumes:
 		if previously_moused_over_volume not in curr_valid_volumes:
-			# A latched inspector keeps every mapping until backtick or Stop Inspector.
-			if not _scene.lines.connection_inspector_latched:
-				previously_moused_over_volume.set_hover_over_volume_state(false)
+			previously_moused_over_volume.set_hover_over_volume_state(false)
 	for currently_moused_over_volume in curr_valid_volumes:
 		if currently_moused_over_volume not in prev_valid_volumes:
 			currently_moused_over_volume.set_hover_over_volume_state(true)

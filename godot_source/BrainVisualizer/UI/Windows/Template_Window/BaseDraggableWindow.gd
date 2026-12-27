@@ -54,7 +54,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
 			if not _is_in_front():
 				return
-			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_live_inspector_on_escape(key):
 				get_viewport().set_input_as_handled()
 				return
 			request_close_window()
@@ -75,8 +75,8 @@ func _input(event: InputEvent) -> void:
 			if BV != null and BV.UI != null and BV.UI.cancel_drag_on_escape(): # the window stays
 				accept_event()
 				return
-			# Stop Inspector is showing: Escape uses that button and leaves the window open.
-			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_visible_inspector_on_escape(key):
+			# Live inspection is on: Escape stops it and leaves the window open. The Connections lines are not this window's, they stay.
+			if BV != null and BV.UI != null and BV.UI.connection_inspector.stop_live_inspector_on_escape(key):
 				accept_event()
 				return
 			if has_unsaved_changes():

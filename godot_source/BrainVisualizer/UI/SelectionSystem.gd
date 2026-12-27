@@ -129,6 +129,7 @@ func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 
 
 func _add(genome_object: GenomeObject) -> void:
+	SelectionActions.neurons_are_newest = false
 	_highlighted_genome_objects.append(genome_object)
 	genome_object.UI_set_highlighted_state(true)
 	highlighted_object_added.emit(genome_object)

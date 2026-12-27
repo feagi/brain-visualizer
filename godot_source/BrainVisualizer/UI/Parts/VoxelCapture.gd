@@ -11,6 +11,22 @@ var _voxel_capture_copy_button: Button
 var _voxel_capture_close_button: Button
 var voxel_capture_selected_by_area: Dictionary[StringName, Dictionary] = {}
 const VOXEL_CAPTURE_MIN_VISIBLE_VOXELS: int = 2
+const PREVIEW_HEIGHT: float = 150.0
+var _panel: PanelContainer
+
+
+func shown_rect() -> Rect2:
+	return _panel.get_global_rect() if _panel != null and voxel_capture_wanted else Rect2()
+
+
+## Returns how high up in the view it reaches. [param left_over]: what the panels above it need.
+func place(above: float, left_over: float) -> float:
+	if _panel == null or not voxel_capture_wanted:
+		return above
+	_voxel_capture_preview_text.custom_minimum_size.y = 0.0
+	var room: float = (_panel.get_parent() as Control).size.y - above - left_over - _panel.get_combined_minimum_size().y
+	_voxel_capture_preview_text.custom_minimum_size.y = clampf(room, 30.0, PREVIEW_HEIGHT * ui.theming.loaded_theme_scale.x)
+	return place_in_corner(_panel, above)
 
 
 ## Floating bottom-right voxel capture panel for Shift+click neuron selections.
@@ -26,14 +42,7 @@ func setup_voxel_capture_overlay() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "VoxelCapturePanel"
 	panel.focus_mode = Control.FOCUS_NONE
-	panel.anchor_left = 1.0
-	panel.anchor_top = 1.0
-	panel.anchor_right = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = -560.0
-	panel.offset_top = -300.0
-	panel.offset_right = -18.0
-	panel.offset_bottom = -22.0
+	_panel = panel
 	var content := VBoxContainer.new()
 	content.name = "VoxelCaptureContent"
 	content.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -103,6 +112,7 @@ func setup_voxel_capture_overlay() -> void:
 	style_panel.border_color = UIColors.BORDER_STRONG
 	style_panel.set_border_width_all(2)
 	style_panel.set_corner_radius_all(12)
+	style_panel.set_content_margin_all(10)
 	panel.add_theme_stylebox_override(&"panel", style_panel)
 	host.add_child(panel)
 	voxel_capture_layer.add_child(host)
@@ -199,6 +209,7 @@ func refresh_voxel_capture_overlay() -> void:
 	var total_areas: int = int(payload.get("area_count", 0))
 	var total_voxels: int = int(payload.get("total_voxel_count", 0))
 	voxel_capture_layer.visible = voxel_capture_wanted
+	ui.connection_inspector.place_corner()
 	if total_voxels < VOXEL_CAPTURE_MIN_VISIBLE_VOXELS:
 		if _voxel_capture_summary_label != null:
 			_voxel_capture_summary_label.text = "%d neurons from %d areas" % [total_voxels, total_areas]
@@ -218,6 +229,7 @@ func refresh_voxel_capture_overlay() -> void:
 func show_voxel_capture(shown: bool) -> void:
 	voxel_capture_wanted = shown
 	refresh_voxel_capture_overlay()
+	ui._window_manager.fit_windows.call_deferred() # open windows make way
 
 
 func _get_voxel_capture_total_selected_count() -> int:

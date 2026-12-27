@@ -11,6 +11,20 @@ var _area_firing_recorder_start_button: Button
 var _area_firing_recorder_stop_button: Button
 var _area_firing_recorder_close_button: Button
 var area_firing_recorder_wanted: bool = false ## Inspect > Area Firing Recorder
+var _panel: PanelContainer
+
+
+func needed_height() -> float:
+	return _panel.get_combined_minimum_size().y + 8.0 if _panel != null and area_firing_recorder_wanted else 0.0
+
+
+func shown_rect() -> Rect2:
+	return _panel.get_global_rect() if _panel != null and area_firing_recorder_wanted else Rect2()
+
+
+## Returns how high up in the view it reaches.
+func place(above: float) -> float:
+	return place_in_corner(_panel, above) if _panel != null and area_firing_recorder_wanted else above
 
 
 ## Floating panel that records which neurons of the selected areas fire.
@@ -29,14 +43,7 @@ func setup_area_firing_recorder_overlay() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "AreaFiringRecorderPanel"
 	panel.focus_mode = Control.FOCUS_NONE
-	panel.anchor_left = 1.0
-	panel.anchor_top = 1.0
-	panel.anchor_right = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = -560.0
-	panel.offset_top = -210.0
-	panel.offset_right = -18.0
-	panel.offset_bottom = -22.0
+	_panel = panel
 	var content := VBoxContainer.new()
 	content.name = "AreaFiringRecorderContent"
 	content.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -100,6 +107,7 @@ func setup_area_firing_recorder_overlay() -> void:
 	style_panel.border_color = UIColors.BORDER_STRONG
 	style_panel.set_border_width_all(2)
 	style_panel.set_corner_radius_all(12)
+	style_panel.set_content_margin_all(10)
 	panel.add_theme_stylebox_override(&"panel", style_panel)
 	host.add_child(panel)
 	area_firing_recorder_layer.add_child(host)
@@ -113,6 +121,8 @@ func show_area_firing_recorder(shown: bool) -> void:
 	if not shown and area_firing_recorder != null:
 		area_firing_recorder.cancel_recording()
 	on_selection_highlighted_objects_changed([])
+	if ui._window_manager != null:
+		ui._window_manager.fit_windows.call_deferred() # open windows make way
 
 
 func on_selection_highlighted_objects_changed(_objects: Array[GenomeObject]) -> void:
@@ -126,10 +136,8 @@ func on_selection_highlighted_objects_changed(_objects: Array[GenomeObject]) -> 
 func _refresh_area_firing_recorder_overlay() -> void:
 	if area_firing_recorder_layer == null or area_firing_recorder == null:
 		return
-	var recorder_host := area_firing_recorder_layer.find_child("AreaFiringRecorderHost", false, false) as Control
-	if recorder_host != null: # above the selection capture, not on it
-		recorder_host.offset_bottom = -288.0 if ui.voxel_capture.voxel_capture_layer != null and ui.voxel_capture.voxel_capture_layer.visible else 0.0
 	area_firing_recorder_layer.visible = area_firing_recorder_wanted
+	ui.connection_inspector.place_corner.call_deferred()
 	if not area_firing_recorder_wanted:
 		return
 	if _area_firing_recorder_areas_label != null:

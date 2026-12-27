@@ -217,6 +217,9 @@ func _step_2_form() -> void:
 	_header.text = "Editing %s" % _original_id if _edit_mode else "Adding %s modulator" % str(_Effect.type_info(_type)["label"])
 	_back_button.visible = not _edit_mode and not _skip_type_step
 	_show_step(Step.FORM)
+	if not _edit_mode:
+		_instance_id.grab_focus()
+		_instance_id.select_all()
 
 
 func _on_back_pressed() -> void:
@@ -468,6 +471,10 @@ func _build_step2() -> void:
 	_step2_box.add_child(_type_tile_holder)
 	_instance_id = _line("InstanceName", "")
 	_instance_id.text_changed.connect(_on_name_typed)
+	_instance_id.keep_editing_on_text_submit = true
+	_instance_id.text_submitted.connect(func(_text: String) -> void:
+		if not _create_button.disabled:
+			_on_create())
 	var name_row := _labeled_row("Name", _instance_id, "Used to subscribe mappings and areas to this modulator")
 	name_row.name = "Name"
 	_step2_box.add_child(name_row)
@@ -913,6 +920,7 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 	if not driver_id.is_empty():
 		area = FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(StringName(driver_id))
 	if area != null:
+		(area as AbstractCorticalArea).about_to_be_deleted.connect(close_window, CONNECT_ONE_SHOT) # undone: nothing here is true any more
 		var row := HBoxContainer.new()
 		row.name = "WireRow"
 		row.add_theme_constant_override("separation", 12)

@@ -547,7 +547,7 @@ func _refresh_reward_warning() -> void:
 	if _warning == null:
 		return
 	if _is_reward_modulator_missing():
-		_warning.text = "Add a reward or a punishment."
+		_warning.text = "Needs a reward."
 		_warning.tooltip_text = "R-STDP needs a reward or a punishment to learn from. Add one below, or switch Plasticity Mode to STDP."
 	else:
 		_warning.text = ""

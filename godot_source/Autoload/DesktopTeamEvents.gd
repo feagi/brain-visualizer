@@ -29,6 +29,12 @@ signal change_history_changed
 var change_history: Array[Dictionary] = []
 ## This member's changes since the history window was last closed.
 var unseen_own_count: int = 0
+## The same in undo steps: a step that is taken back counts no more. FEAGI lists it and its undo as two changes.
+var _own_steps: int = 0
+## Steps that were taken back after they had been seen, which is a change too. A new edit ends the chance to redo them.
+var _own_taken_back: int = 0
+var _own_lost: int = 0
+var _own_undone: bool = false
 ## Teammates' changes since the history window was last closed.
 var unseen_other_count: int = 0
 ## Unseen changes by display name since the history window was last closed. Includes "You".
@@ -215,6 +221,7 @@ func append_ledger_events(events: Array, latest_sequence: int) -> int:
 ## The history window just opened. Chips go back to empty until it closes.
 func mark_change_history_seen() -> void:
 	history_window_open = true
+	_forget_own_steps()
 	if unseen_own_count == 0 and unseen_other_count == 0 and unseen_by_actor.is_empty():
 		return
 	unseen_own_count = 0
@@ -227,6 +234,7 @@ func mark_change_history_seen() -> void:
 ## Another brain is loaded. The changes so far were made to the last one.
 func start_over() -> void:
 	change_history.clear()
+	_forget_own_steps()
 	unseen_own_count = 0
 	unseen_other_count = 0
 	unseen_by_actor.clear()
@@ -267,5 +275,34 @@ func _set_member_names(members) -> void:
 	change_history_changed.emit()
 
 
+## BV recorded, undid (-1) or redid a step.
+func count_own_step(by: int, undone: bool) -> void:
+	if history_window_open:
+		return
+	if not undone:
+		_own_lost += _own_taken_back
+		_own_taken_back = 0
+		_own_steps += by
+	elif by < 0 and _own_steps == 0:
+		_own_taken_back += 1
+	elif by > 0 and _own_taken_back > 0:
+		_own_taken_back -= 1
+	else:
+		_own_steps += by
+	_own_undone = _own_undone or undone
+	_sync_unseen_total()
+	change_history_changed.emit()
+
+
+func _forget_own_steps() -> void:
+	_own_steps = 0
+	_own_taken_back = 0
+	_own_lost = 0
+	_own_undone = false
+
+
 func _sync_unseen_total() -> void:
+	if _own_undone:
+		unseen_own_count = _own_steps + _own_taken_back + _own_lost
+		unseen_by_actor["You"] = unseen_own_count
 	unseen_change_count = unseen_own_count + unseen_other_count

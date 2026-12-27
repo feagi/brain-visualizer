@@ -36,7 +36,7 @@ func _region_added(region: BrainRegion) -> void:
 	var button: Button = item.get_node("Button")
 	button.text = region.shown_name
 	button.pressed.connect(_press_region.bind(region))
-	region.name_updated.connect(button.set_text)
+	region.friendly_name_updated.connect(button.set_text)
 	_scroll_section.scroll_section.add_generic_item(item, region, region.shown_name)
 
 func _region_removed(region: BrainRegion) -> void:

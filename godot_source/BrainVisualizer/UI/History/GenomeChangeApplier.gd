@@ -32,6 +32,23 @@ static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 	return {"ok": true, "save_failed": false, "gone": gone, "skipped": edit.parts.is_empty()}
 
 
+## True for a step about an area or a classifier that was deleted for good, which no second try brings back.
+static func needs_something_gone(parts: Array[Dictionary]) -> bool:
+	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
+	var made_here: Array = []
+	for part in parts:
+		if part["kind"] == GenomeChangeLog.AREA_CREATED:
+			made_here.append_array((part["before"] if part["before"] != null else part["after"]).map(func(id: Variant) -> StringName: return StringName(str(id))))
+	for part in parts:
+		if part["kind"] == GenomeChangeLog.CLASSIFIER and not cache.classifiers.has(StringName(part["id"])):
+			return true
+		if part["kind"] in [GenomeChangeLog.AREA, GenomeChangeLog.MAPPING]:
+			for id: Variant in [part["id"], part.get("destination", part["id"])]:
+				if not cache.cortical_areas.available_cortical_areas.has(StringName(str(id))) and StringName(str(id)) not in made_here:
+					return true
+	return false
+
+
 static func uses_modulators(parts: Array[Dictionary]) -> bool:
 	return parts.any(func(part: Dictionary) -> bool:
 		return part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_CREATED, GenomeChangeLog.MODULATOR_NAME, GenomeChangeLog.MAPPING] \
@@ -44,6 +61,12 @@ static func without_deleted_modulators(parts: Array[Dictionary], there: Array, f
 	var wanted_side := "after" if forward else "before"
 	there = there + parts.filter(func(part: Dictionary) -> bool: return part["kind"] == GenomeChangeLog.MODULATOR_CREATED and part[wanted_side] != null) \
 		.map(func(part: Dictionary) -> String: return String(part["id"])) # this step makes them
+	var names := parts.filter(func(part: Dictionary) -> bool: return part["kind"] == GenomeChangeLog.MODULATOR_NAME)
+	for _again in names: # a renamed one goes by both names in this step
+		for part: Dictionary in names:
+			for pair: Array in [[part["before"], part["after"]], [part["after"], part["before"]]]:
+				if String(pair[0]) in there and String(pair[1]) not in there:
+					there.append(String(pair[1]))
 	for part in parts:
 		var named := ""
 		if part["kind"] in [GenomeChangeLog.MODULATOR, GenomeChangeLog.MODULATOR_CREATED]:

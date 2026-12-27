@@ -309,6 +309,8 @@ func _fetch_simulation_timestep() -> void:
 		elif network.http_API.http_health == network.http_API.HTTP_HEALTH.NO_CONNECTION:
 			# Just restore HTTP health if it was down but connection wasn't fully disconnected
 			network.http_API._request_state_change(network.http_API.HTTP_HEALTH.CONNECTABLE)
+	elif network.http_API.is_changing_the_brain():
+		_consecutive_health_failures = 0 # FEAGI answers nobody while it deletes or copies hundreds of areas for BV. When it is gone, that request ends too.
 	else:
 		_consecutive_health_failures += 1
 		if _consecutive_health_failures == MAX_HEALTH_FAILURES_BEFORE_DISCONNECT:
@@ -504,7 +506,7 @@ func _if_brain_readiness_or_genome_availability_changes(available: bool, ready: 
 	if !ready:
 		_change_genome_state(GENOME_LOAD_STATE.GENOME_PROCESSING)
 		return
-	_evaluate_reload_coordinator("health-ready")
+	_evaluate_reload_coordinator.call_deferred("health-ready") # the cache takes in the new values after it tells of them
 
 
 func feagi_retrieved_burst_rate(delay_bursts_apart: float) -> void:
@@ -605,7 +607,9 @@ func _set_desired_genome_signature(feagi_session: int, genome_num: int, reason: 
 func _evaluate_reload_coordinator(trigger: String) -> void:
 	if _desired_feagi_session <= 0 or _desired_genome_num <= 0:
 		return
-	if _applied_feagi_session == _desired_feagi_session and _applied_genome_num == _desired_genome_num:
+	# When FEAGI was not ready for a moment, the scene is closed. Then the same brain has to be loaded again.
+	var is_shown: bool = _genome_load_state in [GENOME_LOAD_STATE.GENOME_READY, GENOME_LOAD_STATE.GENOME_RELOADING]
+	if is_shown and _applied_feagi_session == _desired_feagi_session and _applied_genome_num == _desired_genome_num:
 		return
 	if _reload_in_progress:
 		_reload_requested_while_busy = true
@@ -620,7 +624,7 @@ func _evaluate_reload_coordinator(trigger: String) -> void:
 		)
 		return
 	if genome_load_state != GENOME_LOAD_STATE.GENOME_RELOADING:
-		if _is_same_session_genome_bump():
+		if _genome_load_state == GENOME_LOAD_STATE.GENOME_READY and _is_same_session_genome_bump():
 			_begin_same_session_genome_refresh()
 			return
 		print(
@@ -666,8 +670,7 @@ func _begin_same_session_genome_refresh() -> void:
 		await network.reregister_if_signature_changed_and_rebind(_applied_feagi_session, _applied_genome_num)
 	_ensure_visualization_link_after_reload(30)
 	_reload_in_progress = false
-	if _desired_feagi_session != _applied_feagi_session or _desired_genome_num != _applied_genome_num:
-		call_deferred("_evaluate_reload_coordinator", "same-session-refresh-finished")
+	call_deferred("_evaluate_reload_coordinator", "same-session-refresh-finished")
 
 func _on_connection_state_changed_for_reload(_prev_state: FEAGINetworking.CONNECTION_STATE, current_state: FEAGINetworking.CONNECTION_STATE) -> void:
 	if current_state == FEAGINetworking.CONNECTION_STATE.HEALTHY:

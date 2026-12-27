@@ -13,12 +13,12 @@ signal user_interacted()
 @export var int_x_suffix: StringName
 @export var int_y_suffix: StringName
 @export var int_z_suffix: StringName
-@export var int_x_max: int = 9999999999
-@export var int_y_max: int = 9999999999
-@export var int_z_max: int = 9999999999
-@export var int_x_min: int = -9999999999
-@export var int_y_min: int = -9999999999
-@export var int_z_min: int = -9999999999
+@export var int_x_max: int = 2147483647
+@export var int_y_max: int = 2147483647
+@export var int_z_max: int = 2147483647
+@export var int_x_min: int = -2147483648
+@export var int_y_min: int = -2147483648
+@export var int_z_min: int = -2147483648
 @export var initial_vector: Vector3i
 @export var initial_editable: bool = true
 

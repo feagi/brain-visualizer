@@ -447,6 +447,7 @@ func delete_region_and_internals(deleting_region: BrainRegion) -> FeagiRequestOu
 		"id": deleting_region.region_ID
 	}
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_region_regionAndMembers, dict_to_send)
+	FEAGI_request.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
 
 	# FEAGI goes through a list of the members. A memory or a source of one takes its replay twin along, and then FEAGI stops
 	# because it does not find the twin, with half of the circuit gone. The next time the twin is not on the list.

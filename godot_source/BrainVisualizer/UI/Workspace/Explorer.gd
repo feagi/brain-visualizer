@@ -514,6 +514,10 @@ func _select_in_scene() -> void:
 	_taking_over = false
 
 
+func show_selection_again() -> void:
+	_queue_show_selection()
+
+
 func _queue_show_selection() -> void:
 	if not _taking_over and not has_meta(&"show_queued"):
 		set_meta(&"show_queued", true)
@@ -529,7 +533,7 @@ func _show_selection(reveal: bool) -> void:
 	var objects := BV.UI.selection_system.get_highlighted()
 	for object in objects:
 		var item := item_of(object)
-		if item == null:
+		if item == null or not _is_listed(item): # a click does not unselect a row that the search hides
 			continue
 		item.select(0)
 		if reveal and objects.size() == 1 and item.visible:
@@ -544,6 +548,14 @@ func _show_selection(reveal: bool) -> void:
 	_taking_over = false
 
 
+static func _is_listed(item: TreeItem) -> bool:
+	while item != null:
+		if not item.visible:
+			return false
+		item = item.get_parent()
+	return true
+
+
 func _on_mouse_selected(_at: Vector2, button: int) -> void:
 	if button == MOUSE_BUTTON_RIGHT:
 		(func() -> void:
@@ -551,8 +563,18 @@ func _on_mouse_selected(_at: Vector2, button: int) -> void:
 			var row := tree.get_next_selected(null)
 			if objects.is_empty() and row != null and row.get_metadata(0) is GenomeClassifier:
 				objects.append(row.get_metadata(0))
+			if row != null and row.get_metadata(0) is Modulator:
+				edit_modulator_row()
 			if not objects.is_empty():
 				BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, objects)).call_deferred()
+
+
+## Returns false when no modulator is selected in the list.
+func edit_modulator_row() -> bool:
+	if selected_modulator() == null:
+		return false
+	_go_to(tree.get_next_selected(null))
+	return true
 
 
 func _go_to(item: TreeItem) -> void:

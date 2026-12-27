@@ -3,6 +3,9 @@ class_name OpenViews
 ## The 2D and 3D views that are open: finding the right one, opening circuits in them, and what the pointer is over.
 
 
+## A drag in a 3D view shows [param object] there. FEAGI hears of it only when the move is finished.
+signal being_moved(object: GenomeObject, position: Vector3i, size: Vector3i)
+
 const MOUSE_CONTEXT_MARGIN_PX: int = 10
 const MOUSE_CONTEXT_HEIGHT_PX: int = 44
 var mouse_context_label: Label
@@ -140,6 +143,7 @@ func open_circuit_in_3d(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	ui._root_UI_view.show_2d_pane(using_2d)
 	var monitor := ui._root_UI_view.show_or_create_BM_of_region(region, ui._root_UI_view.get_secondary_tab_container())
 	_open_split_view()
+	SelectionActions.use_view(monitor) # Shift+A right after it adds in there
 	return monitor
 
 

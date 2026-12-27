@@ -100,6 +100,7 @@ func _ready() -> void:
 	
 	# Any other connections
 	FeagiCore.feagi_local_cache.amalgamation_pending.connect(_on_amalgamation_request)
+	FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.connect(func(id: StringName) -> void: _UI_manager.window_manager.import_is_over(id))
 
 ## Poll embedded FEAGI logs every frame
 ## CRITICAL: This drains the log channel from worker threads

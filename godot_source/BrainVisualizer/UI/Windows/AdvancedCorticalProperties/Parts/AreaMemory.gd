@@ -20,6 +20,8 @@ var memory_section_enabled: bool # NOTE: exists so we need to renable it or not 
 
 
 func init_memory() -> void:
+	for line: IntInput in [line_initial_neuron_lifespan, line_lifespan_growth_rate, line_longterm_memory_threshold, line_temporal_depth, _line_memory_neuron_cap]:
+		line.min_value = 0
 	panel.fields.connect_control_to_update_button(line_initial_neuron_lifespan, "neuron_init_lifespan", button_memory_send)
 	panel.fields.connect_control_to_update_button(line_lifespan_growth_rate, "neuron_lifespan_growth_rate", button_memory_send)
 	panel.fields.connect_control_to_update_button(line_longterm_memory_threshold, "neuron_longterm_mem_threshold", button_memory_send)

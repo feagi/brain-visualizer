@@ -362,6 +362,8 @@ func show_add_menu() -> void:
 		_add_panel.open_at(Vector2i(get_screen_transform() * (get_global_transform().affine_inverse() * get_global_mouse_position())))
 
 
+const REMOVES_CORE_AREA: String = "Remove it from the main view"
+
 ## Every brain has these. Picking one shows it in the main view, from where it can be connected.
 func _list_core_areas(into: PopupMenu) -> void:
 	into.clear()
@@ -370,10 +372,19 @@ func _list_core_areas(into: PopupMenu) -> void:
 	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0)
 	for area: AbstractCorticalArea in areas:
 		if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID):
-			into.set_item_checked(_add_check(into, String(area.friendly_name), add_core_area.bind(area)), UI_BrainMonitor_CorePlates.is_shown(area))
+			var row := into.get_item_index(_add_check(into, String(area.friendly_name), add_core_area.bind(area)))
+			into.set_item_checked(row, UI_BrainMonitor_CorePlates.is_shown(area))
+			if UI_BrainMonitor_CorePlates.is_shown(area) and UI_BrainMonitor_CorePlates.can_hide(area):
+				into.set_item_tooltip(row, REMOVES_CORE_AREA)
 
 
+## Adds [param area] to the main view, or takes it away again when it is there and nothing is connected to it.
 func add_core_area(area: AbstractCorticalArea) -> void:
+	BV.UI.genome_saver.unsaved = true
+	if UI_BrainMonitor_CorePlates.is_shown(area) and UI_BrainMonitor_CorePlates.can_hide(area):
+		BV.UI.selection_system.clear_all_highlighted()
+		UI_BrainMonitor_CorePlates.hide(area)
+		return
 	UI_BrainMonitor_CorePlates.add(area)
 	BV.UI.selection_system.select_objects(SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, [area] as Array[GenomeObject])
 	await get_tree().process_frame # it gets its place in the row
@@ -481,9 +492,9 @@ func _list_sizes(into: PopupMenu) -> void:
 func _fill_inspect(inspect: PopupMenu) -> void:
 	var connections := _add_check(inspect, "Connection Inspector", func() -> void: BV.UI.connection_inspector.set_connection_inspector(not _connections_shown()))
 	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(connections, _connections_shown()))
-	_add(inspect, "Voxel Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR, func() -> void: BV.WM.spawn_voxel_inspector()))
-	_add(inspect, "Memory Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR, func() -> void: BV.WM.spawn_memory_inspector()))
-	_add(inspect, "Cortical Inspector", _open_inspector.bind(NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR, func() -> void: BV.WM.spawn_cortical_inspector()))
+	_add_inspector(inspect, "Voxel Inspector", WindowVoxelInspector.WINDOW_NAME, NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.VOXEL_INSPECTOR, func() -> void: BV.WM.spawn_voxel_inspector())
+	_add_inspector(inspect, "Memory Inspector", WindowMemoryInspector.WINDOW_NAME, NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.MEMORY_INSPECTOR, func() -> void: BV.WM.spawn_memory_inspector())
+	_add_inspector(inspect, "Cortical Inspector", WindowCorticalInspector.WINDOW_NAME, NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.CORTICAL_INSPECTOR, func() -> void: BV.WM.spawn_cortical_inspector())
 	_add_line(inspect)
 	var capture := _add_check(inspect, "Voxel Selection Capture", func() -> void: BV.UI.voxel_capture.show_voxel_capture(not BV.UI.voxel_capture.voxel_capture_wanted))
 	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(capture, BV.UI.voxel_capture.voxel_capture_wanted))
@@ -494,6 +505,16 @@ func _fill_inspect(inspect: PopupMenu) -> void:
 func _connections_shown() -> bool:
 	var view := BV.UI.views.get_active_brain_monitor()
 	return view != null and view.lines.is_connection_inspector_latched()
+
+
+## Ticked while its window is open. Then the same row closes it.
+func _add_inspector(inspect: PopupMenu, title: String, window: StringName, mode: NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:
+	var row := _add_check(inspect, title, func() -> void:
+		if BV.WM.loaded_windows.has(window):
+			BV.WM.loaded_windows[window].close_window()
+		else:
+			_open_inspector(mode, open))
+	inspect.about_to_popup.connect(func() -> void: inspect.set_item_checked(row, BV.WM.loaded_windows.has(window)))
 
 
 func _open_inspector(mode: NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:

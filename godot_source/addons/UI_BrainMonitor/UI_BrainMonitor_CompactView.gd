@@ -18,6 +18,7 @@ var _put_all_back: bool = false # a genome change has put areas at their genome 
 func _init(scene: UI_BrainMonitor_3DScene) -> void:
 	name = "CompactView"
 	_scene = scene
+	held.drop_without("around")
 
 
 var enabled: bool = true:
@@ -45,6 +46,16 @@ func hold_moves(moves: Dictionary) -> void:
 		var area: AbstractCorticalArea = viz.cortical_area
 		if moves.has(area):
 			held.hold(area.cortical_ID, area.coordinates_3D, moves[area], viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D)
+	held.save()
+
+
+## Call before a position that was typed changes. Its preview has opened the gaps, so the distance is the one from before that.
+func hold_typed_move(area: AbstractCorticalArea, to: Vector3i) -> void:
+	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(area.cortical_ID)
+	if not enabled or not _is_free(viz):
+		return
+	var shift: Vector3i = viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D
+	held.hold(area.cortical_ID, area.coordinates_3D, to, shift + _to_feagi(to_packed(area.cortical_ID)))
 	held.save()
 
 
@@ -155,12 +166,16 @@ func apply(_what: Variant = null) -> void:
 	var by: Array[Vector3] = []
 	by.resize(boxes.size())
 	var packed: Array[Vector3] = CircuitCompact.shifts(boxes, boxes.size() - 1 if fixed_box.size != Vector3.ZERO else -1)
+	var learned := false
 	for index in stay.size():
 		if not stay[index].is_empty():
 			var around: Vector3 = packed[index]
+			learned = learned or not stay[index].has("around")
 			packed[index] = held_shift(stay[index], around)
 			var id: StringName = areas[index].cortical_area.cortical_ID if index < areas.size() else circuits[index - areas.size()].representing_region.region_ID
 			_since_held[id] = around - stay[index]["around"]
+	if learned:
+		held.save()
 	if _placing == 0 and enabled:
 		by = packed
 	_to_packed.clear()

@@ -10,13 +10,13 @@ static func capture(areas: Array[AbstractCorticalArea]) -> DeleteAreaEdit:
 	if FeagiCore.feagi_local_cache.IPU_templates.is_empty() or FeagiCore.feagi_local_cache.OPU_templates.is_empty():
 		await FeagiCore.requests.new_areas.get_cortical_templates()
 	await FeagiCore.requests.areas.learn_memory_twins()
+	var told: Dictionary = await FeagiCore.requests.areas.read_areas(areas)
 	for area in areas:
 		if not DeleteAreaEdit.can_recreate(String(AbstractCorticalArea.cortical_type_to_str(area.cortical_type))):
 			continue
-		var properties_result: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area.cortical_ID, false)
-		if not HistoryLookup.accepted(properties_result):
+		if not told.has(String(area.cortical_ID)):
 			return null
-		var properties: Dictionary = properties_result.decode_response_as_dict().duplicate(true)
+		var properties: Dictionary = told[String(area.cortical_ID)]
 		var group := String(properties.get("cortical_group", ""))
 		if not DeleteAreaEdit.can_recreate(group):
 			continue

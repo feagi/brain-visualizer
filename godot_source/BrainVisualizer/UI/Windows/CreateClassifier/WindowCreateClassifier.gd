@@ -42,6 +42,7 @@ func _build_ui() -> void:
 
 	_name_input = LineEdit.new()
 	_name_input.placeholder_text = "Classifier name"
+	_name_input.keep_editing_on_text_submit = true # else what is typed after an empty name works as shortcuts
 	_name_input.text_changed.connect(func(_text: String) -> void: _clear_validation())
 	_name_input.text_submitted.connect(func(_text: String) -> void: _on_create_pressed())
 	internals.add_child(_name_input)
@@ -189,9 +190,11 @@ func _on_create_pressed() -> void:
 	var classifier_name: String = _name_input.text.strip_edges()
 	if classifier_name.is_empty():
 		_show_validation("Enter a classifier name.")
+		_name_input.grab_focus()
 		return
 	if FeagiCore.feagi_local_cache.cortical_areas.exist_cortical_area_of_name(StringName(classifier_name + "_sample_mem")):
 		_show_validation("A classifier using this name already exists.")
+		_name_input.grab_focus()
 		return
 	_create_button.disabled = true
 	var coordinates_3d: Vector3i = _placement_coordinates()

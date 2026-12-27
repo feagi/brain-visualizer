@@ -33,6 +33,16 @@ static func add(area: AbstractCorticalArea) -> void:
 	_update_views()
 
 
+## Whether the user can take [param area] away again: a connected one always shows.
+static func can_hide(area: AbstractCorticalArea) -> bool:
+	return not AbstractCorticalArea.is_power_area(area.cortical_ID) and area.afferent_mappings.is_empty() and area.efferent_mappings.is_empty()
+
+
+static func hide(area: AbstractCorticalArea) -> void:
+	_added.erase(AbstractCorticalArea.get_special_core_area_name(area.cortical_ID))
+	_update_views()
+
+
 ## For the file that is saved or opened. The genome has no place for this.
 static func added() -> Array:
 	return _added.keys()

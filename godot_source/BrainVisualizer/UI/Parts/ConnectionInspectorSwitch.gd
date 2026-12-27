@@ -31,9 +31,9 @@ func setup_connection_inspector_stop_overlay() -> void:
 	_connection_inspector_stop_button.anchor_right = 1.0
 	_connection_inspector_stop_button.anchor_bottom = 1.0
 	_connection_inspector_stop_button.offset_left = -158.0
-	_connection_inspector_stop_button.offset_top = -176.0 # above the axes
+	_connection_inspector_stop_button.offset_top = STOP_BUTTON_TOP
 	_connection_inspector_stop_button.offset_right = -18.0
-	_connection_inspector_stop_button.offset_bottom = -142.0
+	_connection_inspector_stop_button.offset_bottom = STOP_BUTTON_TOP + STOP_BUTTON_HEIGHT
 	var style_normal := StyleBoxFlat.new()
 	style_normal.bg_color = UIColors.FLOATING
 	style_normal.border_color = UIColors.BORDER_STRONG
@@ -60,10 +60,35 @@ func setup_connection_inspector_stop_overlay() -> void:
 	ui.add_child(connection_inspector_stop_layer)
 
 
+const STOP_BUTTON_TOP: float = -176.0 ## Above the axes
+const STOP_BUTTON_HEIGHT: float = 34.0
+const CORNER_BOTTOM: float = 12.0
+
+## The selection capture, the firing recorder and this button share the lower right corner of the view, one above the other.
+func place_corner() -> void:
+	if _connection_inspector_stop_button == null:
+		return
+	var stop: float = STOP_BUTTON_HEIGHT + 8.0 if connection_inspector_stop_layer.visible else 0.0
+	var reach := ui.firing_recorder.place(ui.voxel_capture.place(CORNER_BOTTOM, ui.firing_recorder.needed_height() + stop))
+	var top := STOP_BUTTON_TOP if is_equal_approx(reach, CORNER_BOTTOM) else -reach - STOP_BUTTON_HEIGHT
+	_connection_inspector_stop_button.offset_top = top
+	_connection_inspector_stop_button.offset_bottom = top + STOP_BUTTON_HEIGHT
+
+
 ## Shows or hides the floating stop control when connection inspector (global neural connection arcs) is active.
 func set_connection_inspector_stop_overlay_visible(visible: bool) -> void:
 	if connection_inspector_stop_layer != null:
 		connection_inspector_stop_layer.visible = visible
+		place_corner()
+
+
+## The panels that are open in the corner. Other windows open beside them.
+func corner_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for rect: Rect2 in [ui.voxel_capture.shown_rect(), ui.firing_recorder.shown_rect()]:
+		if rect.has_area():
+			rects.append(rect)
+	return rects
 
 
 ## Escape uses the same action as the bottom-right Stop Inspector button while it is showing.
@@ -75,6 +100,10 @@ func stop_visible_inspector_on_escape(key: InputEventKey) -> bool:
 		return false
 	_on_connection_inspector_stop_pressed()
 	return true
+
+
+func stop_live_inspector_on_escape(key: InputEventKey) -> bool:
+	return stop_overlay_for_live_inspector and stop_visible_inspector_on_escape(key)
 
 
 func _on_connection_inspector_stop_pressed() -> void:

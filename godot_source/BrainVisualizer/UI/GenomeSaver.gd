@@ -401,11 +401,22 @@ func save(ask_where: bool = false) -> bool:
 	var chosen := await _pick_file(FileDialog.FILE_MODE_SAVE_FILE)
 	if chosen == "":
 		return false
+	if OS.get_name() == "Windows" and has_forbidden_sign(chosen.get_file()):
+		_tell("Not saved. A file name can't contain any of these: %s" % " ".join(FORBIDDEN_SIGNS), true)
+		return false
 	var full := with_extension(chosen)
 	if full != chosen and FileAccess.file_exists(full): # the dialog asked about another name
 		if await _ask("Save Brain", "%s already exists. Replace it?" % full.get_file(), ["Cancel", "Replace"]) != "Replace":
 			return false
 	return await save_to(full)
+
+
+const FORBIDDEN_SIGNS: PackedStringArray = [":", "*", "?", "\"", "<", ">", "|"]
+
+
+## Windows would cut the name off at some of them, and write an empty file of that name.
+static func has_forbidden_sign(file_name: String) -> bool:
+	return Array(FORBIDDEN_SIGNS).any(func(sign_: String) -> bool: return file_name.contains(sign_))
 
 
 ## Asks for a file and loads it into FEAGI in place of the brain that runs there.
@@ -570,7 +581,32 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	dialog.popup_centered_ratio(0.6)
 	if mode == FileDialog.FILE_MODE_SAVE_FILE:
 		_pick_save_type.bind(dialog).call_deferred()
+	else:
+		_type_a_path.bind(dialog).call_deferred()
 	return await _dialog_done
+
+
+## A path can be typed at once, and a file that is not there is not met with silence.
+func _type_a_path(window: FileDialog) -> void:
+	await get_tree().process_frame # the window first gives the keys to its list
+	if not is_instance_valid(window):
+		return
+	var line := window.get_line_edit()
+	line.keep_editing_on_text_submit = true
+	line.grab_focus()
+	line.select_all() # the name of the first file is in it
+	var say_if_missing := func(_typed: String = "") -> void:
+		var typed := line.text.strip_edges()
+		var full := typed if typed.is_absolute_path() else window.current_dir.path_join(typed)
+		if typed != "" and not FileAccess.file_exists(full) and not DirAccess.dir_exists_absolute(full):
+			_tell("There is no file named %s in that folder." % typed.get_file(), true)
+			(func() -> void: # the window puts its own choice back
+				if is_instance_valid(line):
+					line.text = typed
+					line.grab_focus()
+					line.select_all()).call_deferred()
+	line.text_submitted.connect(say_if_missing)
+	window.get_ok_button().pressed.connect(say_if_missing)
 
 
 ## "All Recognized" refuses a name without an extension. A single type adds its own.

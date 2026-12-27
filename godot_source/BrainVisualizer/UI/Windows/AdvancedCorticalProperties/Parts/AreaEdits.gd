@@ -172,6 +172,16 @@ func add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringNa
 	apply_soon(send_button, APPLY_DELAY_STEPS_SEC if original_value is Vector3i or original_value is Vector3 or key_name in [&"unit_id", &"dev_count"] else APPLY_DELAY_SEC)
 
 
+## Compact closes gaps, so a typed position would often change nothing on screen. It shows like the same move by hand.
+func _show_typed_move(to: Vector3i) -> void:
+	var area: AbstractCorticalArea = panel.cortical_area_refs[0]
+	if area.coordinates_3D == to:
+		return
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		view.compact_view.hold_typed_move(area, to)
+		view.framing.show_after_move(area)
+
+
 ## Several areas may have sizes of which the user changed only one axis: each keeps its others.
 func _update_areas(update_data: Dictionary) -> FeagiRequestOutput:
 	if update_data.has("parent_region_id"): # another circuit is a move, like the one in the quick menu
@@ -334,6 +344,8 @@ func send(send_button: Button) -> void:
 					_discard_sent_edits(send_button, sent)
 					refresh_when_free()
 					return
+				if remaining_update_data.has("coordinates_3d"): # several areas have no common one
+					_show_typed_move(FEAGIUtils.array_to_vector3i(remaining_update_data["coordinates_3d"]))
 				var result: FeagiRequestOutput
 				if remaining_update_data.has("parent_region_id"):
 					result = await _update_areas(remaining_update_data)

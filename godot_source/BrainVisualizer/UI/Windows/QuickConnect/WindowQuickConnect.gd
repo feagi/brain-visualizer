@@ -1056,3 +1056,4 @@ func close_window():
 	super()
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
 	_clear_destination_highlights()
+	BV.UI.explorer.show_selection_again() # rows clicked for this window are not selected

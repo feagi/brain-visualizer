@@ -11,8 +11,8 @@ class_name IntInput
 signal int_confirmed(new_int: int)
 
 @export var initial_int: int = 0  ## The integer to start with
-@export var max_value: int = 9999999999
-@export var min_value: int = -9999999999
+@export var max_value: int = 2147483647 ## FEAGI keeps 32 bits: a larger one comes back as a different number
+@export var min_value: int = -2147483648
 
 var current_int: int:
 	get: return previous_text.to_int()

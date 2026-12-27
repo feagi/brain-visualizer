@@ -41,6 +41,8 @@ func _ready() -> void:
 	_line_mp_ratio_quantization = $PanelContainer/MemoryParameters/mp_ratio_quantization/mp_ratio_quantization
 	_line_memory_neuron_cap = $PanelContainer/MemoryParameters/memory_neuron_cap/memory_neuron_cap
 	_dropdown_ltm_eviction = $PanelContainer/MemoryParameters/ltm_eviction/ltm_eviction
+	for line: IntInput in [_line_initial_neuron_lifespan, _line_lifespan_growth_rate, _line_longterm_memory_threshold, _line_temporal_depth, _line_memory_neuron_cap]:
+		line.min_value = 0
 	_dropdown_mp_encoding.options = CorticalPropertyMemoryParameters.MP_ENCODING_OPTIONS
 	_dropdown_ltm_eviction.options = CorticalPropertyMemoryParameters.LTM_EVICTION_LABEL_OPTIONS
 	_line_mp_delta_quantization.set_float(CorticalPropertyMemoryParameters.DEFAULT_MP_DELTA_QUANTIZATION)

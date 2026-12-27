@@ -16,8 +16,22 @@ func _init(view: String) -> void:
 
 
 ## Call after [method hold] and [method settle], once for all that moved: it writes the file.
+## Other open views keep places of their own under the same name.
 func save() -> void:
-	UserLayout.write(SECTION, _view, _held.duplicate(true))
+	var all: Dictionary = UserLayout.read(SECTION, _view, {}).duplicate(true)
+	for id: String in _held: # the newest last
+		all.erase(id)
+		all[id] = _held[id].duplicate(true)
+	while all.size() > MOST:
+		all.erase(all.keys()[0])
+	UserLayout.write(SECTION, _view, all)
+
+
+## An entry that lacks [param part] cannot be drawn in the right place any more.
+func drop_without(part: String) -> void:
+	for id: String in _held.keys():
+		if not _held[id].has(part):
+			_held.erase(id)
 
 
 ## Call before the genome position changes from [param now] to [param to].

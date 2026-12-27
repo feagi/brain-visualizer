@@ -180,6 +180,8 @@ func _how_to_undo() -> String:
 
 ## Classifiers and some types of cortical areas cannot be created again.
 func _is_undoable() -> bool:
+	if _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_CORTICAL_AREA and _deletion_targets[0].cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR:
+		return true # it comes back with its modulator and everything that used it
 	if not _modulators.is_empty() or not GenomeObject.filter_classifiers(_deletion_targets).is_empty():
 		return false
 	var raises_members: bool = _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION and not _is_deleting_internals

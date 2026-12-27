@@ -1235,7 +1235,7 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	if outline.material_override == null:
 		outline.material_override = SceneStyle.make_outline_material()
 	outline.set_meta("bv_exclude_from_scene_aabb", true)
-	outline.visible = _representing_region != null and _representing_region.UI_is_highlighted
+	outline.visible = _representing_region != null and _representing_region.UI_is_highlighted and not _external_io_anchor
 
 	_fit_base_click_shapes(box, wall if has_wall else null)
 	_place_title()
@@ -2825,9 +2825,13 @@ func _on_global_mapping_changed(mapping: InterCorticalMappingSet) -> void:
 
 ## Region-level partial mappings change handler
 ## Classifiers loaded, added to or removed from the region: re-run the same plate refresh as an IO change.
-func _on_region_classifiers_changed(_classifier = null) -> void:
+func _on_region_classifiers_changed(classifier = null) -> void:
 	if not _connection_monitoring_enabled or not is_inside_tree():
 		return
+	if classifier != null: # one came or went: drawn inside, also when the circuit's inputs and outputs stay the same
+		_queue_frame_refresh()
+		return
+	_request_inside_refresh() # one in a circuit within this one
 	_schedule_io_check()
 
 

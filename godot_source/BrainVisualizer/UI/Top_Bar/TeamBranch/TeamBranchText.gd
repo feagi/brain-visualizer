@@ -131,7 +131,7 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 			"mine": mine,
 			"timestep_s": float(operation.get("timestep_s", 0.0)),
 			"position_only": _is_position_only(entry),
-			"follows_up": str(operation.get("kind", "")) == "update_cortical_area" and (_is_position_only(entry) or (operation.get("changes") is Dictionary and operation["changes"].size() >= _WHOLE_AREA_FIELDS)),
+			"follows_up": str(operation.get("kind", "")) == "update_cortical_area" and (_is_position_only(entry) or _settles_new_area(operation.get("changes"))),
 		})
 	return events
 
@@ -224,6 +224,12 @@ static func _fold_burst(burst: Array) -> Dictionary:
 	row["target_id"] = "%d %s" % [burst.size(), noun]
 	row["detail"] = "Moved %d %s" % [burst.size(), noun]
 	return row
+
+
+## BV writes these right after it creates an area: the whole area, or PSP max and the place (NewAreaRequests._settle_new_area).
+static func _settles_new_area(changes: Variant) -> bool:
+	return changes is Dictionary and (changes.size() >= _WHOLE_AREA_FIELDS or changes.keys().all(
+		func(field: Variant) -> bool: return str(field) == "neuron_post_synaptic_potential_max" or str(field) in _POSITION_KEYS or str(field) in _HIDDEN_CHANGE_KEYS))
 
 
 ## True for an area or region update whose visible fields are all positions.

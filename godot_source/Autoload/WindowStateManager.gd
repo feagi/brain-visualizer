@@ -109,6 +109,8 @@ func _save_window_state() -> void:
 	if OS.has_feature("web"):
 		return
 	var window = get_tree().root
+	if window.mode == Window.MODE_MINIMIZED: # it has no place then
+		return
 	
 	# Get current window state
 	var state = {
@@ -169,42 +171,33 @@ func _restore_window_state() -> void:
 		])
 		return
 	
-	# Validate position (ensure it's not completely off-screen)
-	# Allow negative positions for multi-monitor setups
-	var screen_count = DisplayServer.get_screen_count()
-	var saved_screen = _state_data.get("screen", 0)
-	
-	if saved_screen >= screen_count:
-		print("[WindowStateManager] Saved screen %d no longer exists (only %d screens), using primary" % [
-			saved_screen, screen_count
-		])
-		saved_screen = 0
-	
-	# Restore window mode first
-	var saved_mode = _state_data.get("mode", Window.MODE_WINDOWED)
-	if saved_mode != Window.MODE_MINIMIZED:  # Don't restore minimized state
+	# The position says which monitor it was. The number of a monitor changes when Windows counts them again.
+	var place := Rect2i(saved_x, saved_y, saved_width, saved_height)
+	var monitors: Array[Rect2i] = []
+	for screen in DisplayServer.get_screen_count():
+		monitors.append(DisplayServer.screen_get_usable_rect(screen))
+	if not can_be_reached(place, monitors):
+		print("[WindowStateManager] The saved place is on no monitor, using the main one")
+		var main := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
+		place.size = place.size.min(main.size)
+		place.position = main.position + (main.size - place.size) / 2
+	window.position = place.position # before the mode: a full window fills the monitor it is on
+
+	var saved_mode: int = _state_data.get("mode", Window.MODE_WINDOWED)
+	if saved_mode not in [Window.MODE_MINIMIZED, Window.MODE_WINDOWED]:
 		window.mode = saved_mode
-	
-	# Only restore position/size in windowed mode
-	if window.mode == Window.MODE_WINDOWED:
-		# CRITICAL: Set position FIRST (determines which monitor), THEN size
-		# This prevents the window from appearing on the wrong monitor first
-		window.position = Vector2i(saved_x, saved_y)
-		
-		# Small delay to let position settle before setting size
-		await get_tree().process_frame
-		
-		# Now set size on the correct monitor
-		window.size = Vector2i(saved_width, saved_height)
-		
-		# Ensure the screen is set (might be redundant but ensures correctness)
-		window.current_screen = saved_screen
-		
-		print("[WindowStateManager] Restored window state: pos=(%d, %d) size=%dx%d screen=%d" % [
-			saved_x, saved_y, saved_width, saved_height, saved_screen
-		])
-	else:
-		print("[WindowStateManager] Skipping position/size restore (window mode: %d)" % window.mode)
+		return
+	await get_tree().process_frame # the size counts for the monitor it is on by now
+	window.size = place.size
+	print("[WindowStateManager] Restored window state: ", place)
+
+
+## True when enough of the title bar of [param place] is on one of [param monitors] to drag it by.
+static func can_be_reached(place: Rect2i, monitors: Array[Rect2i]) -> bool:
+	var title_bar := Rect2i(place.position, Vector2i(place.size.x, 30))
+	return monitors.any(func(monitor: Rect2i) -> bool:
+		var seen := monitor.intersection(title_bar)
+		return seen.size.x >= 100 and seen.size.y >= 10)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

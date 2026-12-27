@@ -47,6 +47,7 @@ func setup() -> void:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CORTICAL_INSPECTOR)
 		var highlighted: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
 		_previous_selection_ids = _ids_of(highlighted)
+		BV.UI.selection_system.highlighted_objects_changed.connect(_on_selection_changed, CONNECT_DEFERRED)
 		if not highlighted.is_empty():
 			var focus_id := CorticalInspectorModel.pick_focus_id("", [], _previous_selection_ids)
 			var focused := _area_by_id(focus_id)
@@ -61,6 +62,17 @@ func close_window() -> void:
 
 func _exit_tree() -> void:
 	_release_selection_override()
+
+
+## Also what is picked in the Explorer.
+func _on_selection_changed(_objects: Array[GenomeObject]) -> void:
+	if is_inside_tree() and not is_queued_for_deletion():
+		focus_from_selection(BV.UI.selection_system.get_highlighted_cortical_areas())
+
+
+func _on_renamed(_new_name: StringName) -> void:
+	if is_instance_valid(_area):
+		_area_button.text = _area_button_label(_area)
 
 
 ## Retarget from a 3D selection without rebuilding the window, so slider min/max stay put.
@@ -89,7 +101,10 @@ func focus_area(area: AbstractCorticalArea) -> void:
 	_send_states.clear()
 	_active_drags.clear()
 	_refresh_when_idle = false
+	if is_instance_valid(_area) and _area.friendly_name_updated.is_connected(_on_renamed):
+		_area.friendly_name_updated.disconnect(_on_renamed)
 	_area = area
+	_area.friendly_name_updated.connect(_on_renamed)
 	_area_button.text = _area_button_label(area)
 	_set_status("")
 	_apply_area_presentation()

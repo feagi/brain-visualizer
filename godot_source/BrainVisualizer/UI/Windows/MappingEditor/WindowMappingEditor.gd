@@ -99,12 +99,22 @@ func misses_one_end() -> bool:
 func _fill_missing_end(object: GenomeObject) -> void:
 	if not misses_one_end() or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
 		return
+	if _loaded_destination == null:
+		object = _input_of_classifier(object)
 	if not object is AbstractCorticalArea:
 		return
 	if _loaded_source == null:
 		_change_ends(object, _loaded_destination)
 	else:
 		_change_ends(_loaded_source, object)
+
+
+## A classifier takes its connections through its sample memory. In the views and lists it is one box, or the circuit around it.
+static func _input_of_classifier(object: GenomeObject) -> GenomeObject:
+	for classifier: GenomeClassifier in FeagiCore.feagi_local_cache.classifiers.values():
+		if object == classifier or (object is BrainRegion and classifier.own_circuit() == object):
+			return FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(classifier.sample_memory_id, object)
+	return object
 
 
 func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> void:

@@ -540,6 +540,13 @@ func spawn_quick_cortical_menu(selected_objects: Array[GenomeObject], context: S
 	var quick_cortical_menu: QuickCorticalMenu = _default_spawn_window(_PREFAB_QUICK_MENU, QuickCorticalMenu.WINDOW_NAME, false) as QuickCorticalMenu
 	quick_cortical_menu.setup(selected_objects, context)
 
+## After a move: only when [param selected_objects] are what is still selected.
+func reopen_toolbar(selected_objects: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT) -> void:
+	var still: Array = BV.UI.selection_system.get_highlighted()
+	if QuickCorticalMenu.WINDOW_NAME in loaded_windows or still.size() != selected_objects.size() or not selected_objects.all(func(object: GenomeObject) -> bool: return object in still):
+		return
+	spawn_quick_cortical_menu(selected_objects, context)
+
 ## Quick menu for a root-scene agent IO plate (Forget agent). See [method QuickCorticalMenu.setup_io_plate].
 func spawn_io_plate_menu(spec: Dictionary, on_unlock: Callable, on_move: Callable = Callable(), on_open: Callable = Callable()) -> void:
 	if QuickCorticalMenu.WINDOW_NAME in loaded_windows:
@@ -578,6 +585,14 @@ func open_deferred_amalgamation_window() -> void:
 	if _deferred_amalgamation_id == &"":
 		return
 	spawn_amalgamation_window(_deferred_amalgamation_id, _deferred_amalgamation_title, _deferred_amalgamation_size)
+
+## FEAGI has placed or dropped this import, for example a copy that was still under way when BV lost touch with FEAGI. Nothing is left to ask.
+func import_is_over(amalgamation_ID: StringName) -> void:
+	if amalgamation_ID == _deferred_amalgamation_id:
+		forget_deferred_amalgamation_window()
+	var window := loaded_windows.get("import_amalgamation") as WindowAmalgamationRequest
+	if window != null:
+		window.import_is_over(amalgamation_ID)
 
 ## Drops a held import after the user closes the placement window. Genome reload does not call this.
 func forget_deferred_amalgamation_window() -> void:
@@ -881,7 +896,7 @@ func _place_beside(window: BaseDraggableWindow, taken: Array[Rect2]) -> bool:
 func _arrange_windows() -> void:
 	var fixed: Array[BaseDraggableWindow] = []
 	var flexible: Array[BaseDraggableWindow] = []
-	var kept: Array[Rect2] = []
+	var kept: Array[Rect2] = BV.UI.connection_inspector.corner_rects()
 	for window in _floating_windows():
 		if window.moved_by_user:
 			kept.append(Rect2(window.position, window.size * window.scale))
@@ -939,7 +954,7 @@ func _floating_windows() -> Array[BaseDraggableWindow]:
 
 ## Where the open windows are. Not the docked properties, which are a side panel, nor the quick menu, which goes by itself.
 func rects_of_other_windows(window: Control) -> Array[Rect2]:
-	var rects: Array[Rect2] = []
+	var rects: Array[Rect2] = BV.UI.connection_inspector.corner_rects()
 	for open in _floating_windows():
 		if open != window:
 			rects.append(Rect2(open.position, open.size * open.scale))

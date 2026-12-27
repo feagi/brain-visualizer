@@ -666,6 +666,7 @@ func _button_move_3d() -> void:
 			close_window()
 			return
 		bm.transforms.start_brain_region_manipulation(region)
+		_come_back_after(bm.transforms)
 		close_window(false)
 		return
 	if _mode == GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
@@ -690,6 +691,7 @@ func _button_move_3d() -> void:
 			close_window()
 			return
 		bm_multi.transforms.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
+		_come_back_after(bm_multi.transforms)
 		close_window(false)
 		return
 	if _mode == GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
@@ -719,8 +721,10 @@ func _button_move_3d() -> void:
 			return
 		if moves_circuit:
 			bm_classifier.transforms.start_brain_region_manipulation(host)
+			_come_back_after(bm_classifier.transforms)
 		else:
 			bm_classifier.transforms.start_cortical_area_manipulation(stamp, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
+			_come_back_after(bm_classifier.transforms)
 		close_window(false)
 		return
 	if _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_CORTICAL_AREA:
@@ -745,9 +749,17 @@ func _button_move_3d() -> void:
 	if AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID) or (area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR \
 			and preload("res://addons/UI_BrainMonitor/IOPlates.gd").circuit_of_area(area.cortical_ID) == &""):
 		bm.transforms.start_core_cluster_cortical_manipulation(area)
+		_come_back_after(bm.transforms)
 	else:
 		bm.transforms.start_cortical_area_manipulation(area, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
+		_come_back_after(bm.transforms)
 	close_window(false)
+
+## Opens the toolbar again when the move or resize is over, unless something else is selected by then.
+func _come_back_after(session: UI_BrainMonitor_TransformSession) -> void:
+	if session.is_transform_manipulation_active():
+		session.ended.connect(BV.WM.reopen_toolbar.bind(_selection.duplicate(), _selection_context), CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+
 
 ## The 3D view that shows what is in [param region]. A circuit that is not open is opened for it.
 func _view_of(region: BrainRegion) -> UI_BrainMonitor_3DScene:
@@ -799,6 +811,7 @@ func _button_resize_3d() -> void:
 		close_window()
 		return
 	bm.transforms.start_cortical_area_manipulation(area, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.RESIZE)
+	_come_back_after(bm.transforms)
 	close_window(false)
 
 func _button_relocate_2d() -> void:
@@ -839,6 +852,7 @@ func _button_relocate_2d() -> void:
 			close_window()
 			return
 		bm.transforms.start_cortical_area_multi_manipulation(areas, UI_BrainMonitor_TransformSession.MANIPULATION_MODE.MOVE)
+		_come_back_after(bm.transforms)
 		close_window(false)
 		return
 	if _selection_context not in [SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK, SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG] and _mode != GenomeObject.ARRAY_MAKEUP.SINGLE_CLASSIFIER:
@@ -849,6 +863,7 @@ func _button_relocate_2d() -> void:
 		var view: UI_BrainMonitor_3DScene = await _view_of(circuit)
 		if view != null:
 			view.transforms.start_group_manipulation(_selection)
+			_come_back_after(view.transforms)
 		close_window(false)
 		return
 	var cb := BV.UI.views.find_active_tab_circuit_builder()

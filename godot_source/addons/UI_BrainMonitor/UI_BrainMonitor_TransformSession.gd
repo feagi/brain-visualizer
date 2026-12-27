@@ -3,6 +3,8 @@ class_name UI_BrainMonitor_TransformSession
 ## Moving and resizing in one 3D scene: areas, groups of areas, circuits, plates and previews, with the arrows to drag.
 ## One session at a time. It starts with one of the start_ functions and ends when the user confirms or cancels.
 
+signal ended() ## Placed or cancelled
+
 enum MANIPULATION_MODE { MOVE, RESIZE }
 const DirectPointsRendererLib = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/UI_BrainMonitor_DirectPointsCorticalAreaRenderer.gd")
 ## Match brain-region preview gizmo placement below titles.
@@ -216,6 +218,8 @@ func _reframe_if_manipulation_near_viewport_edge() -> void:
 func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULATION_MODE) -> void:
 	if area == null:
 		return
+	if _manipulation_active and _manipulation_area == area and _manipulation_mode == mode and not _manipulation_external_preview_mode and _manipulation_explicit_members.is_empty():
+		return # pressed again: go on from where it is
 	# One session at a time
 	if _manipulation_active:
 		_end_manipulation_session(true)
@@ -578,6 +582,7 @@ func _cancel_manipulation() -> void:
 
 
 func _end_manipulation_session(clear_nodes: bool) -> void:
+	var moved := _what_is_moved()
 	var previews_belong_to_a_window := _manipulation_external_preview_mode # which frees them when it closes
 	_manipulation_external_preview_mode = false
 	_manipulation_external_position_changed = Callable()
@@ -643,6 +648,39 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 	_manipulation_is_core_cluster = false
 	_manipulation_moved_cb = Callable()
 	_manipulation_resized_cb = Callable()
+	_tell_real_places.call_deferred(moved) # a finished move is in the cache by then, a cancelled one never was
+	ended.emit()
+
+
+## What the fields in the panels follow. Previews of something new have their own window.
+func _what_is_moved() -> Array[GenomeObject]:
+	var out: Array[GenomeObject] = []
+	if _manipulation_external_preview_mode or not _manipulation_active:
+		return out
+	if _manipulation_region != null:
+		out.append(_manipulation_region)
+	elif _manipulation_area != null:
+		out.append(_manipulation_area)
+	return out
+
+
+func _tell_real_places(moved: Array[GenomeObject]) -> void:
+	for object in moved:
+		if object is AbstractCorticalArea:
+			BV.UI.views.being_moved.emit(object, object.coordinates_3D, object.dimensions_3D)
+		elif object is BrainRegion:
+			BV.UI.views.being_moved.emit(object, object.coordinates_3D, Vector3i.ZERO)
+
+
+## The view closes with a move that was not confirmed. The numbers in the panels go back.
+func forget_unfinished() -> void:
+	_tell_real_places(_what_is_moved())
+
+
+## The drag so far, for the numbers in the panels.
+func tell_shown_places() -> void:
+	for object in _what_is_moved():
+		BV.UI.views.being_moved.emit(object, _manipulation_current_pos - _manipulation_shift, _manipulation_current_dims)
 
 
 func _setup_manipulation_group_previews(area: AbstractCorticalArea) -> void:
@@ -931,6 +969,7 @@ func _process_manipulation_drag(bm_hover_event: UI_BrainMonitor_InputEvent_Hover
 	_manipulation_start_param += float(step_delta)
 	_manipulation_start_pos = _manipulation_current_pos
 	_manipulation_start_dims = _manipulation_current_dims
+	tell_shown_places()
 
 
 func _update_manipulation_position_label() -> void:

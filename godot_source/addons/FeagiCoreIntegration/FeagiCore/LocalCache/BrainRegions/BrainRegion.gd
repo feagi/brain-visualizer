@@ -5,7 +5,6 @@ class_name BrainRegion
 ## @deprecated Use is_root_region() to check if a region is root. Root regions have no parent.
 const ROOT_REGION_ID: StringName = "root" ## DEPRECATED: Legacy constant for old FEAGI versions with hardcoded "root" ID
 
-signal name_updated(new_name: StringName)
 signal cortical_area_added_to_region(area: AbstractCorticalArea)
 signal cortical_area_removed_from_region(area: AbstractCorticalArea)
 signal classifier_added_to_region(classifier: GenomeClassifier)
@@ -165,6 +164,7 @@ func FEAGI_genome_object_deregister_as_child(genome_object: GenomeObject) -> voi
 			push_error("CORE CACHE: Cannot remove cortical area %s from region %s that doesn't contains it! Skipping!" % [cortical_area.cortical_ID, _genome_ID])
 			return
 		_contained_cortical_areas.remove_at(index)
+		forget_ports_of(cortical_area)
 		cortical_area_removed_from_region.emit(cortical_area)
 		return
 	if genome_object is BrainRegion:
@@ -230,6 +230,15 @@ func FEAGI_establish_partial_mappings_from_JSONs(JSON_arr: Array, is_input: bool
 	for mapping in new_mappings:
 		partial_mappings_inputted.emit(mapping)
 		mapping.mappings_about_to_be_deleted.connect(_FEAGI_partical_mapping_removed)
+
+## An area that is deleted or moved out is no input or output here any more.
+func forget_ports_of(area: AbstractCorticalArea) -> void:
+	for entry in _partial_mappings.duplicate():
+		if entry.internal_target_cortical_area == area:
+			partial_mappings_about_to_be_removed.emit(entry)
+			_partial_mappings.erase(entry)
+			entry.let_go_of_chain()
+
 
 func _FEAGI_partical_mapping_removed(mapping: PartialMappingSet) -> void:
 	var index: int = _partial_mappings.find(mapping)

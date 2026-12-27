@@ -119,6 +119,9 @@ func _add_connection_row(list: VBoxContainer, rows: Dictionary, area: AbstractCo
 	rows[area] = _spawn_text_button_with_delete_row(list, area.friendly_name, BV.WM.spawn_mapping_editor.bind(source, destination), func() -> void:
 		var title: String = "Delete these mappings?"
 		var question: String = "Are you sure you wish to delete the mappings from %s to %s?" % [source.friendly_name, destination.friendly_name]
+		var twin: AbstractCorticalArea = HistoryLookup.cortical_area(destination.memory_twin_of(source.cortical_ID)) if destination is MemoryCorticalArea else null
+		if twin != null:
+			question += "\n%s goes with them: there %s replays what it recognizes from %s." % [twin.friendly_name, destination.friendly_name, source.friendly_name]
 		if source == destination:
 			title = "Delete recursive mappings?"
 			question = "Are you sure you wish to delete recursive mappings for %s?" % area.friendly_name

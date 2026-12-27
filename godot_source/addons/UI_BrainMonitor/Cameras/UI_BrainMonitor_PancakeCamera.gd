@@ -352,6 +352,10 @@ func apply_key_input(event: InputEvent) -> void:
 				return
 			if key_event.ctrl_pressed or key_event.meta_pressed: # held Ctrl+S or Ctrl+A is no movement
 				return
+			if bv != null and bv.UI != null and bv.UI.top_bar != null and bv.UI.top_bar.is_add_menu_open():
+				return
+			if key_event.shift_pressed and Input.is_physical_key_pressed(KEY_A) and not [KEY_W, KEY_S, KEY_D, KEY_Q, KEY_E].any(func(key: Key) -> bool: return Input.is_physical_key_pressed(key)):
+				return # Shift+A opens the Add window
 			if Input.is_action_pressed("forward"):
 				dir += Vector3(0, 0, -1)
 			if Input.is_action_pressed("backward"):

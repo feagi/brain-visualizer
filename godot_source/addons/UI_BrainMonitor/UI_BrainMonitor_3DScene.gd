@@ -93,6 +93,9 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	cortical_area_selected_neurons_changed.connect(func(_area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+		if not neurons.is_empty():
+			SelectionActions.neurons_are_newest = true)
 	# Area names are laid out in _process from the drawn camera. The camera moves in its own _process (and the renderers lerp),
 	# so run after every default-priority node: the name's world point then matches the camera that is drawn this frame.
 	process_priority = AreaNameEntryMath.LAYOUT_PROCESS_PRIORITY
@@ -171,6 +174,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	transforms.forget_unfinished()
 	repeated_firing._stop_continuous_selected_neuron_firing(false)
 	repeated_firing._disconnect_continuous_fire_timestep_signal()
 
@@ -297,6 +301,7 @@ func setup(region: BrainRegion) -> void:
 				changed.connect(core_plates.queue_show_or_hide)
 			if _monitor_is_root_scene():
 				FeagiCore.requests.modulators.modulators_changed.connect(io_plates.read_modulator_drivers)
+				cache.genome_cache_replaced.connect(io_plates.read_modulator_drivers, CONNECT_DEFERRED) # another file was opened
 		if not cache.cortical_id_remapped.is_connected(upkeep.on_cortical_id_remapped):
 			cache.cortical_id_remapped.connect(upkeep.on_cortical_id_remapped)
 		if not cache.cortical_areas_reloaded.is_connected(upkeep.on_cortical_areas_reloaded):

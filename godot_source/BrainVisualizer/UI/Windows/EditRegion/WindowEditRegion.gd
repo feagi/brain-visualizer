@@ -57,13 +57,14 @@ func setup(editing_region: BrainRegion) -> void:
 	_region_parent.pressed.connect(func() -> void: BV.WM.spawn_move_to_region([_editing_region] as Array[GenomeObject], _editing_region.current_parent_region))
 	editing_region.parent_region_updated.connect(func(_old: BrainRegion, now: BrainRegion) -> void: _region_parent.text = now.shown_name)
 	# changed elsewhere, or undone
-	editing_region.name_updated.connect(func(now: StringName) -> void: if not _region_name.has_focus(): _show_text(_region_name, now))
+	editing_region.friendly_name_updated.connect(func(now: StringName) -> void: if not _region_name.has_focus(): _show_text(_region_name, now))
 	editing_region.description_updated.connect(func(now: StringName) -> void: if not _region_description.has_focus(): _show_text(_region_description, now))
 	editing_region.coordinates_3D_updated.connect(func(now: Vector3i) -> void:
 		if _apply_timer.is_stopped():
 			_cleanup_preview()
 			_region_3D_position.current_vector = now)
 	_region_3D_position.current_vector = editing_region.coordinates_3D
+	BV.UI.views.being_moved.connect(_follow_drag)
 	_list_contents()
 	for contents_changed: Signal in [editing_region.cortical_area_added_to_region, editing_region.cortical_area_removed_from_region,
 			editing_region.subregion_added_to_region, editing_region.subregion_removed_from_region]:
@@ -73,6 +74,12 @@ func setup(editing_region: BrainRegion) -> void:
 	_region_3D_position.user_updated_vector.connect(_update_preview_position)
 	_region_name.text_confirmed.connect(func(_text: String) -> void: _apply())
 	_region_description.text_confirmed.connect(func(_text: String) -> void: _apply())
+
+
+## The numbers go along while the circuit is dragged in a 3D view.
+func _follow_drag(object: GenomeObject, place: Vector3i, _size: Vector3i) -> void:
+	if object == _editing_region and _apply_timer.is_stopped():
+		_region_3D_position.current_vector = place
 
 
 func _show_text(field: Control, text: String) -> void:

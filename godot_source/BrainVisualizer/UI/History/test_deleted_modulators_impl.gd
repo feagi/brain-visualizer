@@ -26,6 +26,13 @@ static func run() -> int:
 	failed += _check("one that this step makes is not missing", left.size() == 2 and gone.is_empty() and left[1]["after"]["modulators"] == ["new"])
 	left = GenomeChangeApplier.without_deleted_modulators(made, [], false, gone)
 	failed += _check("one that is gone can't be taken back", left.size() == 1 and gone == PackedStringArray(["new"]))
+	var renamed: Array[Dictionary] = [{"kind": GenomeChangeLog.MODULATOR_NAME, "id": &"", "before": "gain_1", "after": "boost"},
+		{"kind": GenomeChangeLog.MODULATOR, "id": &"boost", "before": {"magnitude_percent": 1}, "after": {"magnitude_percent": 99}}]
+	gone.clear()
+	left = GenomeChangeApplier.without_deleted_modulators(renamed, ["gain_1"], true, gone)
+	failed += _check("a rename and its new values are both redone", left.size() == 2 and gone.is_empty())
+	left = GenomeChangeApplier.without_deleted_modulators(renamed, [], true, gone)
+	failed += _check("a renamed one that is gone stays gone", left.is_empty())
 	var learning := {"morphology_id": "all_to_all", "plasticity_flag": true, "plasticity_mode": "rstdp", "plasticity_constant": 2, "modulators": ["reward_1", "gate_1"]}
 	var known := {"reward_1": {"type": "synaptic.reward"}, "gate_1": {"type": "synaptic.gate"}}
 	failed += _check("a rule with its reward stays as it is", MappingRuleMath.without_deleted_modulators([learning], known) == [learning])

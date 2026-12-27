@@ -102,6 +102,7 @@ func clone_brain_region_pending(source_region: BrainRegion, region_name: StringN
 	}
 	var request_def: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(
 		FeagiCore.network.http_API.address_list.POST_region_clone, dict_to_send)
+	request_def.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
 
 	var output: FeagiRequestOutput = await _call_feagi(request_def)
 	if _return_if_HTTP_failed_and_automatically_handle(output, request_def):
@@ -158,6 +159,7 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		, dict_to_send)
 	
 	# Send request and await results
+	FEAGI_request.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
 	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to confirm amalgamation %s!" % amalgamation_ID)
@@ -204,7 +206,11 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 	
 	# Only what is new gets made. Reading everything again would replace every area, and open tabs would be left with the old ones.
 	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
-	await cache.refresh_brain_regions_from_feagi()
+	for attempt in 20: # FEAGI can be too busy to answer right after a large one
+		var read: FeagiRequestOutput = await cache.refresh_brain_regions_from_feagi()
+		if read.success or not FeagiCore.can_interact_with_feagi():
+			break
+		await (Engine.get_main_loop() as SceneTree).create_timer(2.0).timeout
 	await cache.refresh_mappings_from_feagi()
 	await cache.refresh_classifiers_from_feagi()
 	for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree() if BV.UI else []:

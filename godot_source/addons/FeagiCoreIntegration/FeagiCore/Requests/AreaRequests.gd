@@ -217,6 +217,21 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 	
 
 
+## {id: what FEAGI says of the area}, without those it did not answer for. Also updates the cache, without telling the user.
+## One question for many areas: each question takes several frames, however short FEAGI's answer is.
+func read_areas(areas: Array) -> Dictionary:
+	var told: Dictionary = {}
+	for start in range(0, areas.size(), AREAS_PER_READ):
+		var some: Array[AbstractCorticalArea] = []
+		some.assign(areas.slice(start, start + AREAS_PER_READ))
+		var answer: FeagiRequestOutput = await get_cortical_areas(some, true, false)
+		if answer.success and not answer.has_errored:
+			told.merge(answer.decode_response_as_dict().duplicate(true))
+	return told
+
+const AREAS_PER_READ := 100 # FEAGI needs about half a second for these
+
+
 ## FEAGI answers "updated" to the name cortical_neuron_per_vox_count and leaves the density as it was.
 static func _use_feagis_names(properties: Dictionary) -> void:
 	if properties.erase("cortical_synaptic_attractivity"): # FEAGI accepts it and keeps its own
@@ -402,6 +417,7 @@ func mass_delete_cortical_areas(deleting_areas: Array[AbstractCorticalArea]) -> 
 		area_list_strings.append(String(id))
 	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, area_list_strings)
 
+	FEAGI_request.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
 	# Send request and await results
 	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):

@@ -18,6 +18,7 @@ const ARROW_SIDE: float = 26.0
 const CLOSE_SHARE: float = 0.5
 ## The views keep at least this share of the window. The panels give way, and hide when they would get too narrow.
 const MIN_VIEW_SHARE: float = 0.42
+const LEAST_PROPERTIES_SHARE: float = 0.85 ## A wide window gets no more of the right panel than this leaves
 
 var area: Rect2:
 	get: return _area
@@ -142,6 +143,9 @@ static func fit_widths(window: float, left: float, right: float, least: float, n
 	var room: float = window - clampf(needed_view, window * MIN_VIEW_SHARE, window)
 	if left + right > room: # names can be cut, values cannot
 		left = maxf(room - right, minf(left, least))
+	if left + right > room: # the rest is up to the window, which is drawn smaller: values that nobody can read are of no use
+		right = maxf(room - left, minf(right, maxf(least, right * LEAST_PROPERTIES_SHARE)))
+	room = window * (1.0 - MIN_VIEW_SHARE)
 	if left + right > room:
 		right = maxf(room - left, minf(right, least))
 	if left + right > room:

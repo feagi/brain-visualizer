@@ -208,8 +208,12 @@ func _cleanup_placement_previews() -> void:
 
 func _set_import_in_progress(in_progress: bool) -> void:
 	_import_in_progress = in_progress
+	if not in_progress:
+		show() # it did not work out, also when the window was put away meanwhile
 	if _import_button != null:
 		_import_button.disabled = in_progress
+		var verb := "Duplicat" if _is_pre_submit_clone else "Import"
+		_import_button.text = verb + "ing..." if in_progress else ("Duplicate" if _is_pre_submit_clone else "Import")
 	if _cancel_button != null:
 		_cancel_button.disabled = in_progress
 
@@ -285,8 +289,16 @@ func _import_pressed():
 	_import_in_progress = false
 	close_window(false)
 
+## When this window started the import, it closes by itself once everything is read.
+func import_is_over(amalgamation_ID: StringName) -> void:
+	if not _import_in_progress and not _is_pre_submit_clone and amalgamation_ID == _amalgamation_ID:
+		close_window(false)
+
 #OVERRIDE
 func close_window(request_cancel: bool = true) -> void:
+	if request_cancel and _import_in_progress: # it goes on, and the window closes when it is done
+		hide()
+		return
 	if not _is_pre_submit_clone and BV != null and BV.WM != null and BV.WM.has_method("forget_deferred_amalgamation_window"):
 		BV.WM.forget_deferred_amalgamation_window()
 	if request_cancel and _amalgamation_ID != &"":
