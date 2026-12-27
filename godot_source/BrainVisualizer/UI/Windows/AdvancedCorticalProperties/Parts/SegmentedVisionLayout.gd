@@ -156,7 +156,7 @@ func init_isvi_previews() -> void:
 		var closes_only: Array[Signal] = [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed]
 		
 		# Don't auto-frame camera when creating isvi segment previews
-		var new_preview = panel.placement.host_preview_bm.create_preview(segment_pos, segment_dims, false, cortical_type, segment, false)
+		var new_preview = panel.placement.host_preview_bm.preview_placement.create_preview(segment_pos, segment_dims, false, cortical_type, segment, false)
 		new_preview.connect_UI_signals([], [], closes_only)
 		
 		# Store this preview
@@ -350,7 +350,7 @@ func _update_isvi_visual_previews(layout: Dictionary, center_dims: Vector3i, per
 			var cortical_type = segment.cortical_type
 			var closes_only: Array[Signal] = [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed]
 			# Don't auto-frame camera when creating isvi segment previews during layout changes
-			var new_preview = panel.placement.host_preview_bm.create_preview(segment_pos_final, segment_dims, false, cortical_type, segment, false)
+			var new_preview = panel.placement.host_preview_bm.preview_placement.create_preview(segment_pos_final, segment_dims, false, cortical_type, segment, false)
 			new_preview.connect_UI_signals([], [], closes_only)
 			new_preview.set_warning_state(isvi_would_overflow)
 			

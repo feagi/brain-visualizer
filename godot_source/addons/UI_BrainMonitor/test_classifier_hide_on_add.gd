@@ -58,7 +58,7 @@ func _run() -> void:
 	wrap.size = Vector2(1280, 720)
 	add_child(wrap)
 	var bm: UI_BrainMonitor_3DScene = (load("res://addons/UI_BrainMonitor/BrainMonitor.tscn") as PackedScene).instantiate()
-	bm.enable_startup_camera_intro = false
+	bm.framing.enable_startup_camera_intro = false
 	wrap.add_child(bm)
 	await get_tree().process_frame
 	await bm.setup(region)
@@ -94,10 +94,10 @@ func _run() -> void:
 	var extra: CustomCorticalArea = _mk(95, "extra", region)
 	bm.add_cortical_area(extra)
 	_ok(bm._cortical_visualizations_by_ID.has(dead_key), "an add does not sweep every area (the dead entry is still there)")
-	bm.strip_classifier_internal_memory_visuals()
+	bm.upkeep.strip_classifier_internal_memory_visuals()
 	_ok(not bm._cortical_visualizations_by_ID.has(dead_key), "the external sweep prunes dead entries")
 	bm._cortical_visualizations_by_ID[dead_key] = null
-	bm._schedule_classifier_strip_sweep()
+	bm.upkeep.schedule_classifier_strip_sweep()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_ok(not bm._cortical_visualizations_by_ID.has(dead_key), "the deferred sweep after adds prunes dead entries")

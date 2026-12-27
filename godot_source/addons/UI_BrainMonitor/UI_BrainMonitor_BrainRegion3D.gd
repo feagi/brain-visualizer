@@ -1241,7 +1241,7 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	_place_title()
 	var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
 	if brain_monitor != null:
-		brain_monitor.refresh_connection_lines() # areas on the plates have moved
+		brain_monitor.lines.refresh_connection_lines() # areas on the plates have moved
 	if is_circuit_io():
 		for part: MeshInstance3D in [base, wall, shadow]:
 			part.visible = false
@@ -2671,7 +2671,7 @@ func _on_cortical_area_removed(area: AbstractCorticalArea) -> void:
 		_cortical_area_twin_visualizations.erase(area.cortical_ID)
 		var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
 		if brain_monitor != null:
-			brain_monitor.on_area_left_circuit(area)
+			brain_monitor.upkeep.on_area_left_circuit(area)
 	_queue_frame_refresh()
 
 
@@ -2952,7 +2952,7 @@ func _refresh_frame_contents() -> void:
 		for area_id in shown_before:
 			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(area_id), null)
 			if String(area_id) not in current_io_ids and area != null:
-				scene.on_area_left_circuit(area)
+				scene.upkeep.on_area_left_circuit(area)
 
 	# Only clear visualizations that are no longer I/O areas
 	var visualizations_to_remove: Array[String] = []
@@ -3026,7 +3026,7 @@ func _finish_refresh_cycle() -> void:
 	else:
 		var brain_monitor: UI_BrainMonitor_3DScene = _find_brain_monitor_3d()
 		if brain_monitor != null:
-			brain_monitor.drop_moved_out()
+			brain_monitor.upkeep.drop_moved_out()
 
 ## Fixed title under the external input/output plates. Not a region popup.
 func _place_external_io_label() -> void:

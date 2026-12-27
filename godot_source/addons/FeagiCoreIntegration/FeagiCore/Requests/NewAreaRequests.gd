@@ -428,7 +428,7 @@ func clone_cortical_area(cloning_area: AbstractCorticalArea, new_name: StringNam
 				var brain_monitor_scenes = scene_tree.root.find_children("*", "UI_BrainMonitor_3DScene", true, false)
 				for scene in brain_monitor_scenes:
 					if scene is UI_BrainMonitor_3DScene:
-						(scene as UI_BrainMonitor_3DScene).force_refresh_all_cortical_connections()
+						(scene as UI_BrainMonitor_3DScene).lines.force_refresh_all_cortical_connections()
 		
 		# CRITICAL: Wait one frame for all queued signals to process while flag is still true
 		await Engine.get_main_loop().process_frame

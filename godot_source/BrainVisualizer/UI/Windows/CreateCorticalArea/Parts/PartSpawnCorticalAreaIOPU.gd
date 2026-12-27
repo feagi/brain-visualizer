@@ -93,7 +93,7 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	var resize_signals: Array[Signal] = [calculated_dimensions_updated]
 	_iopu_image.texture = AreaIcons.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
 	
-	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
+	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.preview_placement.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
 	preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
 	_preview_boxes.append(preview)
 	_activate_relocation_on_primary_preview()
@@ -159,7 +159,7 @@ func _create_preview_boxes_from_topology() -> void:
 	_clear_all_previews()
 	var cortical_type = AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU if _is_IPU_not_OPU else AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
 	for spec in specs:
-		var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(spec["position"], spec["dimensions"], false, cortical_type, null, false, false)
+		var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.preview_placement.create_preview(spec["position"], spec["dimensions"], false, cortical_type, null, false, false)
 		preview.set_meta("subunit_index", int(spec["subunit"]))
 		preview.connect_UI_signals(move_signals, resize_signals, _preview_close_signals)
 		_preview_boxes.append(preview)

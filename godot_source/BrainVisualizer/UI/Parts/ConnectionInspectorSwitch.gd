@@ -108,17 +108,17 @@ func set_live_inspector_stop_overlay(enabled: bool) -> void:
 func toggle_connection_inspector() -> void:
 	var target := _brain_monitor_for_connection_inspector_shortcut()
 	if target != null:
-		if _connections_in_every_view and target.is_connection_inspector_latched(): # the Connections button switched it on everywhere
+		if _connections_in_every_view and target.lines.is_connection_inspector_latched(): # the Connections button switched it on everywhere
 			set_connection_inspector(false)
 			return
-		show_connection_inspector(target, not target.is_connection_inspector_latched())
+		show_connection_inspector(target, not target.lines.is_connection_inspector_latched())
 
 
 ## Draws every connection in all views on screen, or stops doing so.
 func set_connection_inspector(enable: bool) -> void:
 	_connections_in_every_view = enable
 	for view in ui.views.find_all_brain_monitors_in_scene_tree():
-		if (view.is_visible_in_tree() or not enable) and view.is_connection_inspector_latched() != enable:
+		if (view.is_visible_in_tree() or not enable) and view.lines.is_connection_inspector_latched() != enable:
 			show_connection_inspector(view, enable)
 
 
@@ -127,7 +127,7 @@ var _connections_in_every_view: bool = false
 
 ## A tab that comes to the front draws the connections too, when the switch is on.
 func on_view_shown(view: UI_BrainMonitor_3DScene) -> void:
-	if _connections_in_every_view and view.is_visible_in_tree() and not view.is_connection_inspector_latched():
+	if _connections_in_every_view and view.is_visible_in_tree() and not view.lines.is_connection_inspector_latched():
 		show_connection_inspector(view, true)
 
 
@@ -149,7 +149,7 @@ func _any_connection_inspector_latched() -> bool:
 	for brain_monitor in ui.views.find_all_brain_monitors_in_scene_tree():
 		if brain_monitor == null or not is_instance_valid(brain_monitor):
 			continue
-		if brain_monitor.is_connection_inspector_latched() or brain_monitor.has_connection_inspector_area_view():
+		if brain_monitor.lines.is_connection_inspector_latched() or brain_monitor.lines.has_connection_inspector_area_view():
 			return true
 	return false
 
@@ -170,25 +170,25 @@ func apply_connection_inspector_command(brain_monitor: UI_BrainMonitor_3DScene, 
 		"all":
 			closed_voxel = _live_voxel_inspector_is_open()
 			ui.inspectors.clear_live_voxel_inspector()
-			brain_monitor.clear_connection_inspector_area_view()
+			brain_monitor.lines.clear_connection_inspector_area_view()
 			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, true)
 		"area":
-			if not brain_monitor.has_method("set_connection_inspector_area_view"):
+			if not brain_monitor is UI_BrainMonitor_3DScene:
 				return {"ok": false, "error": "this brain monitor cannot show an area view"}
 			closed_voxel = _live_voxel_inspector_is_open()
 			ui.inspectors.clear_live_voxel_inspector()
-			if not brain_monitor.set_connection_inspector_area_view(StringName(area_id)):
+			if not brain_monitor.lines.set_connection_inspector_area_view(StringName(area_id)):
 				return {"ok": false, "error": "this brain monitor does not draw area '%s'" % area_id}
 		"off":
-			brain_monitor.clear_connection_inspector_area_view()
+			brain_monitor.lines.clear_connection_inspector_area_view()
 			_set_connection_inspector_enabled_for_brain_monitor(brain_monitor, false)
 		_:
 			return {"ok": false, "error": "unknown mode '%s': use off, all or area" % mode}
 	refresh_connection_inspector_stop_overlay()
-	var renderer: Node3D = brain_monitor.mapping_curve_renderer()
+	var renderer: Node3D = brain_monitor.lines.mapping_curve_renderer()
 	return {
 		"ok": true,
-		"state": brain_monitor.connection_inspector_state(),
+		"state": brain_monitor.lines.connection_inspector_state(),
 		"suppressed": renderer != null and bool(renderer.suppressed),
 		"closed_voxel_inspector": closed_voxel,
 	}
@@ -231,7 +231,7 @@ func _pointer_is_on_brain_monitor(brain_monitor: UI_BrainMonitor_3DScene) -> boo
 	if subviewport != null and _pointer_inside_control(brain_monitor):
 		if _brain_monitor_ancestor(subviewport.gui_get_hovered_control()) == brain_monitor:
 			return true
-	if brain_monitor.is_pointer_over_view() and _pointer_inside_control(brain_monitor):
+	if brain_monitor.scene_pointer.is_pointer_over_view() and _pointer_inside_control(brain_monitor):
 		return true
 	# mouse_exited runs on the main scene while the 3D view is still under the pointer.
 	if brain_monitor != ui.temp_root_bm or not _pointer_inside_control(brain_monitor):
@@ -310,7 +310,7 @@ func stop_connection_inspector() -> void:
 	ui.inspectors.brain_monitor_activity_mode = NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE.GLOBAL_NEURAL_CONNECTIONS
 	for brain_monitor in ui.views.find_all_brain_monitors_in_scene_tree():
 		if brain_monitor != null and is_instance_valid(brain_monitor):
-			brain_monitor.clear_connection_inspector_area_view()
+			brain_monitor.lines.clear_connection_inspector_area_view()
 	_set_connection_inspector_enabled_for_all_brain_monitors(false)
 	set_connection_inspector_stop_overlay_visible(false)
 
@@ -327,4 +327,4 @@ func _set_connection_inspector_enabled_for_all_brain_monitors(enabled: bool) -> 
 func _set_connection_inspector_enabled_for_brain_monitor(brain_monitor: UI_BrainMonitor_3DScene, enabled: bool) -> void:
 	if brain_monitor == null or not is_instance_valid(brain_monitor):
 		return
-	brain_monitor.set_connection_inspector_latched(enabled)
+	brain_monitor.lines.set_connection_inspector_latched(enabled)

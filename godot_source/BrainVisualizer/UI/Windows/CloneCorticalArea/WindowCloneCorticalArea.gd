@@ -60,7 +60,7 @@ func setup(cloning_cortical_area: AbstractCorticalArea) -> void:
 		return
 	_active_brain_monitor = active_bm
 	# Do NOT auto-frame the camera during clone: creating/moving the clone preview should not reset user view.
-	_preview = _active_brain_monitor.create_preview(
+	_preview = _active_brain_monitor.preview_placement.create_preview(
 		_field_3d_location.current_vector,
 		_cloning_cortical_area.dimensions_3D,
 		false,

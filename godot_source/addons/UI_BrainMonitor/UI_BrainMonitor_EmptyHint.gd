@@ -34,7 +34,7 @@ func _process(_delta: float) -> void: # a hidden control goes on processing
 	var circuit: BrainRegion = _scene.representing_region
 	visible = is_instance_valid(circuit) and not circuit.is_root_region() and not circuit.is_display_only \
 		and circuit.contained_cortical_areas.is_empty() and circuit.contained_regions.is_empty() \
-		and _scene._active_preview_indicators.is_empty() and _scene._active_previews.is_empty() # something is being placed right behind the buttons
+		and _scene.preview_placement.active_preview_indicators.is_empty() and _scene.preview_placement.active_previews.is_empty() # something is being placed right behind the buttons
 
 
 func _add_area() -> void:

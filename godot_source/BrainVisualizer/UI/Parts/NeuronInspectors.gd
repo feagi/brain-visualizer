@@ -343,7 +343,7 @@ func _set_cortical_mapping_suppressed_for_live_synapse(suppressed: bool) -> void
 	_suppress_cortical_mapping_for_live_synapse = suppressed
 	for bm in ui.views.find_all_brain_monitors_in_scene_tree():
 		if bm != null and is_instance_valid(bm):
-			bm.set_cortical_mapping_curves_suppressed(suppressed)
+			bm.lines.set_cortical_mapping_curves_suppressed(suppressed)
 
 
 ## Inspect's 3D synapse toggle. Live hover arcs take priority until the pointer leaves the voxel.

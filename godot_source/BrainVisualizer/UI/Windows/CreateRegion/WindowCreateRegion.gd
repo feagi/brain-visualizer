@@ -121,8 +121,8 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 			brain_monitor = visible_bms[0]
 		elif BV.UI.temp_root_bm != null:
 			brain_monitor = BV.UI.temp_root_bm
-	if brain_monitor != null and brain_monitor.has_method("suggest_feagi_position_for_new_circuit_visible_open_space"):
-		default_3d = brain_monitor.suggest_feagi_position_for_new_circuit_visible_open_space()
+	if brain_monitor != null:
+		default_3d = brain_monitor.preview_placement.suggest_feagi_position_for_new_circuit_visible_open_space()
 	else:
 		var rand: RandomNumberGenerator = RandomNumberGenerator.new()
 		default_3d = Vector3i(
@@ -140,7 +140,7 @@ func setup(parent_region: BrainRegion, selected_items: Array[GenomeObject] = [],
 	# Do not auto-frame: reframing after adding the preview zooms the camera and can push existing circuit / region plates out of view or past the far plane.
 	if brain_monitor != null:
 		_preview_host_bm = brain_monitor
-		_preview = brain_monitor.create_brain_region_preview(temp_region, default_3d, false, false, true)
+		_preview = brain_monitor.preview_placement.create_brain_region_preview(temp_region, default_3d, false, false, true)
 		# Enable relocate gizmo for the transient preview so user can place before creation.
 		if _preview_host_bm.transforms.has_method("start_brain_region_preview_relocation"):
 			_preview_host_bm.transforms.start_brain_region_preview_relocation(

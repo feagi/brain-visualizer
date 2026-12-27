@@ -69,12 +69,12 @@ func resync_all_brain_monitors_after_transport_recovery() -> void:
 		if done.has(bm_id):
 			continue
 		done[bm_id] = true
-		if bm.has_method("resync_visualization_after_transport_recovery"):
-			bm.resync_visualization_after_transport_recovery()
+		if bm is UI_BrainMonitor_3DScene:
+			bm.upkeep.resync_visualization_after_transport_recovery()
 	if ui.temp_root_bm != null and is_instance_valid(ui.temp_root_bm):
 		var root_id: int = ui.temp_root_bm.get_instance_id()
-		if not done.has(root_id) and ui.temp_root_bm.has_method("resync_visualization_after_transport_recovery"):
-			ui.temp_root_bm.resync_visualization_after_transport_recovery()
+		if not done.has(root_id) and ui.temp_root_bm is UI_BrainMonitor_3DScene:
+			ui.temp_root_bm.upkeep.resync_visualization_after_transport_recovery()
 
 
 ## Areas in the root scene use the top-bar camera. Areas inside a sub-circuit open that circuit tab first.
@@ -92,12 +92,12 @@ func focus_searched_cortical_area(area: AbstractCorticalArea) -> void:
 	if monitor == null:
 		return
 	if not monitor.is_scene_setup_complete():
-		monitor.enable_startup_camera_intro = false
+		monitor.framing.enable_startup_camera_intro = false
 		await monitor.scene_setup_finished
 	if not is_instance_valid(monitor):
 		return
-	monitor.focus_on_cortical_area(area)
-	monitor.flash_indicator_for_cortical_area(area)
+	monitor.framing.focus_on_cortical_area(area)
+	monitor.preview_placement.flash_indicator_for_cortical_area(area)
 
 
 ## What was looked for is also what the properties and the next command are about.
@@ -205,7 +205,7 @@ func open_unused_io() -> void:
 ## Agents came or went.
 func update_unused_io() -> void:
 	if _unused_io != null and ui.temp_root_bm != null:
-		_unused_io.set_display_only_areas(ui.temp_root_bm.unused_io_areas())
+		_unused_io.set_display_only_areas(ui.temp_root_bm.io_plates.unused_io_areas())
 
 
 ## 1 hides the split, 2 opens a vertical split, 3 opens a horizontal split.
@@ -538,7 +538,7 @@ func _would_brain_monitor_accept_cortical_area(brain_monitor: UI_BrainMonitor_3D
 	if brain_monitor == null or cortical_area == null or brain_monitor._representing_region == null:
 		return false
 	return brain_monitor._representing_region.is_cortical_area_in_region_directly(cortical_area) \
-		or brain_monitor._is_area_input_output_of_child_region(cortical_area)
+		or brain_monitor.upkeep.is_area_input_output_of_child_region(cortical_area)
 
 
 ## The first tab of this kind that is in front in one of the panes, or null.

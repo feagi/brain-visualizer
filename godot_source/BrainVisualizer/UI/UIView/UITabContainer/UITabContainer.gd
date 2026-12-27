@@ -439,7 +439,7 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 	elif region_view is UI_BrainMonitor_3DScene:
 		var bm: UI_BrainMonitor_3DScene = region_view as UI_BrainMonitor_3DScene
 		# Clean up any open previews before removing
-		bm.clear_all_open_previews()
+		bm.preview_placement.clear_all_open_previews()
 		bm.transforms.cancel_transform_manipulation() # else Ctrl+Z would undo the step before a move that was never finished
 		remove_child(bm)
 		bm.queue_free()

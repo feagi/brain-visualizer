@@ -48,7 +48,7 @@ func setup(area: AbstractCorticalArea) -> void:
 	_monitor.mouse_filter = Control.MOUSE_FILTER_STOP
 	_window_internals.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_window_internals.add_child(_monitor)
-	_monitor.enable_startup_camera_intro = false
+	_monitor.framing.enable_startup_camera_intro = false
 	_monitor.setup_isolated_cortical_area(area)
 	_monitor.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI.manual_firing.send_activations_to_FEAGI)
 	_monitor.requesting_to_clear_all_selected_neurons.connect(BV.UI.voxel_capture.handle_voxel_selection_cleared)
@@ -61,7 +61,7 @@ func setup(area: AbstractCorticalArea) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and _monitor != null and is_instance_valid(_monitor) and _monitor.is_pointer_over_view():
+	if event is InputEventKey and _monitor != null and is_instance_valid(_monitor) and _monitor.scene_pointer.is_pointer_over_view():
 		_monitor.forward_key_to_camera(event)
 	super._input(event)
 

@@ -164,8 +164,8 @@ func _update_area_name_labels(delta: float = 0.0) -> void:
 		_geo_full_dirty = true
 		_name_layout_dirty = true
 	_connect_name_selection_signals()
-	_notify_area_name_inputs_changed(_scene._mouse_context_cortical_id)
-	_scene._fit_clip_planes()
+	_notify_area_name_inputs_changed(_scene.scene_pointer.mouse_context_cortical_id)
+	_scene.framing.fit_clip_planes()
 	var title_pixel_size := _title_pixel_size_matching_top_bar(viewport)
 	var vp_size: Vector2 = viewport.get_visible_rect().size
 	var key := _camera_key(vp_size, title_pixel_size)
@@ -359,7 +359,7 @@ func _camera_pass_all(title_pixel_size: float, vp_size: Vector2) -> void:
 
 ## Everything drawn on a plate with a large title: circuits, and the input/output plates of the root scene.
 func _titled_plates() -> Array:
-	return _scene._brain_region_visualizations_by_ID.values() + _scene._io_plate_pairs.filter(func(pair: Variant) -> bool: return is_instance_valid(pair) and not pair.is_circuit_io())
+	return _scene._brain_region_visualizations_by_ID.values() + _scene.io_plates.io_plate_pairs.filter(func(pair: Variant) -> bool: return is_instance_valid(pair) and not pair.is_circuit_io())
 
 
 ## Moves circuit titles down the screen just far enough that none covers another. The upper title stays put.
@@ -498,8 +498,8 @@ func _poll_scene_name_inputs(title_pixel_size: float) -> void:
 	var always_ids: Dictionary = {}
 	for id in _real_hover_area_ids().keys():
 		always_ids[id] = true
-	if _scene._mouse_context_cortical_id != &"":
-		always_ids[_scene._mouse_context_cortical_id] = true
+	if _scene.scene_pointer.mouse_context_cortical_id != &"":
+		always_ids[_scene.scene_pointer.mouse_context_cortical_id] = true
 	for id in _selected_area_name_ids_cached().keys():
 		always_ids[id] = true
 	if always_ids.hash() != _name_always_hash or always_ids.size() != _name_always_ids.size():
@@ -547,7 +547,7 @@ func _run_full_name_layout(viewport: Viewport) -> void:
 			if viz != null and is_instance_valid(viz):
 				candidates.append(viz)
 	_name_always_new = []
-	_scene._fit_scene_floor()
+	_scene.framing.fit_scene_floor()
 	_in_name_layout = true
 	_layout_area_name_labels(candidates, viewport)
 	_in_name_layout = false
@@ -974,7 +974,7 @@ func _fixed_size_unit_px(cam: Camera3D, viewport_size: Vector2) -> float:
 ## the Connection Inspector latch sets the hover flag on every area but never touches this list.
 func _real_hover_area_ids() -> Dictionary:
 	var ids: Dictionary = {}
-	for volume in _scene._previously_moused_over_volumes:
+	for volume in _scene.scene_pointer.previously_moused_over_volumes:
 		if volume != null and is_instance_valid(volume) and volume.cortical_area != null:
 			ids[volume.cortical_area.cortical_ID] = true
 	return ids
@@ -982,7 +982,7 @@ func _real_hover_area_ids() -> Dictionary:
 
 ## ALWAYS priority (the name is never hidden): real pointer hover, the bottom-line context area, or a selected area.
 func _area_name_is_always(area_id: StringName, hovered_ids: Dictionary, selected_ids: Dictionary) -> bool:
-	return AreaNameLabelVisibility.name_is_always(hovered_ids.has(area_id), area_id == _scene._mouse_context_cortical_id, selected_ids.has(area_id))
+	return AreaNameLabelVisibility.name_is_always(hovered_ids.has(area_id), area_id == _scene.scene_pointer.mouse_context_cortical_id, selected_ids.has(area_id))
 
 
 ## A circuit opened in its own view names its areas and the outside ones on its plates. Circuits inside it keep theirs quiet.
@@ -1000,7 +1000,7 @@ static func set_show_all(shown: bool) -> void:
 func _names_always_shown_for(area: AbstractCorticalArea) -> bool:
 	if _scene._monitor_is_root_scene():
 		return false
-	return _scene._is_area_direct_child_of_representing_region(area) or (_scene._external_io_plates != null and is_instance_valid(_scene._external_io_plates) and _scene._external_io_plates.holds_external_area(area))
+	return _scene.upkeep.is_area_direct_child_of_representing_region(area) or (_scene.io_plates.external_io_plates != null and is_instance_valid(_scene.io_plates.external_io_plates) and _scene.io_plates.external_io_plates.holds_external_area(area))
 
 
 ## The rank of an area's name in the layout. An area with no reason to be named is only counted in its group.

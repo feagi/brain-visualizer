@@ -117,7 +117,7 @@ func _create_brain_region_preview() -> void:
 		return
 	
 	# Create the preview
-	_brain_region_preview = brain_monitor_3d.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D + _shift(), false, false, true)
+	_brain_region_preview = brain_monitor_3d.preview_placement.create_brain_region_preview(_editing_region, _editing_region.coordinates_3D + _shift(), false, false, true)
 
 func _find_brain_monitor_containing_region() -> UI_BrainMonitor_3DScene:
 	# Look for any brain monitor that has this region
@@ -204,7 +204,7 @@ func _apply() -> void:
 	var after_pos: Vector3i = _region_3D_position.current_vector
 	var view: UI_BrainMonitor_3DScene = _find_brain_monitor_containing_region()
 	if view != null and after_pos != circuit.coordinates_3D:
-		view.hold_circuit(circuit, after_pos)
+		view.preview_placement.hold_circuit(circuit, after_pos)
 	var result: FeagiRequestOutput = await FeagiCore.requests.circuits.edit_region_object(circuit, circuit.current_parent_region, new_name, StringName(_region_description.text), circuit.coordinates_2D, after_pos)
 	if result == null or result.has_errored or not result.success:
 		if BV != null and BV.NOTIF != null:

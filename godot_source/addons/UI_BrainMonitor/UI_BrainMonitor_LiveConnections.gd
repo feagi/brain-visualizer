@@ -35,7 +35,7 @@ func _process(delta: float) -> void:
 	if _check_in > 0.0:
 		return
 	_check_in = CHECK_SEC
-	var renderer: Node3D = _scene.mapping_curve_renderer()
+	var renderer: Node3D = _scene.lines.mapping_curve_renderer()
 	if renderer == null:
 		return
 	renderer.set_selected_ids(_selected_ids())

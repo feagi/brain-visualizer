@@ -80,7 +80,7 @@ func show_or_hide() -> void:
 			_scene._remove_cortical_area(area)
 	if changed:
 		_schedule_core_cluster_layout_refresh()
-		_scene.keep_in_frame()
+		_scene.framing.keep_in_frame()
 		_scene.circuit_boxes.request_arrange()
 
 
@@ -183,7 +183,7 @@ func _collect_modulator_row_areas() -> Array[AbstractCorticalArea]:
 		return out
 	for ca in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
 		var a := ca as AbstractCorticalArea
-		if a != null and a.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _scene._is_area_direct_child_of_representing_region(a) \
+		if a != null and a.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR and _scene.upkeep.is_area_direct_child_of_representing_region(a) \
 				and IOPlatesLib.circuit_of_area(a.cortical_ID) == &"":
 			out.append(a)
 	return out
@@ -270,7 +270,7 @@ func _ensure_modulator_plate() -> void:
 ## Root: the core plate spans the core row plus the modulator row. Subregion tab: its own modulator row gets a separate plate.
 func _update_core_cluster_plate_transform() -> void:
 	_update_core_cluster_plate_transform_inner()
-	_scene._place_unassigned_pair_by_core_plate()
+	_scene.io_plates.place_unassigned_pair_by_core_plate()
 
 
 func _update_core_cluster_plate_transform_inner() -> void:

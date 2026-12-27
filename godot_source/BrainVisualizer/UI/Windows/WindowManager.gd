@@ -1002,7 +1002,7 @@ func _bring_window_to_top_str(window_name: StringName) -> void:
 func _calculate_clone_default_position(source_region: BrainRegion) -> Vector3i:
 	var source_coords = source_region.coordinates_3D
 	var view: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(source_region.current_parent_region) if source_region.current_parent_region != null else null
-	var drawn: AABB = view.genome_box_of_circuit(source_region) if view != null else AABB()
+	var drawn: AABB = view.scene_bounds.genome_box_of_circuit(source_region) if view != null else AABB()
 	if drawn.size.x > 0.0:
 		return Vector3i(ceili(drawn.end.x) + 10, source_coords.y, source_coords.z)
 	

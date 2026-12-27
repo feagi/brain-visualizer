@@ -134,7 +134,7 @@ func _show_switches() -> void:
 	_contents.set_pressed_no_signal(BV.UI.temp_root_bm.circuit_boxes.enabled)
 	_gaps.set_pressed_no_signal(view.compact_view.enabled)
 	_chain.set_pressed_no_signal(UI_BrainMonitor_LiveConnections.show_chain)
-	_connections.set_pressed_no_signal(view.is_connection_inspector_latched())
+	_connections.set_pressed_no_signal(view.lines.is_connection_inspector_latched())
 
 
 func _show_counts() -> void:

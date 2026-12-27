@@ -196,19 +196,19 @@ func _test_404_leaves_no_plates() -> void:
 func _test_scene_404_has_zero_pairs() -> void:
 	var scene_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd")
 	var scene: Node = scene_script.new()
-	scene.apply_io_plates_response(null)
-	_eq(scene.get_io_plate_pair_count(), 0, "scene after 404: zero agent/Unassigned plate pairs")
-	scene.apply_io_plates_response({"detail": "Not Found"})
-	_eq(scene.get_io_plate_pair_count(), 0, "scene after error body: zero pairs")
-	_expect(not IOPlatesLib.is_hosted(scene._io_plates_parsed, "iarm001"), "scene hosts no area after 404")
+	scene.io_plates.apply_io_plates_response(null)
+	_eq(scene.io_plates.get_io_plate_pair_count(), 0, "scene after 404: zero agent/Unassigned plate pairs")
+	scene.io_plates.apply_io_plates_response({"detail": "Not Found"})
+	_eq(scene.io_plates.get_io_plate_pair_count(), 0, "scene after error body: zero pairs")
+	_expect(not IOPlatesLib.is_hosted(scene.io_plates.io_plates_parsed, "iarm001"), "scene hosts no area after 404")
 	scene.free()
 
 
 func _test_rebuild_check_is_safe_without_pairs() -> void:
 	var scene_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd")
 	var scene: Node = scene_script.new()
-	scene._rebuild_io_plate_pairs_if_volumes_replaced()
-	_eq(scene.get_io_plate_pair_count(), 0, "re-host check with no pairs leaves zero pairs")
+	scene.io_plates.rebuild_io_plate_pairs_if_volumes_replaced()
+	_eq(scene.io_plates.get_io_plate_pair_count(), 0, "re-host check with no pairs leaves zero pairs")
 	scene.free()
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	var pair: Node = region_script.new()

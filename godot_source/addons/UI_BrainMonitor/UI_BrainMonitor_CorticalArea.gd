@@ -753,7 +753,7 @@ func _mapping_renderer() -> Node:
 	var scene: UI_BrainMonitor_3DScene = _find_3d_scene()
 	if scene == null:
 		return null
-	return scene.mapping_curve_renderer()
+	return scene.lines.mapping_curve_renderer()
 
 
 ## True while this area's mapping lines are in the scene.

@@ -66,7 +66,7 @@ static func restore(path: String) -> bool:
 	if views["cameras"].has("main"):
 		_place_camera(BV.UI.temp_root_bm, views["cameras"]["main"])
 	elif BV.UI.temp_root_bm != null: # everything was in frame. The camera still stands where the last brain was
-		await BV.UI.temp_root_bm.frame_all()
+		await BV.UI.temp_root_bm.framing.frame_all()
 	for id: String in opened:
 		_place_camera(opened[id], views["cameras"].get(id))
 	return true
@@ -77,7 +77,7 @@ static func _key(path: String) -> String:
 
 
 static func _remember_camera(view: UI_BrainMonitor_3DScene, id: String, cameras: Dictionary) -> void:
-	if view != null and view._pancake_cam != null and not view._pancake_cam.transform.is_equal_approx(view._framed_as): # else everything is put in frame, which fits any window
+	if view != null and view._pancake_cam != null and not view._pancake_cam.transform.is_equal_approx(view.framing.framed_as): # else everything is put in frame, which fits any window
 		cameras[id] = view._pancake_cam.transform
 
 

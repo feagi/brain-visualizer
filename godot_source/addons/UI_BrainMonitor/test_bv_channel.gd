@@ -131,25 +131,25 @@ func _test_area_view_state() -> void:
 	var script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd")
 	var scene: Control = script.new()
 	var renderer_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingCurveRenderer.gd")
-	scene._mapping_renderer = renderer_script.new()
+	scene.lines.mapping_renderer = renderer_script.new()
 	scene._cortical_visualizations_by_ID[&"area_a"] = null
-	_eq(scene.connection_inspector_state(), "off", "starts off")
-	_eq(scene.set_connection_inspector_area_view(&"nope"), false, "unknown area refused")
-	_eq(scene.connection_inspector_state(), "off", "refusal changes nothing")
-	_eq(scene.set_connection_inspector_area_view(&"area_a"), true, "known area accepted")
-	_eq(scene.connection_inspector_state(), "area:area_a", "area state")
-	_eq(scene.has_connection_inspector_area_view(), true, "area view flag")
-	_eq(scene.set_connection_inspector_area_view(&"area_a"), true, "idempotent")
-	_eq(scene._mapping_renderer._area_refcount.get(&"area_a", 0), 1, "one request, not two")
-	scene._connection_inspector_latched = true
-	_eq(scene.connection_inspector_state(), "all", "latch shows as all")
-	scene._connection_inspector_latched = false
-	scene.clear_connection_inspector_area_view()
-	_eq(scene.connection_inspector_state(), "off", "released")
-	_eq(scene._mapping_renderer._area_refcount.is_empty(), true, "renderer request released")
-	scene.clear_connection_inspector_area_view()
-	_eq(scene.connection_inspector_state(), "off", "releasing twice is harmless")
-	scene._mapping_renderer.free()
+	_eq(scene.lines.connection_inspector_state(), "off", "starts off")
+	_eq(scene.lines.set_connection_inspector_area_view(&"nope"), false, "unknown area refused")
+	_eq(scene.lines.connection_inspector_state(), "off", "refusal changes nothing")
+	_eq(scene.lines.set_connection_inspector_area_view(&"area_a"), true, "known area accepted")
+	_eq(scene.lines.connection_inspector_state(), "area:area_a", "area state")
+	_eq(scene.lines.has_connection_inspector_area_view(), true, "area view flag")
+	_eq(scene.lines.set_connection_inspector_area_view(&"area_a"), true, "idempotent")
+	_eq(scene.lines.mapping_renderer._area_refcount.get(&"area_a", 0), 1, "one request, not two")
+	scene.lines.connection_inspector_latched = true
+	_eq(scene.lines.connection_inspector_state(), "all", "latch shows as all")
+	scene.lines.connection_inspector_latched = false
+	scene.lines.clear_connection_inspector_area_view()
+	_eq(scene.lines.connection_inspector_state(), "off", "released")
+	_eq(scene.lines.mapping_renderer._area_refcount.is_empty(), true, "renderer request released")
+	scene.lines.clear_connection_inspector_area_view()
+	_eq(scene.lines.connection_inspector_state(), "off", "releasing twice is harmless")
+	scene.lines.mapping_renderer.free()
 	scene.free()
 
 
@@ -157,7 +157,7 @@ func _test_area_view_state() -> void:
 ## close the live voxel inspector before it sets the view, like the all branch.
 func _test_area_mode_closes_voxel_inspector() -> void:
 	var source: String = FileAccess.get_file_as_string("res://BrainVisualizer/UI/Parts/ConnectionInspectorSwitch.gd")
-	var start: int = source.find("\t\t\"area\":\n\t\t\tif not brain_monitor.has_method")
+	var start: int = source.find("\t\t\"area\":\n\t\t\tif not brain_monitor is UI_BrainMonitor_3DScene")
 	var end: int = source.find("\t\t\"off\":", start)
 	_eq(start >= 0 and end > start, true, "area branch found")
 	var branch: String = source.substr(start, end - start)

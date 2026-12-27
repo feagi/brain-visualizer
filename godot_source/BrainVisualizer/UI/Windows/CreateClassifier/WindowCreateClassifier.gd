@@ -106,7 +106,7 @@ func _refresh_stamp_preview() -> void:
 	var position_3d: Vector3i = _placement_coordinates()
 	var dimensions: Vector3i = _stamp_preview_dimensions()
 	if _preview == null or not is_instance_valid(_preview):
-		_preview = _host_bm.create_preview(
+		_preview = _host_bm.preview_placement.create_preview(
 			position_3d,
 			dimensions,
 			false,

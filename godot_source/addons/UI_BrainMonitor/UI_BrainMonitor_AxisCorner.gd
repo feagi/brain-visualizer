@@ -180,9 +180,9 @@ func _gui_input(event: InputEvent) -> void:
 		var clicked: int = -1 if _turning else _pressed_on
 		_let_go()
 		if clicked >= LETTERS:
-			_view.apply_standard_view(FACE_VIEWS[clicked - LETTERS], true)
+			_view.framing.apply_standard_view(FACE_VIEWS[clicked - LETTERS], true)
 		elif clicked >= 0:
-			_view.apply_standard_view(VIEWS[clicked])
+			_view.framing.apply_standard_view(VIEWS[clicked])
 
 
 ## The voxel turns under the pointer as if held, and the scene with it.

@@ -208,7 +208,7 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 	await cache.refresh_mappings_from_feagi()
 	await cache.refresh_classifiers_from_feagi()
 	for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree() if BV.UI else []:
-		monitor._create_missing_brain_region_visualizations()
+		monitor.upkeep.create_missing_brain_region_visualizations()
 
 	# CRITICAL: Stop any flashing previews - cloning completed successfully
 	_stop_all_flashing_previews()

@@ -314,7 +314,7 @@ func _clear_mapping_count_buttons() -> void:
 func clear() -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	_clear_global_context()
 	hide_region_description_tooltip()
 	if BV != null and BV.UI != null:
@@ -718,7 +718,7 @@ func _get_area_encoding_summary_text(cortical_area: AbstractCorticalArea) -> Str
 func mouse_over_single_cortical_area(cortical_area: AbstractCorticalArea, neuron_coordinate: Vector3i) -> void:
 	var bm_sync := _get_owning_bm()
 	if bm_sync != null:
-		bm_sync.brain_monitor_sync_mouse_context_cortical_id(cortical_area.cortical_ID)
+		bm_sync.scene_pointer.brain_monitor_sync_mouse_context_cortical_id(cortical_area.cortical_ID)
 	if DEBUG_DEVICE_INDEX:
 		print("[BV mouse_over ENTRY] %s type=%s coord=%s" % [cortical_area.cortical_ID, cortical_area.cortical_type, neuron_coordinate])
 	if _mouse_context_label == null:
@@ -852,7 +852,7 @@ func mouse_over_single_cortical_area(cortical_area: AbstractCorticalArea, neuron
 func show_plate_hover(region_name: String, plate_kind: String) -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	var kind := plate_kind.strip_edges()
 	if kind != "":
 		hide_region_description_tooltip()
@@ -865,7 +865,7 @@ func show_plate_hover(region_name: String, plate_kind: String) -> void:
 func show_io_plate_hover(text: String) -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	hide_region_description_tooltip()
 	_set_global_context(text)
 
@@ -873,7 +873,7 @@ func show_io_plate_hover(text: String) -> void:
 func clear_plate_hover() -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	# Optional: do not clear if cortical context is showing
 	# For now, we clear unconditionally when plate hover ends
 	_clear_global_context()

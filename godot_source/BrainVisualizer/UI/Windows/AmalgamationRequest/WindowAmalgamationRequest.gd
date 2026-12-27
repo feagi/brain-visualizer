@@ -147,7 +147,7 @@ func _attach_placement_preview() -> void:
 	if _is_pre_submit_clone:
 		_preview_host_bm = bm
 		# Do not auto-frame: reframing zooms the camera and hides the relocate gizmo.
-		_region_preview = bm.create_brain_region_preview(
+		_region_preview = bm.preview_placement.create_brain_region_preview(
 			_source_region_for_clone,
 			_field_3d_location.current_vector,
 			false,
@@ -165,7 +165,7 @@ func _attach_placement_preview() -> void:
 		_preview_host_bm = bm
 		var placement: Vector3i = _field_3d_location.current_vector if _field_3d_location != null else Vector3i.ZERO
 		# Do not auto-frame: reframing zooms the camera and hides the relocate gizmo.
-		_interactive_preview = bm.create_preview(
+		_interactive_preview = bm.preview_placement.create_preview(
 			placement,
 			_circuit_size,
 			false,
@@ -319,7 +319,7 @@ func _start_flashing_preview() -> void:
 		print("❌ FLASH: No brain monitor for parent circuit")
 		_is_flashing = false
 		return
-	_flashing_preview = main_bm.create_brain_region_preview(_source_region_for_clone, target_position, false, false)
+	_flashing_preview = main_bm.preview_placement.create_brain_region_preview(_source_region_for_clone, target_position, false, false)
 	if _flashing_preview == null:
 		_is_flashing = false
 		return

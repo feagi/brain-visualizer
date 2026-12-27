@@ -182,7 +182,7 @@ func FEAGI_about_to_reset_genome() -> void:
 	#_root_UI_view.close_all_non_root_brain_region_views()
 	#toggle_loading_screen(true)
 	if _temp_bm_holder:
-		(_temp_bm_holder.get_holding_UI() as UI_BrainMonitor_3DScene).clear_all_open_previews()
+		(_temp_bm_holder.get_holding_UI() as UI_BrainMonitor_3DScene).preview_placement.clear_all_open_previews()
 		_temp_bm_camera_pos = temp_root_bm.get_node("SubViewport/Center/PancakeCam").position
 		_temp_bm_camera_rot = temp_root_bm.get_node("SubViewport/Center/PancakeCam").rotation
 		_temp_bm_holder.queue_free()
@@ -260,7 +260,7 @@ func _open_empty_project() -> void:
 		device_messages.opened_at = Time.get_ticks_msec()
 		get_node("/root/DesktopTeamEvents").start_over()
 	for attempt in 40: # the main view comes a little after the genome
-		if temp_root_bm != null and temp_root_bm._has_auto_framed_once:
+		if temp_root_bm != null and temp_root_bm.framing.has_auto_framed_once:
 			break
 		await get_tree().create_timer(0.25).timeout
 	if genome_saver.brings_own_views:
@@ -276,11 +276,11 @@ func _open_empty_project() -> void:
 		views.open_circuit_in_3d(circuits[0])
 		await get_tree().create_timer(0.5).timeout # the main view has become narrower
 		if temp_root_bm != null:
-			temp_root_bm._refit_opening_view()
+			temp_root_bm.framing.refit_opening_view()
 	elif await SavedViews.restore(genome_saver.path):
 		pass
 	elif _brains_opened > 1 and temp_root_bm != null: # the camera still stands where the last brain was
-		temp_root_bm.frame_all()
+		temp_root_bm.framing.frame_all()
 
 
 ## After a restart of FEAGI the circuits that stood there are gone.
@@ -347,7 +347,7 @@ func FEAGI_confirmed_genome() -> void:
 
 	# If we restored a previous camera position (e.g., genome reload), disable the startup intro this time
 	if _temp_bm_camera_pos.length() > 0.01:
-		brain_monitor.enable_startup_camera_intro = false
+		brain_monitor.framing.enable_startup_camera_intro = false
 	
 	# CRITICAL: Mark 3D scene as fully instantiated BEFORE checking loading screen
 	# This ensures loading screen is only hidden when 3D scene is actually visible
@@ -360,10 +360,10 @@ func FEAGI_confirmed_genome() -> void:
 	# CRITICAL: Create visualizations for any missing child regions (e.g., after cloning)
 	# This ensures cloned regions appear immediately after genome reload
 	# NOTE: Root region is explicitly excluded - only child regions get plate visualizations
-	brain_monitor._create_missing_brain_region_visualizations()
+	brain_monitor.upkeep.create_missing_brain_region_visualizations()
 	
 	# ADDITIONAL: Also schedule a deferred update to catch any regions that might be added after this
-	brain_monitor.call_deferred("_create_missing_brain_region_visualizations")
+	brain_monitor.upkeep.create_missing_brain_region_visualizations.call_deferred()
 	if _window_manager != null and _window_manager.has_method("open_deferred_amalgamation_window"):
 		_window_manager.open_deferred_amalgamation_window()
 	

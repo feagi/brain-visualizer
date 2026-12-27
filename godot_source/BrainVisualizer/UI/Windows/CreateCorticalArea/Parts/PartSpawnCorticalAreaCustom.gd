@@ -27,7 +27,7 @@ func cortical_type_selected(_cortical_type: AbstractCorticalArea.CORTICAL_AREA_T
 	if _active_brain_monitor == null:
 		push_error("PartSpawnCorticalAreaCustom: No brain monitor available for preview creation!")
 		return
-	_preview = _active_brain_monitor.create_preview(location.current_vector, dimensions.current_vector, false, _cortical_type, null, false, false)
+	_preview = _active_brain_monitor.preview_placement.create_preview(location.current_vector, dimensions.current_vector, false, _cortical_type, null, false, false)
 	_preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
 	if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
 		_active_brain_monitor.transforms.start_cortical_preview_relocation(

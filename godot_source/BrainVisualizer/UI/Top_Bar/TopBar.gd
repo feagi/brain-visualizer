@@ -129,16 +129,16 @@ func focus_menu_cortical_area(area: AbstractCorticalArea) -> void:
 	if view == null or view.get_cortical_area_visualization(String(area.cortical_ID)) == null:
 		view = BV.UI.temp_root_bm # the circuit in front does not have this area
 	if view != null:
-		view.focus_on_cortical_area(area)
-		view.flash_indicator_for_cortical_area(area)
+		view.framing.focus_on_cortical_area(area)
+		view.preview_placement.flash_indicator_for_cortical_area(area)
 
 
 ## Frames a circuit in the main view.
 func focus_menu_region(region: BrainRegion) -> void:
 	var view := BV.UI.temp_root_bm
 	if view != null and region != null:
-		view.focus_on_brain_region(region)
-		view.flash_indicator_for_brain_region(region)
+		view.framing.focus_on_brain_region(region)
+		view.preview_placement.flash_indicator_for_brain_region(region)
 
 
 func menu(title: String) -> PopupMenu:
@@ -388,12 +388,12 @@ func _add_area(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
 
 
 func _fill_view(view: PopupMenu) -> void:
-	_add(view, "Frame All", _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.frame_all()), KEY_HOME)
+	_add(view, "Frame All", _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.framing.frame_all()), KEY_HOME)
 	var frame_selected := _add(view, "Frame Selected", _frame_selected)
 	var sides := {"Top": KEY_T, "Bottom": KEY_B, "Front": KEY_F, "Left": KEY_L, "Right": KEY_R}
 	for side: String in sides:
 		var id: int = CameraStandardView.VIEW[side.to_upper()]
-		_add(view, side, _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.apply_standard_view(id)), sides[side])
+		_add(view, side, _in_view(func(scene: UI_BrainMonitor_3DScene) -> void: scene.framing.apply_standard_view(id)), sides[side])
 	_add_line(view)
 	var layouts := {
 		_add_check(view, "Main View Only", _set_split.bind(TempSplit.STATES.CB_CLOSED), KEY_1): TempSplit.STATES.CB_CLOSED,
@@ -438,7 +438,7 @@ func _in_view(action: Callable) -> Callable:
 func _frame_selected() -> void:
 	if BV.UI.selection_system.get_highlighted().size() > 1:
 		for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm]:
-			if view != null and view.frame_selected():
+			if view != null and view.framing.frame_selected():
 				return
 	for object in BV.UI.selection_system.get_highlighted():
 		if object is BrainRegion:
@@ -493,7 +493,7 @@ func _fill_inspect(inspect: PopupMenu) -> void:
 
 func _connections_shown() -> bool:
 	var view := BV.UI.views.get_active_brain_monitor()
-	return view != null and view.is_connection_inspector_latched()
+	return view != null and view.lines.is_connection_inspector_latched()
 
 
 func _open_inspector(mode: NeuronInspectors.BRAIN_MONITOR_ACTIVITY_MODE, open: Callable) -> void:

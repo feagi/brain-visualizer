@@ -16,7 +16,7 @@ func _notification(what: int) -> void:
 		return
 	var scene := _find_scene()
 	if scene != null:
-		scene.refresh_connection_lines()
+		scene.lines.refresh_connection_lines()
 
 
 func _find_scene() -> UI_BrainMonitor_3DScene:

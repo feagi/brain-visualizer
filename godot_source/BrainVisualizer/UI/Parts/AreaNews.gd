@@ -84,12 +84,12 @@ func show_new_areas(ids: Array) -> void:
 	for id in ids:
 		var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(id), null)
 		var viz := view.get_cortical_area_visualization(String(id))
-		if area == null or viz == null or view.shows_area(viz):
+		if area == null or viz == null or view.framing.shows_area(viz):
 			continue
 		if view.is_inside_tree() and FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.size() > 1 and view == ui.temp_root_bm:
-			view.focus_on_cortical_area(area)
+			view.framing.focus_on_cortical_area(area)
 		else:
-			view.frame_all()
+			view.framing.frame_all()
 		return
 
 

@@ -130,12 +130,10 @@ func _refresh_classifier_brain_monitor_visuals(classifier: GenomeClassifier, par
 	var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(parent_region)
 	if bm == null:
 		return
-	if bm.has_method("strip_classifier_internal_memory_visuals"):
-		bm.strip_classifier_internal_memory_visuals()
+	bm.upkeep.strip_classifier_internal_memory_visuals()
 	if stamp != null:
 		FeagiCore.requests.new_areas.call_add_cortical_area(bm, stamp)
-		if bm.has_method("focus_on_cortical_area"):
-			bm.focus_on_cortical_area(stamp)
+		bm.framing.focus_on_cortical_area(stamp)
 	for twin in classifier.get_visible_output_areas():
 		if twin != null:
 			FeagiCore.requests.new_areas.call_add_cortical_area(bm, twin)

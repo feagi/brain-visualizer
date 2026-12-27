@@ -326,7 +326,7 @@ static func organize(selected: Array[GenomeObject], axis: int) -> void:
 			corners.append(object.coordinates_3D)
 			sizes.append(object.dimensions_3D)
 		else:
-			var box: AABB = monitor.genome_box_of_circuit(object) if monitor != null else AABB()
+			var box: AABB = monitor.scene_bounds.genome_box_of_circuit(object) if monitor != null else AABB()
 			if box.size == Vector3.ZERO: # not drawn, so its size is not known
 				continue
 			corners.append(Vector3i(box.position.round()))
@@ -337,7 +337,7 @@ static func organize(selected: Array[GenomeObject], axis: int) -> void:
 		return
 	var planned := SelectionArrange.organize(corners, sizes, axis)
 	if monitor != null:
-		var aside := _clear_of(monitor.genome_box_of_plates(), planned, sizes, axis)
+		var aside := _clear_of(monitor.scene_bounds.genome_box_of_plates(), planned, sizes, axis)
 		for index in planned.size():
 			planned[index] += aside
 	var moves: Dictionary = {}
@@ -353,7 +353,7 @@ static func organize(selected: Array[GenomeObject], axis: int) -> void:
 	if all_moved:
 		BV.NOTIF.add_notification("Organized %d on %s. Ctrl+Z puts them back." % [objects.size(), SelectionArrange.axis_label(axis)])
 	if is_instance_valid(monitor):
-		monitor.show_whole_circuit(axis)
+		monitor.framing.show_whole_circuit(axis)
 
 
 static var _organizing: bool = false

@@ -36,7 +36,7 @@ func setup_bm_prevew() -> void:
 			resizes.append(panel.summary.vector_dimensions_spin.user_updated_vector)
 		var closes: Array[Signal] = [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed]
 		# Don't auto-frame camera when opening properties of existing cortical area
-		preview = host_bm.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
+		preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
 		preview.connect_UI_signals(moves, resizes, closes)
 		# Ensure main preview is cleared when window closes
 		preview.tree_exiting.connect(func(): preview = null)
@@ -61,7 +61,7 @@ func setup_bm_prevew() -> void:
 				moves.append(panel.summary.vector_position.user_updated_vector)
 				resizes.append(panel.summary.vector_dimensions_spin.user_updated_vector)
 			# Don't auto-frame camera when reopening properties
-			preview = host_bm.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
+			preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
 			preview.connect_UI_signals(moves, resizes, [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed])
 			preview.tree_exiting.connect(func(): preview = null)
 			host_preview_bm = host_bm
@@ -134,7 +134,7 @@ func _sync_aux_plate_previews(existing_area: AbstractCorticalArea, cortical_type
 		if aux_preview == null or not is_instance_valid(aux_preview) or aux_preview.get_parent() != destination_bm._node_3D_root:
 			if aux_preview != null:
 				aux_preview.queue_free()
-			aux_preview = destination_bm.create_preview(plate_lff, desired_dims, false, cortical_type, existing_area, false)
+			aux_preview = destination_bm.preview_placement.create_preview(plate_lff, desired_dims, false, cortical_type, existing_area, false)
 			aux_preview.connect_UI_signals([], [], [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed])
 			_aux_preview_to_bm[destination_bm] = aux_preview
 		else:

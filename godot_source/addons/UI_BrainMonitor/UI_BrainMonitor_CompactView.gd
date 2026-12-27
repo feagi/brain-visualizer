@@ -141,8 +141,8 @@ func apply(_what: Variant = null) -> void:
 				circuits.append(circuit)
 				boxes.append(box)
 		if _placing == 0:
-			_scene.place_external_plates(boxes)
-	var fixed_box: AABB = _scene.fixed_world_aabb(false)
+			_scene.io_plates.place_external_plates(boxes)
+	var fixed_box: AABB = _scene.scene_bounds.fixed_world_aabb(false)
 	if fixed_box.size != Vector3.ZERO:
 		boxes.append(fixed_box)
 	var signature: Array = [_placing, enabled, areas, circuits, boxes, stay.map(func(place: Dictionary) -> Variant: return place.get("shift"))]
@@ -174,10 +174,10 @@ func apply(_what: Variant = null) -> void:
 	_put_all_back = false
 	for index in circuits.size():
 		circuits[index].set_display_offset(_to_feagi(by[areas.size() + index]))
-	_scene.on_view_compacted()
+	_scene.framing.on_view_compacted()
 	if plates_changed and _places_circuits():
 		var by_most: Vector3i = most_common(moved_by) if moved_by.size() * 2 > areas.size() else Vector3i.ZERO
-		_scene.on_plates_changed(Vector3(by_most.x, by_most.y, -by_most.z))
+		_scene.framing.on_plates_changed(Vector3(by_most.x, by_most.y, -by_most.z))
 
 
 ## What the user moved keeps its distance to what it stood beside, also when that is drawn elsewhere later: with a plate that came,
@@ -231,4 +231,4 @@ func _apply_following(area: AbstractCorticalArea) -> void:
 	var before: Vector3 = viz.get_volume_world_aabb().get_center() if follows else Vector3.ZERO
 	apply()
 	if follows:
-		_scene.shift_camera(viz.get_volume_world_aabb().get_center() - before)
+		_scene.framing.shift_camera(viz.get_volume_world_aabb().get_center() - before)

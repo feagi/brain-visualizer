@@ -35,15 +35,15 @@ func _box_select_is_allowed() -> bool:
 			return false
 		if BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
 			return false
-	if _scene._should_disable_unit_group_auto_selection_for_click():
+	if _scene.scene_pointer.should_disable_unit_group_auto_selection_for_click():
 		return false
-	if _scene._is_quick_connect_neuron_waiting_for_entire_area_selection():
+	if _scene.scene_pointer.is_quick_connect_neuron_waiting_for_entire_area_selection():
 		return false
 	return true
 
 
 func _update_box_select_pointer() -> void:
-	_box_select.update_pointer(_scene._get_bm_mouse_position())
+	_box_select.update_pointer(_scene.scene_pointer.get_bm_mouse_position())
 	if _box_select.is_dragging() and _scene._UI_layer_for_BM != null:
 		_scene._UI_layer_for_BM.set_box_select_rect(_box_select.get_screen_rect())
 
@@ -71,13 +71,13 @@ func _try_handle_box_select_click(
 	if bm_input_event.button_pressed:
 		if not ModifierKeys.is_key_held(multi_select_key) or not _box_select_is_allowed():
 			return false
-		_box_select.begin_press(_scene._get_bm_mouse_position())
+		_box_select.begin_press(_scene.scene_pointer.get_bm_mouse_position())
 		if _scene._pancake_cam != null:
 			_scene._pancake_cam.set_tank_pan_enabled(false)
 		return true
 	if not _box_select.is_active():
 		return false
-	_box_select.update_pointer(_scene._get_bm_mouse_position())
+	_box_select.update_pointer(_scene.scene_pointer.get_bm_mouse_position())
 	var screen_rect: Rect2 = _box_select.get_screen_rect()
 	var ended_phase: int = _box_select.finish()
 	_restore_tank_pan_after_box_select()
@@ -106,7 +106,7 @@ func _replay_deferred_shift_click(
 		release_event.shift_pressed,
 		release_event.alt_pressed,
 	)
-	_scene._process_scene_pick_click(press_event, currently_moused_over_volumes)
+	_scene.scene_pointer.process_scene_pick_click(press_event, currently_moused_over_volumes)
 
 
 func _commit_box_select(screen_rect: Rect2) -> void:
@@ -119,7 +119,7 @@ func _commit_box_select(screen_rect: Rect2) -> void:
 		var target: Node = viz.box_select_bounds_node()
 		if target == null or not is_instance_valid(target):
 			continue
-		var aabb: AABB = _scene._compute_world_aabb(target)
+		var aabb: AABB = _scene.scene_bounds.compute_world_aabb(target)
 		if aabb.size == Vector3.ZERO and aabb.position.is_equal_approx(Vector3.ZERO):
 			continue
 		var points: Array[Vector2] = BoxSelectLib.project_aabb_corners(
@@ -128,7 +128,7 @@ func _commit_box_select(screen_rect: Rect2) -> void:
 			func(p: Vector3) -> Vector2: return _scene._pancake_cam.unproject_position(p),
 		)
 		entries.append({
-			&"object": _scene._selection_object_for_cortical_area(viz.cortical_area),
+			&"object": _scene.scene_pointer.selection_object_for_cortical_area(viz.cortical_area),
 			&"bounds": BoxSelectLib.screen_bounds_from_points(points),
 		})
 	var circuits: Array[GenomeObject] = _circuits_inside(screen_rect)

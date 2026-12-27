@@ -50,6 +50,6 @@ func _press_region(region: BrainRegion) -> void:
 		_on_focus_callable.call(region)
 		return
 	if BV.UI.temp_root_bm and BV.UI.temp_root_bm.get_pancake_camera():
-		BV.UI.temp_root_bm.focus_on_brain_region(region)
+		BV.UI.temp_root_bm.framing.focus_on_brain_region(region)
 		return
 

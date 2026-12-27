@@ -61,7 +61,7 @@ func cortical_type_selected(_cortical_type: AbstractCorticalArea.CORTICAL_AREA_T
 	if _active_brain_monitor == null:
 		push_error("PartSpawnCorticalAreaMemory: No brain monitor available for preview creation!")
 		return
-	_preview = _active_brain_monitor.create_preview(
+	_preview = _active_brain_monitor.preview_placement.create_preview(
 		location.current_vector,
 		MEMORY_PREVIEW_DIMENSIONS,
 		false,

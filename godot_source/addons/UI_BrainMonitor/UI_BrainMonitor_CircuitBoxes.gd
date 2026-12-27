@@ -116,7 +116,7 @@ func _arrange() -> void:
 		for circuit in circuits:
 			if _scene._monitor_is_root_scene(): # elsewhere the compact view places them
 				circuit.set_display_offset(Vector3i.ZERO)
-		_scene.on_circuits_arranged()
+		_scene.framing.on_circuits_arranged()
 		return
 	var boxes: Array[AABB] = []
 	var genome_x: Array[float] = []
@@ -124,7 +124,7 @@ func _arrange() -> void:
 		boxes.append(circuit.circuit_box())
 		var at: Vector3i = circuit.representing_region.coordinates_3D
 		genome_x.append(float(held.place_of(circuit.representing_region.region_ID, at).get("home", at).x)) # a moved circuit leaves its place open
-	var front: AABB = _scene.root_io_world_aabb(true, not _scene.unused_io_stands_beside_circuits())
+	var front: AABB = _scene.scene_bounds.root_io_world_aabb(true, not _scene.io_plates.unused_io_stands_beside_circuits())
 	var floor_y: float = roundf(front.position.y)
 	_scale = Arrangement.scale_for(boxes, front)
 	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, floor_y, _scale)
@@ -143,9 +143,9 @@ func _arrange() -> void:
 			shifts[index] = in_row[index]
 		circuits[index].set_display_offset(shifts[index])
 	_place_swapped()
-	if _scene.unused_io_stands_beside_circuits():
-		_scene._place_unassigned_pair_by_core_plate()
-	_scene.on_circuits_arranged()
+	if _scene.io_plates.unused_io_stands_beside_circuits():
+		_scene.io_plates.place_unassigned_pair_by_core_plate()
+	_scene.framing.on_circuits_arranged()
 
 
 ## A circuit is being placed or moved: show true positions until [param preview] is gone. The camera moves along with
@@ -166,7 +166,7 @@ func show_true_positions_during(preview: Node, circuit: UI_BrainMonitor_BrainReg
 			_move_camera_with(circuit)
 			if untouched: # everything is back in its row, so the view from before fits again
 				camera.global_transform = _view_before
-			_scene.keep_in_frame(), CONNECT_ONE_SHOT)
+			_scene.framing.keep_in_frame(), CONNECT_ONE_SHOT)
 
 
 func _move_camera_with(circuit: UI_BrainMonitor_BrainRegion3D) -> void:
@@ -175,9 +175,9 @@ func _move_camera_with(circuit: UI_BrainMonitor_BrainRegion3D) -> void:
 		region_viz.set_inside_shown(showing())
 	_arrange()
 	if before != Vector3.INF and is_instance_valid(circuit):
-		_scene.shift_camera(circuit.global_position - before)
-		if _placing > 0 and not _scene.is_in_view(circuit.circuit_box().get_center() + circuit.global_position):
-			_scene.focus_on_brain_region(circuit.representing_region) # its insides filled the view, its plates are elsewhere
+		_scene.framing.shift_camera(circuit.global_position - before)
+		if _placing > 0 and not _scene.framing.is_in_view(circuit.circuit_box().get_center() + circuit.global_position):
+			_scene.framing.focus_on_brain_region(circuit.representing_region) # its insides filled the view, its plates are elsewhere
 
 
 #region Areas inside a circuit

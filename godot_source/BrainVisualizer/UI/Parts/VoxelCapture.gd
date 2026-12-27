@@ -287,13 +287,13 @@ func _can_paste_voxels_to_brain_monitor() -> bool:
 		return false
 	if ui.views.active_hover_bm == null or not is_instance_valid(ui.views.active_hover_bm):
 		return false
-	return ui.views.active_hover_bm.brain_monitor_mouse_context_cortical_id() != &""
+	return ui.views.active_hover_bm.scene_pointer.brain_monitor_mouse_context_cortical_id() != &""
 
 
 ## Pastes the copied neurons into the area under the pointer, else into the selected one.
 func try_paste_clipboard_voxels_to_hovered_area() -> bool:
 	var bm: UI_BrainMonitor_3DScene = ui.views.active_hover_bm if _can_paste_voxels_to_brain_monitor() else null
-	var target_area_id: StringName = bm.brain_monitor_mouse_context_cortical_id() if bm != null else &""
+	var target_area_id: StringName = bm.scene_pointer.brain_monitor_mouse_context_cortical_id() if bm != null else &""
 	var picked := GenomeObject.filter_cortical_areas(ui.selection_system.get_highlighted())
 	if bm == null and picked.size() == 1 and not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
 		var front := ui.views.get_active_brain_monitor()
