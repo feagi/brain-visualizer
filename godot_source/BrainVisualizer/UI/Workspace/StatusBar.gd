@@ -50,7 +50,8 @@ func _init() -> void:
 	_burst_rate = FloatInputScript.new()
 	_burst_rate.name = "BurstRate"
 	_burst_rate.number_decimal_places = 2
-	_burst_rate.max_value = 10000.0 # FEAGI takes any number, but no computer keeps up with 99999 Hz
+	_burst_rate.min_value = 0.1 # FEAGI finishes a pause before it takes another rate: 100 seconds at 0.01 Hz
+	_burst_rate.max_value = 1000.0 # above it BV loses FEAGI
 	_burst_rate.tooltip_text = BURST_RATE_TOOLTIP
 	row.add_child(_burst_rate)
 	_add_label(row).text = "Hz"
@@ -148,7 +149,9 @@ func _show_burst_rate(delay: float) -> void:
 		_measured_delay = delay
 		_bursts_seen = -1
 		_real_rate.visible = false
-	_burst_rate.current_float = 1.0 / delay if delay > 0.0 else 0.0
+	var hz: float = 1.0 / delay if delay > 0.0 else 0.0
+	_burst_rate.number_decimal_places = 2 if hz < 99.995 else 0 # 1000.00 does not fit
+	_burst_rate.current_float = hz
 
 
 func _measure_burst_rate() -> void:

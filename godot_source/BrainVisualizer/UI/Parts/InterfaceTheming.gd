@@ -338,8 +338,8 @@ func _load_new_theme(theme: Theme) -> void:
 			ui.get_node("CB_Holder/UIView").theme = _loaded_theme
 	if has_node("/root/BrainVisualizer/UIManager/TopBar"):
 		ui.get_node("TopBar").theme = _loaded_theme
-	if has_node("/root/BrainVisualizer/UIManager/NotificationSystem"):
-		ui.get_node("NotificationSystem").theme = _loaded_theme
+	if has_node("/root/BrainVisualizer/UIManager/MessageLayer/NotificationSystem"):
+		ui.get_node("MessageLayer/NotificationSystem").theme = _loaded_theme
 	if has_node("/root/BrainVisualizer/UIManager/LoadingScreenOverlayLayer/TempLoadingScreen"):
 		ui.get_node("LoadingScreenOverlayLayer/TempLoadingScreen").theme = _loaded_theme
 

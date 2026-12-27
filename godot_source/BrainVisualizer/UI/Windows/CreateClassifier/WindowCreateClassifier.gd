@@ -5,6 +5,7 @@ const WINDOW_NAME: StringName = "create_classifier"
 const _Tunables = preload("res://BrainVisualizer/UI/Windows/EditClassifier/EditClassifierTunables.gd")
 const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 const _VECTOR_FIELD_PREFAB: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Vectors/Vector3iSpinBoxField.tscn")
+const DRAWN_SIZE := Vector3i(26, 8, 8) ## Room for the plate it stands on, with its inputs and outputs
 var _name_input: LineEdit
 var _vector: Vector3iSpinboxField
 var _validation_label: Label
@@ -155,12 +156,7 @@ func _default_placement_coordinates() -> Vector3i:
 	if _location != Vector3i.ZERO:
 		return _location
 	if BV.UI != null:
-		var last_pos: Vector3i = BV.UI.last_created_cortical_location
-		var last_size: Vector3i = BV.UI.last_created_cortical_size
-		if _context_region != null and not _context_region.is_root_region():
-			return WindowCloneCorticalArea.place_for_new(_stamp_preview_dimensions(), _context_region, last_pos)
-		if last_pos != Vector3i.ZERO:
-			return Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
+		return WindowCloneCorticalArea.place_for_new(DRAWN_SIZE, _context_region, BV.UI.last_created_cortical_location)
 	return Vector3i.ZERO
 
 

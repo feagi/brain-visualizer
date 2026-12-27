@@ -85,6 +85,7 @@ func set_view(state: STATES) -> void:
 	var view: UIView = BV.UI.root_UI_view if BV.UI != null else null
 	if view != null and state != STATES.CB_CLOSED and (state == STATES.CB_FULL or not view.has_3d_tabs()):
 		view.show_2d_pane(true)
+		view.fill_empty_2d_pane()
 	match state:
 		STATES.CB_CLOSED:
 			# Hide only. Children, including split tabs, stay so the next open restores them.

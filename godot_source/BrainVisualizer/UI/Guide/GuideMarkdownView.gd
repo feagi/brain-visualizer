@@ -19,11 +19,37 @@ func _ready() -> void:
 	autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	selection_enabled = true
 	meta_clicked.connect(_on_meta_clicked)
+	resized.connect(_fit_to_width)
 	# Cache the base font size once at initialization to prevent compounding
 	_base_font_size = _resolve_initial_font_size()
 	add_theme_color_override("default_color", UIColors.TEXT)
 	# Add better line spacing for readability
 	add_theme_constant_override("line_separation", int(_base_font_size * 0.3))
+
+var _fitted_width: float = -1.0
+
+## Another width breaks the lines elsewhere, so the page gets longer or shorter. What was on top stays on top.
+func _fit_to_width() -> void:
+	if text == "" or size.x < 1.0 or absf(size.x - _fitted_width) < 1.0:
+		return
+	_fitted_width = size.x
+	var scroll := _owning_scroll()
+	var share: float = scroll.scroll_vertical / maxf(custom_minimum_size.y, 1.0) if scroll != null else 0.0
+	var generation := _load_generation
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if generation != _load_generation or not is_inside_tree():
+		return
+	var height := get_content_height()
+	if is_equal_approx(height, custom_minimum_size.y):
+		return
+	custom_minimum_size.y = height
+	size.y = height
+	queue_redraw()
+	if scroll != null and share > 0.0:
+		await get_tree().process_frame
+		if is_instance_valid(scroll) and generation == _load_generation:
+			scroll.scroll_vertical = int(share * height)
 
 ## Load and render a markdown file. `heading` scrolls the parent view to that title.
 func load_markdown(markdown_path: String, heading: String = "") -> void:

@@ -112,6 +112,7 @@ func reset_width(side: SIDE, needed: float = 0.0) -> void:
 ## The properties show what is selected now.
 func follow_selection() -> void:
 	(_panels[SIDE.RIGHT] as PropertiesPanel).follow()
+	(_panels[SIDE.LEFT] as Explorer).show_selection_again() # a connection window took clicks in it without selecting
 
 
 func panel_rect(side: SIDE) -> Rect2:

@@ -197,7 +197,8 @@ func _fill_menus() -> void:
 	_add(file, "New Project", func() -> void: BV.UI.genome_saver.new_project(), COMMAND | KEY_N)
 	_add(file, "Open...", func() -> void: BV.UI.genome_saver.open(), COMMAND | KEY_O)
 	_add(file, "Open Example", func() -> void: BV.UI.genome_saver.open_example())
-	var kept := _add(file, "Open Unsaved Project", func() -> void: BV.UI.genome_saver.open_kept())
+	var kept := _add_submenu(file, "Open Unsaved Project")
+	var kept_item := file.item_count - 1
 	_add(file, "Save", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
 	_add(file, "Save As...", func() -> void: BV.UI.genome_saver.save(true), COMMAND | SHIFT | KEY_S)
 	_add_line(file)
@@ -207,9 +208,12 @@ func _fill_menus() -> void:
 	file.about_to_popup.connect(func() -> void:
 		for item: int in [2, 4, 5]: # Open Example, Save, Save As
 			file.set_item_disabled(item, not _has_brain)
-		var project := BV.UI.genome_saver.kept_project()
-		file.set_item_text(kept, "Open Unsaved Project" if project.is_empty() else "Open Unsaved Project from %s" % project["copied"])
-		file.set_item_disabled(kept, project.is_empty() or not _has_brain))
+		var projects := BV.UI.genome_saver.kept_projects()
+		kept.clear()
+		_actions[kept].clear()
+		for project: Dictionary in projects:
+			_add(kept, GenomeSaver.kept_name(project, Time.get_date_string_from_system()), func() -> void: BV.UI.genome_saver.open_kept(project))
+		file.set_item_disabled(kept_item, projects.is_empty() or not _has_brain))
 	_fill_edit(menu("Edit"))
 	_fill_add(menu("Add"))
 	_fill_view(menu("View"))
@@ -253,7 +257,7 @@ func _fill_edit(edit: PopupMenu) -> void:
 	edit.about_to_popup.connect(func() -> void:
 		var undo: GenomeEdit = BV.UI.genome_history.peek_undo()
 		var redo: GenomeEdit = BV.UI.genome_history.peek_redo()
-		edit.set_item_text(0, "Undo" if undo == null else "Undo %s" % undo.label)
+		edit.set_item_text(0, "Undo" if undo == null else ("Undo %s" if undo.can_undo() else "Skip %s (can't be undone)") % undo.label)
 		edit.set_item_text(1, "Redo" if redo == null else "Redo %s" % redo.label)
 		edit.set_item_disabled(0, undo == null)
 		edit.set_item_disabled(1, redo == null)
@@ -408,10 +412,11 @@ func _fill_view(view: PopupMenu) -> void:
 	_add_line(view)
 	var layouts := {
 		_add_check(view, "Main View Only", _set_split.bind(TempSplit.STATES.CB_CLOSED), KEY_1): TempSplit.STATES.CB_CLOSED,
-		_add_check(view, "Vertical Split", _set_split.bind(TempSplit.STATES.CB_HORIZONTAL), KEY_2): TempSplit.STATES.CB_HORIZONTAL, # side by side
+		_add_check(view, "Vertical Split", _split_side_by_side, KEY_2): TempSplit.STATES.CB_HORIZONTAL, # side by side
 		_add_check(view, "Horizontal Split", _set_split.bind(TempSplit.STATES.CB_VERTICAL), KEY_3): TempSplit.STATES.CB_VERTICAL, # stacked
-		_add_check(view, "Show Circuit Builder", _switch_circuit_builder): TempSplit.STATES.CB_FULL,
+		_add_check(view, "Circuit Builder Only", _show_only_circuit_builder): TempSplit.STATES.CB_FULL,
 	}
+	var builder := _add_check(view, "Show Circuit Builder", _switch_circuit_builder)
 	_add_line(view)
 	var explorer := _add_check(view, "Explorer", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.LEFT), KEY_O)
 	var properties := _add_check(view, "Properties", func() -> void: BV.UI.workspace.toggle(Workspace.SIDE.RIGHT), KEY_N)
@@ -433,6 +438,7 @@ func _fill_view(view: PopupMenu) -> void:
 		for row: int in layouts:
 			view.set_item_checked(row, layouts[row] == _split_state)
 		view.set_item_disabled(frame_selected, BV.UI.selection_system.get_highlighted().is_empty())
+		view.set_item_checked(builder, _split_state != TempSplit.STATES.CB_CLOSED and BV.UI.root_UI_view.is_2d_pane_shown())
 		view.set_item_checked(names, UI_BrainMonitor_AreaNames.show_all())
 		view.set_item_checked(explorer, BV.UI.workspace.is_shown(Workspace.SIDE.LEFT))
 		view.set_item_checked(properties, BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT))
@@ -460,18 +466,36 @@ func _frame_selected() -> void:
 			return
 
 
-## Shows the builder of the circuit in view. Choosing it again goes back to the views there were before.
+## Adds the builder of the circuit in view to the views that are open. Choosing it again takes only the builder away.
 func _switch_circuit_builder() -> void:
-	if _split_state == TempSplit.STATES.CB_FULL:
+	if _split_state != TempSplit.STATES.CB_CLOSED and BV.UI.root_UI_view.is_2d_pane_shown():
 		if BV.UI.root_UI_view.has_3d_tabs():
 			BV.UI.root_UI_view.show_2d_pane(false)
-		_set_split(_split_before_builder)
+			if _split_state == TempSplit.STATES.CB_FULL:
+				_set_split(_split_before_builder if _split_before_builder != TempSplit.STATES.CB_CLOSED else TempSplit.STATES.CB_HORIZONTAL)
+		else:
+			_set_split(TempSplit.STATES.CB_CLOSED)
 		return
-	_split_before_builder = _split_state
+	_open_builder(_split_state if _split_state != TempSplit.STATES.CB_CLOSED else TempSplit.STATES.CB_HORIZONTAL)
+
+
+func _show_only_circuit_builder() -> void:
+	if _split_state != TempSplit.STATES.CB_FULL:
+		_split_before_builder = _split_state
+	_open_builder(TempSplit.STATES.CB_FULL)
+
+
+func _open_builder(state: TempSplit.STATES) -> void:
 	var circuit: BrainRegion = SelectionActions.region_in_view()
-	_set_split(TempSplit.STATES.CB_FULL)
+	_set_split(state)
 	if circuit != null and not circuit.is_display_only:
 		BV.UI.views.open_circuit_in_2d(circuit)
+
+
+func _split_side_by_side() -> void:
+	_set_split(TempSplit.STATES.CB_HORIZONTAL)
+	if (BV.UI.get_node("CB_Holder") as TempSplit).vertical:
+		BV.NOTIF.add_notification("The two views stand above each other until there is room for them side by side.")
 
 
 func _set_split(state: TempSplit.STATES) -> void:
@@ -540,7 +564,7 @@ func _update_file_buttons() -> void:
 	var redo: GenomeEdit = BV.UI.genome_history.peek_redo()
 	_file_buttons["undo"].disabled = undo == null
 	_file_buttons["redo"].disabled = redo == null
-	_file_buttons["undo"].tooltip_text = "Nothing to undo" if undo == null else "Undo %s (%s+Z)" % [undo.label, command]
+	_file_buttons["undo"].tooltip_text = "Nothing to undo" if undo == null else ("Undo %s (%s+Z)" if undo.can_undo() else "Skip %s, which can't be undone (%s+Z)") % [undo.label, command]
 	_file_buttons["redo"].tooltip_text = "Nothing to redo" if redo == null else "Redo %s (%s+Y)" % [redo.label, command]
 	_file_buttons["save"].tooltip_text = "Download this brain to a file (%s+S)" % command
 	for action: String in _file_buttons:

@@ -495,11 +495,15 @@ func _say_when_too_weak(source: AbstractCorticalArea, destination: AbstractCorti
 		return
 	var strongest := 0.0
 	for rule in rules:
+		if rule.get("plasticity_flag", false) == true: # may start weak and learn
+			return
 		strongest = maxf(strongest, float(rule.get("postSynapticCurrent_multiplier", 1.0)))
 	var each := MappingRuleMath.share(sent.neuron_post_synaptic_potential * strongest, MappingRuleMath.neurons_in_rules(source, rules, true), MappingRuleMath.neurons_in_rules(destination, rules, false), synapses)
 	if each > 0.0 and each < firing.neuron_fire_threshold:
-		BV.NOTIF.add_notification("%s alone can't fire %s: each neuron gets about %s, and the threshold is %s. PSP Uniformity on %s gives every synapse the full amount." % [
-			source.friendly_name, destination.friendly_name, NeuronExplanation.number(each), NeuronExplanation.number(firing.neuron_fire_threshold), source.friendly_name],
+		var shared := each < sent.neuron_post_synaptic_potential * strongest * 0.99
+		var advice := "PSP Uniformity on %s gives every synapse the full amount." % source.friendly_name if shared else "Raise PSP × of the connection, or lower the threshold."
+		BV.NOTIF.add_notification("%s alone can't fire %s: each neuron gets about %s, and the threshold is %s. %s" % [
+			source.friendly_name, destination.friendly_name, NeuronExplanation.number(each), NeuronExplanation.number(firing.neuron_fire_threshold), advice],
 			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
 

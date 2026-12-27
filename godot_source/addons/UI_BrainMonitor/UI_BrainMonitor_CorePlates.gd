@@ -163,10 +163,7 @@ func _refresh_core_cluster_layout() -> void:
 			if slave == null:
 				continue
 			var pos := AbstractCorticalArea.core_cluster_computed_feagi_position(slave.cortical_ID, power.coordinates_3D)
-			if slave.coordinates_3D != pos:
-				slave.FEAGI_change_coordinates_3D(pos)
-			# Slaved cores do not auto-follow coordinates_3D_updated on the DirectPoints renderer (API coords can disagree
-			# with the fixed row layout). Always snap the visualization to the computed plate position.
+			# Only the picture: the cache keeps FEAGI's own number, which the next edit sends back.
 			var slave_viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(String(slave.cortical_ID))
 			if slave_viz != null and is_instance_valid(slave_viz):
 				slave_viz.set_new_position(pos)
@@ -184,6 +181,15 @@ func _refresh_core_cluster_layout() -> void:
 		if mod_viz != null and is_instance_valid(mod_viz):
 			mod_viz.set_new_position(mod_layout[mod_id])
 	call_deferred("_update_core_cluster_plate_transform")
+
+
+## Where [param area] is drawn, in FEAGI's coordinates: the core areas stand in a row beside Brain Power, whatever their own number says.
+func stands_at(area: AbstractCorticalArea) -> Vector3i:
+	if AbstractCorticalArea.is_core_cluster_slaved_to_power_layout(area.cortical_ID) and _can_apply_core_cluster_layout():
+		var power := _find_power_core_area_in_cache()
+		if power != null:
+			return AbstractCorticalArea.core_cluster_computed_feagi_position(area.cortical_ID, power.coordinates_3D)
+	return area.coordinates_3D
 
 
 ## MODULATOR areas that are direct children of the region this monitor represents, without those that stand in a circuit.

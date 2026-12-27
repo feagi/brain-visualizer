@@ -71,7 +71,7 @@ func _process(_delta: float):
 
 
 func _ready():
-	_notification_system = $NotificationSystem
+	_notification_system = $MessageLayer/NotificationSystem
 	_top_bar = $TopBar
 	_window_manager = $FloatingWindowsLayer/WindowManager
 	_version_label = $VersionLabel

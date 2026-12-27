@@ -144,6 +144,10 @@ func setup(editing_classifier: GenomeClassifier) -> void:
 	_editing_classifier = editing_classifier
 	_follow_changes_of(_editing_classifier)
 	_follow_changes_of(_editing_classifier.own_circuit())
+	for part_id in _editing_classifier.owned_area_ids(): # the form names them
+		var part: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(part_id, null)
+		if part != null and not part.friendly_name_updated.is_connected(_on_object_edited):
+			part.friendly_name_updated.connect(_on_object_edited, CONNECT_DEFERRED)
 	_build_classifier_fields()
 	_fit_window_to_content()
 	_loaded_identity = _identity()
@@ -1074,6 +1078,10 @@ func _update() -> void:
 	var next_name: String = _name_input.text if _name_input != null else String(_editing_classifier.friendly_name)
 	var coords: Vector3i = _vector.current_vector if _vector != null else _editing_classifier.coordinates_3D
 	var next_parent: StringName = _selected_region_id()
+	if next_name.strip_edges() == "":
+		_notify_failure("A classifier needs a name.")
+		_name_input.grab_focus()
+		return
 	var identity_changed: bool = _identity_changed()
 	var sections_dirty: bool = not _dirty_sections.is_empty()
 	_update_button.disabled = true
@@ -1088,6 +1096,10 @@ func _update() -> void:
 	if not is_instance_valid(self):
 		return
 	if identity_changed:
+		var circuit: BrainRegion = _editing_classifier.own_circuit()
+		if circuit != null and coords != circuit.coordinates_3D: # it moves by as much as was typed, also in views that set circuits out themselves
+			for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+				view.preview_placement.hold_circuit(circuit, coords)
 		var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.edit_classifier(
 			_editing_classifier,
 			next_name,

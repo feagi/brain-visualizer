@@ -78,6 +78,8 @@ func _ready() -> void:
 	_eligibility_group = $SubRow/Panel/Fields/EligibilityGroup
 	_eligibility_decay = $SubRow/Panel/Fields/EligibilityGroup/Eligibility_Decay_Bursts
 	_warning = $SubRow/Panel/Fields/Warning
+	_warning.clip_text = false
+	_warning.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_edit = $MainRow/MappingDefinitionGroup/edit
 	_apply_column_layout()
 	if BV and BV.UI and not BV.UI.theming.theme_changed.is_connected(_on_ui_theme_changed):
@@ -542,12 +544,12 @@ func _is_reward_modulator_missing() -> bool:
 	return _get_selected_plasticity_mode() == _MODE_RSTDP and not _modulators.has_reward_modulator()
 
 ## Single-line warning at the end of the sub-row while R-STDP has no reward modulator.
-## Clipped with an ellipsis; the tooltip carries the full text.
+## Short, so that it is never cut off. The tooltip carries the full text.
 func _refresh_reward_warning() -> void:
 	if _warning == null:
 		return
 	if _is_reward_modulator_missing():
-		_warning.text = "Needs a reward."
+		_warning.text = "No reward"
 		_warning.tooltip_text = "R-STDP needs a reward or a punishment to learn from. Add one below, or switch Plasticity Mode to STDP."
 	else:
 		_warning.text = ""

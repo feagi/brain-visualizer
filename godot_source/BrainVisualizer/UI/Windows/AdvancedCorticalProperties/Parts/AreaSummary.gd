@@ -250,6 +250,8 @@ func refresh_from_cache_summary() -> void:
 			if is_all_io:
 				_line_subunit_id.text = str(panel.cortical_area_refs[0].subunit_id)
 		vector_position.current_vector = panel.cortical_area_refs[0].coordinates_3D
+		vector_position.tooltip_text = "The position in the file. The view shows this area in the row beside Brain Power." \
+				if AbstractCorticalArea.is_core_cluster_slaved_to_power_layout(panel.cortical_area_refs[0].cortical_ID) else ""
 		vector_dimensions_spin.current_vector = panel.cortical_area_refs[0].dimensions_3D
 		_show_unfinished_move.call_deferred()
 		# Set visualization_voxel_granularity directly like position and dimensions
@@ -406,7 +408,22 @@ func _format_int_with_commas(value: int) -> String:
 func _user_press_edit_region() -> void:
 	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_single_brain_region_selection(FeagiCore.feagi_local_cache.brain_regions.get_root_region(), panel.cortical_area_refs[0].current_parent_region)
 	var window: WindowSelectGenomeObject = BV.WM.spawn_select_genome_object(config)
-	window.final_selection.connect(_user_edit_region)
+	window.set_title("Select a Circuit for %s" % (panel.cortical_area_refs[0].friendly_name if panel.cortical_area_refs.size() == 1 else "%d Areas" % panel.cortical_area_refs.size()))
+	window.final_selection.connect(_circuit_chosen.bind(panel.cortical_area_refs.duplicate(), weakref(self)))
+
+
+## [param areas]: what was selected when the window opened. A click elsewhere meanwhile replaces this panel, not what is moved.
+static func _circuit_chosen(selected_objects: Array[GenomeObject], areas: Array[AbstractCorticalArea], summary_ref: WeakRef) -> void:
+	var summary: Variant = summary_ref.get_ref()
+	if summary != null and summary.is_inside_tree() and not summary.panel.is_queued_for_deletion() and summary.panel.cortical_area_refs == areas:
+		summary._user_edit_region(selected_objects)
+		return
+	if selected_objects.is_empty() or not selected_objects[0] is BrainRegion:
+		return
+	var movable: Array[GenomeObject] = []
+	movable.assign(areas.filter(func(area: AbstractCorticalArea) -> bool: return is_instance_valid(area) and area.current_parent_region != selected_objects[0]))
+	if not movable.is_empty():
+		FeagiCore.requests.circuits.move_objects_to_region(selected_objects[0], movable)
 
 
 func _user_edit_region(selected_objects: Array[GenomeObject]) -> void:

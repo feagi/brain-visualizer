@@ -31,10 +31,27 @@ func _on_line_text_changed(new_text: String) -> void:
 ## As the other number fields do.
 func _say_when_out_of_range(typed: String) -> void:
 	_typed = ""
-	typed = typed.trim_prefix(prefix).trim_suffix(suffix).strip_edges()
-	var bv: Node = get_node_or_null(^"/root/BV") if is_inside_tree() else null # by path: unit tests run without autoloads
-	if bv != null and bv.NOTIF != null and typed.is_valid_float() and (typed.to_float() < min_value or typed.to_float() > max_value):
-		bv.NOTIF.add_notification("%d is the nearest value allowed here." % int(clampf(typed.to_float(), min_value, max_value)))
+	explain(self, typed)
+
+
+## For any number field with arrows. [param typed] is what the user wrote in it.
+static func explain(field: SpinBox, typed: String) -> void:
+	typed = typed.trim_prefix(field.prefix).trim_suffix(field.suffix).strip_edges()
+	var bv: Node = field.get_node_or_null(^"/root/BV") if field.is_inside_tree() else null # by path: unit tests run without autoloads
+	if bv != null and bv.NOTIF != null and typed.is_valid_float() and (typed.to_float() < field.min_value or typed.to_float() > field.max_value):
+		bv.NOTIF.add_notification("%s is the nearest value allowed here." % String.num(clampf(typed.to_float(), field.min_value, field.max_value)).trim_suffix(".0"))
+
+
+## The same for one that is not an [IntSpinBox].
+static func explain_changes_of(field: SpinBox) -> void:
+	var line := field.get_line_edit()
+	var last := {"typed": ""}
+	line.text_changed.connect(func(typed: String) -> void: last["typed"] = typed)
+	var say := func(_text: String = "") -> void:
+		explain(field, last["typed"])
+		last["typed"] = ""
+	line.text_submitted.connect(say)
+	line.focus_exited.connect(say)
 
 func _on_value_changed_user(_val: float) -> void:
 	user_interacted.emit()

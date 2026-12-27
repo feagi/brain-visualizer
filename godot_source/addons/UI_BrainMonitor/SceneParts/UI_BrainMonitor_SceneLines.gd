@@ -75,6 +75,12 @@ func _sync_mapping_count_buttons(shift_held: bool) -> void:
 		if (specs.is_empty() or connection_inspector_latched) and mapping_renderer != null:
 			specs = _nearest_to_pointer(mapping_renderer.count_button_specs())
 		specs = _dedupe_mapping_count_specs(specs)
+		for spec in specs: # the number of a loop would lie on its area and take the clicks meant for that
+			if spec.get("source") == spec.get("destination"):
+				for viz in _scene._all_cortical_visualizations():
+					if is_instance_valid(viz) and viz.cortical_area == spec.get("source") and not viz.is_output_twin:
+						spec["stay_above"] = viz.drawn_world_aabb()
+						break
 	_mapping_count_buttons_active = not specs.is_empty()
 	_scene._UI_layer_for_BM.sync_mapping_count_buttons(specs, _scene._pancake_cam)
 
@@ -194,14 +200,14 @@ func collect_mapping_entries() -> Array:
 		var center: Vector3 = mapping_center_of(area_id, center_cache)
 		if center == Vector3.ZERO:
 			continue
-		var out_anchor: Vector3 = viz._output_anchor_position()
+		var out_anchor: Vector3 = _start_of(area_id, center_cache)
 		out_cache[area_id] = out_anchor
 		for destination in area.efferent_mappings.keys():
 			var dest_area: AbstractCorticalArea = destination
 			if UI_BrainMonitor_3DScene.GenomeClassifierLib.is_internal_only_classifier_mapping(area, dest_area, classifiers):
 				continue
 			var visual_dest: AbstractCorticalArea = viz._visual_area_for_connection(dest_area)
-			var dest_position: Vector3 = mapping_center_of(visual_dest.cortical_ID, center_cache)
+			var dest_position: Vector3 = _end_of(visual_dest.cortical_ID, center_cache)
 			if dest_position == Vector3.ZERO:
 				continue
 			var key: String = "%s>%s" % [area_id, dest_area.cortical_ID]
@@ -253,7 +259,7 @@ func _collect_inside_entries(entries: Array, seen: Dictionary, center_cache: Dic
 				if seen.has(key) or UI_BrainMonitor_3DScene.GenomeClassifierLib.is_internal_only_classifier_mapping(area, destination, FeagiCore.feagi_local_cache.classifiers):
 					continue
 				var shown_at: AbstractCorticalArea = _visual_area_for_alias(destination)
-				var end: Vector3 = mapping_center_of(shown_at.cortical_ID, center_cache)
+				var end: Vector3 = _end_of(shown_at.cortical_ID, center_cache)
 				if end == Vector3.ZERO:
 					continue
 				seen[key] = true
@@ -273,7 +279,7 @@ func _collect_classifier_alias_entries(classifier: GenomeClassifier, areas: Dict
 				if source_area == null:
 					continue
 				var visual_source: AbstractCorticalArea = _visual_area_for_alias(source_area)
-				var source_position: Vector3 = mapping_center_of(visual_source.cortical_ID, center_cache)
+				var source_position: Vector3 = _start_of(visual_source.cortical_ID, center_cache)
 				if source_position == Vector3.ZERO:
 					continue
 				var mapping_set: InterCorticalMappingSet = null
@@ -322,6 +328,23 @@ func _visual_area_for_alias(area: AbstractCorticalArea) -> AbstractCorticalArea:
 		if stamp != null:
 			return stamp
 	return area
+
+
+## An area on both plates has two copies. Its lines leave from the Outputs plate and arrive on the Inputs plate. On the plates
+## of External Connections it is the other way round: Inputs are the areas that feed this circuit.
+func _start_of(area_id: StringName, center_cache: Dictionary) -> Vector3:
+	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(String(area_id))
+	return mapping_center_of(area_id, center_cache) if viz == null or _is_external(viz) else viz._output_anchor_position()
+
+
+func _end_of(area_id: StringName, center_cache: Dictionary) -> Vector3:
+	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(String(area_id))
+	return viz._output_anchor_position() if viz != null and _is_external(viz) else mapping_center_of(area_id, center_cache)
+
+
+func _is_external(viz: UI_BrainMonitor_CorticalArea) -> bool:
+	var plates: UI_BrainMonitor_BrainRegion3D = _scene.io_plates.external_io_plates
+	return plates != null and is_instance_valid(plates) and plates.is_ancestor_of(viz)
 
 
 ## World center of an area's Inputs-plate (primary) volume, read once per collection pass.

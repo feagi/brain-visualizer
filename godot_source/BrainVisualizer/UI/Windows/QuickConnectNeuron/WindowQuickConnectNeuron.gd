@@ -70,6 +70,18 @@ func _ready() -> void:
 	_source_panel.theme_type_variation = "PanelContainer_QC_incomplete"
 	_destination_panel.theme_type_variation = "PanelContainer_QC_incomplete"
 	_last_clipboard_snapshot = DisplayServer.clipboard_get()
+	for part: Control in _source_label.get_parent().get_children() + _destination_label.get_parent().get_children():
+		if not part is BaseButton:
+			part.mouse_filter = Control.MOUSE_FILTER_PASS # a click on the text is a click on its card
+	_source_panel.gui_input.connect(_on_card_input.bind(_source_edit_button, _start_edit_source_config))
+	_destination_panel.gui_input.connect(_on_card_input.bind(_destination_edit_button, _start_edit_destination_config))
+
+
+## A click on a card goes on with that side. Its pen opens the list of areas.
+func _on_card_input(event: InputEvent, pen: TextureButton, start: Callable) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not pen.disabled \
+			and pen.get_parent().get_parent().theme_type_variation != "PanelContainer_QC_waiting":
+		start.call()
 
 
 func _process(_delta: float) -> void:
@@ -124,6 +136,8 @@ func _on_area_picked_in_list(objects: Array[GenomeObject], context: SelectionSys
 		return
 	if _source_panel.theme_type_variation == "PanelContainer_QC_waiting" and _source == null:
 		_start_edit_source_config(objects[0])
+	elif _source_panel.theme_type_variation == "PanelContainer_QC_waiting" and _source != objects[0] and not _source_neuron_local_coords.is_empty():
+		_start_edit_destination_config(objects[0]) # the neurons are picked, and this is where they go
 	elif _destination_panel.theme_type_variation == "PanelContainer_QC_waiting" and _destination == null:
 		_start_edit_destination_config(objects[0])
 
@@ -280,6 +294,7 @@ func _end_edit_destination_config() -> void:
 	_clear_picks()
 	BV.UI.temp_root_bm.remove_neuron_cortical_are_selection_restrictions()
 	_destination_panel.theme_type_variation = "PanelContainer_QC_Complete"
+	_source_edit_button.disabled = false
 	_offer_to_establish()
 	if BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.is_connected(_retrieved_destination_neuron_list_change):
 		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.disconnect(_retrieved_destination_neuron_list_change)

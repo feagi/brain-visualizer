@@ -467,14 +467,7 @@ func _create_area() -> void:
 			
 			#Create
 			var parent_region: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-			FeagiCore.requests.new_areas.add_custom_cortical_area(
-				_custom_definition.cortical_name.text,
-				_custom_definition.location.current_vector,
-				_custom_definition.dimensions.current_vector,
-				parent_region,
-				false,
-				Vector2i.ZERO
-				)
+			_add_and_select(_custom_definition.cortical_name.text, _custom_definition.location.current_vector, _custom_definition.dimensions.current_vector, parent_region)
 			# Update session last-created position and size
 			BV.UI.last_created_cortical_location = _custom_definition.location.current_vector
 			BV.UI.last_created_cortical_size = _custom_definition.dimensions.current_vector
@@ -533,9 +526,15 @@ func _create_area() -> void:
 					return
 			BV.UI.last_created_cortical_location = _memory_definition.location.current_vector
 			BV.UI.last_created_cortical_size = memory_dims
+			BV.UI.views.select_new_area(create_result)
 	
 	_cleanup_creation_previews()
 	close_window()
+
+## Static, because the window closes meanwhile.
+static func _add_and_select(area_name: String, place: Vector3i, size: Vector3i, circuit: BrainRegion) -> void:
+	BV.UI.views.select_new_area(await FeagiCore.requests.new_areas.add_custom_cortical_area(area_name, place, size, circuit, false, Vector2i.ZERO))
+
 
 func _cleanup_creation_previews() -> void:
 	if _IOPU_definition != null:

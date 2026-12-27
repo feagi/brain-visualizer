@@ -2526,7 +2526,26 @@ func _get_output_cortical_areas_internal() -> Array[AbstractCorticalArea]:
 	for area in GenomeClassifierLib.classifier_plate_output_areas(_representing_region):
 		if area not in output_areas:
 			output_areas.append(area)
+	for area in _areas_feeding_classifiers_outside(_representing_region):
+		if area not in output_areas:
+			output_areas.append(area)
 	return UI_BrainMonitor_CircuitInside.in_plate_order(output_areas)
+
+## FEAGI keeps what feeds a classifier with the classifier, not with the areas.
+static func _areas_feeding_classifiers_outside(region: BrainRegion) -> Array[AbstractCorticalArea]:
+	var areas: Array[AbstractCorticalArea] = []
+	if region == null or region.is_root_region():
+		return areas
+	for classifier: GenomeClassifier in FeagiCore.feagi_local_cache.classifiers.values():
+		var home: BrainRegion = classifier.own_circuit() if classifier.own_circuit() != null else classifier.current_parent_region
+		if home == null or region in home.get_path():
+			continue
+		for area_id in classifier.inbound_visual_source_ids():
+			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(area_id, null)
+			if area != null and area not in areas and region.is_cortical_area_in_region_recursive(area):
+				areas.append(area)
+	return areas
+
 
 ## Gets output cortical areas. A both-way area is listed here and on the input list.
 func _get_output_cortical_areas() -> Array[AbstractCorticalArea]:

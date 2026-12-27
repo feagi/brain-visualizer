@@ -12,7 +12,7 @@ var UI: UIManager:
 	get: return get_node("/root/BrainVisualizer/UIManager") as UIManager
 
 var NOTIF: NotificationSystem:
-	get: return get_node("/root/BrainVisualizer/UIManager/NotificationSystem") as NotificationSystem
+	get: return get_node("/root/BrainVisualizer/UIManager/MessageLayer/NotificationSystem") as NotificationSystem
 
 var WM:
 	get: return get_node("/root/BrainVisualizer/UIManager/FloatingWindowsLayer/WindowManager")

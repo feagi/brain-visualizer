@@ -177,8 +177,9 @@ func user_delete_blocked_reason() -> String:
 			return "Core cortical areas cannot be deleted."
 		return "This cortical area cannot be deleted."
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
-		if FeagiCore.feagi_local_cache.is_cortical_id_required_by_connected_agent_device_registration(cortical_ID):
-			return "This cortical area cannot be deleted while a connected agent lists it as a required input or output channel in its device registration. Disconnect the agent or update its device registrations, then try again."
+		var device: String = FeagiCore.feagi_local_cache.device_that_uses(cortical_ID)
+		if device != "":
+			return "%s is using %s. Disconnect it first." % [device, friendly_name]
 	return ""
 
 

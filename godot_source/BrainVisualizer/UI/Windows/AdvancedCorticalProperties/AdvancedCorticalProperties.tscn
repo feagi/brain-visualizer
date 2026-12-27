@@ -574,7 +574,7 @@ text = "Temporal Depth"
 layout_mode = 2
 alignment = 2
 script = ExtResource("9_xe4wg")
-max_value = 99999999999999
+max_value = 2147483647
 min_value = 1
 
 [node name="memory_neuron_cap" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/Memory/VerticalCollapsible/PanelContainer/PutThingsHere/CorticalPropertiesMemoryParameters"]

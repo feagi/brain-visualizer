@@ -1068,7 +1068,7 @@ func _put_boxes_in_place() -> void:
 	for box in _layout_target_nodes():
 		if box is CBNodeConnectableBase and is_instance_valid(box) and not box.is_queued_for_deletion():
 			boxes.append(box)
-	if boxes.size() < 2:
+	if boxes.is_empty():
 		return
 	var taken: Array[Rect2] = []
 	var covering: Array[CBNodeConnectableBase] = []
@@ -1146,7 +1146,7 @@ func _uncover_new_node(node: CBNodeConnectableBase) -> void:
 			taken.append(Rect2(other.position_offset, _measured_layout_size(other)))
 	var spot: Vector2 = FREE_SPOT.find(node.position_offset, _measured_layout_size(node), taken, LAYOUT_ROW_GAP)
 	if spot != node.position_offset:
-		node.CACHE_updated_2D_position(Vector2i(spot))
+		_take_place(node, spot) # or the next thing read from FEAGI puts it back on top
 	var in_view := Rect2(scroll_offset / zoom, size / zoom)
 	if not in_view.encloses(Rect2(spot, node.size)): # else it looks as if nothing was made
 		scroll_offset = (spot + node.size * 0.5) * zoom - size * 0.5

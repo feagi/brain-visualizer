@@ -101,6 +101,7 @@ func _ready() -> void:
 	BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
 	if not BV.UI.selection_system.objects_selection_event_called.is_connected(_on_user_selection):
 		BV.UI.selection_system.objects_selection_event_called.connect(_on_user_selection)
+		BV.UI.undo.stepped.connect(_on_undo_or_redo)
 	
 	
 	_step1_panel.theme_type_variation = "PanelContainer_QC_incomplete"
@@ -727,6 +728,29 @@ func _populate_classifier_rule_icons(rules: Array[BaseMorphology]) -> void:
 
 func offer_classifier_destination(classifier: GenomeClassifier) -> void:
 	_set_classifier_destination(classifier)
+
+
+## Undo and redo can take an end away, or make it again as another object.
+func _on_undo_or_redo() -> void:
+	if is_queued_for_deletion() or _is_establishing:
+		return
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var gone: String = ""
+	for area: AbstractCorticalArea in [_source, _destination] + _destinations:
+		if area != null and areas.get(area.cortical_ID) != area:
+			gone = area.friendly_name
+	if _destination_classifier != null:
+		var now: GenomeClassifier = null
+		for classifier: GenomeClassifier in FeagiCore.feagi_local_cache.classifiers.values():
+			if classifier.classifier_id == _destination_classifier.classifier_id or (now == null and classifier.friendly_name == _destination_classifier.friendly_name):
+				now = classifier
+		if now == null:
+			gone = _destination_classifier.friendly_name
+		elif gone.is_empty():
+			_destination_classifier = now
+	if not gone.is_empty():
+		BV.NOTIF.add_notification("Quick Connect closed: %s changed." % gone)
+		close_window()
 
 
 func _source_can_feed_classifier(area: AbstractCorticalArea, classifier: GenomeClassifier) -> bool:

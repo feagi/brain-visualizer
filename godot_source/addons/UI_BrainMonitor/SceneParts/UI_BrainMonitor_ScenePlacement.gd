@@ -156,6 +156,13 @@ func _release_focus_title_for_indicator(indicator: Node3D) -> void:
 		(viz as UI_BrainMonitor_CorticalArea).release_focus_indicator_title()
 
 
+## The arrow shows where something new stands. Once that moves, the arrow would stay behind.
+func _drop_indicators() -> void:
+	for indicator in active_preview_indicators.duplicate():
+		if is_instance_valid(indicator):
+			_cleanup_preview_indicator(weakref(indicator))
+
+
 ## Defers indicator spawning until transforms are updated, then places it at true world center
 func _spawn_indicator_for_node_center(node: Node) -> void:
 	# Wait 2 frames to ensure the preview's MeshInstance3D children are instantiated and transformed
@@ -181,6 +188,7 @@ func create_preview(initial_FEAGI_position: Vector3i, initial_dimensions: Vector
 		_scene.compact_view.show_true_positions_during(preview, existing_cortical_area)
 	# Defer indicator spawn to ensure preview children are initialized and transforms updated
 	_spawn_indicator_for_node_center(preview)
+	preview.user_moved_preview.connect(_drop_indicators.unbind(1))
 	# Keep camera framing valid while preview is added or moved/resized by user
 	# Use weak reference to self to avoid capturing freed objects
 	var weak_self = weakref(_scene)
@@ -241,7 +249,7 @@ func _collect_individual_occupancy_aabbs_for_placement(pad: float) -> Array[AABB
 		if ca == null:
 			continue
 		var dims = ca.get("dimensions_3D")
-		var coords = ca.get("coordinates_3D")
+		var coords = _scene.core_plates.stands_at(ca)
 		if dims == null or coords == null:
 			continue
 		var dimv: Vector3 = Vector3(dims)
@@ -355,6 +363,7 @@ func create_brain_region_preview(
 		_scene.circuit_boxes.show_true_positions_during(preview, _scene._brain_region_visualizations_by_ID.get(brain_region.region_ID) if brain_region != null else null)
 	# Defer indicator spawn to ensure preview children are initialized and transforms updated
 	_spawn_indicator_for_node_center(preview)
+	preview.user_moved_preview.connect(_drop_indicators.unbind(1))
 	# Use weak reference to self to avoid capturing freed objects
 	var weak_self = weakref(_scene)
 	if auto_frame_on_create:

@@ -108,7 +108,7 @@ static func as_creation(step: GenomeChangeEdit, label: String) -> GenomeChangeEd
 	return GenomeChangeEdit.new(label, parts)
 
 
-## FEAGI adds the place of the new circuit to every area in it, but a place inside a circuit counts from the circuit.
+## FEAGI adds the place of the new circuit to everything in it, but a place inside a circuit counts from the circuit.
 static func take_off_origin(circuit: BrainRegion, origin: Vector3i) -> void:
 	if origin == Vector3i.ZERO:
 		return
@@ -120,6 +120,8 @@ static func take_off_origin(circuit: BrainRegion, origin: Vector3i) -> void:
 			moves[area] = area.coordinates_3D - origin
 	if not moves.is_empty():
 		await FeagiCore.requests.areas.move_cortical_areas_3D(moves)
+	for one in circuits.slice(1):
+		await FeagiCore.requests.circuits.edit_region_object(one, one.current_parent_region, one.friendly_name, one.description, one.coordinates_2D, one.coordinates_3D - origin)
 
 
 ## Returns how many connections could not be made. [param only_system]: only those with inputs, outputs and core areas.

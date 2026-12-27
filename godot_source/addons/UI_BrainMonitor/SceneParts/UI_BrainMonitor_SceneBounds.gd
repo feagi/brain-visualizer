@@ -188,7 +188,7 @@ func compute_cortical_data_aabb() -> AABB:
 		if ca == null:
 			continue
 		var dims = ca.get("dimensions_3D")
-		var coords = ca.get("coordinates_3D")
+		var coords = _scene.core_plates.stands_at(ca)
 		if dims == null or coords == null:
 			continue
 		var dimv: Vector3 = Vector3(dims)

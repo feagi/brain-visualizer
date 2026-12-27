@@ -190,6 +190,7 @@ func _update_area_name_labels(delta: float = 0.0) -> void:
 		_camera_pass_dirty(vp_size)
 	_step_converging_labels(delta)
 	if cam_moved or _name_layout_dirty:
+		_apply_region_title_pixel_size(title_pixel_size * SceneLabel3DLib.REGION_TITLE_SCALE) # a plate built since the last pass still has another size
 		_separate_region_titles()
 	if _cam_moving and _name_layout_ran:
 		_moving_names_step(viewport, vp_size)

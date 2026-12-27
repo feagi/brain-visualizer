@@ -33,9 +33,14 @@ func setup_rest(brain_region: BrainRegion, view_config: SelectGenomeObjectSettin
 	_representing_region = brain_region
 	_view_config = view_config
 	_multiselect_enabled = _view_config.is_multiselect_allowed()
-	for region in brain_region.contained_regions:
+	var by_name := func(a: GenomeObject, b: GenomeObject) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0
+	var regions: Array = brain_region.contained_regions.duplicate()
+	var areas: Array = brain_region.contained_cortical_areas.duplicate()
+	regions.sort_custom(by_name)
+	areas.sort_custom(by_name)
+	for region: BrainRegion in regions:
 		_add_region(region, region in preselected_objects)
-	for area in brain_region.contained_cortical_areas:
+	for area: AbstractCorticalArea in areas:
 		_add_cortical_area(area, area in preselected_objects)
 	brain_region.cortical_area_added_to_region.connect(_add_cortical_area)
 	brain_region.cortical_area_removed_from_region.connect(_remove_cortical_area)

@@ -49,7 +49,7 @@ Every neuron sits in a small cube called a voxel.
 
 1. Hold **Shift** and click voxels in the 3D view. Each click adds or removes one. They can be in several areas. You can also pick them in the **Neurons** grid of the properties panel. There a click picks one neuron alone, and **Shift** adds more, see [Cortical Area Details](cortical_area_details.md)
 2. Let go of **Shift** and press **Space** to fire them once
-3. Or press **Shift+Space** to fire them every burst. **Space** stops it
+3. Or press **Shift+Space** to fire them again and again. You can look at other neurons meanwhile. **Space** stops it
 
 **Escape** and **Delete** clear the picked neurons and also stop the firing.
 

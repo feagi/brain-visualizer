@@ -18,7 +18,7 @@ Each motor has two areas, `FW` and `BW`. **Motor Output** has one column per mot
 ## Try it
 
 1. Open **Drive Toward Light** in the explorer on the left and click **vision_ML**. Without a robot you have to choose neurons yourself: in the **Neurons** section of the properties panel, drag a rectangle over some cells of the grid.
-2. Press **Space** to fire them once, or **Shift+Space** to fire them every burst until you press **Space** again.
+2. Press **Space** to fire them once, or **Shift+Space** to fire them again and again until you press **Space** again.
 3. Watch `turn_left` fire, and then the motor areas.
 4. Point at `turn_left` in 3D to see its connections.
 

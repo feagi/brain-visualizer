@@ -380,6 +380,23 @@ func _test_one_row_for_one_action() -> int:
 	failures += _expect(rows.size() == 4, "four actions, four rows: got %d" % rows.size())
 	failures += _expect(rows[1]["target_id"] == "Beta" and rows[1]["detail"] == "renamed from Alpha", "a rename: %s, %s" % [rows[1]["target_id"], rows[1]["detail"]])
 	failures += _expect(str(rows[3]["detail"]).contains("1 → 5") and not str(rows[3]["detail"]).contains(","), "only what changed: %s" % rows[3]["detail"])
+	var renamed := [
+		{"timestamp_ms": 20_000, "targets": [{"id": "r"}], "operation": {"kind": "update_brain_region", "properties": {"title": "scorer", "coordinate_3d": [0, 0, 0]}}},
+		{"timestamp_ms": 20_100, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "scorer error"}}},
+		{"timestamp_ms": 20_200, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "scorer_class_mem"}}},
+		{"timestamp_ms": 20_300, "targets": [{"id": "aWQz"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "other"}}},
+	]
+	var renamed_rows: Array = TeamBranchTextScript.grouped_history(TeamBranchTextScript.events_from_ledger(renamed, ""))
+	failures += _expect(renamed_rows.size() == 2, "a classifier and its parts are one rename: got %d" % renamed_rows.size())
+	var made := [
+		{"timestamp_ms": 30_000, "targets": [{"id": "r"}], "operation": {"kind": "create_brain_region", "params": {"region_id": "r", "name": "scorer"}}},
+		{"timestamp_ms": 30_001, "targets": [{"id": "aWQx"}], "after": {"name": "scorer_sample_mem"}, "operation": {"kind": "create_cortical_areas"}},
+		{"timestamp_ms": 30_001, "targets": [{"id": "m"}], "operation": {"kind": "create_modulator", "modulator_id": "scorer error"}},
+		{"timestamp_ms": 30_002, "targets": [{"kind": "classifier", "id": "c"}], "operation": {"kind": "upsert_classifier", "classifier": {"classifier_id": "c", "name": "scorer"}}},
+		{"timestamp_ms": 30_900, "targets": [{"id": "aWQy"}], "after": {"name": "other"}, "operation": {"kind": "create_cortical_areas"}},
+	]
+	var made_rows: Array = TeamBranchTextScript.grouped_history(TeamBranchTextScript.events_from_ledger(made, ""))
+	failures += _expect(made_rows.size() == 2, "a new classifier with its parts is one row, an area made later another: got %d" % made_rows.size())
 	var store: Node = DesktopTeamEventsScript.new()
 	store.append_ledger_events(events.slice(0, 1), 1)
 	store.append_ledger_events(events.slice(1), 6)

@@ -8,6 +8,7 @@ signal requesting_to_fire_selected_neurons(area_IDs_and_neuron_coordinates: Dict
 ## Shift+Space toggles repeating stimulation of currently selected voxels until Space is pressed again.
 var _continuous_selected_neuron_firing_active: bool = false
 var _continuous_selected_neuron_firing_timer: Timer = null
+var _held: Dictionary[StringName, Array] = {} ## What was selected at Shift+Space. Looking at other neurons meanwhile changes nothing.
 
 var _scene: UI_BrainMonitor_3DScene = null
 
@@ -93,8 +94,10 @@ func _start_continuous_selected_neuron_firing() -> void:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Cannot start continuous voxel activation: invalid burst interval.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return
-	if not _emit_selected_neuron_firing():
+	_held = _collect_selected_neuron_coordinates_by_area().duplicate(true)
+	if _held.is_empty():
 		return
+	requesting_to_fire_selected_neurons.emit(_held.duplicate(true))
 	_ensure_continuous_fire_timer()
 	_continuous_selected_neuron_firing_timer.wait_time = timestep
 	_continuous_selected_neuron_firing_timer.start()
@@ -115,8 +118,13 @@ func _stop_continuous_selected_neuron_firing(notify_user: bool) -> void:
 func _on_continuous_selected_neuron_firing_tick() -> void:
 	if not _continuous_selected_neuron_firing_active:
 		return
-	if not _emit_selected_neuron_firing():
+	for area_ID: StringName in _held.keys():
+		if not area_ID in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas:
+			_held.erase(area_ID) # deleted meanwhile
+	if _held.is_empty():
 		_stop_continuous_selected_neuron_firing(true)
+		return
+	requesting_to_fire_selected_neurons.emit(_held.duplicate(true))
 
 
 func _on_continuous_fire_timestep_changed(new_timestep: float) -> void:

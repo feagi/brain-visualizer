@@ -151,6 +151,7 @@ func _make_rml_float_spin(minv: float, maxv: float, step: float, initial: float)
 	sb.allow_greater = false
 	sb.allow_lesser = false
 	sb.value = initial
+	IntSpinBox.explain_changes_of(sb)
 	return sb
 
 

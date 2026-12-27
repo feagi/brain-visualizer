@@ -69,7 +69,7 @@ The pointer must be over the 3D view.
 | Pick or drop a neuron | **Shift** and click in 3D, or click in the **Neurons** grid |
 | Pick a whole layer | **Ctrl+A** over the **Neurons** grid |
 | Fire once | **Space** |
-| Fire every burst / stop | **Shift+Space** / **Space** |
+| Fire again and again / stop | **Shift+Space** / **Space** |
 | Drop all picked neurons | **Delete** or **Escape** |
 | Copy | **Ctrl+C** |
 | Paste into the area under the pointer | **Ctrl+V** |

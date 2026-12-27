@@ -232,8 +232,7 @@ func _process(_delta: float):
 				# Don't create multiple timers
 				if _retry_timer_active:
 					return
-				# Fixed 2-second retry interval
-				var retry_delay = 2.0
+				var retry_delay: float = 0.3 if _retry_count == 0 else 2.0
 				_retry_timer_active = true
 				get_tree().create_timer(retry_delay).timeout.connect(func():
 					_retry_timer_active = false

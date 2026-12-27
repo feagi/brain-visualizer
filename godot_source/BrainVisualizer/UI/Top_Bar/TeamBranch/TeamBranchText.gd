@@ -15,6 +15,9 @@ const ACTOR_COLOR: String = "8ab4f8"
 const TARGET_COLOR: String = "f5bd6b"
 ## Longest pause between making an area and what BV writes to it by itself.
 const _FOLLOW_UP_MS: int = 3000
+## FEAGI writes all of a new classifier within this time.
+const _CLASSIFIER_MS: int = 250
+const _CLASSIFIER_PARTS: Array[String] = ["create_brain_region", "create_cortical_areas", "update_cortical_mapping", "create_modulator"]
 ## An update of this many settings is BV putting an area back, not a person typing.
 const _WHOLE_AREA_FIELDS: int = 8
 ## Keys that identify an area. They are not a change a person reads.
@@ -131,7 +134,8 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 			"mine": mine,
 			"timestep_s": float(operation.get("timestep_s", 0.0)),
 			"position_only": _is_position_only(entry),
-			"follows_up": str(operation.get("kind", "")) == "update_cortical_area" and (_is_position_only(entry) or _settles_new_area(operation.get("changes"))),
+			"names": _name_given(operation),
+			"follows_up": str(operation.get("kind", "")) in ["update_cortical_area", "update_brain_region"] and (_is_position_only(entry) or _settles_new_area(operation.get("changes"))),
 		})
 	return events
 
@@ -165,11 +169,14 @@ static func grouped_history(events: Array) -> Array:
 	var burst: Array = []
 	var made: Array = [] # ids of the areas made last
 	var made_at := 0
+	var circuits := events.filter(func(event: Variant) -> bool:
+		return event is Dictionary and str(event.get("operation", "")) == "update_brain_region" and str(event.get("names", "")) != "" and event.get("timestamp_ms") != null)
+	var classifiers := events.filter(func(event: Variant) -> bool: return event is Dictionary and str(event.get("operation", "")) == "upsert_classifier" and event.get("timestamp_ms") != null)
 	for event in events:
-		if typeof(event) != TYPE_DICTIONARY:
+		if typeof(event) != TYPE_DICTIONARY or _renamed_with_circuit(event, circuits) or _made_for_classifier(event, classifiers):
 			continue
 		var at := int(event.get("timestamp_ms")) if event.get("timestamp_ms") != null else 0
-		if str(event.get("operation", "")) == "create_cortical_areas":
+		if str(event.get("operation", "")) in ["create_cortical_areas", "create_brain_region"]:
 			made = event.get("target_ids", [])
 			made_at = at
 		elif bool(event.get("follows_up", false)) and at > 0 and at - made_at < _FOLLOW_UP_MS and made.any(func(id: Variant) -> bool: return id in event.get("target_ids", [])):
@@ -185,6 +192,37 @@ static func grouped_history(events: Array) -> Array:
 	if not burst.is_empty():
 		rows.append(_fold_burst(burst))
 	return rows
+
+
+## The name an update gives: that of a circuit, or that of an area if nothing else changes.
+static func _name_given(operation: Dictionary) -> String:
+	if str(operation.get("kind", "")) == "update_brain_region" and operation.get("properties") is Dictionary:
+		return str(operation["properties"].get("title", ""))
+	if str(operation.get("kind", "")) == "rename_modulator":
+		return str(operation.get("new_id", ""))
+	var changes: Variant = operation.get("changes")
+	if str(operation.get("kind", "")) == "update_cortical_area" and changes is Dictionary and changes.keys() == ["cortical_name"]:
+		return str(changes["cortical_name"])
+	return ""
+
+
+## A classifier's areas and modulators have its name in theirs, so BV renames them along with it. That is one change.
+static func _renamed_with_circuit(event: Dictionary, circuits: Array) -> bool:
+	if str(event.get("operation", "")) not in ["update_cortical_area", "rename_modulator"] or str(event.get("names", "")) == "" or event.get("timestamp_ms") == null:
+		return false
+	return circuits.any(func(circuit: Dictionary) -> bool:
+		var named := str(circuit["names"])
+		return (absi(int(circuit["timestamp_ms"]) - int(event["timestamp_ms"])) < _FOLLOW_UP_MS and circuit.get("mine") == event.get("mine")
+			and (str(event["names"]).begins_with(named + " ") or str(event["names"]).begins_with(named + "_"))))
+
+
+## A new classifier comes with a circuit, areas, a connection and modulators. That is one change.
+static func _made_for_classifier(event: Dictionary, classifiers: Array) -> bool:
+	if str(event.get("operation", "")) not in _CLASSIFIER_PARTS or event.get("timestamp_ms") == null:
+		return false
+	return classifiers.any(func(classifier: Dictionary) -> bool:
+		var later := int(classifier["timestamp_ms"]) - int(event["timestamp_ms"])
+		return later >= 0 and later < _CLASSIFIER_MS and classifier.get("mine") == event.get("mine"))
 
 
 static func _same_burst(first: Dictionary, event: Dictionary) -> bool:
@@ -491,6 +529,8 @@ static func _change_detail(change: Dictionary) -> String:
 	var kind := str(operation.get("kind", ""))
 	if kind == "set_simulation_timestep" and float(operation.get("timestep_s", 0.0)) > 0.0:
 		return "set to %s Hz" % String.num(1.0 / float(operation["timestep_s"]), 1).trim_suffix(".0")
+	if kind == "upsert_classifier" and change.get("before") == null:
+		return "created"
 	if kind == "update_cortical_mapping":
 		var had: bool = typeof(change.get("before")) == TYPE_ARRAY and not (change["before"] as Array).is_empty()
 		var rules: Variant = operation.get("mapping_data")
@@ -689,7 +729,7 @@ static func _verb(operation: String) -> String:
 			return "created"
 		"delete_cortical_area", "delete_brain_region", "delete_morphology", "delete_classifier":
 			return "deleted"
-		"rename_morphology":
+		"rename_morphology", "rename_modulator":
 			return "renamed"
 		"update_cortical_mapping", "rekey_memory_twin_source":
 			return "connection changed"

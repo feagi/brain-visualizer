@@ -440,7 +440,9 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 		var bm: UI_BrainMonitor_3DScene = region_view as UI_BrainMonitor_3DScene
 		# Clean up any open previews before removing
 		bm.preview_placement.clear_all_open_previews()
-		bm.transforms.cancel_transform_manipulation() # else Ctrl+Z would undo the step before a move that was never finished
+		if bm.transforms.is_transform_manipulation_active():
+			bm.transforms.cancel_transform_manipulation() # else Ctrl+Z would undo the step before a move that was never finished
+			BV.WM.force_close_window.call_deferred(QuickCorticalMenu.WINDOW_NAME) # it comes back after a move, over a view that is gone
 		remove_child(bm)
 		bm.queue_free()
 	else:
@@ -524,6 +526,7 @@ func _on_tab_bar_gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		var mouse_button = event as InputEventMouseButton
 		if not mouse_button.pressed:
+			_tab_bar.release_focus.call_deferred() # else the arrow keys go through the tabs instead of moving the camera
 			if _tooltip_manager and _tooltip_manager.has_method("hide_tooltip"):
 				_tooltip_manager.hide_tooltip()
 

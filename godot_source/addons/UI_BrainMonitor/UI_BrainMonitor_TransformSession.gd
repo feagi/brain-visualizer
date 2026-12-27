@@ -210,6 +210,36 @@ func _reframe_if_manipulation_near_viewport_edge() -> void:
 	if _scene._pancake_cam.is_position_behind(center) \
 			or not _scene._pancake_cam.get_viewport().get_visible_rect().has_point(_scene._pancake_cam.unproject_position(center)):
 		_scene.framing.auto_frame_camera_to_objects()
+	else:
+		slide_handles_into_view()
+
+
+const HANDLES_ROOM := {"left": 60.0, "top": 130.0, "right": 150.0, "bottom": 110.0} ## Pixels that the arrows, the tick and the cross take around the middle
+
+## In a narrow view the arrows or the tick can be past the edge. The camera moves sideways just as far as they need.
+func slide_handles_into_view() -> void:
+	if not _manipulation_active or _manipulation_dragging or _manipulation_gizmo == null or not is_instance_valid(_manipulation_gizmo):
+		return
+	var cam: Camera3D = _scene._pancake_cam
+	var middle: Vector3 = _manipulation_gizmo.global_position
+	if cam.is_position_behind(middle):
+		return
+	var view: Vector2 = cam.get_viewport().get_visible_rect().size
+	var room: float = BV.UI.theming.loaded_theme_scale.x if BV.UI != null and BV.UI.theming != null else 1.0
+	var least := Vector2(HANDLES_ROOM["left"], HANDLES_ROOM["top"]) * room
+	var most := view - Vector2(HANDLES_ROOM["right"], HANDLES_ROOM["bottom"]) * room
+	if least.x > most.x or least.y > most.y:
+		return
+	var at := cam.unproject_position(middle)
+	var wanted := at.clamp(least, most)
+	if wanted.distance_to(at) < 1.0:
+		return
+	var depth: float = (middle - cam.global_position).dot(-cam.global_transform.basis.z)
+	var untouched: bool = cam.global_transform.is_equal_approx(_scene.framing.framed_as)
+	_scene.framing.shift_camera(cam.project_position(at, depth) - cam.project_position(wanted, depth))
+	if untouched: # the user did not move the view, so it still follows what is added
+		_scene.framing.framed_as = cam.global_transform
+	_update_manipulation_gizmo_transform()
 
 
 ## Starts a runtime manipulation session (move or resize) for a cortical area.
@@ -259,6 +289,7 @@ func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULA
 	_scene._node_3D_root.add_child(_manipulation_gizmo)
 
 	_update_manipulation_gizmo_transform()
+	slide_handles_into_view.call_deferred()
 	_update_manipulation_capacity_warning()
 	if _scene._pancake_cam != null and not _scene._pancake_cam.camera_user_moved.is_connected(_update_manipulation_gizmo_transform):
 		_scene._pancake_cam.camera_user_moved.connect(_update_manipulation_gizmo_transform)
@@ -448,6 +479,7 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 	_manipulation_gizmo.setup(UI_BrainMonitor_RuntimeTransformGizmo.MODE.MOVE)
 	_scene._node_3D_root.add_child(_manipulation_gizmo)
 	_update_manipulation_gizmo_transform()
+	slide_handles_into_view.call_deferred()
 	if _scene._pancake_cam != null and not _scene._pancake_cam.camera_user_moved.is_connected(_update_manipulation_gizmo_transform):
 		_scene._pancake_cam.camera_user_moved.connect(_update_manipulation_gizmo_transform)
 	_manipulation_moved_cb = func(p: Vector3i):
@@ -578,7 +610,9 @@ func _cancel_manipulation() -> void:
 	if _manipulation_external_preview_mode and _manipulation_external_cancel.is_valid():
 		_manipulation_external_cancel.call()
 		return
+	var moved := _what_is_moved()
 	_end_manipulation_session(true)
+	_tell_real_places(moved) # at once: this view may be closing
 
 
 func _end_manipulation_session(clear_nodes: bool) -> void:

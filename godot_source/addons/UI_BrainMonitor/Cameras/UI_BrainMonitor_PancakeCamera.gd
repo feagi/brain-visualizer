@@ -71,7 +71,8 @@ func set_tank_pan_enabled(is_enabled: bool) -> void:
 	_drag_belongs_to_other = is_enabled and not allow_tank_pan and _left_is_down
 	allow_tank_pan = is_enabled
 
-var _left_is_down: bool = false
+var _left_is_down: bool = false ## Pressed in this view. One pressed on a tab or another view does not move this camera
+var _right_is_down: bool = false
 var _drag_belongs_to_other: bool = false ## Enter or Esc ended a move in the middle of its drag. The rest of that drag is no pan
 
 ## Called when an orbit drag starts. Returns {&"found": bool, &"pivot": Vector3}. The Brain Monitor scene sets this.
@@ -169,6 +170,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		_left_is_down = (event as InputEventMouseButton).pressed
 		_drag_belongs_to_other = false
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+		_right_is_down = (event as InputEventMouseButton).pressed
 	if !current:
 		return
 	
@@ -208,13 +211,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _handle_orbit_input(event as InputEventMouse):
 					return
 				if event is InputEventMouseMotion:
-					if _button_held(event as InputEventMouseMotion, key_tank_turn_button):
+					if _right_is_down and _button_held(event as InputEventMouseMotion, key_tank_turn_button):
 						var turn_scale: float = _angle_per_pixel(TANK_TURN_ANGLE_PER_VIEW_HEIGHT)
 						rotation.x += event.relative.y * -turn_scale
 						rotation.y += event.relative.x * -turn_scale
 						return
 					
-					if allow_tank_pan and not _drag_belongs_to_other and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
+					if allow_tank_pan and _left_is_down and not _drag_belongs_to_other and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
 						if _pan_depth < 0.0:
 							_pan_depth = _pick_pan_depth((event as InputEventMouseMotion).position - (event as InputEventMouseMotion).relative)
 						var units_per_px: float = _world_units_per_pixel(_pan_depth)

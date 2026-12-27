@@ -235,13 +235,13 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 		BV.UI.news.area_news_paused = true
 	await CircuitCopy.remove_double_twins(added)
 	await CircuitCopy.take_off_origin(added, origin)
-	if BV.UI:
-		BV.UI.news.area_news_paused = false
 	if copy_of != null and wiring != "none":
 		copy_of = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(copy_of.region_ID, null)
 		if copy_of != null:
 			refused = await CircuitCopy.connect_outside(copy_of, added, wiring == "system")
 			await CircuitCopy.remove_double_twins(added) # those of memories outside of it come with these connections
+	if BV.UI:
+		BV.UI.news.area_news_paused = false
 	var step: GenomeChangeEdit = await GenomeChangeApplier.capture_circuit_delete(added) if GenomeChangeApplier.can_restore_circuits([added]) else null
 	FeagiCore.requests.changes.resume()
 	if step == null:
@@ -252,7 +252,8 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 	if refused > 0:
 		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, copy_of.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	else:
-		BV.NOTIF.add_notification("Added the circuit %s." % added.friendly_name)
+		var holds_classifier: bool = GenomeClassifier.of_circuit(added) is GenomeClassifier or added.get_all_subregions_recursive().any(func(inner: BrainRegion) -> bool: return GenomeClassifier.of_circuit(inner) is GenomeClassifier)
+		BV.NOTIF.add_notification("Added the circuit %s.%s" % [added.friendly_name, " Its classifiers have not learned anything yet." if copy_of != null and holds_classifier else ""])
 	
 
 

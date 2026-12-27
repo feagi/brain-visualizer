@@ -88,6 +88,7 @@ func setup(initial_pair: PatternVector3Pairs, on_save: Callable) -> void:
 
 	_refresh_grids()
 	_saved_form_values = _form_values()
+	(func() -> void: _saved_form_values = _form_values()).call_deferred() # the fields write what they were given in their own way
 
 func has_unsaved_changes() -> bool:
 	return _form_values() != _saved_form_values

@@ -460,9 +460,11 @@ func shrink_window() -> void:
 ## Call to initialize window
 func _setup_base_window(window_name: StringName) -> void:
 	_window_name = window_name
-	_titlebar.button_ref.pressed.connect(request_close_window)
+	if not _titlebar.button_ref.pressed.is_connected(request_close_window):
+		_titlebar.button_ref.pressed.connect(request_close_window)
 	_titlebar.setup_from_window(self)
-	_titlebar.clicked.connect(bring_window_to_top)
+	if not _titlebar.clicked.is_connected(bring_window_to_top):
+		_titlebar.clicked.connect(bring_window_to_top)
 	if docks:
 		_dock()
 

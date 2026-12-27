@@ -35,6 +35,14 @@ func _make(height: int) -> Array:
 	return [vp, cam]
 
 
+func _press(button: MouseButton, pos: Vector2 = Vector2.ZERO) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = true
+	ev.position = pos
+	return ev
+
+
 func _motion(rel: Vector2, mask: int, pos: Vector2 = Vector2.ZERO) -> InputEventMouseMotion:
 	var ev := InputEventMouseMotion.new()
 	ev.relative = rel
@@ -72,6 +80,11 @@ func _test_tank_turn(h: int) -> int:
 	var made := _make(h)
 	var cam: UI_BrainMonitor_PancakeCamera = made[1]
 	cam.rotation = Vector3.ZERO
+	var before: Transform3D = cam.global_transform
+	cam._unhandled_input(_motion(Vector2(h, 0), MOUSE_BUTTON_MASK_RIGHT))
+	if not cam.global_transform.is_equal_approx(before):
+		push_error("B: a drag that began outside the view turned the camera at h=%d" % h)
+	cam._unhandled_input(_press(MOUSE_BUTTON_RIGHT))
 	cam._unhandled_input(_motion(Vector2(h, 0), MOUSE_BUTTON_MASK_RIGHT))
 	var turned: float = absf(cam.rotation.y)
 	print("B h=%d: tank turn per view height = %f (TAU/3=%f)" % [h, turned, TAU / 3.0])
@@ -89,6 +102,7 @@ func _test_grab_pan(h: int) -> int:
 	var point := Vector3(0, 0, -50)
 	cam.pan_point_provider = func(_p: Vector2) -> Dictionary: return {&"found": true, &"position": point}
 	var before: Vector2 = cam.unproject_position(point)
+	cam._unhandled_input(_press(MOUSE_BUTTON_LEFT, Vector2(300, 300)))
 	cam._unhandled_input(_motion(Vector2(100, 0), MOUSE_BUTTON_MASK_LEFT, Vector2(300, 300)))
 	var moved: Vector2 = cam.unproject_position(point) - before
 	print("C h=%d: point moved on screen by %s px (want +100,0)" % [h, str(moved)])

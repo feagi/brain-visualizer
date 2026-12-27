@@ -39,10 +39,15 @@ var _opening_new: bool = false ## An empty project has no file yet
 var _fresh: bool = false ## The brain is an empty project from New Project
 const COPY_SECONDS: float = 15.0 ## Unsaved work is copied this long after a change, in case FEAGI stops
 const MOST_COPY_SECONDS: float = 120.0
+const LEARNING_COPY_SECONDS: float = 60.0 ## A brain that learns changes without an edit, so its copy is made again
+var _copy_wait: float = COPY_SECONDS
+var _copy_learns: bool = false
+var _copy_in: String = "" ## The file of that copy
 var _copy_timer: Timer = null
 var _edits: int = 0
 var _opening_session: int = 0 ## The start of FEAGI that was asked to load [member _opening]
-var _kept_is_open: bool = false ## The project that was kept after "Not now" is open now
+var _kept_open: String = "" ## The file of the kept project that is open now
+const MOST_KEPT: int = 5 ## Unsaved projects that stay in the File menu
 var _copy_time: String = "" ## When the copy was made. Empty when there is none of this brain.
 var _brain: Array = [] ## Which start of FEAGI and which of its loaded brains is open now
 var _lost: Dictionary = {} ## The project that was open when FEAGI went away
@@ -67,11 +72,14 @@ static func file_shortcut(keycode: Key, with_command: bool, shift_pressed: bool,
 
 
 ## [param chosen] with an extension FEAGI can load. Anything else becomes a genome.
-static func with_extension(chosen: String) -> String:
+## [param offered] is the type the file window started with. Another one in front of the added one was typed, and counts.
+static func with_extension(chosen: String, offered: String = "") -> String:
 	if chosen.get_extension().to_lower() not in EXTENSIONS:
 		return chosen + ".genome"
 	var name_only := chosen.get_basename()
 	if name_only.get_extension().to_lower() in EXTENSIONS: # the file window adds the chosen type behind the old one
+		if offered != "" and name_only.get_extension().to_lower() != offered.to_lower():
+			return name_only
 		var single := "%s.%s" % [name_only.get_basename(), chosen.get_extension()]
 		if not FileAccess.file_exists(single): # nobody was asked about replacing that file
 			return single
@@ -138,7 +146,7 @@ func rename(new_title: String) -> void:
 func forget() -> void:
 	path = ""
 	title = ""
-	_kept_is_open = false
+	_kept_open = ""
 	_folder = ""
 	_extension = "genome"
 	_kept_as_genome = false
@@ -168,7 +176,13 @@ func brain_is_ready() -> void:
 		path = _reopening["path"]
 		title = _reopening["title"]
 		unsaved = true
-		_kept_is_open = true
+		if path.get_extension().to_lower() == "connectome" and str(_reopening.get("kept", "")).get_extension() != "connectome":
+			if title == "": # the copy has not learned what the file has, so Ctrl+S asks for a name instead of writing over it
+				title = path.get_file().get_basename()
+			_folder = path.get_base_dir()
+			_extension = "connectome"
+			path = ""
+		_kept_open = str(_reopening.get("kept", ""))
 		_reopening = {}
 	elif _opening_new:
 		pass
@@ -190,7 +204,7 @@ func _show_example_guide() -> void:
 ## FEAGI is gone. Call before [method forget].
 func connection_lost() -> void:
 	if path != "" or unsaved:
-		_lost = {"path": path, "title": title, "unsaved": unsaved, "copied": _copy_time, "brain": _brain}
+		_lost = {"path": path, "title": title, "unsaved": unsaved, "copied": _copy_time, "copy": _copy_in, "learns": _copy_learns, "brain": _brain}
 
 
 ## What becomes of the work while FEAGI is away. Empty when there is nothing to lose.
@@ -228,6 +242,8 @@ func offer_lost_project() -> bool:
 	var state := "was not saved to a file, and there is no copy of it."
 	if from_copy:
 		state = "can be opened again as it was at %s." % lost["copied"]
+		if lost.get("learns", false) and str(lost["kept"]).get_extension() != "connectome":
+			state += " What it had learned is not in that copy."
 	elif lost["path"] != "":
 		state = "can be opened again.%s" % (" Its changes since the last save are lost." if lost["unsaved"] else "")
 	var can_open: bool = from_copy or lost["path"] != ""
@@ -241,39 +257,68 @@ func offer_lost_project() -> bool:
 
 func _reopen(project: Dictionary) -> bool:
 	_reopening = project
-	if await open_from(kept_file()):
+	if await open_from(str(project["kept"])):
 		return true
 	if _opening == "":
 		_reopening = {}
 	return false
 
 
-## Where the copy goes once its project is no longer loaded, so that copies of the next one do not replace it.
-func kept_file() -> String:
-	return copy_file().get_basename() + "_kept.genome"
-
-
-## Moves the copy of a project out of the way. Returns true when there is one that can be opened.
+## Moves the copy of a project out of the way, so that copies of the next one do not replace it. Returns true when there is one that can be opened.
 func _keep_copy(project: Dictionary) -> bool:
 	if project.has("kept"): # it was being opened when FEAGI ended again
-		return FileAccess.file_exists(kept_file())
-	if not FileAccess.file_exists(copy_file()) or DirAccess.rename_absolute(copy_file(), kept_file()) != OK:
+		return FileAccess.file_exists(str(project["kept"]))
+	var number := int(Time.get_unix_time_from_system())
+	var file := ""
+	var copy := str(project.get("copy", ""))
+	if copy == "":
+		copy = copy_file()
+	while file == "" or FileAccess.file_exists(file):
+		file = "%s_kept_%d.%s" % [copy_file().get_basename(), number, copy.get_extension()]
+		number += 1
+	if not FileAccess.file_exists(copy) or DirAccess.rename_absolute(copy, file) != OK:
 		return false
-	project["kept"] = true
-	UserLayout.write("unsaved", kept_file().get_file().get_basename(), project)
+	project["kept"] = file
+	project["day"] = Time.get_date_string_from_system()
+	var all := kept_projects()
+	all.push_front(project)
+	while all.size() > MOST_KEPT:
+		DirAccess.remove_absolute(all.pop_back()["kept"])
+	_write_kept(all)
 	_note_copy({})
 	return true
 
 
-## The unsaved project that can still be opened, or an empty dictionary.
-func kept_project() -> Dictionary:
-	if FeagiCore.network == null or FeagiCore.network.http_API == null or FeagiCore.network.http_API.address_list == null or not FileAccess.file_exists(kept_file()):
-		return {}
-	return UserLayout.read("unsaved", kept_file().get_file().get_basename(), {})
+func _kept_key() -> String:
+	return copy_file().get_file().get_basename() + "_kept"
 
 
-func open_kept() -> void:
-	var project := kept_project()
+func _write_kept(projects: Array) -> void:
+	UserLayout.write("unsaved", _kept_key(), projects)
+
+
+## The unsaved projects that can still be opened, the newest first.
+func kept_projects() -> Array:
+	if FeagiCore.network == null or FeagiCore.network.http_API == null or FeagiCore.network.http_API.address_list == null:
+		return []
+	var kept: Variant = UserLayout.read("unsaved", _kept_key(), [])
+	if kept is Dictionary: # an older BV kept one
+		if not kept.is_empty():
+			kept["kept"] = copy_file().get_basename() + "_kept.genome"
+		kept = [kept]
+	return (kept as Array).filter(func(project: Dictionary) -> bool: return FileAccess.file_exists(str(project.get("kept", ""))))
+
+
+## "mine, 14:05", or with the date when it is not from today.
+static func kept_name(project: Dictionary, today: String) -> String:
+	var named := str(project.get("title", ""))
+	if named == "":
+		named = str(project.get("path", "")).get_file().get_basename()
+	var day := str(project.get("day", today))
+	return "%s, %s%s" % [named if named != "" else "Untitled", "" if day == today else day + " ", project.get("copied", "")]
+
+
+func open_kept(project: Dictionary) -> void:
 	if project.is_empty() or _busy or _asking or is_instance_valid(dialog) or not FeagiCore.can_interact_with_feagi():
 		return
 	if await _would_lose_changes():
@@ -285,9 +330,12 @@ func open_kept() -> void:
 
 ## The project is in another file now.
 func _drop_kept() -> void:
-	if _kept_is_open:
-		_kept_is_open = false
-		UserLayout.write("unsaved", kept_file().get_file().get_basename(), {})
+	if _kept_open == "":
+		return
+	var file := _kept_open
+	_kept_open = ""
+	_write_kept(kept_projects().filter(func(project: Dictionary) -> bool: return project["kept"] != file))
+	DirAccess.remove_absolute(file)
 
 
 func copy_file() -> String:
@@ -304,27 +352,36 @@ func _copy_later() -> void:
 	if _copy_timer == null:
 		_copy_timer = Timer.new()
 		_copy_timer.one_shot = true
-		_copy_timer.wait_time = COPY_SECONDS
 		_copy_timer.timeout.connect(_copy)
 		add_child(_copy_timer)
-	if _copy_timer.is_stopped():
-		_copy_timer.start()
+	if _copy_timer.is_stopped() or _copy_timer.time_left > _copy_wait:
+		_copy_timer.start(_copy_wait)
 
 
 func _copy() -> void:
 	if not unsaved or not FeagiCore.can_interact_with_feagi():
 		return
 	if _busy:
-		_copy_timer.start()
+		_copy_timer.start(_copy_wait)
 		return
 	var began := Time.get_ticks_msec()
-	if await _write(copy_file()) == "" and unsaved:
+	var learns := _can_learn()
+	var file := copy_file().get_basename() + ".connectome" if learns else copy_file()
+	var problem := await _write(file)
+	if problem != "" and learns and unsaved: # better without what it learned than none
+		file = copy_file()
+		problem = await _write(file)
+	if problem == "" and unsaved:
 		_copy_time = Time.get_time_string_from_system().left(5)
-		_note_copy({"path": path, "title": title, "unsaved": true, "copied": _copy_time, "brain": _brain})
+		_copy_in = file
+		_copy_learns = learns
+		_note_copy({"path": path, "title": title, "unsaved": true, "copied": _copy_time, "copy": file, "learns": learns, "brain": _brain})
 		_drop_kept()
-	elif unsaved:
-		_copy_timer.start() # no edit may come to ask for it again
-	_copy_timer.wait_time = clampf((Time.get_ticks_msec() - began) * 0.02, COPY_SECONDS, MOST_COPY_SECONDS) # a large brain takes FEAGI a while
+	_copy_wait = clampf((Time.get_ticks_msec() - began) * 0.02, COPY_SECONDS, MOST_COPY_SECONDS) # a large brain takes FEAGI a while
+	if unsaved and problem != "": # no edit may come to ask for it again
+		_copy_timer.start(_copy_wait)
+	elif unsaved and learns:
+		_copy_timer.start(maxf(_copy_wait, LEARNING_COPY_SECONDS))
 
 
 ## Loads a brain with one empty circuit.
@@ -403,8 +460,9 @@ func save(ask_where: bool = false) -> bool:
 		return false
 	if OS.get_name() == "Windows" and has_forbidden_sign(chosen.get_file()):
 		_tell("Not saved. A file name can't contain any of these: %s" % " ".join(FORBIDDEN_SIGNS), true)
-		return false
-	var full := with_extension(chosen)
+		title = without_forbidden_signs(chosen.get_file().get_basename()) if path == "" else title
+		return await save(true) # the window comes back, with a name that can be used
+	var full := with_extension(chosen, path.get_extension() if path != "" else _extension)
 	if full != chosen and FileAccess.file_exists(full): # the dialog asked about another name
 		if await _ask("Save Brain", "%s already exists. Replace it?" % full.get_file(), ["Cancel", "Replace"]) != "Replace":
 			return false
@@ -412,6 +470,12 @@ func save(ask_where: bool = false) -> bool:
 
 
 const FORBIDDEN_SIGNS: PackedStringArray = [":", "*", "?", "\"", "<", ">", "|"]
+
+
+static func without_forbidden_signs(file_name: String) -> String:
+	for sign_ in FORBIDDEN_SIGNS:
+		file_name = file_name.replace(sign_, "_")
+	return file_name
 
 
 ## Windows would cut the name off at some of them, and write an empty file of that name.
@@ -453,8 +517,10 @@ func _on_brain_differs() -> void:
 func open_example() -> void:
 	if _busy or _asking or is_instance_valid(dialog) or not FeagiCore.can_interact_with_feagi():
 		return
-	if await _would_lose_changes():
-		var answer := await _ask("Open Example", "The example replaces the brain that is running in FEAGI now.%s This can't be undone." % _what_is_unsaved(), ["Cancel", "Open without saving", "Save, then open"])
+	var would_lose := await _would_lose_changes()
+	if would_lose or not _fresh:
+		var answers: PackedStringArray = ["Cancel", "Open without saving", "Save, then open"] if would_lose else ["Cancel", "Open"]
+		var answer := await _ask("Open Example", "The example replaces the brain that is running in FEAGI now.%s This can't be undone." % _what_is_unsaved(), answers)
 		if answer in ["", "Cancel"] or (answer == "Save, then open" and not await _save_first()):
 			return
 	_opening_example = true
@@ -479,6 +545,9 @@ func open_from(source: String) -> bool:
 	if contents.is_empty():
 		_tell("Could not read %s: %s" % [source.get_file(), error_string(FileAccess.get_open_error()) if FileAccess.get_open_error() != OK else "it is empty."], true)
 		return false
+	if source.get_extension().to_lower() == "connectome" and contents.slice(0, 5).get_string_from_ascii() != "FEAGI":
+		_tell("%s is %s." % [source.get_file(), "a genome with the wrong ending. Rename it to .genome to open it" if is_genome(contents.get_string_from_utf8()) else "not a connectome"], true)
+		return false
 	if source.get_extension().to_lower() != "connectome" and not is_genome(contents.get_string_from_utf8()):
 		_tell("%s is not a genome." % source.get_file(), true) # FEAGI would first drop the running brain and every robot
 		return false
@@ -491,7 +560,7 @@ func open_from(source: String) -> bool:
 	_busy = true
 	_opening = source
 	_opening_session = FeagiCore.feagi_local_cache.feagi_session
-	_tell("Opening %s..." % source.get_file())
+	_tell("Opening %s..." % opening_name())
 	var addresses: FEAGIHTTPAddressList = FeagiCore.network.http_API.address_list
 	var is_connectome := source.get_extension().to_lower() == "connectome"
 	var call := APIRequestWorkerDefinition.define_file_upload(addresses.POST_connectome_upload if is_connectome else addresses.POST_genome_uploadFile, source.get_file(), contents)
@@ -513,7 +582,7 @@ func is_opening() -> bool:
 
 
 func opening_name() -> String:
-	return _opening.get_file()
+	return kept_name(_reopening, Time.get_date_string_from_system()) if not _reopening.is_empty() else _opening.get_file()
 
 
 ## Asks when closing BV would lose changes. Returns false when BV should stay open.
@@ -536,7 +605,8 @@ func _would_lose_changes() -> bool:
 
 
 func _what_is_unsaved() -> String:
-	return (" It has changes that are not in a file." if unsaved else "") + (" What it has learned is only kept in a connectome (File > Save As)." if _can_learn() else "") + (" Some open windows have changes you have not applied, and saving does not include them." if _has_unapplied_changes() else "")
+	var named := title if title != "" else path.get_file() if path != "" else "The running brain"
+	return (" %s has changes that are not in a file." % named if unsaved else "") + (" What it has learned is only kept in a connectome (File > Save As)." if _can_learn() else "") + (" Some open windows have changes you have not applied, and saving does not include them." if _has_unapplied_changes() else "")
 
 
 ## Returns the text of the button that was pressed, or "" when the question was closed.
@@ -546,7 +616,10 @@ func _ask(title: String, message: String, answers: PackedStringArray) -> String:
 	var buttons: Array[ConfigurablePopupButtonDefinition] = []
 	for text in answers:
 		buttons.append(ConfigurablePopupDefinition.create_action_button(func() -> void: pressed["answer"] = text, text))
-	await BV.WM.spawn_popup(ConfigurablePopupDefinition.new(title, message, buttons)).tree_exited
+	var question: WindowConfigurablePopup = BV.WM.spawn_popup(ConfigurablePopupDefinition.new(title, message, buttons))
+	if not answers[-1].contains("without saving") and answers[-1] != "Replace": # Enter loses nothing that is not in a file
+		question.set_enter_confirms_button(answers[-1])
+	await question.tree_exited
 	_asking = false
 	return pressed["answer"]
 

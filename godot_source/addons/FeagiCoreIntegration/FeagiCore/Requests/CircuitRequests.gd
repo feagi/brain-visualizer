@@ -256,13 +256,34 @@ func edit_region_object(brain_region: BrainRegion, parent_region: BrainRegion, r
 		push_error("FEAGI Requests: Unable to create region of name %s!" % brain_region.friendly_name)
 		return FEAGI_response_data
 	FeagiCore.feagi_local_cache.brain_regions.FEAGI_edit_region(brain_region, region_name, region_description, parent_region, coords_2D, coords_3D)
+	var renames: bool = before["title"] != String(region_name) and brain_region.is_classifier_circuit and not BV.UI.undo.position_history_busy # undo has the parts itself
+	if renames:
+		FeagiCore.requests.changes.begin("change of classifier %s" % before["title"])
 	FeagiCore.requests.changes.report_values(GenomeChangeLog.CIRCUIT, brain_region.region_ID, before["title"], before, {
 		"title": String(region_name),
 		"description": String(region_description),
 		"coordinates_2d": dict_to_send["coordinate_2d"],
 		"coordinates_3d": dict_to_send["coordinate_3d"],
 	})
+	if renames:
+		await _rename_classifier_parts(brain_region, before["title"], String(region_name))
+		FeagiCore.requests.changes.end()
 	return FEAGI_response_data
+
+
+## The areas and modulators FEAGI made for a classifier have its name in theirs: "sorter error". A new name alone does not make them forget anything.
+func _rename_classifier_parts(circuit: BrainRegion, old_name: String, new_name: String) -> void:
+	var was_paused: bool = BV.UI.news.area_news_paused
+	BV.UI.news.area_news_paused = true # the message about the classifier says it
+	var modulators: Dictionary = await FeagiCore.requests.modulators.modulators_triggered_by(circuit.contained_cortical_areas.map(func(area: AbstractCorticalArea) -> StringName: return area.cortical_ID))
+	for id: String in modulators:
+		if id.begins_with(old_name + " "):
+			await FeagiCore.requests.modulators.rename_modulator(id, new_name + id.trim_prefix(old_name))
+	for area: AbstractCorticalArea in circuit.contained_cortical_areas.duplicate():
+		var part_name := String(area.friendly_name)
+		if part_name.begins_with(old_name + " ") or part_name.begins_with(old_name + "_"):
+			await FeagiCore.requests.areas.update_cortical_area(area.cortical_ID, {"cortical_name": new_name + part_name.trim_prefix(old_name)})
+	BV.UI.news.area_news_paused = was_paused
 
 
 func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[GenomeObject]) -> FeagiRequestOutput:

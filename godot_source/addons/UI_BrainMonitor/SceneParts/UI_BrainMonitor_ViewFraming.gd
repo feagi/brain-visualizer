@@ -286,6 +286,12 @@ func _update_startup_camera_bezier(t: float) -> void:
 
 ## Computes scene bounds and positions camera so all objects fit in view with sensible padding
 func auto_frame_camera_to_objects() -> void:
+	await _frame_objects()
+	if is_inside_tree():
+		_scene.transforms.slide_handles_into_view()
+
+
+func _frame_objects() -> void:
 	# Ensure transforms are current
 	await get_tree().process_frame
 	await get_tree().process_frame

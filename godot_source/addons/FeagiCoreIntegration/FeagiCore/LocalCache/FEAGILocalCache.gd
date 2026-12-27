@@ -824,6 +824,37 @@ func device_that_uses(cortical_id: StringName) -> String:
 				return called if called != "" else "A connected device"
 	return ""
 
+## [[device name, input area, size of its pictures]] for every camera whose pictures do not fit its area. FEAGI drops those without a word.
+func cameras_that_do_not_fit() -> Array:
+	var found: Array = []
+	var resolver := _bv_get_feagi_data_deserializer()
+	if resolver == null or not resolver.has_method("derive_io_cortical_ids_from_device_registrations_json"):
+		return found
+	for entry: Variant in _agent_capabilities_map.values():
+		var registered: Variant = entry.get("device_registrations") if entry is Dictionary else null
+		var inputs: Variant = registered.get("input_units_and_encoder_properties") if registered is Dictionary else null
+		for unit: Variant in inputs.get("Vision", []) if inputs is Dictionary else []:
+			var pixels := _picture_size(unit)
+			if pixels == Vector2i.ZERO:
+				continue
+			var alone := {"input_units_and_encoder_properties": {"Vision": [unit]}, "output_units_and_decoder_properties": {}, "feedbacks": {"registered_feedbacks": []}}
+			var ids: Dictionary = resolver.call("derive_io_cortical_ids_from_device_registrations_json", JSON.stringify(alone))
+			for id: String in ids.get("cortical_ids", PackedStringArray()):
+				var area: AbstractCorticalArea = cortical_areas.available_cortical_areas.get(StringName(id))
+				if area != null and Vector2i(area.dimensions_3D.x, area.dimensions_3D.y) != pixels:
+					found.append([str(entry.get("agent_name", "A camera")), area, pixels])
+	return found
+
+
+## Width and height that a camera registered, or zero for several cameras in one area.
+static func _picture_size(unit: Variant) -> Vector2i:
+	if not (unit is Array and unit.size() == 2 and unit[0] is Dictionary and unit[1] is Dictionary) or unit[0].get("device_grouping", []).size() != 1:
+		return Vector2i.ZERO
+	var plane: Variant = unit[1].get("CartesianPlane")
+	var size: Variant = plane.get("image_resolution") if plane is Dictionary else null
+	return Vector2i(int(size.get("width", 0)), int(size.get("height", 0))) if size is Dictionary else Vector2i.ZERO
+
+
 ## Store schema validation errors for agent capabilities.
 func set_agent_capabilities_schema_errors(errors: Dictionary) -> void:
 	_agent_capabilities_schema_errors = errors
@@ -1428,8 +1459,6 @@ func _apply_cortical_area_refresh(area_summary_data: Dictionary, area_ID_to_regi
 			area_JSON_summary["cortical_id"] = resolved_id
 			var area: AbstractCorticalArea = cortical_areas.available_cortical_areas[resolved_id]
 			var before: Array = _area_fingerprint(area)
-			if AbstractCorticalArea.is_core_cluster_slaved_to_power_layout(resolved_id):
-				area_JSON_summary.erase("coordinates_3d") # BV lines these up beside the power area itself
 			cortical_areas.FEAGI_update_cortical_area_from_dict(area_JSON_summary, asked_at)
 			any_change = any_change or before != _area_fingerprint(area)
 		else:

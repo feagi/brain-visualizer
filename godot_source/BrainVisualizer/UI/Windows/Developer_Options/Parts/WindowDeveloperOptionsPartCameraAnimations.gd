@@ -7,6 +7,7 @@ const _PERSISTED_JSON_META_KEY: StringName = &"camera_animation_json_cache"
 static var _persisted_animation_json_cache: String = ""
 
 var _camera: Camera3D
+var _last_seen: Dictionary = {} ## camera -> where it was one frame ago
 var _stored_positions: Array[Vector3] = []
 var _stored_rotations: Array[Quaternion] = []
 var _stored_times: Array[float] = []
@@ -47,6 +48,22 @@ func _ensure_default_camera_if_unset() -> void:
 	if _camera != null:
 		return
 	configure_from_brain_monitor(BV.UI.views.get_active_brain_monitor())
+
+
+## The view that the user moves is the one to record and to play in.
+func _process(_delta: float) -> void:
+	if _presentation_mode_active or BV.UI == null:
+		return
+	var seen: Dictionary = {}
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		var camera := view.get_node_or_null("SubViewport/Center/PancakeCam") as Camera3D
+		if camera == null or not view.is_visible_in_tree():
+			continue
+		seen[camera] = camera.transform
+		if _last_seen.has(camera) and _last_seen[camera] != camera.transform and camera != _camera:
+			_camera = camera
+			_sync_action_button_states()
+	_last_seen = seen
 
 
 func _exit_tree() -> void:

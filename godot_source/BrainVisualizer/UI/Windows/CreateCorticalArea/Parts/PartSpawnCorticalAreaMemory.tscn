@@ -113,7 +113,7 @@ layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
 initial_int = 1
-max_value = 99999999999999
+max_value = 2147483647
 min_value = 1
 
 [node name="memory_neuron_cap" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]

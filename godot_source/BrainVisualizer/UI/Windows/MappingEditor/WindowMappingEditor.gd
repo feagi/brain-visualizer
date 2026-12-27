@@ -107,6 +107,7 @@ func _fill_missing_end(object: GenomeObject) -> void:
 		_change_ends(object, _loaded_destination)
 	else:
 		_change_ends(_loaded_source, object)
+	BV.WM.force_close_window.call_deferred(QuickCorticalMenu.WINDOW_NAME) # the click was for this window
 
 
 ## A classifier takes its connections through its sample memory. In the views and lists it is one box, or the circuit around it.
@@ -273,6 +274,29 @@ func _user_pressed_set_mappings() -> void:
 		mappings = _generic_mapping_settings.export_mappings()
 	else: # assume memory
 		mappings = _memory_mapping_setting.export_mappings()
+	if _loses_learning(_saved_mapping_values, SingleMappingDefinition.to_FEAGI_JSON_array(mappings)):
+		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_cancel_and_action_popup(
+			"Change a Learned Connection",
+			"A new rule, scalar, PSP or delay builds this connection again.\nWhat it learned is lost, and undo does not bring it back.",
+			_set_mappings.bind(mappings),
+			"Change It",
+			"Cancel"
+		))
+		return
+	_set_mappings(mappings)
+
+
+## True when FEAGI would build the synapses of a learning connection again. Other settings of learning keep the weights.
+static func _loses_learning(before: Array, after: Array) -> bool:
+	if after.is_empty() or not before.any(func(rule: Dictionary) -> bool: return bool(rule.get("plasticity_flag", false))):
+		return false
+	var built_from := func(rules: Array) -> Array:
+		return rules.map(func(rule: Dictionary) -> Array:
+			return ["morphology_id", "morphology_scalar", "postSynapticCurrent_multiplier", "synaptic_delay_bursts"].map(func(key: String) -> Variant: return rule.get(key)))
+	return built_from.call(before) != built_from.call(after)
+
+
+func _set_mappings(mappings: Array[SingleMappingDefinition]) -> void:
 	_setting = true
 	var out: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(
 		_source_button.current_selected as AbstractCorticalArea,
@@ -304,7 +328,7 @@ func _source_button_picked(genome_object: GenomeObject) -> void:
 	#_source_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 func _destination_button_picked(genome_object: GenomeObject) -> void:
-	_change_ends(_source_button.current_selected, genome_object)
+	_change_ends(_source_button.current_selected, _input_of_classifier(genome_object))
 	#_destination_button.change_starting_exploring_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 ## Picking another end loads another mapping, so edits to the current one are asked about first.

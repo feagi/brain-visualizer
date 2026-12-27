@@ -9,6 +9,8 @@ var scene_is_ready: bool = false
 var loading_status_label: Label
 
 
+var _looks_again: bool = false
+
 ## Handle brain readiness changes
 func on_brain_readiness_changed(ready: bool) -> void:
 	if ready:
@@ -61,6 +63,14 @@ func on_connection_state_changed(_prev_state: FEAGINetworking.CONNECTION_STATE, 
 ## 4. Websocket is actually connected (if using websocket transport)
 ## 5. Genome load state is GENOME_READY (3D scene has been initialized)
 func update_loading_screen_visibility() -> void:
+	if FeagiCore.network.is_renewing_stream() and FeagiCore.genome_load_state == FeagiCore.GENOME_LOAD_STATE.GENOME_READY \
+			and not ui.genome_saver.is_opening() and not ui.get_node("LoadingScreenOverlayLayer/TempLoadingScreen").visible:
+		if not _looks_again:
+			_looks_again = true
+			ui.get_tree().create_timer(FEAGINetworking.RENEWAL_TAKES_SECONDS).timeout.connect(func() -> void:
+				_looks_again = false
+				update_loading_screen_visibility())
+		return
 	var connection_healthy = FeagiCore.network.connection_state == FEAGINetworking.CONNECTION_STATE.HEALTHY
 	var brain_ready = FeagiCore.feagi_local_cache.brain_readiness
 	var genome_available = FeagiCore.feagi_local_cache.genome_availability

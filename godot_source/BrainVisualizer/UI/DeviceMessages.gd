@@ -10,12 +10,14 @@ const LOADING_MSEC: int = 10000 ## A brain brings its own burst rate
 var opened_at: int = -JUST_OPENED_MSEC ## When a brain was opened. FEAGI drops all devices then
 var _known: Array = [] ## Names that the user knows to be connected
 var _present: Array = []
+var _misfits_told: Array = []
 var _any_read: bool = false
 var _rate_before: float = 0.0 ## The delay between bursts before others changed it, 0 when nobody did
 
 
 func on_devices_read(names: Array) -> void:
 	_present = names
+	_say_what_does_not_fit()
 	if not _any_read: # they were there before this window
 		_any_read = true
 		_known = names.duplicate()
@@ -27,6 +29,22 @@ func on_devices_read(names: Array) -> void:
 	for called in _known:
 		if called not in names:
 			_say_if_gone(called)
+
+
+## A camera that sends another picture size than its area has: FEAGI drops the pictures and still calls it connected.
+func _say_what_does_not_fit() -> void:
+	if not FeagiCore.feagi_local_cache.cameras_that_do_not_fit().is_empty():
+		await get_tree().create_timer(SETTLE_SECONDS).timeout # its area may still be on its way
+	var misfits: Array = FeagiCore.feagi_local_cache.cameras_that_do_not_fit()
+	for misfit: Array in misfits:
+		if str(misfit) in _misfits_told:
+			continue
+		var area: AbstractCorticalArea = misfit[1]
+		var pixels: Vector2i = misfit[2]
+		BV.NOTIF.add_notification("%s sends %d x %d pictures, but %s is %d x %d, so nothing arrives. Set W and H of %s to %d and %d, then start %s again." % [
+			misfit[0], pixels.x, pixels.y, area.friendly_name, area.dimensions_3D.x, area.dimensions_3D.y, area.friendly_name, pixels.x, pixels.y, misfit[0]],
+			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+	_misfits_told = misfits.map(func(misfit: Array) -> String: return str(misfit))
 
 
 func _say_if_gone(called: String) -> void:

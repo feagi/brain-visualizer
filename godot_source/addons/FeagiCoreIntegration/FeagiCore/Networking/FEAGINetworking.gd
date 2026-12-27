@@ -1132,12 +1132,22 @@ static func stream_misses_bursts(granted_hz: float, burst_hz: float) -> bool:
 	return granted_hz > 0.0 and granted_hz < ENOUGH_STREAM_HZ and burst_hz > granted_hz * 1.02
 
 
+## Longer than this and the stream is not being renewed but gone.
+const RENEWAL_TAKES_SECONDS: float = 6.0
+var _renewing_until_ms: int = 0
+
+## BV restarts the stream for a faster burst rate. FEAGI is fine meanwhile.
+func is_renewing_stream() -> bool:
+	return Time.get_ticks_msec() < _renewing_until_ms
+
+
 func _renew_stream() -> void:
 	if _agent_client == null or _is_listening or _transport_mode != TRANSPORT_MODE.WEBSOCKET:
 		return
 	if _ws_recovery_in_progress or _reconnect_in_progress or FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
 		_stream_renewal.start(STREAM_RENEWAL_SECONDS)
 		return
+	_renewing_until_ms = Time.get_ticks_msec() + int(RENEWAL_TAKES_SECONDS * 1000.0)
 	print("[FEAGI] [TRANSPORT] The burst rate rose above the stream's %.1f Hz, renewing it" % _granted_stream_hz)
 	await reregister_and_rebind_visualization_stream()
 

@@ -9,10 +9,11 @@ BV has one main 3D view, which shows the whole brain. Beside it you can have a s
 | **1** | **Main View Only** | Only the main 3D view. The tabs are kept for later |
 | **2** | **Vertical Split** | Main view and tabs side by side |
 | **3** | **Horizontal Split** | Main view above, tabs below |
+| | **Circuit Builder Only** | Only the 2D view of the circuit you are in |
 
 Drag the bar between the two parts to change their share.
 
-**View > Show Circuit Builder** shows or hides the 2D view. The keys **2** and **3** show both the main 3D view and the second part.
+**View > Show Circuit Builder** adds the 2D view to what you see, or takes it away again. The keys **2** and **3** show both the main 3D view and the second part.
 
 ## Opening a Circuit in a Tab
 

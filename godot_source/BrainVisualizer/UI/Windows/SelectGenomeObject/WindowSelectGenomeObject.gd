@@ -34,6 +34,9 @@ func setup(config: SelectGenomeObjectSettings) -> void:
 			field.grab_focus.call_deferred()
 			break
 
+func set_title(title: String) -> void:
+	_titlebar.title = title
+
 func _exit_tree() -> void:
 	_stop_listening_for_scene_picks()
 

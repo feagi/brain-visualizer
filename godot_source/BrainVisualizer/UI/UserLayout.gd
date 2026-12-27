@@ -13,7 +13,7 @@ static func read(section: String, key: String, fallback: Variant) -> Variant:
 
 static func write(section: String, key: String, value: Variant) -> void:
 	_load()
-	if _file.has_section_key(section, key) and _file.get_value(section, key) == value:
+	if _file.has_section_key(section, key) and typeof(_file.get_value(section, key)) == typeof(value) and _file.get_value(section, key) == value: # Godot cannot compare a list with a dictionary
 		return
 	_file.set_value(section, key, value)
 	var error := _file.save(PATH)

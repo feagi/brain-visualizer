@@ -272,6 +272,11 @@ func sync_mapping_count_buttons(specs: Array[Dictionary], camera: Camera3D) -> v
 		var on_screen := screen.x >= -button.size.x and screen.y >= -button.size.y and screen.x <= viewport_size.x + button.size.x and screen.y <= viewport_size.y + button.size.y
 		button.visible = on_screen
 		button.position = screen - button.size * 0.5
+		if spec.has("stay_above"):
+			var box: AABB = spec["stay_above"]
+			for corner in 8:
+				if not camera.is_position_behind(box.get_endpoint(corner)):
+					button.position.y = minf(button.position.y, camera.unproject_position(box.get_endpoint(corner)).y - button.size.y)
 	var stale: Array[String] = []
 	for existing_key in _mapping_count_buttons.keys():
 		if not seen.has(existing_key):

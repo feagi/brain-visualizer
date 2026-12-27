@@ -44,6 +44,9 @@ const MENU_FALLBACK_HEIGHT: float = 28.0
 const FILTER_MIN_WIDTH: float = 220.0  ## Floor; the real width is measured from the placeholder in _style_menu.
 const FILTER_WIDTH_SCALE: float = 1.5  ## The filter box is 50% wider than the measured width (floor included).
 const FILTER_WIDTH_PAD: float = 8.0
+const FILTER_LEAST_WIDTH: float = 40.0 ## In a narrow pane.
+const NARROW_PANE: float = 480.0
+const MINIMAP_SHARE: float = 2.6 ## A pane less than this many minimaps wide or high shows none.
 const FILTER_DEBOUNCE_S: float = 0.15
 const FILTER_FIT_PAD: float = 64.0
 const FILTER_FOCUS_COLOR: Color = UIColors.BORDER_STRONG
@@ -155,6 +158,7 @@ func _ready() -> void:
 	add_child(_rebuild_timer)
 	# The tab can be created inside a hidden panel; fit once it is shown at its real size.
 	resized.connect(_fit_again_if_untouched)
+	resized.connect(_fit_to_pane)
 	visibility_changed.connect(_on_schematic_visibility)
 	_connect_cache_signals()
 	rebuild()
@@ -651,7 +655,21 @@ func _style_menu() -> void:
 			(child as Control).custom_minimum_size.x = MENU_GROUP_GAP
 		elif child == _filter_edit:
 			_filter_edit.custom_minimum_size.y = height
-	_filter_edit.custom_minimum_size.x = ceilf(_filter_width_for_placeholder() * FILTER_WIDTH_SCALE)
+	_fit_to_pane()
+
+
+## In a narrow pane the filter gives up width, so that Export stays inside. A small pane has no room for the minimap.
+func _fit_to_pane() -> void:
+	var hbox: HBoxContainer = get_menu_hbox()
+	var others: float = MENU_INSET * 2.0
+	for child: Node in hbox.get_children():
+		if child.has_meta(MENU_GAP_META):
+			(child as Control).visible = size.x >= NARROW_PANE
+		if child is Control and child != _filter_edit and (child as Control).visible:
+			others += (child as Control).get_combined_minimum_size().x + hbox.get_theme_constant("separation")
+	_filter_edit.custom_minimum_size.x = clampf(size.x - others, FILTER_LEAST_WIDTH, ceilf(_filter_width_for_placeholder() * FILTER_WIDTH_SCALE))
+	hbox.reset_size()
+	minimap_enabled = size.x >= minimap_size.x * MINIMAP_SHARE and size.y >= minimap_size.y * MINIMAP_SHARE
 
 
 ## Width that fits the placeholder in the font the menu theme gives the LineEdit (never below the floor).

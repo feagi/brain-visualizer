@@ -55,6 +55,10 @@ func setup_as_split() -> void:
 	_split_container.collapsed = false
 	_split_container.dragger_visibility = SplitContainer.DRAGGER_VISIBLE
 	
+	var first_tabs := _get_primary_child() as UITabContainer
+	if first_tabs != null and not first_tabs.all_tabs_removed.is_connected(_on_last_2d_tab_closed):
+		first_tabs.all_tabs_removed.connect(_on_last_2d_tab_closed)
+	
 	# Create a new tab container for the secondary view if it doesn't exist
 	if _secondary_container.get_child_count() == 0:
 		var secondary_tab: UITabContainer = PREFAB_UI_TAB_CONTAINER.instantiate()
@@ -90,6 +94,22 @@ func _show_3d_pane_with_tabs() -> void:
 func _on_last_3d_tab_closed() -> void:
 	if not is_2d_pane_shown() and BV.UI != null:
 		BV.UI.views.close_split_view()
+
+## Its last 2D tab was closed: an empty pane would only take space from the 3D tabs.
+func _on_last_2d_tab_closed() -> void:
+	if has_3d_tabs():
+		show_2d_pane(false)
+	elif BV.UI != null:
+		BV.UI.views.close_split_view()
+
+
+## A 2D pane that comes back after its tabs were closed starts with the main circuit again.
+func fill_empty_2d_pane() -> void:
+	var tabs := _get_primary_child() as UITabContainer
+	var root: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region() if FeagiCore.feagi_local_cache != null else null
+	if _mode == MODE.SPLIT and tabs != null and tabs.get_tab_count() == 0 and root != null:
+		tabs.spawn_CB_of_region(root)
+
 
 ## Gets the secondary tab container (for brain monitor tabs in split view)
 func get_secondary_tab_container() -> UITabContainer:

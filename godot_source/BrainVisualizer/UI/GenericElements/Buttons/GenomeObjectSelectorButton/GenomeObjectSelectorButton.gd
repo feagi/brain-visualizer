@@ -29,20 +29,30 @@ func _ready() -> void:
 #NOTE: Yes you can init with a type not allowed for the user to select
 func setup(genome_object: GenomeObject, restricted_to: GenomeObject.SINGLE_MAKEUP, custom_region_to_start_explorer_at: BrainRegion = null) -> void:
 	_selection_allowed = restricted_to
-	_current_selected = genome_object
 	if custom_region_to_start_explorer_at != null:
 		_explorer_start_region = custom_region_to_start_explorer_at
 	else:
 		_explorer_start_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	_switch_button_visuals(genome_object)
+	_show(genome_object)
 	pressed.connect(_button_pressed)
 
 func update_selection_no_signal(genome_object: GenomeObject) -> void:
 	if genome_object != null and !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
 		push_error("UI: Invalid GenomeObject type selected for button given restriction! Ignoring!")
 		return
+	_show(genome_object)
+
+## It can be renamed while it is shown here.
+func _show(genome_object: GenomeObject) -> void:
+	if is_instance_valid(_current_selected) and _current_selected.friendly_name_updated.is_connected(_on_renamed):
+		_current_selected.friendly_name_updated.disconnect(_on_renamed)
 	_current_selected = genome_object
+	if genome_object != null and not genome_object.friendly_name_updated.is_connected(_on_renamed):
+		genome_object.friendly_name_updated.connect(_on_renamed)
 	_switch_button_visuals(genome_object)
+
+func _on_renamed(_new_name: StringName) -> void:
+	_switch_button_visuals(_current_selected)
 
 func _button_pressed() -> void:
 	var config: SelectGenomeObjectSettings

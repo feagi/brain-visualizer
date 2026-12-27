@@ -14,6 +14,11 @@ func _initialize() -> void:
 		and saver.with_extension("C:/a/b.genome") == "C:/a/b.genome" \
 		and saver.with_extension("C:/a/b.CONNECTOME") == "C:/a/b.CONNECTOME" \
 		and saver.with_extension("C:/a/v1.2") == "C:/a/v1.2.genome"
+	ok = ok and saver.with_extension("C:/a/new.connectome.genome", "genome") == "C:/a/new.connectome" \
+		and saver.with_extension("C:/a/old.connectome.genome", "connectome") == "C:/a/old.genome"
+	ok = ok and saver.kept_name({"title": "mine", "copied": "14:05", "day": "2026-12-27"}, "2026-12-27") == "mine, 14:05" \
+		and saver.kept_name({"path": "C:/a/rover.genome", "copied": "14:05", "day": "2026-12-26"}, "2026-12-27") == "rover, 2026-12-26 14:05" \
+		and saver.kept_name({"copied": "9:00"}, "2026-12-27") == "Untitled, 9:00"
 	ok = ok and saver.file_shortcut(KEY_N, true, false, false) == &"new" and saver.file_shortcut(KEY_N, false, false, false) == &""
 	ok = ok and saver.saves_connectome("C:/a/b.connectome", "genome") and saver.saves_connectome("", "connectome") and not saver.saves_connectome("C:/a/b.genome", "connectome")
 	var loaded := {"operation": {"kind": "genome_loaded", "genome_title": "The Essential Genome"}}

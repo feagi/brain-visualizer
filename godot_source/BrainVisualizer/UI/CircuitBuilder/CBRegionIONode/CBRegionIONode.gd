@@ -101,10 +101,33 @@ func _on_followed_moved() -> void:
 
 func _outside_name_updated(_new_name: StringName) -> void:
 	_update_arrow_label()
+	_keep_end_in_place()
 
 func _name_on_path_updated(_new_name: StringName) -> void:
 	_toggle_path_button(_path.button_pressed)
 	_update_arrow_label()
+	_keep_end_in_place()
+
+
+var _end_before: float = -1.0 ## How far the line's end is from the left side, while a new name is laid out
+
+## A new name makes the box wider or narrower. The side with the line stays where it is, and the line follows.
+func _keep_end_in_place() -> void:
+	if _end_before >= 0.0: # several names in one frame
+		return
+	_end_before = maxf(_end_in_box(), 0.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	size = Vector2.ZERO
+	position_offset.x -= _end_in_box() - _end_before
+	_end_before = -1.0
+	node_moved.emit()
+
+
+func _end_in_box() -> float:
+	return (_endpoint.global_position.x - global_position.x) / maxf(get_global_transform().get_scale().x, 0.01)
 
 
 func _set_direction(is_input: bool) -> void:

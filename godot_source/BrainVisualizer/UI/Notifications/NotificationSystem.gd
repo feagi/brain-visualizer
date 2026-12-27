@@ -46,6 +46,7 @@ func add_notification(message: StringName, notification_type: NotificationSystem
 	new_message.set_notification(message, notification_type)
 	_enforce_notification_capacity()
 	_sync_card_widths_deferred()
+	_apply_column_metrics()
 
 func _get_notification_duration_ms(notification_type: NotificationSystemNotification.NOTIFICATION_TYPE) -> int:
 	if FeagiCore.feagi_settings == null:
@@ -116,11 +117,27 @@ func _apply_column_metrics() -> void:
 		add_theme_constant_override("separation", theme.get_constant("separation", _COLUMN_THEME))
 	var offsets := column_offsets(_top_bar_bottom, width, inset)
 	offset_left = offsets.x - _right_panel
-	offset_top = offsets.y
+	offset_top = _below_title_bars(offsets.y, float(width))
 	offset_right = offsets.z - _right_panel
 	offset_bottom = offsets.w - _bottom_bar
 
+## Messages stand on the windows, but leave their title bars and close buttons free.
+func _below_title_bars(top: float, width: float) -> float:
+	if BV.UI == null or BV.WM == null or not is_inside_tree():
+		return top
+	var right: float = get_viewport_rect().size.x - _right_panel
+	for window: Variant in BV.WM.loaded_windows.values():
+		if not window is BaseDraggableWindow or not (window as Control).is_visible_in_tree():
+			continue
+		var bar: Rect2 = ((window as Control).get_node("TitleBar") as Control).get_global_rect()
+		if bar.end.x > right - width and bar.position.x < right and bar.position.y < top + bar.size.y and bar.end.y > top:
+			top = bar.end.y + 4.0
+	return top
+
+
 func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new_state: FEAGINetworking.CONNECTION_STATE):
+	if FeagiCore.network.is_renewing_stream():
+		return
 	match(new_state):
 		FEAGINetworking.CONNECTION_STATE.HEALTHY:
 			_drop_connection_problems()

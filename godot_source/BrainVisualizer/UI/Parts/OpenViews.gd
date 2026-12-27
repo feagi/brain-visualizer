@@ -103,6 +103,15 @@ func focus_searched_cortical_area(area: AbstractCorticalArea) -> void:
 	monitor.preview_placement.flash_indicator_for_cortical_area(area)
 
 
+## What was just added is what the user goes on with. [param answer] is what FEAGI said to the request.
+func select_new_area(answer: FeagiRequestOutput) -> void:
+	if answer == null or answer.has_errored or not answer.success:
+		return
+	var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(str(answer.decode_response_as_dict().get("cortical_id", ""))), null)
+	if area != null:
+		_select_alone(area)
+
+
 ## What was looked for is also what the properties and the next command are about.
 func _select_alone(object: GenomeObject) -> void:
 	if ui.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) or ui.selection_system.is_highlighted(object):

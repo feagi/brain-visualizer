@@ -9,8 +9,9 @@ const OPENING_MAX: Vector2 = Vector2(900, 760)
 const MIN_WINDOW_SIZE: Vector2 = Vector2(480, 300)
 const VERTICAL_BIAS: float = 0.18
 
-const _SHORTCUT_WIDTH: float = 190.0
-const _CONTEXT_WIDTH: float = 190.0
+const _SHORTCUT_SHARE: float = 0.32 ## of the width
+const _ACTION_SHARE: float = 0.4
+const _CONTEXT_SHARE: float = 0.28
 const _HEADER_COLOR := UIColors.TEXT_FAINT
 const _SHORTCUT_COLOR := UIColors.TEXT
 const _ACTION_COLOR := UIColors.TEXT
@@ -60,9 +61,9 @@ func _build_table() -> void:
 	_window_internals.add_theme_constant_override("separation", 6)
 	var header := _column_row()
 	header.name = "ShortcutHeader"
-	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _HEADER_COLOR))
-	header.add_child(_cell("Action", 0.0, true, true, _HEADER_COLOR))
-	header.add_child(_cell("Where", _CONTEXT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Shortcut", _SHORTCUT_SHARE, true, _HEADER_COLOR))
+	header.add_child(_cell("Action", _ACTION_SHARE, true, _HEADER_COLOR))
+	header.add_child(_cell("Where", _CONTEXT_SHARE, true, _HEADER_COLOR))
 	_window_internals.add_child(header)
 	var rule := ColorRect.new()
 	rule.color = UIColors.BORDER_FAINT
@@ -87,9 +88,9 @@ func _build_table() -> void:
 			current_section = section
 			rows.add_child(_section_label(section))
 		var row := _column_row()
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, true, _SHORTCUT_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), 0.0, true, false, _ACTION_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH * BV.UI.theming.loaded_theme_scale.x, false, false, _CONTEXT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_SHARE, true, _SHORTCUT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), _ACTION_SHARE, false, _ACTION_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_SHARE, false, _CONTEXT_COLOR))
 		rows.add_child(row)
 
 
@@ -137,14 +138,14 @@ func _column_row() -> HBoxContainer:
 	return row
 
 
-func _cell(text: String, min_width: float, expand: bool, bold: bool, color: Color) -> Label:
+func _cell(text: String, share: float, bold: bool, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_SHRINK_BEGIN
-	label.custom_minimum_size = Vector2(min_width, 0)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_stretch_ratio = share
 	label.add_theme_color_override("font_color", color)
 	if bold:
 		var base := get_theme_font("font", "Label")
