@@ -113,6 +113,8 @@ func _ready():
 	popup_request.connect(_show_empty_space_menu)
 	resized.connect(_update_minimap_size_from_ratio)
 	child_entered_tree.connect(_attempt_initial_fit)
+	child_entered_tree.connect(_stop_following_moves_of, CONNECT_DEFERRED) # GraphEdit connects after this signal
+	child_exiting_tree.connect(_follow_moves_of)
 	child_order_changed.connect(culling.request)
 	node_selected.connect(culling.request.unbind(1))
 	node_deselected.connect(culling.request.unbind(1))
@@ -717,6 +719,31 @@ func _on_connection_request(from_node: StringName, _from_port: int, to_node: Str
 #endregion
 
 #region Internals
+
+var _move_listeners: Dictionary[Node, Callable] = {} ## What GraphEdit has connected to each box
+
+## Whenever a box moves on screen, GraphEdit looks through every box again to redraw its own connections. BV draws the
+## connections itself, so with hundreds of boxes that only makes scrolling and zooming slow.
+func _stop_following_moves_of(child: Variant) -> void: # it may be freed by now
+	if not is_instance_valid(child):
+		return
+	var box := child as GraphNode
+	if box == null or box.get_parent() != self or not box.is_inside_tree() or _move_listeners.has(box):
+		return
+	for connection: Dictionary in box.item_rect_changed.get_connections():
+		var listener: Callable = connection["callable"]
+		if listener.get_object() == self and listener.get_bound_arguments_count() == 1: # it has no name in release builds
+			_move_listeners[box] = listener
+			box.item_rect_changed.disconnect(listener)
+			return
+
+
+## GraphEdit disconnects its listener when a box leaves, and reports an error if it is not there.
+func _follow_moves_of(child: Node) -> void:
+	if _move_listeners.has(child):
+		(child as GraphNode).item_rect_changed.connect(_move_listeners[child])
+		_move_listeners.erase(child)
+
 
 ## GraphEdit wires GraphElement/GraphNode internals (e.g. item_rect_changed -> connections_layer /
 ## minimap queue_redraw). Use this for any direct GraphEdit child that is a [GraphElement].

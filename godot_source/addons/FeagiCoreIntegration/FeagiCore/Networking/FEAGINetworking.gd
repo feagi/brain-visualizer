@@ -292,6 +292,23 @@ func _get_feagi_burst_frequency() -> float:
 	var frequency = 1.0 / timestep
 	return frequency
 
+const REGISTRATION_ANSWER_S: float = 30.0 ## As long as the native client waits for its own answer
+
+## Whether a WebSocket server answers at [param url]. Waits without stopping BV.
+static func answers_websocket(url: String, tree: SceneTree, seconds: float = REGISTRATION_ANSWER_S) -> bool:
+	var peer := WebSocketPeer.new()
+	if peer.connect_to_url(url) != OK:
+		return false
+	var until: int = Time.get_ticks_msec() + int(seconds * 1000.0)
+	while peer.get_ready_state() == WebSocketPeer.STATE_CONNECTING and Time.get_ticks_msec() < until:
+		await tree.process_frame
+		peer.poll()
+	var answers: bool = peer.get_ready_state() == WebSocketPeer.STATE_OPEN
+	peer.close()
+	peer.poll() # sends the goodbye
+	return answers
+
+
 func _register_agent_via_transport() -> bool:
 	if _feagi_protocol == FEAGI_PROTOCOL.ZENOH:
 		# The feagi-interop agent and stream do not exist yet; there is nothing to register with.
@@ -355,9 +372,16 @@ func _register_agent_via_transport() -> bool:
 
 	var registration_output: Dictionary
 	var registration_started_ms: int = Time.get_ticks_msec()
+	if not is_web and not await answers_websocket(registration_ws_url, get_tree()): # the call below stops BV until FEAGI answers
+		push_error("[FEAGI] [TRANSPORT] Registration failed (nothing answers at %s)." % registration_ws_url)
+		_transport_registration_failed = true
+		return false
 	# One client per session: stop and free the previous client (worker and socket) before the new one owns the session.
 	_release_agent_client()
 	_agent_client = agent_client
+	if _session_to_end != "" and not is_web: # FEAGI answers again
+		_agent_client.deregister_via_websocket(registration_ws_url, _session_to_end)
+		_session_to_end = ""
 	if is_web:
 		add_child(agent_client)
 		registration_output = await agent_client.register(
@@ -850,6 +874,8 @@ func _change_connection_state(new_state: CONNECTION_STATE) -> void:
 	connection_state_changed.emit(prev_state, new_state)
 
 
+var _session_to_end: String = "" ## A session that died before BV could sign out. Ended before the next one starts
+
 ## Stop the agent session. Deregisters from FEAGI (best effort; over the live session socket while the
 ## client's heartbeat worker is alive), stops the liveness watcher and the heartbeat worker, and clears the
 ## registration metadata so the next connect registers fresh. Name kept from the heartbeat era; the
@@ -869,7 +895,10 @@ func stop_heartbeat() -> void:
 		# Web: the link's stop_heartbeat (via _release_agent_client below) sends the deregistration frame
 		# on its open peer before closing it; there is no separate synchronous deregister call.
 		if not OS.has_feature("web"):
-			_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+			if _agent_client.is_heartbeat_alive():
+				_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+			else: # it would need a new connection, and stop BV for as long as FEAGI hangs
+				_session_to_end = registered_agent_id
 
 	# Always clear registration metadata to allow fresh registration
 	if has_meta("_registered_agent_id_b64"):

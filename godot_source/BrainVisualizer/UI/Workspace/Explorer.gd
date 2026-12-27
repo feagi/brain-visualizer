@@ -57,6 +57,10 @@ func _init() -> void:
 	show_only.name = "ShowOnly"
 	show_only.focus_mode = Control.FOCUS_NONE # Space fires neurons
 	show_only.tooltip_text = "Which areas to list"
+	show_only.fit_to_longest_item = false # or the panel sticks out from under a window that it gave way to
+	show_only.clip_text = true
+	show_only.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	show_only.size_flags_stretch_ratio = 0.8
 	for option in AreaFilter.NAMES.size():
 		show_only.add_item(AreaFilter.NAMES[option])
 		show_only.set_item_tooltip(option, AreaFilter.TOOLTIPS[option])

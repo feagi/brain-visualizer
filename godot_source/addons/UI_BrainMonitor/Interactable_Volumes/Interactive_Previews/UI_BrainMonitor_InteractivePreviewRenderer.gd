@@ -3,7 +3,7 @@ class_name UI_BrainMonitor_InteractivePreviewRenderer
 ## Handles rendering Interactive Previews
 
 const PREFAB: PackedScene = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Interactive_Previews/Preview_Body.tscn")
-const SHADER_SIMPLE_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Interactive_Previews/PreviewShaderMatSimple.tres"
+const SIMPLE_MAT: ShaderMaterial = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Interactive_Previews/PreviewShaderMatSimple.tres") ## Kept, or a move of many areas reads it from disk for each
 const CLASSIFIER_STAMP_MAT_PATH: StringName = "res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/ClassifierStampMaterial.tres"
 
 var _showing_voxels: bool
@@ -26,7 +26,7 @@ func setup(initial_FEAGI_position: Vector3i, initial_dimensions: Vector3i, show_
 	if _showing_voxels:
 		pass # todo
 	else:
-		_mat = load(SHADER_SIMPLE_MAT_PATH).duplicate()
+		_mat = SIMPLE_MAT.duplicate()
 	
 	mesh_instance.material_override = _mat
 	add_child(_static_body)

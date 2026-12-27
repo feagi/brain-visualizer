@@ -4,7 +4,7 @@ class_name UI_BrainMonitor_HeldPlaces
 ## Display only. A place is forgotten when something else than the user's own move, undo or redo changes the position.
 
 const SECTION := "held_places"
-const MOST := 500
+const MOST := 2000
 
 var _view: String
 var _held: Dictionary = {} # id -> {home, shift, known}: where it came from, how far from its genome position it is drawn
@@ -13,6 +13,11 @@ var _held: Dictionary = {} # id -> {home, shift, known}: where it came from, how
 func _init(view: String) -> void:
 	_view = view
 	_held = UserLayout.read(SECTION, _view, {}).duplicate(true)
+
+
+## Call after [method hold] and [method settle], once for all that moved: it writes the file.
+func save() -> void:
+	UserLayout.write(SECTION, _view, _held.duplicate(true))
 
 
 ## Call before the genome position changes from [param now] to [param to].
@@ -26,7 +31,6 @@ func hold(id: StringName, now: Vector3i, to: Vector3i, shift: Vector3i) -> void:
 	_held[String(id)] = entry
 	while _held.size() > MOST:
 		_held.erase(_held.keys()[0])
-	UserLayout.write(SECTION, _view, _held.duplicate(true))
 
 
 ## The genome gets the picture as it is: what was moved by hand stands at [param to] from now on, and left its old gap at
@@ -35,7 +39,6 @@ func settle(id: StringName, to: Vector3i, home: Vector3i) -> void:
 	var before: Dictionary = _held.get(String(id), {})
 	before.erase("before")
 	_held[String(id)] = {"home": home, "shift": Vector3i.ZERO, "around": Vector3.ZERO, "known": [to], "before": before}
-	UserLayout.write(SECTION, _view, _held.duplicate(true))
 
 
 ## {home, shift}, and what the view adds, of something that stands where the user put it, else empty.

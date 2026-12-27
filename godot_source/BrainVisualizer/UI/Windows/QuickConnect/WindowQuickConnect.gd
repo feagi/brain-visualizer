@@ -75,6 +75,10 @@ func _ready() -> void:
 	_step3_scroll = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/MorphologyScroll")
 	_step3_morphology_view = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/SmartMorphologyView")
 	_step3_morphology_details = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/MorphologyGenericDetails")
+	# "Current Usage" takes the width that is left, or the window is wider than the view
+	_step3_morphology_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(_step3_morphology_details.get_node("UsageAndImage/VBoxContainer") as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(_step3_morphology_details.get_node("UsageAndImage/VBoxContainer/Usage") as Control).custom_minimum_size.x = 150.0
 	_step4_button = _window_internals.get_node("Establish")
 	_advanced_mapping = _window_internals.get_node("QuickConnectAdvancedMapping")
 	if not _advanced_mapping.layout_changed.is_connected(shrink_window):

@@ -33,10 +33,8 @@ var held := UI_BrainMonitor_HeldPlaces.new("gaps")
 
 ## How far from its genome position an area is drawn, in FEAGI coordinates.
 func shift_of(area: AbstractCorticalArea) -> Vector3i:
-	for viz in free_areas():
-		if viz.cortical_area == area:
-			return viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D
-	return Vector3i.ZERO
+	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(area.cortical_ID)
+	return viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D if _is_free(viz) else Vector3i.ZERO
 
 
 ## Call before the user's own move changes these genome positions (area to position).
@@ -47,6 +45,7 @@ func hold_moves(moves: Dictionary) -> void:
 		var area: AbstractCorticalArea = viz.cortical_area
 		if moves.has(area):
 			held.hold(area.cortical_ID, area.coordinates_3D, moves[area], viz.get_meta(&"compact_at", area.coordinates_3D) - area.coordinates_3D)
+	held.save()
 
 
 ## Call before [param moves] (object to position), which are [method shown_positions], go to the genome.
@@ -62,6 +61,7 @@ func settle(moves: Dictionary) -> void:
 		var place: Dictionary = held.place_of(id, object.coordinates_3D)
 		if not place.is_empty():
 			held.settle(id, moves.get(object, object.coordinates_3D), place["home"] + _to_feagi(place.get("around", Vector3.ZERO) + _since_held.get(id, Vector3.ZERO)))
+	held.save()
 
 
 func request() -> void:
@@ -75,10 +75,14 @@ func request() -> void:
 func free_areas() -> Array[UI_BrainMonitor_CorticalArea]:
 	var free: Array[UI_BrainMonitor_CorticalArea] = []
 	for viz in _scene._all_cortical_visualizations():
-		if viz != null and is_instance_valid(viz) and not viz.is_output_twin and not AbstractCorticalArea.is_power_area(viz.cortical_area.cortical_ID) \
-				and viz.cortical_area.coordinates_3D_updated.is_connected(viz.set_new_position):
+		if _is_free(viz):
 			free.append(viz)
 	return free
+
+
+func _is_free(viz: UI_BrainMonitor_CorticalArea) -> bool:
+	return viz != null and is_instance_valid(viz) and not viz.is_output_twin and not AbstractCorticalArea.is_power_area(viz.cortical_area.cortical_ID) \
+			and viz.cortical_area.coordinates_3D_updated.is_connected(viz.set_new_position)
 
 
 ## Genome positions that would match what is shown now: area or circuit to position. Empty when they match already.

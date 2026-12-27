@@ -2944,7 +2944,9 @@ func create_brain_region_preview(
 func hold_circuit(region: BrainRegion, to: Vector3i) -> void:
 	var circuit: UI_BrainMonitor_BrainRegion3D = _brain_region_visualizations_by_ID.get(region.region_ID, null)
 	if circuit != null and is_instance_valid(circuit) and (circuit_boxes.arranged() if _monitor_is_root_scene() else compact_view.enabled):
-		(circuit_boxes if _monitor_is_root_scene() else compact_view).held.hold(region.region_ID, region.coordinates_3D, to, circuit.display_offset())
+		var held: UI_BrainMonitor_HeldPlaces = circuit_boxes.held if _monitor_is_root_scene() else compact_view.held
+		held.hold(region.region_ID, region.coordinates_3D, to, circuit.display_offset())
+		held.save()
 
 
 ## Closes all currently active previews
