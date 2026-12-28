@@ -367,9 +367,9 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 ## The name of the region this instance of CB has changed. Updating the Node name causes the tab name to update too
 func _CACHE_this_region_name_update(new_name: StringName) -> void:
 	name = new_name # Godot adds a number when another tab has the name, so the title is set as well
-	var tabs := get_parent() as TabContainer
+	var tabs := get_parent() as UITabContainer
 	if tabs != null:
-		tabs.set_tab_title(tabs.get_tab_idx_from_control(self), _representing_region.shown_name)
+		tabs.name_tabs()
 
 func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	if link.parent_region != representing_region:

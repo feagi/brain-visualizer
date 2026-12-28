@@ -389,6 +389,6 @@ func commit_focused_editor() -> void:
 	if vp == null:
 		return
 	var focused: Control = vp.gui_get_focus_owner()
-	if focused == null:
+	if focused == null or not panel.is_ancestor_of(focused): # another window may just have opened, ready to type in
 		return
 	focused.release_focus()

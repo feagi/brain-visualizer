@@ -15,6 +15,12 @@ signal modulator_updated(instance_id: String)
 ## Set by a field that takes the new modulator in by itself: there is nothing left to explain here, so the window closes.
 var closes_when_made: bool = false
 
+
+## The window that asked for a modulator is gone: one made now would belong to nothing.
+func close_with_its_opener() -> void:
+	if not is_queued_for_deletion():
+		close_window()
+
 const _TILE_SCENE: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Buttons/PanelContainerButton/PanelContainerButton.tscn")
 const _ICON_MAPPING: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/neuron.png")
 const _ICON_AREA: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/top_bar_connectivity_rules.png")

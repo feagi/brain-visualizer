@@ -77,8 +77,20 @@ func place_corner() -> void:
 
 ## Shows or hides the floating stop control when connection inspector (global neural connection arcs) is active.
 func set_connection_inspector_stop_overlay_visible(visible: bool) -> void:
-	if connection_inspector_stop_layer != null:
-		connection_inspector_stop_layer.visible = visible
+	_stop_wanted = visible
+	make_way_for_move()
+
+
+var _stop_wanted: bool = false
+
+
+## While something is being moved, its tick and cross may be behind the button, and Escape belongs to the move.
+func make_way_for_move() -> void:
+	if connection_inspector_stop_layer == null:
+		return
+	var shown: bool = _stop_wanted and not ui.views.find_all_brain_monitors_in_scene_tree().any(func(view: UI_BrainMonitor_3DScene) -> bool: return view.transforms.is_transform_manipulation_active())
+	if shown != connection_inspector_stop_layer.visible:
+		connection_inspector_stop_layer.visible = shown
 		place_corner()
 
 

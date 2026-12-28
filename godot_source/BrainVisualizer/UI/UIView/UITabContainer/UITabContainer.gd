@@ -29,6 +29,7 @@ func _ready():
 	_tab_bar.tab_close_pressed.connect(_on_user_close_tab)
 	PREFAB_CIRCUITBUILDER = load("res://BrainVisualizer/UI/CircuitBuilder/CircuitBuilder.tscn") #TODO using non const instead of const due to cyclid dependency issue currently
 	tab_changed.connect(_on_top_tab_change)
+	child_order_changed.connect(name_tabs, CONNECT_DEFERRED)
 	
 	_setup_custom_tooltip_manager()
 	
@@ -544,6 +545,24 @@ func _get_tab_at_position(position: Vector2) -> int:
 				return i
 	
 	return -1
+
+## Two circuits may have the same name. Then their tabs say where each one is.
+func name_tabs() -> void:
+	var regions: Array[BrainRegion] = []
+	for index in get_tab_count():
+		var view: Control = get_tab_control(index)
+		regions.append(view.representing_region if view is CircuitBuilder or view is UI_BrainMonitor_3DScene else null)
+	for index in regions.size():
+		var region: BrainRegion = regions[index]
+		if region == null:
+			continue
+		var title: String = region.shown_name
+		var has_namesake: bool = regions.any(func(other: BrainRegion) -> bool: return other != null and other.shown_name == region.shown_name and other.current_parent_region != region.current_parent_region)
+		if has_namesake and region.current_parent_region != null:
+			title += " (%s)" % region.current_parent_region.shown_name
+		if get_tab_title(index) != title:
+			set_tab_title(index, title)
+
 
 func _get_tooltip_for_tab(control: Control) -> String:
 	if control is CircuitBuilder:

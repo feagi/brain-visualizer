@@ -97,10 +97,12 @@ func update_loading_screen_visibility() -> void:
 		# HTTP is healthy, even if brain_readiness is still true on the server during a transition.
 		if ui.genome_saver.is_opening():
 			update_loading_status("Opening %s..." % ui.genome_saver.opening_name())
-		elif not websocket_ok:
+		elif not websocket_ok and not connection_healthy:
 			update_loading_status("FEAGI does not answer. BV connects again by itself.%s" % ui.genome_saver.safety_note())
 		elif connection_healthy and FeagiCore.feagi_local_cache.genome_loading:
 			update_loading_status("Genome loading, please wait.")
+		elif not websocket_ok: # FEAGI answers, only its firing is missing, as after a new project
+			update_loading_status("Waiting for the firing from FEAGI...%s" % ui.genome_saver.safety_note())
 		elif not brain_ready and connection_healthy:
 			update_loading_status("Awaiting FEAGI brain readiness...")
 		elif not genome_scene_ready:
