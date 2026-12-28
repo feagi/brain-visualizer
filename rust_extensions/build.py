@@ -27,12 +27,6 @@ SUPPORTED_EXTENSIONS = {
     "feagi_zenoh_client",
 }
 
-# Built only when named with --extension. feagi_zenoh_client depends by path on a feagi-core
-# checkout next to this repository, so a plain build would depend on what that checkout holds.
-# TODO build it by default once feagi-core is published
-ON_REQUEST_EXTENSIONS = {"feagi_zenoh_client"}
-
-
 def parse_selected_extensions(argv):
     """Parse repeatable '--extension <name>' arguments."""
     selected = []
@@ -58,10 +52,8 @@ def parse_selected_extensions(argv):
 
 
 def is_extension_selected(extension_name, selected_extensions):
-    """Whether to build an extension: the named ones, or every default one when none is named."""
-    if selected_extensions:
-        return extension_name in selected_extensions
-    return extension_name not in ON_REQUEST_EXTENSIONS
+    """Whether to build an extension: the named ones, or every one when none is named."""
+    return not selected_extensions or extension_name in selected_extensions
 
 
 def get_library_extension():
@@ -492,27 +484,22 @@ def main():
             print(f"[INFO] Skipping universal binary build (using local {platform.machine()} only)")
         built_agent_client = True
     
-    # Build feagi_zenoh_client (zenoh fallback transport), only when named with --extension
+    # Build feagi_zenoh_client (zenoh transport to the new FEAGI)
     if should_build("feagi_zenoh_client"):
-        feagi_core_checkout = root_dir.parent.parent / "feagi-core"
-        if not (feagi_core_checkout / "crates" / "feagi-interop").exists():
-            print(f"[ERROR] feagi_zenoh_client needs a feagi-core checkout at {feagi_core_checkout}")
-            sys.exit(1)
-        else:
-            project5_path, addon5_path, lib5_name = build_rust_library(
-                "feagi_zenoh_client",
-                root_dir / "feagi_zenoh_client",
-                godot_source / "addons" / "FeagiCoreIntegration",
-                build_release=build_release,
-                build_debug=build_debug,
-                no_clean=no_clean
-            )
-            if platform.system() == "Darwin" and not local_arch_only and build_release:
-                build_universal_macos(project5_path, addon5_path, lib5_name, release_only=release_only and not dev_mode)
-            # Installed only with its library: a manifest without one makes a Godot export leave out
-            # other extensions' libraries and still report success
-            shutil.copy2(project5_path / "feagi_zenoh_client.gdextension", addon5_path)
-            built_zenoh_client = True
+        project5_path, addon5_path, lib5_name = build_rust_library(
+            "feagi_zenoh_client",
+            root_dir / "feagi_zenoh_client",
+            godot_source / "addons" / "FeagiCoreIntegration",
+            build_release=build_release,
+            build_debug=build_debug,
+            no_clean=no_clean
+        )
+        if platform.system() == "Darwin" and not local_arch_only and build_release:
+            build_universal_macos(project5_path, addon5_path, lib5_name, release_only=release_only and not dev_mode)
+        # Installed only with its library: a manifest without one makes a Godot export leave out
+        # other extensions' libraries and still report success
+        shutil.copy2(project5_path / "feagi_zenoh_client.gdextension", addon5_path)
+        built_zenoh_client = True
 
     # Build feagi_type_system (deploy directly to FeagiCoreIntegration addon)
     if should_build("feagi_type_system"):

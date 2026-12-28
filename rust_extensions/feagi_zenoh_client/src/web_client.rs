@@ -21,7 +21,10 @@ pub struct FeagiZenohWebClient {
 #[godot_api]
 impl IRefCounted for FeagiZenohWebClient {
     fn init(base: Base<RefCounted>) -> Self {
-        Self { _base: base, link: Link::new(godot_entropy()) }
+        Self {
+            _base: base,
+            link: Link::new(godot_entropy()),
+        }
     }
 }
 

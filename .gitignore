@@ -107,7 +107,7 @@ godot_source/addons/FeagiCoreIntegration/target/**/*
 # rust_extensions/feagi_zenoh_client/. A manifest without its library makes Godot exports lose others
 godot_source/addons/FeagiCoreIntegration/feagi_zenoh_client.gdextension
 godot_source/addons/FeagiCoreIntegration/feagi_zenoh_client.gdextension.uid
-# Installed by scripts/export_web.sh --with-zenoh
+# Installed by scripts/export_web.sh
 godot_source/addons/FeagiCoreIntegration/feagi_zenoh_client.wasm
 
 # feagi_shared_video: binaries at addon root (if any) are local build artifacts

@@ -37,7 +37,7 @@ jobs:
 
       - name: Formatting and lints of the shipped extensions
         run: |
-          for crate in feagi_data_deserializer feagi_agent_client feagi_type_system; do
+          for crate in feagi_data_deserializer feagi_agent_client feagi_type_system feagi_zenoh_client; do
             echo "== $crate"
             (cd rust_extensions/$crate && cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings)
           done
@@ -72,7 +72,7 @@ jobs:
 
       - name: Test the shipped extensions
         run: |
-          for crate in feagi_data_deserializer feagi_agent_client feagi_type_system; do
+          for crate in feagi_data_deserializer feagi_agent_client feagi_type_system feagi_zenoh_client; do
             echo "== $crate"
             (cd rust_extensions/$crate && cargo test --release)
           done

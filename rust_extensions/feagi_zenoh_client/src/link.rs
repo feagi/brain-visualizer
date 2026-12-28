@@ -18,7 +18,7 @@
 use core::fmt;
 use core::str::FromStr;
 use core::time::Duration;
-use feagi_core::{feagi_basis, interop};
+use feagi::{feagi_basis, interop};
 use feagi_basis::feagi_id::feagi_id::FeagiID;
 use interop::node::feagi_node_flags::FeagiNodeFlags;
 use interop::node::feagi_node_id::FeagiNodeID;
@@ -37,8 +37,12 @@ use zenoh_buffers::{
     ZSlice,
 };
 use zenoh_codec::{RCodec, WCodec, Zenoh080, Zenoh080Reliability};
-use zenoh_protocol::core::{Bits, Field, Priority, Reliability, Resolution, WhatAmI, WireExpr, ZenohIdProto};
-use zenoh_protocol::network::declare::{self, Declare, DeclareBody, DeclareSubscriber, DeclareToken};
+use zenoh_protocol::core::{
+    Bits, Field, Priority, Reliability, Resolution, WhatAmI, WireExpr, ZenohIdProto,
+};
+use zenoh_protocol::network::declare::{
+    self, Declare, DeclareBody, DeclareSubscriber, DeclareToken,
+};
 use zenoh_protocol::network::interest::{Interest, InterestMode, InterestOptions};
 use zenoh_protocol::network::{self, Mapping, NetworkBody, NetworkMessage};
 use zenoh_protocol::transport::{
@@ -102,7 +106,12 @@ pub fn visualization_key_of(liveliness_key: &str) -> Option<String> {
 /// role. Brain Visualizer's own token, and any other viewer or embodiment, is not
 pub fn is_brain_liveliness_key(key: &str) -> bool {
     let mut segments = key.split('/');
-    let (Some(root), Some(_node_id), Some(flags), None) = (segments.next(), segments.next(), segments.next(), segments.next()) else {
+    let (Some(root), Some(_node_id), Some(flags), None) = (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) else {
         return false;
     };
     if root != FEAGI_KEY_ROOT {
@@ -134,9 +143,9 @@ pub fn parse_ws_url(text: &str) -> Result<String, String> {
         return Err("zenoh server address is empty".to_string());
     }
     let (host, port) = if let Some(after_bracket) = host_port.strip_prefix('[') {
-        let (host, tail) = after_bracket
-            .split_once(']')
-            .ok_or_else(|| format!("zenoh server address '{text}' is invalid: no closing bracket"))?;
+        let (host, tail) = after_bracket.split_once(']').ok_or_else(|| {
+            format!("zenoh server address '{text}' is invalid: no closing bracket")
+        })?;
         let port = tail
             .strip_prefix(':')
             .ok_or_else(|| format!("zenoh server address '{text}' has no port"))?;
@@ -174,11 +183,18 @@ pub enum LinkError {
     /// The WebSocket closed or failed
     LinkClosed,
     /// The server closed the session after it was open
-    ServerClosed { reason: u8 },
+    ServerClosed {
+        reason: u8,
+    },
     /// The server refused the handshake
-    HandshakeRefused { reason: u8 },
+    HandshakeRefused {
+        reason: u8,
+    },
     /// The server refused the handshake, or answered, for another Zenoh protocol version
-    VersionRefused { ours: u8, theirs: Option<u8> },
+    VersionRefused {
+        ours: u8,
+        theirs: Option<u8>,
+    },
     /// The server's answer asks for something this client does not do
     HandshakeInvalid(&'static str),
     /// A message that does not decode
@@ -293,7 +309,9 @@ enum Phase {
     /// OpenSyn sent
     OpenSent,
     /// Open, the presence interest is out and its answer is awaited
-    Probing { since_ms: u64 },
+    Probing {
+        since_ms: u64,
+    },
     /// Our token and subscription are declared
     Running,
     /// Closed on request
@@ -329,7 +347,10 @@ impl BrainChoice {
     pub fn remove_brain(&mut self, liveliness_key: &str) {
         self.brain_keys.remove(liveliness_key);
         if self.visualization_key == visualization_key_of(liveliness_key) {
-            self.visualization_key = self.brain_keys.iter().find_map(|key| visualization_key_of(key));
+            self.visualization_key = self
+                .brain_keys
+                .iter()
+                .find_map(|key| visualization_key_of(key));
             self.newest_visualization_packet = None;
         }
     }
@@ -502,7 +523,13 @@ impl Link {
             return;
         }
         if !matches!(self.phase, Phase::WaitingForLink) {
-            self.send(Close { reason: transport::close::reason::GENERIC, session: true }.into());
+            self.send(
+                Close {
+                    reason: transport::close::reason::GENERIC,
+                    session: true,
+                }
+                .into(),
+            );
         }
         self.phase = Phase::Closed;
         self.brains.clear();
@@ -516,7 +543,9 @@ impl Link {
     pub fn state(&self) -> LinkState {
         match &self.phase {
             Phase::Idle | Phase::Closed => LinkState::Idle,
-            Phase::WaitingForLink | Phase::InitSent | Phase::OpenSent | Phase::Probing { .. } => LinkState::Connecting,
+            Phase::WaitingForLink | Phase::InitSent | Phase::OpenSent | Phase::Probing { .. } => {
+                LinkState::Connecting
+            }
             Phase::Running if self.brains.brain_count() == 0 => LinkState::WaitingForServer,
             Phase::Running => LinkState::Connected,
             Phase::Failed(error) => LinkState::Failed(error.clone()),
@@ -561,7 +590,10 @@ impl Link {
     /// One binary WebSocket message, one Zenoh batch, received at `now_ms`
     pub fn push_inbound(&mut self, bytes: &[u8], now_ms: u64) {
         self.now_ms = now_ms;
-        if matches!(self.phase, Phase::Idle | Phase::WaitingForLink | Phase::Closed | Phase::Failed(_)) {
+        if matches!(
+            self.phase,
+            Phase::Idle | Phase::WaitingForLink | Phase::Closed | Phase::Failed(_)
+        ) {
             return;
         }
         // After a long pause (a hidden page draws nothing) the server has given up on us already
@@ -602,11 +634,18 @@ impl Link {
     }
 
     fn is_open_phase(&self) -> bool {
-        matches!(self.phase, Phase::OpenSent | Phase::Probing { .. } | Phase::Running)
+        matches!(
+            self.phase,
+            Phase::OpenSent | Phase::Probing { .. } | Phase::Running
+        )
     }
 
     fn lease_expired(&self) -> bool {
-        let lease = if matches!(self.phase, Phase::Probing { .. } | Phase::Running) { self.server_lease_ms } else { OUR_LEASE_MS };
+        let lease = if matches!(self.phase, Phase::Probing { .. } | Phase::Running) {
+            self.server_lease_ms
+        } else {
+            OUR_LEASE_MS
+        };
         self.now_ms.saturating_sub(self.last_heard_ms) > lease
     }
 
@@ -640,8 +679,16 @@ impl Link {
     fn on_close(&mut self, close: Close) {
         let reason = close.reason;
         let error = match self.phase {
-            Phase::InitSent if matches!(reason, transport::close::reason::INVALID | transport::close::reason::UNSUPPORTED) => {
-                LinkError::VersionRefused { ours: zenoh_protocol::VERSION, theirs: None }
+            Phase::InitSent
+                if matches!(
+                    reason,
+                    transport::close::reason::INVALID | transport::close::reason::UNSUPPORTED
+                ) =>
+            {
+                LinkError::VersionRefused {
+                    ours: zenoh_protocol::VERSION,
+                    theirs: None,
+                }
             }
             Phase::InitSent | Phase::OpenSent => LinkError::HandshakeRefused { reason },
             _ => LinkError::ServerClosed { reason },
@@ -654,13 +701,18 @@ impl Link {
             return;
         }
         if ack.version != zenoh_protocol::VERSION {
-            return self.fail(LinkError::VersionRefused { ours: zenoh_protocol::VERSION, theirs: Some(ack.version) });
+            return self.fail(LinkError::VersionRefused {
+                ours: zenoh_protocol::VERSION,
+                theirs: Some(ack.version),
+            });
         }
         // The server may only lower what we offered
         let offered = Resolution::default().get(Field::FrameSN);
         let answered = ack.resolution.get(Field::FrameSN);
         if (answered as u8) > (offered as u8) {
-            return self.fail(LinkError::HandshakeInvalid("frame sequence number resolution above the offer"));
+            return self.fail(LinkError::HandshakeInvalid(
+                "frame sequence number resolution above the offer",
+            ));
         }
         if ack.ext_patch > PatchType::CURRENT {
             return self.fail(LinkError::HandshakeInvalid("patch above the offer"));
@@ -696,11 +748,17 @@ impl Link {
             return self.fail(LinkError::SequenceOutOfRange);
         }
         // As Zenoh syncs the receiving side: as if a message with the number before it was received
-        let start = if ack.initial_sn == 0 { self.mask.saturating_sub(1) } else { ack.initial_sn.saturating_sub(1) };
+        let start = if ack.initial_sn == 0 {
+            self.mask.saturating_sub(1)
+        } else {
+            ack.initial_sn.saturating_sub(1)
+        };
         self.rx_reliable.sn = start;
         self.rx_best_effort.sn = start;
         self.server_lease_ms = u64::try_from(ack.lease.as_millis()).unwrap_or(u64::MAX);
-        self.phase = Phase::Probing { since_ms: self.now_ms };
+        self.phase = Phase::Probing {
+            since_ms: self.now_ms,
+        };
         // Who is on the network, now and from now on, before we announce ourselves
         self.network(NetworkBody::Interest(Interest {
             id: PRESENCE_INTEREST_ID,
@@ -725,9 +783,15 @@ impl Link {
         let Some(node_id) = self.node_id else {
             return self.fail(LinkError::BadRandomness);
         };
-        let token_key = FeagiNodeLivelinessPath::key(&FeagiNodeLivelinessPathConfigurables::new(node_id), brain_visualizer_flags());
+        let token_key = FeagiNodeLivelinessPath::key(
+            &FeagiNodeLivelinessPathConfigurables::new(node_id),
+            brain_visualizer_flags(),
+        );
         self.phase = Phase::Running;
-        self.declare(DeclareBody::DeclareToken(DeclareToken { id: TOKEN_ID, wire_expr: wire_key(token_key.as_str()) }));
+        self.declare(DeclareBody::DeclareToken(DeclareToken {
+            id: TOKEN_ID,
+            wire_expr: wire_key(token_key.as_str()),
+        }));
         self.declare(DeclareBody::DeclareSubscriber(DeclareSubscriber {
             id: SUBSCRIBER_ID,
             wire_expr: wire_key(ALL_NEURON_VISUALIZATION_WILDCARD_KEY),
@@ -735,14 +799,18 @@ impl Link {
     }
 
     fn node_id_taken(&self) -> bool {
-        let Some(ours) = self.node_id else { return false };
-        self.tokens
-            .values()
-            .any(|key| FeagiNodeLivelinessPath::parse_any_key(key).is_some_and(|(node_id, _)| node_id == ours))
+        let Some(ours) = self.node_id else {
+            return false;
+        };
+        self.tokens.values().any(|key| {
+            FeagiNodeLivelinessPath::parse_any_key(key).is_some_and(|(node_id, _)| node_id == ours)
+        })
     }
 
     fn on_frame(&mut self, frame: Frame) {
-        if !matches!(self.phase, Phase::Probing { .. } | Phase::Running) || frame.ext_qos.priority() != Priority::DEFAULT {
+        if !matches!(self.phase, Phase::Probing { .. } | Phase::Running)
+            || frame.ext_qos.priority() != Priority::DEFAULT
+        {
             return;
         }
         match self.verify_sn(frame.reliability, frame.sn) {
@@ -756,10 +824,20 @@ impl Link {
     }
 
     fn on_fragment(&mut self, fragment: Fragment) {
-        if !matches!(self.phase, Phase::Probing { .. } | Phase::Running) || fragment.ext_qos.priority() != Priority::DEFAULT {
+        if !matches!(self.phase, Phase::Probing { .. } | Phase::Running)
+            || fragment.ext_qos.priority() != Priority::DEFAULT
+        {
             return;
         }
-        let Fragment { reliability, more, sn, payload, ext_first, ext_drop, .. } = fragment;
+        let Fragment {
+            reliability,
+            more,
+            sn,
+            payload,
+            ext_first,
+            ext_drop,
+            ..
+        } = fragment;
         match self.verify_sn(reliability, sn) {
             Ok(true) => {}
             Ok(false) => return,
@@ -783,7 +861,9 @@ impl Link {
         if channel.defrag.is_empty() {
             channel.defrag_sn = sn;
         }
-        if sn != channel.defrag_sn || channel.defrag.len().saturating_add(payload.len()) > MAX_MESSAGE_BYTES {
+        if sn != channel.defrag_sn
+            || channel.defrag.len().saturating_add(payload.len()) > MAX_MESSAGE_BYTES
+        {
             // A gap, or too big: the pieces so far can never be whole
             channel.defrag.clear();
             return;
@@ -796,7 +876,8 @@ impl Link {
         let whole = std::mem::take(&mut channel.defrag);
         let mut slice = ZSlice::from(whole);
         let mut reader = slice.reader();
-        let message: Result<NetworkMessage, _> = Zenoh080Reliability::new(reliability).read(&mut reader);
+        let message: Result<NetworkMessage, _> =
+            Zenoh080Reliability::new(reliability).read(&mut reader);
         if let Ok(message) = message {
             self.on_network(message);
         }
@@ -833,10 +914,15 @@ impl Link {
         match message.body {
             NetworkBody::Declare(declare) => self.on_declare(declare),
             NetworkBody::Push(push) => {
-                let PushBody::Put(put) = push.payload else { return };
-                let Some(key) = self.resolve(&push.wire_expr) else { return };
+                let PushBody::Put(put) = push.payload else {
+                    return;
+                };
+                let Some(key) = self.resolve(&push.wire_expr) else {
+                    return;
+                };
                 if self.brains.wants(&key) {
-                    self.brains.keep_packet(put.payload.contiguous().into_owned());
+                    self.brains
+                        .keep_packet(put.payload.contiguous().into_owned());
                 }
             }
             _ => {}
@@ -846,12 +932,16 @@ impl Link {
     fn on_declare(&mut self, declare: Declare) {
         match declare.body {
             DeclareBody::DeclareFinal(_) => {
-                if declare.interest_id == Some(PRESENCE_INTEREST_ID) && matches!(self.phase, Phase::Probing { .. }) {
+                if declare.interest_id == Some(PRESENCE_INTEREST_ID)
+                    && matches!(self.phase, Phase::Probing { .. })
+                {
                     self.finish_probe();
                 }
             }
             DeclareBody::DeclareKeyExpr(d) => {
-                let Some(key) = self.resolve(&d.wire_expr) else { return };
+                let Some(key) = self.resolve(&d.wire_expr) else {
+                    return;
+                };
                 if !self.keys.contains_key(&d.id) && self.keys.len() >= MAX_KEYS {
                     return self.fail(LinkError::TooManyKeys);
                 }
@@ -861,7 +951,9 @@ impl Link {
                 self.keys.remove(&d.id);
             }
             DeclareBody::DeclareToken(d) => {
-                let Some(key) = self.resolve(&d.wire_expr) else { return };
+                let Some(key) = self.resolve(&d.wire_expr) else {
+                    return;
+                };
                 if !self.tokens.contains_key(&d.id) && self.tokens.len() >= MAX_TOKENS {
                     return self.fail(LinkError::TooManyTokens);
                 }
@@ -929,7 +1021,10 @@ impl Link {
             return self.fail(LinkError::OutQueueFull);
         }
         let mut bytes = Vec::new();
-        if Zenoh080::new().write(&mut bytes.writer(), &message).is_err() {
+        if Zenoh080::new()
+            .write(&mut bytes.writer(), &message)
+            .is_err()
+        {
             return self.fail(LinkError::EncodeFailed);
         }
         self.out.push(bytes);
@@ -960,7 +1055,11 @@ fn sn_mask(resolution: Bits) -> u32 {
 }
 
 fn wire_key(text: &str) -> WireExpr<'static> {
-    WireExpr { scope: 0, suffix: text.to_string().into(), mapping: Mapping::Sender }
+    WireExpr {
+        scope: 0,
+        suffix: text.to_string().into(),
+        mapping: Mapping::Sender,
+    }
 }
 
 //endregion
@@ -970,7 +1069,9 @@ mod tests {
     use super::*;
     use zenoh_buffers::ZBuf;
     use zenoh_protocol::core::Encoding;
-    use zenoh_protocol::network::declare::{common, DeclareFinal, DeclareKeyExpr, UndeclareKeyExpr, UndeclareToken};
+    use zenoh_protocol::network::declare::{
+        common, DeclareFinal, DeclareKeyExpr, UndeclareKeyExpr, UndeclareToken,
+    };
     use zenoh_protocol::network::{push, Push};
     use zenoh_protocol::transport::{fragment, InitAck, OpenAck};
     use zenoh_protocol::zenoh::Put;
@@ -1007,7 +1108,9 @@ mod tests {
 
     fn encode(message: impl Into<TransportMessage>) -> Vec<u8> {
         let mut bytes = Vec::new();
-        Zenoh080::new().write(&mut bytes.writer(), &message.into()).expect("encodes");
+        Zenoh080::new()
+            .write(&mut bytes.writer(), &message.into())
+            .expect("encodes");
         bytes
     }
 
@@ -1030,7 +1133,12 @@ mod tests {
     }
 
     fn brain_key(n: u8) -> String {
-        FeagiNodeLivelinessPath::key(&FeagiNodeLivelinessPathConfigurables::new(node(n)), brain_flags()).as_str().to_string()
+        FeagiNodeLivelinessPath::key(
+            &FeagiNodeLivelinessPathConfigurables::new(node(n)),
+            brain_flags(),
+        )
+        .as_str()
+        .to_string()
     }
 
     fn viz_key(n: u8) -> String {
@@ -1038,7 +1146,11 @@ mod tests {
     }
 
     fn wire(scope: u16, suffix: &str, mapping: Mapping) -> WireExpr<'static> {
-        WireExpr { scope, suffix: suffix.to_string().into(), mapping }
+        WireExpr {
+            scope,
+            suffix: suffix.to_string().into(),
+            mapping,
+        }
     }
 
     fn declare_body(body: DeclareBody, interest_id: Option<u32>) -> NetworkBody {
@@ -1052,11 +1164,23 @@ mod tests {
     }
 
     fn token(id: u32, key: &str) -> NetworkBody {
-        declare_body(DeclareBody::DeclareToken(DeclareToken { id, wire_expr: wire(0, key, Mapping::Sender) }), None)
+        declare_body(
+            DeclareBody::DeclareToken(DeclareToken {
+                id,
+                wire_expr: wire(0, key, Mapping::Sender),
+            }),
+            None,
+        )
     }
 
     fn untoken(id: u32) -> NetworkBody {
-        declare_body(DeclareBody::UndeclareToken(UndeclareToken { id, ext_wire_expr: common::ext::WireExprType::null() }), None)
+        declare_body(
+            DeclareBody::UndeclareToken(UndeclareToken {
+                id,
+                ext_wire_expr: common::ext::WireExprType::null(),
+            }),
+            None,
+        )
     }
 
     fn final_of(interest: u32) -> NetworkBody {
@@ -1136,7 +1260,12 @@ mod tests {
     impl Rig {
         /// Opens up to, but not including, the presence answer
         fn probing(initial_sn: u32, seed: u64) -> Rig {
-            let mut rig = Rig { link: new_link(seed), now: 1_000, sn_reliable: initial_sn, sn_best_effort: initial_sn };
+            let mut rig = Rig {
+                link: new_link(seed),
+                now: 1_000,
+                sn_reliable: initial_sn,
+                sn_best_effort: initial_sn,
+            };
             rig.link.prepare();
             rig.link.link_opened(rig.now);
             let out = rig.link.take_outbound();
@@ -1205,10 +1334,17 @@ mod tests {
         }
 
         /// A network message cut into pieces, as the server's batches carry them
-        fn fragments(&mut self, reliability: Reliability, body: NetworkBody, pieces: usize) -> Vec<Vec<u8>> {
+        fn fragments(
+            &mut self,
+            reliability: Reliability,
+            body: NetworkBody,
+            pieces: usize,
+        ) -> Vec<Vec<u8>> {
             let message: NetworkMessage = body.into();
             let mut whole = Vec::new();
-            Zenoh080::new().write(&mut whole.writer(), &message).expect("encodes");
+            Zenoh080::new()
+                .write(&mut whole.writer(), &message)
+                .expect("encodes");
             let size = whole.len().div_ceil(pieces);
             let chunks: Vec<&[u8]> = whole.chunks(size).collect();
             let last = chunks.len() - 1;
@@ -1222,7 +1358,15 @@ mod tests {
                 .collect()
         }
 
-        fn piece(&self, reliability: Reliability, sn: u32, more: bool, first: bool, dropped: bool, chunk: &[u8]) -> Vec<u8> {
+        fn piece(
+            &self,
+            reliability: Reliability,
+            sn: u32,
+            more: bool,
+            first: bool,
+            dropped: bool,
+            chunk: &[u8],
+        ) -> Vec<u8> {
             encode(Fragment {
                 reliability,
                 more,
@@ -1247,7 +1391,9 @@ mod tests {
         let mut second = Rig::probing(7, 2);
         let mut link = new_link(3);
         link.link_opened(0);
-        let TransportBody::InitSyn(syn) = decode(&link.take_outbound()[0]).body else { panic!("InitSyn") };
+        let TransportBody::InitSyn(syn) = decode(&link.take_outbound()[0]).body else {
+            panic!("InitSyn")
+        };
         assert_eq!(syn.version, zenoh_protocol::VERSION);
         assert_eq!(syn.whatami, WhatAmI::Client);
         assert_eq!(syn.ext_patch, PatchType::CURRENT);
@@ -1263,16 +1409,32 @@ mod tests {
         let answer = second.frame(Reliability::Reliable, vec![final_of(PRESENCE_INTEREST_ID)]);
         second.push(&answer);
         let out = second.link.take_outbound();
-        let TransportBody::Frame(frame) = decode(&out[0]).body else { panic!("frame") };
-        let NetworkBody::Declare(declare) = &frame.payload[0].body else { panic!("declare") };
-        let DeclareBody::DeclareToken(token) = &declare.body else { panic!("token") };
-        let (id, flags) = FeagiNodeLivelinessPath::parse_any_key(&token.wire_expr.suffix).expect("a liveliness key");
+        let TransportBody::Frame(frame) = decode(&out[0]).body else {
+            panic!("frame")
+        };
+        let NetworkBody::Declare(declare) = &frame.payload[0].body else {
+            panic!("declare")
+        };
+        let DeclareBody::DeclareToken(token) = &declare.body else {
+            panic!("token")
+        };
+        let (id, flags) = FeagiNodeLivelinessPath::parse_any_key(&token.wire_expr.suffix)
+            .expect("a liveliness key");
         assert_eq!(Some(id), second.link.node_id());
         assert_eq!(flags, brain_visualizer_flags());
-        let TransportBody::Frame(frame) = decode(&out[1]).body else { panic!("frame") };
-        let NetworkBody::Declare(declare) = &frame.payload[0].body else { panic!("declare") };
-        let DeclareBody::DeclareSubscriber(subscriber) = &declare.body else { panic!("subscriber") };
-        assert_eq!(subscriber.wire_expr.suffix, ALL_NEURON_VISUALIZATION_WILDCARD_KEY);
+        let TransportBody::Frame(frame) = decode(&out[1]).body else {
+            panic!("frame")
+        };
+        let NetworkBody::Declare(declare) = &frame.payload[0].body else {
+            panic!("declare")
+        };
+        let DeclareBody::DeclareSubscriber(subscriber) = &declare.body else {
+            panic!("subscriber")
+        };
+        assert_eq!(
+            subscriber.wire_expr.suffix,
+            ALL_NEURON_VISUALIZATION_WILDCARD_KEY
+        );
     }
 
     #[test]
@@ -1283,7 +1445,11 @@ mod tests {
             // Across the wrap, every number is accepted once
             for index in 0..6u8 {
                 rig.put(&viz_key(1), &[index]);
-                assert_eq!(rig.taken(), Some(vec![index]), "initial {initial}, packet {index}");
+                assert_eq!(
+                    rig.taken(),
+                    Some(vec![index]),
+                    "initial {initial}, packet {index}"
+                );
             }
             // The last number again, then the one before the first of these: both dropped
             let last = rig.sn_reliable.wrapping_sub(1) & MASK;
@@ -1313,7 +1479,10 @@ mod tests {
                 payload: vec![],
             });
             rig.push(&out_of_range);
-            assert_eq!(rig.link.state(), LinkState::Failed(LinkError::SequenceOutOfRange));
+            assert_eq!(
+                rig.link.state(),
+                LinkState::Failed(LinkError::SequenceOutOfRange)
+            );
         }
     }
 
@@ -1418,23 +1587,47 @@ mod tests {
     fn unknown_scopes_and_undeclared_keys_are_dropped() {
         let mut rig = Rig::with_brain(0, 1);
         // A scope never declared
-        rig.send(vec![put(wire(99, "visualization/neurons", Mapping::Sender), &[1])]);
+        rig.send(vec![put(
+            wire(99, "visualization/neurons", Mapping::Sender),
+            &[1],
+        )]);
         assert_eq!(rig.taken(), None);
         // A scope the server declares, then withdraws
-        let prefix = format!("feagi/{}/", viz_key(1)["feagi/".len()..].split('/').next().expect("node"));
+        let prefix = format!(
+            "feagi/{}/",
+            viz_key(1)["feagi/".len()..]
+                .split('/')
+                .next()
+                .expect("node")
+        );
         rig.send(vec![declare_body(
-            DeclareBody::DeclareKeyExpr(DeclareKeyExpr { id: 7, wire_expr: wire(0, &prefix, Mapping::Sender) }),
+            DeclareBody::DeclareKeyExpr(DeclareKeyExpr {
+                id: 7,
+                wire_expr: wire(0, &prefix, Mapping::Sender),
+            }),
             None,
         )]);
-        rig.send(vec![put(wire(7, "visualization/neurons", Mapping::Sender), &[2])]);
+        rig.send(vec![put(
+            wire(7, "visualization/neurons", Mapping::Sender),
+            &[2],
+        )]);
         assert_eq!(rig.taken(), Some(vec![2]));
-        rig.send(vec![declare_body(DeclareBody::UndeclareKeyExpr(UndeclareKeyExpr { id: 7 }), None)]);
-        rig.send(vec![put(wire(7, "visualization/neurons", Mapping::Sender), &[3])]);
+        rig.send(vec![declare_body(
+            DeclareBody::UndeclareKeyExpr(UndeclareKeyExpr { id: 7 }),
+            None,
+        )]);
+        rig.send(vec![put(
+            wire(7, "visualization/neurons", Mapping::Sender),
+            &[3],
+        )]);
         assert_eq!(rig.taken(), None);
         // Receiver mapping: scope 0 is a whole key, any other scope would be one we declared
         rig.send(vec![put(wire(0, &viz_key(1), Mapping::Receiver), &[4])]);
         assert_eq!(rig.taken(), Some(vec![4]));
-        rig.send(vec![put(wire(7, "visualization/neurons", Mapping::Receiver), &[5])]);
+        rig.send(vec![put(
+            wire(7, "visualization/neurons", Mapping::Receiver),
+            &[5],
+        )]);
         assert_eq!(rig.taken(), None);
         assert_eq!(rig.link.state(), LinkState::Connected);
     }
@@ -1445,10 +1638,16 @@ mod tests {
         rig.token(10, &brain_key(1));
         rig.token(11, &brain_key(2));
         // A viewer on the network is not a brain
-        let viewer = FeagiNodeLivelinessPath::key(&FeagiNodeLivelinessPathConfigurables::new(node(3)), brain_visualizer_flags());
+        let viewer = FeagiNodeLivelinessPath::key(
+            &FeagiNodeLivelinessPathConfigurables::new(node(3)),
+            brain_visualizer_flags(),
+        );
         rig.token(12, viewer.as_str());
         assert_eq!(rig.link.brain_count(), 2);
-        assert_eq!(rig.link.brains.visualization_key(), Some(viz_key(1).as_str()));
+        assert_eq!(
+            rig.link.brains.visualization_key(),
+            Some(viz_key(1).as_str())
+        );
         rig.put(&viz_key(2), &[2]);
         assert_eq!(rig.taken(), None, "the other brain");
         rig.put(&viz_key(1), &[1]);
@@ -1459,12 +1658,18 @@ mod tests {
         // The chosen brain leaves: its pending packet goes, the other takes over
         rig.send(vec![untoken(10)]);
         assert_eq!(rig.taken(), None);
-        assert_eq!(rig.link.brains.visualization_key(), Some(viz_key(2).as_str()));
+        assert_eq!(
+            rig.link.brains.visualization_key(),
+            Some(viz_key(2).as_str())
+        );
         rig.put(&viz_key(2), &[22]);
         assert_eq!(rig.taken(), Some(vec![22]));
         // A third joining does not take it over
         rig.token(13, &brain_key(4));
-        assert_eq!(rig.link.brains.visualization_key(), Some(viz_key(2).as_str()));
+        assert_eq!(
+            rig.link.brains.visualization_key(),
+            Some(viz_key(2).as_str())
+        );
         rig.send(vec![untoken(11), untoken(13)]);
         assert_eq!(rig.link.state(), LinkState::WaitingForServer);
     }
@@ -1473,12 +1678,18 @@ mod tests {
     fn a_taken_node_id_is_replaced_before_announcing() {
         let mut rig = Rig::probing(0, 1);
         let ours = rig.link.node_id().expect("an id");
-        let taken = FeagiNodeLivelinessPath::key(&FeagiNodeLivelinessPathConfigurables::new(ours), brain_flags());
+        let taken = FeagiNodeLivelinessPath::key(
+            &FeagiNodeLivelinessPathConfigurables::new(ours),
+            brain_flags(),
+        );
         let answer = rig.frame(
             Reliability::Reliable,
             vec![
                 declare_body(
-                    DeclareBody::DeclareToken(DeclareToken { id: 5, wire_expr: wire(0, taken.as_str(), Mapping::Sender) }),
+                    DeclareBody::DeclareToken(DeclareToken {
+                        id: 5,
+                        wire_expr: wire(0, taken.as_str(), Mapping::Sender),
+                    }),
                     Some(PRESENCE_INTEREST_ID),
                 ),
                 final_of(PRESENCE_INTEREST_ID),
@@ -1487,10 +1698,17 @@ mod tests {
         rig.push(&answer);
         assert_ne!(rig.link.node_id(), Some(ours));
         let out = rig.link.take_outbound();
-        let TransportBody::Frame(frame) = decode(&out[0]).body else { panic!("frame") };
-        let NetworkBody::Declare(declare) = &frame.payload[0].body else { panic!("declare") };
-        let DeclareBody::DeclareToken(token) = &declare.body else { panic!("token") };
-        let (id, _) = FeagiNodeLivelinessPath::parse_any_key(&token.wire_expr.suffix).expect("a key");
+        let TransportBody::Frame(frame) = decode(&out[0]).body else {
+            panic!("frame")
+        };
+        let NetworkBody::Declare(declare) = &frame.payload[0].body else {
+            panic!("declare")
+        };
+        let DeclareBody::DeclareToken(token) = &declare.body else {
+            panic!("token")
+        };
+        let (id, _) =
+            FeagiNodeLivelinessPath::parse_any_key(&token.wire_expr.suffix).expect("a key");
         assert_eq!(Some(id), rig.link.node_id());
         assert_ne!(id, ours);
     }
@@ -1522,7 +1740,11 @@ mod tests {
             let heard = rig.frame(Reliability::Reliable, vec![]);
             rig.link.push_inbound(&heard, at);
             rig.link.tick(at);
-            rig.link.take_outbound().iter().filter(|bytes| matches!(decode(bytes).body, TransportBody::KeepAlive(_))).count()
+            rig.link
+                .take_outbound()
+                .iter()
+                .filter(|bytes| matches!(decode(bytes).body, TransportBody::KeepAlive(_)))
+                .count()
         };
         assert_eq!(keep_alives(&mut rig, start + KEEP_ALIVE_MS), 0);
         assert_eq!(keep_alives(&mut rig, start + KEEP_ALIVE_MS + 1), 1);
@@ -1537,29 +1759,64 @@ mod tests {
         // The server refuses the version: Zenoh answers an InitSyn it can't accept with a Close
         let mut link = new_link(1);
         link.link_opened(0);
-        link.push_inbound(&encode(Close { reason: transport::close::reason::INVALID, session: true }), 1);
-        let LinkState::Failed(error) = link.state() else { panic!("failed") };
+        link.push_inbound(
+            &encode(Close {
+                reason: transport::close::reason::INVALID,
+                session: true,
+            }),
+            1,
+        );
+        let LinkState::Failed(error) = link.state() else {
+            panic!("failed")
+        };
         assert_eq!(error.name(), "version_refused");
         assert!(error.to_string().contains("version"), "{error}");
 
         let mut link = new_link(1);
         link.link_opened(0);
-        link.push_inbound(&init_ack(zenoh_protocol::VERSION + 1, PatchType::CURRENT), 1);
-        let LinkState::Failed(error) = link.state() else { panic!("failed") };
-        assert_eq!(error, LinkError::VersionRefused { ours: zenoh_protocol::VERSION, theirs: Some(zenoh_protocol::VERSION + 1) });
+        link.push_inbound(
+            &init_ack(zenoh_protocol::VERSION + 1, PatchType::CURRENT),
+            1,
+        );
+        let LinkState::Failed(error) = link.state() else {
+            panic!("failed")
+        };
+        assert_eq!(
+            error,
+            LinkError::VersionRefused {
+                ours: zenoh_protocol::VERSION,
+                theirs: Some(zenoh_protocol::VERSION + 1)
+            }
+        );
 
         // Refused later in the handshake, and closed after opening
         let mut link = new_link(1);
         link.link_opened(0);
         link.push_inbound(&init_ack(zenoh_protocol::VERSION, PatchType::CURRENT), 1);
-        link.push_inbound(&encode(Close { reason: transport::close::reason::MAX_SESSIONS, session: true }), 2);
-        let LinkState::Failed(error) = link.state() else { panic!("failed") };
+        link.push_inbound(
+            &encode(Close {
+                reason: transport::close::reason::MAX_SESSIONS,
+                session: true,
+            }),
+            2,
+        );
+        let LinkState::Failed(error) = link.state() else {
+            panic!("failed")
+        };
         assert_eq!(error.name(), "handshake_refused");
         assert!(error.to_string().contains("MAX_SESSIONS"));
 
         let mut rig = Rig::with_brain(0, 1);
-        rig.push(&encode(Close { reason: transport::close::reason::EXPIRED, session: true }));
-        assert_eq!(rig.link.state(), LinkState::Failed(LinkError::ServerClosed { reason: transport::close::reason::EXPIRED }));
+        rig.push(&encode(Close {
+            reason: transport::close::reason::EXPIRED,
+            session: true,
+        }));
+        assert_eq!(
+            rig.link.state(),
+            LinkState::Failed(LinkError::ServerClosed {
+                reason: transport::close::reason::EXPIRED
+            })
+        );
     }
 
     #[test]
@@ -1567,7 +1824,10 @@ mod tests {
         let mut rig = Rig::running(0, 1);
         for id in 0..=MAX_KEYS as u16 {
             rig.send(vec![declare_body(
-                DeclareBody::DeclareKeyExpr(DeclareKeyExpr { id: id + 1, wire_expr: wire(0, "feagi/x", Mapping::Sender) }),
+                DeclareBody::DeclareKeyExpr(DeclareKeyExpr {
+                    id: id + 1,
+                    wire_expr: wire(0, "feagi/x", Mapping::Sender),
+                }),
                 None,
             )]);
         }
@@ -1578,7 +1838,10 @@ mod tests {
         for id in 0..=MAX_TOKENS as u32 {
             rig.token(id, &format!("feagi/other/{id}"));
         }
-        assert_eq!(rig.link.state(), LinkState::Failed(LinkError::TooManyTokens));
+        assert_eq!(
+            rig.link.state(),
+            LinkState::Failed(LinkError::TooManyTokens)
+        );
 
         let mut rig = Rig::with_brain(0, 1);
         for _ in 0..(MAX_OUT_MESSAGES + 4) {
@@ -1597,7 +1860,10 @@ mod tests {
         rig.link.request_close();
         assert_eq!(rig.link.state(), LinkState::Idle);
         let out = rig.link.take_outbound();
-        assert!(matches!(decode(out.last().expect("a close")).body, TransportBody::Close(_)));
+        assert!(matches!(
+            decode(out.last().expect("a close")).body,
+            TransportBody::Close(_)
+        ));
         rig.link.link_closed();
         assert_eq!(rig.link.state(), LinkState::Idle);
     }
@@ -1614,7 +1880,16 @@ mod tests {
         ] {
             assert_eq!(parse_ws_url(text).as_deref(), Ok(url), "{text}");
         }
-        for text in ["", "ws://", "host", "host:0", "host:99999", "[::1", "ho st:1", ":7446"] {
+        for text in [
+            "",
+            "ws://",
+            "host",
+            "host:0",
+            "host:99999",
+            "[::1",
+            "ho st:1",
+            ":7446",
+        ] {
             assert!(parse_ws_url(text).is_err(), "{text}");
         }
     }
@@ -1624,27 +1899,50 @@ mod tests {
     fn a_million_random_and_mutated_inputs_do_no_harm() {
         let mut rng = Rng(0x00C0_FFEE);
         // A conversation to mutate: the handshake, then declarations, pushes and fragments
-        let mut rig = Rig { link: new_link(1), now: 0, sn_reliable: 0, sn_best_effort: 0 };
+        let mut rig = Rig {
+            link: new_link(1),
+            now: 0,
+            sn_reliable: 0,
+            sn_best_effort: 0,
+        };
         let handshake = vec![
             init_ack(zenoh_protocol::VERSION, PatchType::CURRENT),
             open_ack(0, OUR_LEASE_MS),
             rig.frame(Reliability::Reliable, vec![final_of(PRESENCE_INTEREST_ID)]),
         ];
         let mut corpus: Vec<Vec<u8>> = Vec::new();
-        corpus.push(rig.frame(Reliability::Reliable, vec![token(1, &brain_key(1)), token(2, &brain_key(2))]));
+        corpus.push(rig.frame(
+            Reliability::Reliable,
+            vec![token(1, &brain_key(1)), token(2, &brain_key(2))],
+        ));
         corpus.push(rig.frame(
             Reliability::Reliable,
             vec![declare_body(
-                DeclareBody::DeclareKeyExpr(DeclareKeyExpr { id: 3, wire_expr: wire(0, "feagi/abc/", Mapping::Sender) }),
+                DeclareBody::DeclareKeyExpr(DeclareKeyExpr {
+                    id: 3,
+                    wire_expr: wire(0, "feagi/abc/", Mapping::Sender),
+                }),
                 None,
             )],
         ));
-        corpus.push(rig.frame(Reliability::Reliable, vec![put_on(&viz_key(1), &[1, 2, 3]), put(wire(3, "x", Mapping::Sender), &[4])]));
+        corpus.push(rig.frame(
+            Reliability::Reliable,
+            vec![
+                put_on(&viz_key(1), &[1, 2, 3]),
+                put(wire(3, "x", Mapping::Sender), &[4]),
+            ],
+        ));
         corpus.extend(rig.fragments(Reliability::Reliable, put_on(&viz_key(1), &[7; 3000]), 4));
         corpus.extend(rig.fragments(Reliability::BestEffort, put_on(&viz_key(1), &[8; 3000]), 3));
-        corpus.push(rig.frame(Reliability::Reliable, vec![untoken(1), put_on(&viz_key(2), &[9])]));
+        corpus.push(rig.frame(
+            Reliability::Reliable,
+            vec![untoken(1), put_on(&viz_key(2), &[9])],
+        ));
         corpus.push(encode(KeepAlive));
-        corpus.push(encode(Close { reason: 1, session: false }));
+        corpus.push(encode(Close {
+            reason: 1,
+            session: false,
+        }));
         corpus.push(handshake[0].clone());
         corpus.push(handshake[1].clone());
 
@@ -1710,8 +2008,10 @@ mod tests {
             }
         }
         // The inputs did reach the deep states, not only the first refusal
-        assert!(sessions_running > 1_000, "sessions running: {sessions_running}");
+        assert!(
+            sessions_running > 1_000,
+            "sessions running: {sessions_running}"
+        );
         assert!(delivered > 100, "packets delivered: {delivered}");
     }
 }
-

@@ -72,13 +72,10 @@ The automated build script compiles and installs:
 2. **feagi_shared_video**: Shared memory video reader
 3. **feagi_agent_client**: FEAGI agent client bridge required by `FeagiCoreIntegration`
 
-Only on request, with `python build.py --extension feagi_zenoh_client`:
-- **feagi_zenoh_client**: connects BV to the new feagi-core over zenoh. It builds against a `feagi-core`
-  checkout next to this repository, because the new core is not published yet. The build installs its
-  `.gdextension` file together with the library, so BV and its exports work without it.
-  For the web, `scripts/export_web.sh --with-zenoh` builds it for `wasm32-unknown-emscripten`, installs its
-  `.wasm` and manifest next to the other web libraries, and adds it to the export checks. It is a flag because
-  the release build has no `feagi-core` checkout. Without the flag the export is unchanged.
+4. **feagi_zenoh_client**: connects BV to the new FEAGI over zenoh. It uses the `feagi` crate from crates.io.
+   The build installs its `.gdextension` file together with the library.
+   For the web, `scripts/export_web.sh` builds it for `wasm32-unknown-emscripten` and installs its
+   `.wasm` and manifest next to the other web libraries.
 
 For each extension, it:
 - Builds debug and/or release versions based on flags

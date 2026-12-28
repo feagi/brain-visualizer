@@ -14,14 +14,15 @@ _BUILD = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_BUILD)
 
 
-def test_plain_build_leaves_out_on_request_extensions():
-    """A build with no names builds every extension except the zenoh client."""
+def test_plain_build_builds_every_extension():
+    """A build with no names builds every extension, the zenoh client too."""
     built = {
         name
         for name in _BUILD.SUPPORTED_EXTENSIONS
         if _BUILD.is_extension_selected(name, set())
     }
-    assert built == _BUILD.SUPPORTED_EXTENSIONS - {"feagi_zenoh_client"}
+    assert built == _BUILD.SUPPORTED_EXTENSIONS
+    assert "feagi_zenoh_client" in built
 
 
 def test_named_extension_is_the_only_one_built():

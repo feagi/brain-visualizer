@@ -13,7 +13,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   GODOT_VERSION: 4.7.2
-  BV_MAJOR_VERSION: "2"
+  BV_MAJOR_VERSION: "3"
   # Web export pins (scripts/export_web.sh)
   WEB_RUST_TOOLCHAIN: nightly-2026-11-29
   WEB_EMSDK_VERSION: 4.0.11
@@ -487,6 +487,13 @@ jobs:
             exit 1
           fi
           
+          ZENOH_CLIENT_LIB=$(find "$DESERIALIZER_LEGACY" "$TYPE_SYSTEM_DIR" \( -name "libfeagi_zenoh_client.*" -o -name "feagi_zenoh_client.dll" \) 2>/dev/null | head -1 || true)
+          if [ -z "$ZENOH_CLIENT_LIB" ]; then
+            echo "ERROR: feagi_zenoh_client library not found! BV cannot connect to FEAGI without it."
+            echo "Expected in: $DESERIALIZER_LEGACY or $TYPE_SYSTEM_DIR"
+            exit 1
+          fi
+          
           if [ -z "$SHARED_VIDEO_LIB" ]; then
             echo "feagi_shared_video not built (optional; commented out in build)"
           fi
@@ -633,7 +640,7 @@ jobs:
         run: |
           cd exports
           MISSING=0
-          for dll in feagi_type_system feagi_data_deserializer feagi_agent_client; do
+          for dll in feagi_type_system feagi_data_deserializer feagi_agent_client feagi_zenoh_client; do
             src="../godot_source/addons/FeagiCoreIntegration/${dll}.dll"
             [ "$dll" != "feagi_type_system" ] && src="../godot_source/addons/FeagiCoreIntegration/target/x86_64-pc-windows-msvc/release/${dll}.dll"
             if [ -f "$src" ]; then
@@ -665,6 +672,10 @@ jobs:
             echo "ERROR: Expected app bundle not found: ${{ matrix.output_name }}"
             echo "Exports directory contents:"
             ls -la
+            exit 1
+          fi
+          if [ ! -f "${{ matrix.output_name }}/Contents/Frameworks/libfeagi_zenoh_client.dylib" ]; then
+            echo "ERROR: libfeagi_zenoh_client.dylib is not in the app bundle"
             exit 1
           fi
           zip -r ${{ matrix.package_name }} ${{ matrix.output_name }}
@@ -708,6 +719,11 @@ jobs:
           fi
           if [ ! -f "BrainVisualizer-Remote.pck" ]; then
             echo "ERROR: BrainVisualizer-Remote.pck missing (embed_pck=false requires the sidecar PCK)"
+            ls -la
+            exit 1
+          fi
+          if [ ! -f "libfeagi_zenoh_client.so" ]; then
+            echo "ERROR: libfeagi_zenoh_client.so is missing from the export"
             ls -la
             exit 1
           fi

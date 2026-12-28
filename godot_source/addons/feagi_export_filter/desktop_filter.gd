@@ -10,6 +10,7 @@ var _is_macos_export: bool = false
 const REQUIRED_GDEXTENSION_MANIFESTS := [
 	"res://addons/FeagiCoreIntegration/feagi_agent_client.gdextension",
 	"res://addons/FeagiCoreIntegration/feagi_type_system.gdextension",
+	"res://addons/FeagiCoreIntegration/feagi_zenoh_client.gdextension",
 	"res://addons/feagi_shared_video/feagi_shared_video.gdextension",
 ]
 
