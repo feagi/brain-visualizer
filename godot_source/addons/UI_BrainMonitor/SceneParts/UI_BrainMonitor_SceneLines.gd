@@ -191,6 +191,7 @@ func collect_mapping_entries() -> Array:
 	var classifiers: Dictionary = cache.classifiers
 	var seen: Dictionary = {}
 	var center_cache: Dictionary = {}
+	_scene.transforms.lines_drawn_at = _scene.transforms.shown_drag()
 	var out_cache: Dictionary = {}
 	for viz in _scene._all_cortical_visualizations():
 		if viz == null or not is_instance_valid(viz) or viz.is_output_twin or viz.cortical_area == null:
@@ -334,12 +335,12 @@ func _visual_area_for_alias(area: AbstractCorticalArea) -> AbstractCorticalArea:
 ## of External Connections it is the other way round: Inputs are the areas that feed this circuit.
 func _start_of(area_id: StringName, center_cache: Dictionary) -> Vector3:
 	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(String(area_id))
-	return mapping_center_of(area_id, center_cache) if viz == null or _is_external(viz) else viz._output_anchor_position()
+	return mapping_center_of(area_id, center_cache) if viz == null or _is_external(viz) else viz._output_anchor_position() + _scene.transforms.dragged_by(area_id)
 
 
 func _end_of(area_id: StringName, center_cache: Dictionary) -> Vector3:
 	var viz: UI_BrainMonitor_CorticalArea = _scene.get_cortical_area_visualization(String(area_id))
-	return viz._output_anchor_position() if viz != null and _is_external(viz) else mapping_center_of(area_id, center_cache)
+	return viz._output_anchor_position() + _scene.transforms.dragged_by(area_id) if viz != null and _is_external(viz) else mapping_center_of(area_id, center_cache)
 
 
 func _is_external(viz: UI_BrainMonitor_CorticalArea) -> bool:
@@ -359,6 +360,8 @@ func mapping_center_of(area_id: StringName, center_cache: Dictionary) -> Vector3
 		var inside: UI_BrainMonitor_CircuitInside = _scene.circuit_boxes.inside_of(area_id)
 		if inside != null:
 			found = inside.world_center_of(area_id)
+	if found != Vector3.ZERO: # zero is an area that is not on screen
+		found += _scene.transforms.dragged_by(area_id)
 	center_cache[area_id] = found
 	return found
 

@@ -359,6 +359,7 @@ func _destination_button_picked(genome_object: GenomeObject) -> void:
 func _change_ends(source: GenomeObject, destination: GenomeObject) -> void:
 	if not has_unsaved_changes():
 		set_ends(source, destination)
+		offer_first_mapping()
 		return
 	# The picker already shows the new end. Show the end being edited until the user decides.
 	_source_button.update_selection_no_signal(_loaded_source)

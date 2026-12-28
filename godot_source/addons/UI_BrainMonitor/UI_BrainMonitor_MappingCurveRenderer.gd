@@ -437,6 +437,22 @@ func request_refresh() -> void:
 	_request_rebuild()
 
 
+## Moves the line ends at [param area_ids] while these areas are dragged, without reading all areas again.
+## False when the lines are read again anyway, which finds the ends where they are by then.
+func shift_ends(area_ids: Dictionary, by: Vector3) -> bool:
+	if _entries_dirty:
+		_request_rebuild()
+		return false
+	for entry: Dictionary in _entries:
+		if area_ids.has(entry["src_id"]):
+			entry["start"] += by
+		if area_ids.has(entry["dst_vis_id"]):
+			entry["end"] += by
+	_settled_at = 0
+	_request_rebuild()
+	return true
+
+
 ## An area wants its incoming, outgoing and recursive lines drawn.
 func request_area(requester: Object, area_id: StringName) -> void:
 	var rid: int = requester.get_instance_id()

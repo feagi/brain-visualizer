@@ -43,6 +43,9 @@ var _manipulation_external_cancel: Callable = Callable()
 var _manipulation_moved_cb: Callable = Callable()    # stored for explicit disconnect before preview is freed
 var _manipulation_resized_cb: Callable = Callable()  # stored for explicit disconnect before preview is freed
 
+var lines_drawn_at: Vector3 = Vector3.ZERO ## How far the dragged areas were when their line ends were last read
+var _line_wishes: Dictionary = {} # cortical ID -> what asked for the lines of that area while it moves
+
 var _scene: UI_BrainMonitor_3DScene = null
 
 
@@ -318,8 +321,10 @@ func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULA
 		_manipulation_current_pos = p
 		_update_manipulation_group_previews(p)
 		_update_manipulation_gizmo_transform()
+		_lines_follow()
 		call_deferred("_nudge_camera_distance_for_manipulation_if_needed")
 	_manipulation_preview.user_moved_preview.connect(_manipulation_moved_cb)
+	_lines_follow.call_deferred() # once the others that move along are known
 	_manipulation_resized_cb = func(d: Vector3i):
 		_manipulation_current_dims = d
 		_update_manipulation_group_resize_previews(d)
@@ -505,6 +510,7 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 		if is_instance_valid(circuit):
 			circuit.set_display_offset(p - region.coordinates_3D)
 		_update_manipulation_group_previews(p)
+		_lines_follow()
 		_update_manipulation_gizmo_transform()
 		call_deferred("_nudge_camera_distance_for_manipulation_if_needed")
 	_manipulation_region_preview.user_moved_preview.connect(_manipulation_moved_cb)
@@ -691,6 +697,7 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 					region_frame.set_display_offset(shift)
 	if _scene._UI_layer_for_BM and _scene._UI_layer_for_BM.has_method("clear_manipulation_position"):
 		_scene._UI_layer_for_BM.clear_manipulation_position()
+	_drop_line_wishes()
 	_manipulation_preview = null
 	_manipulation_region_preview = null
 	_manipulation_gizmo = null
@@ -702,6 +709,47 @@ func _end_manipulation_session(clear_nodes: bool) -> void:
 	_manipulation_resized_cb = Callable()
 	_tell_real_places.call_deferred(moved) # a finished move is in the cache by then, a cancelled one never was
 	ended.emit()
+
+
+## How far an area is from its place on screen while it is being moved. Its connection lines go along.
+func dragged_by(area_id: StringName) -> Vector3:
+	if not _manipulation_active or _manipulation_external_preview_mode or _manipulation_mode != MANIPULATION_MODE.MOVE or not _line_wishes.has(area_id):
+		return Vector3.ZERO
+	var by: Vector3i = _manipulation_current_pos - _manipulation_group_anchor_pos
+	return Vector3(by.x, by.y, -by.z)
+
+
+func shown_drag() -> Vector3:
+	return Vector3.ZERO if _line_wishes.is_empty() else dragged_by(_line_wishes.keys()[0])
+
+
+## The lines of what is being moved show, wherever the pointer is, and follow it.
+func _lines_follow() -> void:
+	var renderer := _scene.lines.mapping_renderer
+	if renderer == null or not _manipulation_active or _manipulation_external_preview_mode:
+		return
+	var moving: Array = _manipulation_group_previews.keys()
+	if _manipulation_area != null:
+		moving.append(_manipulation_area)
+	for area: AbstractCorticalArea in moving:
+		if not _line_wishes.has(area.cortical_ID):
+			_line_wishes[area.cortical_ID] = RefCounted.new()
+			renderer.request_area(_line_wishes[area.cortical_ID], area.cortical_ID)
+	if _manipulation_region != null:
+		renderer.request_refresh() # everything inside the circuit moves
+	elif not _line_wishes.is_empty():
+		var now: Vector3 = dragged_by(_line_wishes.keys()[0])
+		if renderer.shift_ends(_line_wishes, now - lines_drawn_at):
+			lines_drawn_at = now
+
+
+func _drop_line_wishes() -> void:
+	var renderer := _scene.lines.mapping_renderer
+	if renderer != null and is_instance_valid(renderer) and not _line_wishes.is_empty():
+		for wish: RefCounted in _line_wishes.values():
+			renderer.release_area(wish)
+		renderer.request_refresh()
+	_line_wishes.clear()
 
 
 ## What the fields in the panels follow. Previews of something new have their own window.
