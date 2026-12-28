@@ -52,7 +52,7 @@ static func run(action: StringName) -> bool:
 			if delete_is_for_neurons():
 				return false
 			BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
-			BV.WM.spawn_confirm_deletion(selected)
+			BV.WM.spawn_confirm_deletion(_without_core_areas(selected))
 		&"duplicate":
 			_duplicate(selected)
 		&"rename":
@@ -101,7 +101,7 @@ static func _is_working_elsewhere() -> bool:
 		return true
 	while node != null:
 		if node is BaseDraggableWindow:
-			return not (node is QuickCorticalMenu)
+			return not (node is QuickCorticalMenu) and not (node as BaseDraggableWindow).docked # the properties panel is no window in the way
 		node = node.get_parent()
 	return BV.UI.undo.any_transform_manipulation_active()
 
@@ -221,6 +221,12 @@ static func _can_be_copied(object: GenomeObject) -> bool:
 	return (object is AbstractCorticalArea and object.user_can_clone_this_cortical_area) or (object is BrainRegion and not object.is_root_region())
 
 
+## Ctrl+A takes the core areas along. They always stay, which is no reason to keep the rest.
+static func _without_core_areas(objects: Array[GenomeObject]) -> Array[GenomeObject]:
+	var others: Array[GenomeObject] = objects.filter(func(object: GenomeObject) -> bool: return not object is CoreCorticalArea)
+	return objects if others.is_empty() else others
+
+
 ## Copies the selected neurons, or else the selected area or circuit. Returns false when the key is not for the selection.
 static func copy() -> bool:
 	var selected := BV.UI.selection_system.get_highlighted()
@@ -232,6 +238,7 @@ static func copy() -> bool:
 		return false
 	if selected.size() > 1 or not _can_be_copied(selected[0]):
 		BV.NOTIF.add_notification("Select one area or circuit to copy." if selected.size() > 1 else "%s can't be copied." % selected[0].friendly_name)
+		_copied = null # else pasting would add what was copied before
 		return true
 	_copied = selected[0]
 	BV.NOTIF.add_notification("Copied %s. Paste adds another one." % _copied.friendly_name)

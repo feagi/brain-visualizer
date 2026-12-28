@@ -22,6 +22,11 @@ func _initialize() -> void:
 		if picker.default_axis(size) != expected[size]:
 			push_error("%s opens on axis %d instead of %d" % [size, picker.default_axis(size), expected[size]])
 			wrong += 1
+	var grid: GDScript = load("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/NeuronLayerGrid.gd")
+	for case: Array in [[2.9, 128, 2.9], [2.9, 1, 10.0], [40.0, 1, 40.0], [1.0, 128, 10.0]]: # whole cell, cells across the short side, cell
+		if not is_equal_approx(grid.fitted_cell(case[0], 1.0, case[1]), case[2]):
+			push_error("cells of %s come out as %s" % [case, grid.fitted_cell(case[0], 1.0, case[1])])
+			wrong += 1
 	if wrong == 0:
 		print("neuron layer side: PASS")
 	quit(1 if wrong > 0 else 0)

@@ -43,6 +43,13 @@ static func at_pointer(size: Vector2, button: Rect2, room: Rect2, pointer: Vecto
 	return (pointer - middle).clamp(room.position, last)
 
 
+## Where a window of [param size] opens so that the pointer is on the middle of its title, or as near to that as [param room] lets
+## it. In the middle of the room when the pointer is somewhere else, on a side panel or a menu.
+static func near_pointer(size: Vector2, room: Rect2, pointer: Vector2, title_middle: float) -> Vector2:
+	var at := pointer - Vector2(size.x * 0.5, title_middle) if room.has_point(pointer) else room.get_center() - size * 0.5
+	return at.clamp(room.position, (room.end - size).max(room.position)).round()
+
+
 ## The place in [param room] that touches no window in [param windows], then none of [param chosen], then the fewest of
 ## [param others]. The nearest to [param wanted] of those.
 static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], chosen: Array[Rect2], others: Array[Rect2], wanted: Vector2) -> Vector2:

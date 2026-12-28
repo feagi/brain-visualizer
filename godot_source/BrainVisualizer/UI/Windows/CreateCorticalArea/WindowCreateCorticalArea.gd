@@ -46,7 +46,7 @@ func _ready() -> void:
 	for part in [_IOPU_definition, _custom_definition, _memory_definition]:
 		part.on_preview_accepted = _user_requesing_creation
 		part.on_preview_cancelled = _user_requesting_exit
-	_run_center_when_laid_out()
+	_place_when_laid_out()
 
 
 ## Called by WindowManager before add_child when opening next to a toolbar button or template window.
@@ -60,8 +60,8 @@ func set_placement_anchor_rect(anchor_rect: Rect2, exact_top_left: bool = false)
 	_placement_anchor_rect_exact_top_left = exact_top_left
 
 
-## Place the dialog after theme shrink and layout: anchored to the right, or in the corner.
-func _run_center_when_laid_out() -> void:
+## Place the dialog after theme shrink and layout, beside what it was opened from. Without that, the window manager places it.
+func _place_when_laid_out() -> void:
 	if _placement_anchor_rect.has_area() or (_placement_anchor != null and is_instance_valid(_placement_anchor)):
 		# WindowManager keeps us hidden and skips saved position; one layout frame then show at target.
 		await get_tree().process_frame
@@ -72,13 +72,7 @@ func _run_center_when_laid_out() -> void:
 				_position_to_right_of_anchor_rect(_placement_anchor_rect)
 		elif _placement_anchor != null and is_instance_valid(_placement_anchor):
 			_position_to_right_of_anchor(_placement_anchor)
-		else:
-			_place_in_corner()
 		visible = true
-	else:
-		await get_tree().process_frame
-		await get_tree().process_frame
-		_place_in_corner()
 
 
 func _position_to_right_of_anchor(anchor: Control) -> void:
@@ -90,8 +84,6 @@ func _position_to_right_of_anchor(anchor: Control) -> void:
 	var pos: Vector2i = BV.WM.position_window_to_right_of_anchor(self, anchor, window_size)
 	if pos != Vector2i.ZERO:
 		position = pos
-	else:
-		_place_in_corner()
 
 
 func _position_to_right_of_anchor_rect(anchor_rect: Rect2) -> void:
@@ -103,8 +95,6 @@ func _position_to_right_of_anchor_rect(anchor_rect: Rect2) -> void:
 	var pos: Vector2i = BV.WM.position_window_to_right_of_anchor_rect(self, anchor_rect, window_size)
 	if pos != Vector2i.ZERO:
 		position = pos
-	else:
-		_place_in_corner()
 
 
 func _position_at_anchor_rect_top_left(anchor_rect: Rect2) -> void:
@@ -116,13 +106,6 @@ func _position_at_anchor_rect_top_left(anchor_rect: Rect2) -> void:
 	var pos: Vector2i = BV.WM.position_window_at_top_left_of_rect(self, anchor_rect, window_size)
 	if pos != Vector2i.ZERO:
 		position = pos
-	else:
-		_place_in_corner()
-
-
-## In the corner of the view: the new area shows in the middle, and this window is about that.
-func _place_in_corner() -> void:
-	position = Vector2i(BV.WM.opening_room().position + WindowManager.OPENING_MARGIN * BV.UI.theming.loaded_theme_scale)
 
 
 func setup() -> void:
@@ -260,6 +243,7 @@ func _focus_and_hook_name_field(le: LineEdit) -> void:
 		return
 	# Focus so user can type immediately
 	le.grab_focus()
+	le.select_all.call_deferred() # typing replaces the suggested name
 	# Guard against multiple connections
 	if not le.text_submitted.is_connected(_on_name_enter_submit):
 		le.text_submitted.connect(_on_name_enter_submit)
@@ -326,7 +310,7 @@ var _is_creating: bool = false
 
 ## The Add button, Enter in the name, and the tick beside the preview. A second press while FEAGI works does nothing.
 func _user_requesing_creation() -> void:
-	if _is_creating:
+	if _is_creating or (_add_button != null and _add_button.disabled): # Enter, while the window says what is wrong
 		return
 	_is_creating = true
 	await _create_area()
@@ -393,6 +377,7 @@ func _create_area() -> void:
 					await get_tree().process_frame
 					# Explicitly clear previews for IOPU areas to ensure they're removed
 					_IOPU_definition._clear_all_previews()
+					BV.UI.views.select_new_area(result)
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
 			var template: CorticalTemplate = _IOPU_definition.get_selected_template()
 			if template == null:
@@ -450,6 +435,7 @@ func _create_area() -> void:
 					await get_tree().process_frame
 					# Explicitly clear previews for IOPU areas to ensure they're removed
 					_IOPU_definition._clear_all_previews()
+					BV.UI.views.select_new_area(result)
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
 			# Checks...
 			if _custom_definition.cortical_name.text.strip_edges() == "":

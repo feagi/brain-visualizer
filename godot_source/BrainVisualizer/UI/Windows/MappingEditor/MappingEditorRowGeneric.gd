@@ -8,6 +8,8 @@ class_name MappingEditorRowGeneric
 ## one synaptic.reward modulator; [method get_validation_error] reports when it is missing.
 
 ## Emitted when the learning sub-row is shown or hidden so the list can refit its height.
+const SUB_ROW_INDENT: float = 24.0
+
 signal sub_row_visibility_changed()
 ## Emitted when the user flips the Learning checkbox. [param learning_on] is the requested new state.
 ## The owner sends it to FEAGI and then pushes the confirmed state back with [method set_learning_state].
@@ -161,11 +163,8 @@ func _apply_column_layout() -> void:
 	_inhibitory.offset_bottom = 0.0
 	_inhibitory.grow_horizontal = Control.GROW_DIRECTION_END
 	_inhibitory.grow_vertical = Control.GROW_DIRECTION_BOTH
-	# Plasticity sub-row starts under the PSP column.
-	var indent: float = 0.0
-	for i in 2:
-		indent += GenericMappingDetailSettings.scaled_px(widths[i] + GenericMappingDetailSettings.COLUMN_GAP_PX)
-	$SubRow/Indent.custom_minimum_size = Vector2(indent, 0)
+	# Only a small step in: under the PSP column the row made the window so wide that the side panels had to give way
+	$SubRow/Indent.custom_minimum_size = Vector2(GenericMappingDetailSettings.scaled_px(SUB_ROW_INDENT), 0)
 	if _modulators != null:
 		_modulators.apply_field_height(field_h)
 

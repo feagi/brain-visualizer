@@ -842,7 +842,6 @@ func _default_spawn_window(prefab: PackedScene, window_name: StringName, force_c
 	# if we have no memopry of the window, load the defaults from the window itself
 	if window_name not in _window_memory_states:
 		var defaults := new_window.export_default_window_details()
-		defaults["position"] = opening_room().position / BV.UI.theming.loaded_theme_scale + OPENING_MARGIN
 		_window_memory_states[window_name] = _recall_window(window_name, defaults)
 	if not use_placement:
 		new_window.import_window_details(_window_memory_states[window_name])
@@ -869,14 +868,16 @@ func _remember_window(window_name: StringName, details: Dictionary) -> void:
 
 func _recall_window(window_name: StringName, defaults: Dictionary) -> Dictionary:
 	var details: Dictionary = (UserLayout.read("windows", window_name, defaults) as Dictionary).duplicate()
-	details["position"] = Vector2i(Vector2(details["position"]) * BV.UI.theming.loaded_theme_scale)
+	details["position"] = Vector2i(Vector2(details.get("position", Vector2.ZERO)) * BV.UI.theming.loaded_theme_scale)
 	return details
 
 
-## Every window opens over the view, never over a side panel, and beside the windows that are already open.
+## Every window opens at the pointer, or in the middle of the view when it was not asked for from there. A window that the user has
+## dragged comes back where it was. All of them open over the view, never over a side panel, and beside the windows already open.
 func _keep_on_screen(window: BaseDraggableWindow) -> void:
 	var pointer: Vector2 = window.get_global_mouse_position() # where it was when the question came up
-	if window.is_question():
+	var places_itself: bool = window is QuickCorticalMenu or window is AdvancedCorticalProperties
+	if not places_itself:
 		window.modulate.a = 0.0 # it would jump there otherwise
 	await get_tree().process_frame
 	await get_tree().process_frame # its size is known only after the layout
@@ -887,9 +888,16 @@ func _keep_on_screen(window: BaseDraggableWindow) -> void:
 			_place_at_pointer(window, pointer)
 			window.modulate.a = 1.0
 			return
+		if not places_itself and not window.docked and not window.in_users_place:
+			if window.stands_in_for != null:
+				window.position = window.stands_in_for.position
+			else:
+				window.position = WindowPlacement.near_pointer(window.size * window.scale, opening_room(), pointer, TITLE_MIDDLE * BV.UI.theming.loaded_theme_scale.x)
 		_find_place(window)
 		if window is WindowQuickConnect or window is WindowQuickConnectNeuron:
 			_keep_off_areas(window)
+		if not places_itself:
+			window.modulate.a = 1.0
 
 
 ## A question comes to the pointer, so that the answer is one short move away. It stays over the view, and beside other windows
@@ -935,7 +943,7 @@ func _fit_when_shown(window: BaseDraggableWindow) -> void:
 	window.resized.connect(_pull_on_screen.bind(window), CONNECT_DEFERRED)
 
 
-const OPENING_MARGIN: Vector2 = Vector2(12.0, 12.0)
+const TITLE_MIDDLE: float = 18.0 ## From the top of a window to the middle of its title
 const WINDOW_GAP: float = 8.0
 const QUESTION_GAP: float = 14.0 ## Between the pointer and the answer of a question
 

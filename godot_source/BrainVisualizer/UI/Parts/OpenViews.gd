@@ -141,7 +141,8 @@ func focus_searched_object(object: Object) -> void:
 
 ## Opens [param region] in its own 3D tab, or brings that tab to the front. Every way of opening a circuit comes through here.
 ## The 2D Circuit Builder is not opened along with it. It stays if the user already has it on screen.
-func open_circuit_in_3d(region: BrainRegion) -> UI_BrainMonitor_3DScene:
+## [param width] is how wide its side of the split gets. 0 leaves that as it is.
+func open_circuit_in_3d(region: BrainRegion, width: float = 0.0) -> UI_BrainMonitor_3DScene:
 	if ui._root_UI_view == null or region == null:
 		return null
 	if not region.is_display_only and not FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.has(region.region_ID): # deleted
@@ -152,6 +153,8 @@ func open_circuit_in_3d(region: BrainRegion) -> UI_BrainMonitor_3DScene:
 	ui._root_UI_view.show_2d_pane(using_2d)
 	var monitor := ui._root_UI_view.show_or_create_BM_of_region(region, ui._root_UI_view.get_secondary_tab_container())
 	_open_split_view()
+	if width > 0.0:
+		(ui.get_node("CB_Holder") as TempSplit).widen_second(width)
 	SelectionActions.use_view(monitor) # Shift+A right after it adds in there
 	return monitor
 

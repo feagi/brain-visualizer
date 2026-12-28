@@ -74,7 +74,6 @@ var _cortical_visualizations_by_ID: Dictionary[StringName, UI_BrainMonitor_Corti
 ## Outputs-plate copy of each both-way area (a full instance, not a mirror). Untyped so a freed node cannot throw on read.
 var _cortical_visualization_twins_by_ID: Dictionary = {}
 var _brain_region_visualizations_by_ID: Dictionary  # Dictionary[StringName, UI_BrainMonitor_BrainRegion3D]
-var _io_indicator_suspend_depth: int = 0
 
 
 func hide_live_voxel_inspector() -> void:
@@ -326,46 +325,20 @@ func setup(region: BrainRegion) -> void:
 	scene_setup_finished.emit()
 
 
-func are_io_direction_indicators_allowed() -> bool:
-	return (not framing.startup_intro_animating) and _io_indicator_suspend_depth == 0
-
-
-func _push_io_indicator_suspend() -> void:
-	_io_indicator_suspend_depth += 1
-	# Clear active arrows immediately while refresh/rebuild is in flight.
-	_refresh_all_io_direction_indicators()
-
-
-func _release_io_indicator_suspend_after_settle() -> void:
-	for frame in 2:
-		if is_inside_tree(): # its tab may close meanwhile
-			await get_tree().process_frame
-	_io_indicator_suspend_depth = maxi(0, _io_indicator_suspend_depth - 1)
-	if _io_indicator_suspend_depth == 0:
-		_refresh_all_io_direction_indicators()
-
-
-var _arrows_due: bool = false
+var _circuit_change_due: bool = false
 
 
 ## An area changed circuits: whether it and those it is connected to lead outside may be different now.
 func _on_area_changed_circuit(_from: BrainRegion, _to: BrainRegion) -> void:
-	if _arrows_due or not is_inside_tree():
+	if _circuit_change_due or not is_inside_tree():
 		return
-	_arrows_due = true
+	_circuit_change_due = true
 	for frame in 3: # the rest of the move, and circuits that go with it
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
-	_arrows_due = false
+	_circuit_change_due = false
 	upkeep.drop_areas_of_gone_circuit()
-	_refresh_all_io_direction_indicators()
-
-
-func _refresh_all_io_direction_indicators() -> void:
-	for cortical_viz in _all_cortical_visualizations():
-		if cortical_viz != null and is_instance_valid(cortical_viz):
-			cortical_viz._refresh_io_direction_indicator()
 
 
 var _scroll_fast_modifier_held: bool = false

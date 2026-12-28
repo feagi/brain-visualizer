@@ -293,6 +293,7 @@ func apply_decoded_areas(areas: Dictionary) -> void:
 			_handle_missing_cortical_area(clean_id)
 		else:
 			firing_store.push_arrays(String(area.cortical_ID), x_array, y_array, z_array)
+	_note_firing()
 	_notify_reacting_areas()
 	_type11_rootcause_log_frame(areas)
 
@@ -327,6 +328,10 @@ const CLOCK_SPEED: float = FiringStoreScript.MIN_SHOWN_MS / SHOWN_MS
 var _clock_ms: float = 0.0
 var _clock_read_ms: int = 0
 
+const NEVER_FIRED: int = -1_000_000_000
+const FIRED_NOTED_EVERY_MS: int = 50 ## Often enough for every use, and spares most of the looking up
+var _last_fired_ms: Dictionary = {} # cortical id -> msec, of the areas someone asked about
+
 
 ## The time to give to [member firing_store]. Never give it another one: with the normal clock every firing is long over,
 ## in every view. Use [method draw_firing] to draw.
@@ -342,6 +347,26 @@ func draw_firing(view: int, mesh: MultiMesh) -> int:
 	return firing_store.draw(view, mesh, store_time_ms(), FeagiCore.delay_between_bursts * 1000.0 * CLOCK_SPEED)
 
 
+## When [param cortical_id] last fired, in [method Time.get_ticks_msec], or [constant NEVER_FIRED]. Ask this and not
+## firing_now to know whether an area is active: that one speaks of the newest burst only, and at 400 bursts a second an
+## area can fire many times between two looks without being part of a burst that was looked at.
+## The first question about an area can only tell of the newest burst. From then on every burst is noted.
+func last_fired_ms(cortical_id: StringName) -> int:
+	if not _last_fired_ms.has(cortical_id):
+		_last_fired_ms[cortical_id] = NEVER_FIRED
+	if firing_store.firing_now(String(cortical_id)) > 0:
+		_last_fired_ms[cortical_id] = Time.get_ticks_msec()
+	return _last_fired_ms[cortical_id]
+
+
+## Notes which of the areas that someone asks about are in the burst just taken in.
+func _note_firing() -> void:
+	var now := Time.get_ticks_msec()
+	for id: StringName in _last_fired_ms:
+		if now - _last_fired_ms[id] >= FIRED_NOTED_EVERY_MS and firing_store.firing_now(String(id)) > 0:
+			_last_fired_ms[id] = now
+
+
 ## Shows what fired in bursts the live stream left out. See [FiringHistory].
 func show_history(answers: Array[Dictionary]) -> void:
 	firing_store.begin_burst(store_time_ms())
@@ -349,6 +374,8 @@ func show_history(answers: Array[Dictionary]) -> void:
 		for id: String in areas:
 			var fired: Dictionary = areas[id]
 			firing_store.push_arrays(id, fired["x"], fired["y"], fired["z"])
+			if _last_fired_ms.has(StringName(id)): # a memory area has no places, so the store does not know it fired
+				_last_fired_ms[StringName(id)] = Time.get_ticks_msec()
 			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(id))
 			if area != null and area.BV_reacts_to_firing():
 				area.BV_notify_firing(fired["most"])
@@ -363,6 +390,7 @@ func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 			_last_frame_error_log_ms = now_ms
 			push_warning("[VIZ] A firing frame could not be read: %s" % error)
 		return
+	_note_firing()
 	_notify_reacting_areas()
 	_dispatch_decoded_arrays(frame)
 	if _type11_rootcause_due():

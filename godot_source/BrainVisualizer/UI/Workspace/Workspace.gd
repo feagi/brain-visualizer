@@ -28,6 +28,7 @@ var _grips: Dictionary = {} # SIDE -> Control
 var _arrows: Dictionary = {} # SIDE -> Button that brings a closed panel back
 var _wanted: Dictionary = {SIDE.LEFT: true, SIDE.RIGHT: true}
 var _widths: Dictionary = {} # unscaled
+var _pull: CircuitPull = null
 var _bottom: Control = null
 var _dragged: int = -1
 var _width_before: float = 0.0 ## of the dragged panel, so that it opens again as wide as it was
@@ -61,6 +62,8 @@ func setup(left: Control, right: Control, bottom: Control) -> void:
 		arrow.draw.connect(_draw_arrow.bind(side))
 		_arrows[side] = arrow
 		add_child(arrow)
+	_pull = CircuitPull.new()
+	add_child(_pull)
 	bottom.minimum_size_changed.connect(refresh)
 	BV.UI.theming.screen_size_changed.connect(func(_size: Vector2) -> void: refresh())
 	BV.UI.theming.theme_changed.connect(func(_theme: Theme) -> void: _apply_theme())
@@ -190,6 +193,7 @@ func _place() -> void:
 	_area = Rect2(left_width, top, window.x - left_width - right_width, bottom - top)
 	_place_arrow(SIDE.LEFT, left_width)
 	_place_arrow(SIDE.RIGHT, window.x - right_width)
+	_pull.place(window.x - right_width, _area, right_width > 0.0)
 	for i in range(_views.size() - 1, -1, -1):
 		if is_instance_valid(_views[i]):
 			_place_view(_views[i])

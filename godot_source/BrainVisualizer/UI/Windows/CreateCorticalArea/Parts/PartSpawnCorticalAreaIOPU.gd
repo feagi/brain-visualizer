@@ -33,6 +33,12 @@ var _selected_data_type_config: int = 4  # Default: SignedPercentage(Absolute, L
 var _metadata_ready: bool = false  # Flag to track if template metadata has been loaded
 
 # BREAKING CHANGE (unreleased FEAGI API):
+## FEAGI's template of Pose Estimation has an empty list, although FEAGI makes such an area. Its list of output types says
+## absolute, linear or fractional: these two.
+const TYPES_WHEN_NOT_GIVEN: Array = [
+	{"variant": "Percentage", "frame_change_handling": "Absolute", "percentage_positioning": "Linear", "config_value": 1},
+	{"variant": "Percentage", "frame_change_handling": "Absolute", "percentage_positioning": "Fractional", "config_value": 513},
+]
 # `cortical_template` metadata is now per-subunit (heterogeneous subunits supported).
 var _subunit_configs_container: VBoxContainer = null
 var _subunit_rows: Dictionary = {}  # subunit_idx -> {"variant": OptionButton, "frame": OptionButton, "pos": OptionButton, "config_map": Dictionary, "dimension_spins": Array}
@@ -609,9 +615,7 @@ func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 		var subunit: Dictionary = subunits.get(subunit_key, {})
 		var supported_types: Array = subunit.get("supported_data_types", [])
 		if supported_types.is_empty():
-			push_error("PartSpawnCorticalAreaIOPU: Subunit %s has no supported_data_types" % str(subunit_key))
-			dimension_bounds_failed = true
-			continue
+			supported_types = TYPES_WHEN_NOT_GIVEN
 
 		var sub_idx: int = int(subunit_key)
 		var dimension_bounds: Dictionary = _IoPerDeviceDimensions.bounds_from_subunit(subunit)

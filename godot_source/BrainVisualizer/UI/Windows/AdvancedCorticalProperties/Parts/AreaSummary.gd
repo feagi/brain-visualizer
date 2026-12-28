@@ -155,6 +155,13 @@ func init_summary() -> void:
 	button_summary_send.pressed.connect(panel.edits.send_update.bind(button_summary_send))
 
 
+## Puts the size fields at the top of [param box].
+func move_size_fields(box: Node) -> void:
+	for control: Control in [vector_dimensions_spin, _dimensions_label]:
+		control.reparent(box, false)
+		box.move_child(control, 0)
+
+
 ## Shows "Robot's own index: N" under the Unit Index row, only when FEAGI assigned this area a
 ## different unit index than the robot declared.
 func _refresh_robot_own_index_line(is_all_io: bool) -> void:

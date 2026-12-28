@@ -9,7 +9,7 @@ extends Node3D
 ## the end, where the line stops).
 ## Lines say what a mapping is by their pattern and end mark: dashed is plastic, dash and dot is associative memory or a
 ## plastic pair, dotted is episodic, an arrow excites, a red line with a flat bar inhibits.
-## With more than QUIET_FROM lines, and for the live ones that show by themselves, those of an area that is asked for (pointed at or selected) look as always. The others
+## With more than QUIET_FROM lines, or live ones besides, those of an area that is asked for (pointed at or selected) look as always. The others
 ## are quiet: thin, see-through, low, and run together in bundles (see [method _make_bundles]).
 ## Lines are unshaded. The node must sit under an identity transform:
 ## it is top_level and positions are world coordinates.
@@ -84,7 +84,7 @@ var suppressed: bool = false:
 		suppressed = value
 		_request_rebuild()
 
-## Mappings drawn while no area asks for its own (see UI_BrainMonitor_LiveConnections). Used as a set.
+## Mappings drawn besides those of the areas that ask (see UI_BrainMonitor_LiveConnections). Used as a set.
 var _live_keys: Dictionary = {}
 ## While the firing chain is shown, only these mappings are drawn. Null otherwise.
 var _chain_keys: Variant = null
@@ -521,7 +521,7 @@ func entries() -> Array:
 	return _entries
 
 
-## Mappings to draw while no area asks for its own lines.
+## Mappings to draw besides those of the areas that ask for theirs.
 func set_live_keys(keys: Dictionary) -> void:
 	if keys == _live_keys:
 		return
@@ -671,9 +671,7 @@ func _entry_is_wanted(entry: Dictionary) -> bool:
 		return _chain_keys.has(entry["key"])
 	if show_all:
 		return true
-	if _area_refcount.is_empty():
-		return _live_keys.has(entry["key"])
-	return _touches_asked_area(entry)
+	return _live_keys.has(entry["key"]) or _touches_asked_area(entry)
 
 
 func _touches_asked_area(entry: Dictionary) -> bool:
@@ -801,8 +799,9 @@ func _build_visible() -> void:
 		wanted.append(entry)
 		_visible_keys.append(entry["key"])
 		capacity += maxi(1, (entry["polarities"] as Array).size())
-	var live_only: bool = not show_all and _area_refcount.is_empty()
-	var many: bool = _chain_keys == null and (live_only or wanted.size() > QUIET_FROM)
+	# The pointer on an area without lines of its own changes nothing.
+	var others_live: bool = not show_all and wanted.any(_touches_asked_area) and not wanted.all(func(entry: Dictionary) -> bool: return _touches_asked_area(entry))
+	var many: bool = _chain_keys == null and (others_live or wanted.size() > QUIET_FROM)
 	var some_stand_out: bool = many and wanted.any(_stands_out)
 	if many:
 		_make_bundles()

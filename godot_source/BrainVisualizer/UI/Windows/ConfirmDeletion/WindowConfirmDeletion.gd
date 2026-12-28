@@ -170,7 +170,35 @@ func _twins_line() -> String:
 
 
 func _undo_line() -> String:
-	return _twins_line() + _modulators_line() + _how_to_undo()
+	return _parts_line() + _twins_line() + _modulators_line() + _how_to_undo()
+
+
+func _parts_line() -> String:
+	var staying: int = parts_that_stay(_areas_going(), FeagiCore.feagi_local_cache.cortical_areas).size()
+	if staying == 0:
+		return ""
+	return "\n%s of the same device %s. To add the device again, delete %s too." % [
+		"1 other area" if staying == 1 else "%d other areas" % staying, "stays" if staying == 1 else "stay", "it" if staying == 1 else "those"]
+
+
+## A device such as an IMU has several areas. Those of [param going]'s devices that are not in it. Bytes 0 to 3 of an id are the type, 6 and 7 the unit.
+static func parts_that_stay(going: Array[AbstractCorticalArea], cache: CorticalAreasCache) -> Array[AbstractCorticalArea]:
+	var devices: Dictionary = {}
+	for area in going:
+		if area is IPUCorticalArea or area is OPUCorticalArea:
+			devices[_device_of(area)] = true
+	var staying: Array[AbstractCorticalArea] = []
+	if devices.is_empty():
+		return staying
+	for area: AbstractCorticalArea in cache.available_cortical_areas.values():
+		if (area is IPUCorticalArea or area is OPUCorticalArea) and area not in going and devices.has(_device_of(area)):
+			staying.append(area)
+	return staying
+
+
+static func _device_of(area: AbstractCorticalArea) -> String:
+	var bytes := Marshalls.base64_to_raw(String(area.cortical_ID))
+	return bytes.slice(0, 4).hex_encode() + bytes.slice(6).hex_encode()
 
 
 func _how_to_undo() -> String:

@@ -108,8 +108,10 @@ func play_startup_camera_intro() -> void:
 	var final_fov: float = _scene._pancake_cam.fov
 	
 	# Compute a start transform: slightly higher in Y and farther back along view direction (lowered overall height)
-	var drop_height: float = 40.0
-	var zoom_back_distance: float = 240.0
+	# Never more than the final distance: from too far away a small circuit is a dot that the turn loses out of the view
+	var distance: float = final_pos.distance_to(startup_intro_center)
+	var drop_height: float = minf(40.0, distance * 0.17)
+	var zoom_back_distance: float = minf(240.0, distance)
 	var dir_to_center: Vector3 = (startup_intro_center - final_pos).normalized()
 	var start_pos: Vector3 = final_pos - (dir_to_center * zoom_back_distance) + Vector3(0.0, drop_height, 0.0)
 	
@@ -118,8 +120,6 @@ func play_startup_camera_intro() -> void:
 	_scene._pancake_cam.movement_mode = UI_BrainMonitor_PancakeCamera.MODE.ANIMATION
 	_scene._pancake_cam.allow_user_control = false
 	startup_intro_animating = true
-	# Immediately hide I/O direction arrows for the full intro duration.
-	_scene._refresh_all_io_direction_indicators()
 	
 	# Apply start transform and widened FOV, keep looking at the center during motion
 	_scene._pancake_cam.position = start_pos
@@ -137,7 +137,7 @@ func play_startup_camera_intro() -> void:
 	_startup_tween = create_tween()
 	_startup_tween.set_trans(Tween.TRANS_SINE)
 	_startup_tween.set_ease(Tween.EASE_OUT)
-	var duration: float = 1.8 * 1.8 # a bit slower than before
+	var duration: float = 3.24 if _scene._monitor_is_root_scene() else 0.9 # a tab was opened to work in it
 	
 	# Define a quadratic Bézier control point to create a descending curve
 	_intro_start_pos = start_pos
@@ -162,7 +162,6 @@ func play_startup_camera_intro() -> void:
 		_scene._pancake_cam.fov = final_fov
 		_scene._pancake_cam.movement_mode = _startup_prev_cam_mode
 		_scene._pancake_cam.allow_user_control = true
-		_scene._refresh_all_io_direction_indicators.call_deferred()
 	)
 
 

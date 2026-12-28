@@ -53,7 +53,6 @@ var _index_by_id: Dictionary = {} # cortical id -> index into the arrays above
 var _slots: Array[Vector2i] = [] # x: 1 when in the deep mesh, y: instance in that mesh
 var _shape_owners: PackedInt32Array = []
 var _firing_anchors: Array[UI_BrainMonitor_FiringAnchor] = []
-var _lit_until: PackedInt64Array = []
 var _lit: PackedByteArray = []
 var _swapped: Dictionary = {} # cortical id -> true while a real area stands in its place
 var _built_from: Array = []
@@ -306,7 +305,6 @@ func _clear() -> void:
 	_index_by_id.clear()
 	_slots.clear()
 	_lit.clear()
-	_lit_until.clear()
 	_solid.multimesh.instance_count = 0
 	_deep.multimesh.instance_count = 0
 
@@ -364,7 +362,6 @@ func _add_areas(found: Array, shift: Vector3) -> void:
 		_body.shape_owner_set_transform(owner_id, Transform3D(Basis.IDENTITY, box.get_center()))
 		_shape_owners.append(owner_id)
 	_lit.resize(_areas.size())
-	_lit_until.resize(_areas.size())
 	for index in _areas.size():
 		_draw_area(index)
 
@@ -462,9 +459,7 @@ func _process(delta: float) -> void:
 	for index in _areas.size():
 		if _areas[index].cortical_type != AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 			continue # its firing neurons are drawn. An outline lit as well makes the whole area look as if it fires
-		if store.firing_now(String(_areas[index].cortical_ID)) > 0:
-			_lit_until[index] = now + FIRING_HOLD_MSEC
-		var lit: int = 1 if _lit_until[index] > now else 0
+		var lit := int(now - FeagiCore.network.visualization_sink.last_fired_ms(_areas[index].cortical_ID) < FIRING_HOLD_MSEC)
 		if lit != _lit[index]:
 			_lit[index] = lit
 			_draw_area(index)

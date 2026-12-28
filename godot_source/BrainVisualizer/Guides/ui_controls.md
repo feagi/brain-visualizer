@@ -8,7 +8,7 @@ What is in the menus, the panels, the status bar and the settings.
 |---|---|
 | **File** | New Project, Open..., Open Example, Save, Save As..., Change History, Settings... |
 | **Edit** | Undo, Redo, Find, Select All, Duplicate, Rename..., Delete..., Organize Selection, Apply Compact Layout (gray when nothing would move), Connectivity Rules..., Modulators |
-| **Add** | Input Area..., Output Area..., Interconnect Area, Memory Area, Core Area, Circuit, Ready-Made Circuit..., Classifier, Connectivity Rule..., Modulator... |
+| **Add** | Circuit, Ready-Made Circuit..., Input Area..., Output Area..., Interconnect Area, Memory Area, Core Area, Classifier, Connectivity Rule..., Modulator... |
 | **View** | Camera views, split, Circuit Builder, panels, All Area Names, Circuit Schematic, Camera Animations..., Interface Size, Scroll Speed |
 | **Inspect** | The inspectors, Voxel Selection Capture, and Area Firing Recorder |
 | **Help** | This guide, and Keyboard Shortcuts |

@@ -41,7 +41,7 @@ The picked neurons can be copied with **Ctrl+C**. Point at another area in a 3D 
 - **Type**: input, output, interconnect, memory or core
 - **Learning**, only for memory areas: off means that no new memories are made. It works at once, and lasts until the project is loaded again. It is not saved with the project
 - **Neuron Count**, **Incoming Synapse Count**, **Outgoing Synapse Count**: to read only
-- **Dimension**: the size in voxels. More voxels means more neurons. For inputs and outputs it is **Dimensions Per Device** (**Segment dimensions** for the parts of a camera picture), and **Device Count** says how many
+- **Dimension**, in the Neurons section where there is one: the size in voxels. More voxels means more neurons. For inputs and outputs it is **Dimensions Per Device** (**Segment dimensions** for the parts of a camera picture), and **Device Count** says how many
 - **Position**: where it stands in 3D. It does not change how the area works
 - **Voxel Neuron Density**: neurons per voxel, normally 1
 - **Synaptic Attractivity**: the chance, in percent, that a synapse is really made when a rule asks for it. FEAGI does not let you change it at the moment

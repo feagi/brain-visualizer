@@ -162,7 +162,7 @@ size_flags_vertical = 4
 text = "Window"
 
 [node name="Plasticity_Window" type="LineEdit" parent="SubRow/Panel/Fields"]
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -178,7 +178,7 @@ size_flags_vertical = 4
 text = "Constant"
 
 [node name="Plasticity_Constant" type="LineEdit" parent="SubRow/Panel/Fields"]
-custom_minimum_size = Vector2(90, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -194,7 +194,7 @@ size_flags_vertical = 4
 text = "LTP ×"
 
 [node name="LTP_Multiplier" type="LineEdit" parent="SubRow/Panel/Fields"]
-custom_minimum_size = Vector2(90, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -212,7 +212,7 @@ size_flags_vertical = 4
 text = "LTD ×"
 
 [node name="LTD_Multiplier" type="LineEdit" parent="SubRow/Panel/Fields"]
-custom_minimum_size = Vector2(90, 0)
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -236,7 +236,7 @@ size_flags_vertical = 4
 text = "Eligibility Decay"
 
 [node name="Eligibility_Decay_Bursts" type="LineEdit" parent="SubRow/Panel/Fields/EligibilityGroup"]
-custom_minimum_size = Vector2(80, 0)
+custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4

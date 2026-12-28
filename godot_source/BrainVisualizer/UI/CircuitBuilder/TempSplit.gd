@@ -122,6 +122,19 @@ func is_dragged_shut() -> bool:
 	return minf(share, 1.0 - share) * whole < LEAST_VIEW * 0.5
 
 
+func is_stacked() -> bool:
+	return _current_state == STATES.CB_VERTICAL or (_current_state == STATES.CB_HORIZONTAL and vertical)
+
+
+## Side by side, the second view gets [param width], as far as both stay usable.
+func widen_second(width: float) -> void:
+	if _current_state != STATES.CB_HORIZONTAL:
+		return
+	var least: float = LEAST_VIEW * BV.UI.theming.loaded_theme_scale.x
+	_share = clampf(size.x - width, minf(least, size.x * 0.5), size.x) / maxf(size.x, 1.0)
+	_apply_side_by_side()
+
+
 ## Close the split view and return to single screen.
 func close_split_view() -> void:
 	set_view(STATES.CB_CLOSED)

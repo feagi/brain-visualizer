@@ -1,8 +1,8 @@
 extends Node
 class_name UI_BrainMonitor_LiveConnections
 ## Makes the connection lines of a 3D view follow live firing.
-## - On the root view, draws the connections between circuits that carry firing right now: both ends are firing. They step
-##   aside while the pointer or the selection asks for an area's own connections.
+## - Draws the connections that carry firing: both ends fired lately. On the root view those between circuits, in the view of a
+##   circuit all that are in it. They turn quiet while the pointer or the selection asks for an area's own connections.
 ## - Tells the renderer which areas fire, so that pulses run only along connections whose source fires.
 ## - With [member show_chain], draws only the firing chain: connections that carry firing, and with areas selected only those
 ##   on a way to or from them.
@@ -17,12 +17,13 @@ static var show_chain: bool = false ## The "Firing Chain" switch, for every view
 
 var _scene: UI_BrainMonitor_3DScene = null
 var _check_in: float = 0.0
-var _live_until: Dictionary = {} # mapping key -> msec
-var _firing_until: Dictionary = {} # cortical id -> msec
 var _entries_read: Array = []
 var _entries_read_until: int = 0
 var _connected_ids: Dictionary = {} # every area with a mapping, as a set
-var _circuit_links: Array[Dictionary] = [] # the mappings between two circuits
+## Brain power never rests. Its connections are shown while there are only a few: with more they would be nothing but clutter.
+const POWER_LINES: int = 6
+
+var _shown_links: Array[Dictionary] = [] # the mappings that are drawn while they carry firing
 
 
 func _init(scene: UI_BrainMonitor_3DScene) -> void:
@@ -40,52 +41,47 @@ func _process(delta: float) -> void:
 		return
 	renderer.set_selected_ids(_selected_ids())
 	var store := UI_BrainMonitor_FiringField.get_store()
-	var between_circuits: bool = _scene.circuit_boxes.arranged()
-	var asked: bool = show_chain or between_circuits or renderer.visible_mapping_count() > 0
+	var shows_links: bool = _scene.circuit_boxes.arranged() or not _scene._monitor_is_root_scene()
+	var asked: bool = show_chain or shows_links or renderer.visible_mapping_count() > 0
 	if store == null or not asked or not _scene.is_visible_in_tree():
-		_live_until.clear()
 		renderer.set_live_keys({})
 		renderer.set_chain_keys({} if show_chain else null)
 		renderer.set_firing_ids(null if store == null else {})
 		return
 	var now: int = Time.get_ticks_msec()
 	_read_entries(renderer.entries(), now)
-	var fires_now: Dictionary = {} # a set of cortical ids
-	var firing: Dictionary = {}
+	var sink: FEAGIVisualizationSink = FeagiCore.network.visualization_sink
+	var firing: Dictionary = {} # a set of cortical ids
 	for id: StringName in _connected_ids:
-		if store.firing_now(String(id)) > 0:
-			fires_now[id] = true
-			_firing_until[id] = now + HOLD_MSEC
-		if _firing_until.get(id, 0) > now:
+		if now - sink.last_fired_ms(id) < HOLD_MSEC:
 			firing[id] = true
 	var live: Dictionary = {}
-	if between_circuits and not (fires_now.is_empty() and _live_until.is_empty()):
-		for entry: Dictionary in _circuit_links:
-			var key: String = entry["key"]
-			if fires_now.has(entry["src_id"]) and fires_now.has(entry["dst_id"]):
-				_live_until[key] = now + HOLD_MSEC
-			if _live_until.get(key, 0) > now:
-				live[key] = true
-			else:
-				_live_until.erase(key)
+	if shows_links and not firing.is_empty():
+		for entry: Dictionary in _shown_links: # the ends seldom fire in the same burst: the signal needs one to arrive
+			if firing.has(entry["src_id"]) and firing.has(entry["dst_id"]):
+				live[entry["key"]] = true
 	renderer.set_firing_ids(firing)
 	renderer.set_live_keys(live)
 	renderer.set_chain_keys(chain(renderer.entries(), firing, _selected_ids()) if show_chain else null)
 
 
-## Sorts the mappings once, not at every check: which areas have any, and which mappings link two circuits.
+## Sorts the mappings once, not at every check: which areas have any, and which mappings this view shows live.
 func _read_entries(entries: Array, now: int) -> void:
 	if is_same(entries, _entries_read) and now < _entries_read_until:
 		return
 	_entries_read = entries
 	_entries_read_until = now + REREAD_MSEC
 	_connected_ids.clear()
-	_circuit_links.clear()
+	_shown_links.clear()
+	var from_power: Array[Dictionary] = []
+	var is_root: bool = _scene._monitor_is_root_scene()
 	for entry: Dictionary in entries:
 		_connected_ids[entry["src_id"]] = true
 		_connected_ids[entry["dst_id"]] = true
-		if _links_circuits(entry):
-			_circuit_links.append(entry)
+		if _links_circuits(entry) if is_root else _is_in_view(entry):
+			(from_power if AbstractCorticalArea.is_power_area(entry["src_id"]) else _shown_links).append(entry)
+	if from_power.size() <= POWER_LINES:
+		_shown_links.append_array(from_power)
 
 
 ## Keys of the mappings that carry firing. With [param through] not empty, only those on a way to or from these areas.
@@ -122,9 +118,16 @@ static func _selected_ids() -> Dictionary:
 	return ids
 
 
-## Brain power reaches everything and never rests, so its connections would only be clutter.
+## Both ends stand in this view, inside its circuit or on the floor for what is connected from outside.
+func _is_in_view(entry: Dictionary) -> bool:
+	return _scene.get_cortical_area_visualization(entry["src_id"]) != null and _scene.get_cortical_area_visualization(entry["dst_id"]) != null
+
+
+## Not hidden in one circuit's box: between circuits, or with both ends outside any, as an input wired straight to an output.
 static func _links_circuits(entry: Dictionary) -> bool:
 	var source: AbstractCorticalArea = entry["source"]
 	var destination: AbstractCorticalArea = entry["destination"]
-	return source != null and destination != null and source.current_parent_region != destination.current_parent_region \
-		and not AbstractCorticalArea.is_power_area(source.cortical_ID)
+	if source == null or destination == null:
+		return false
+	var circuit := source.current_parent_region
+	return circuit != destination.current_parent_region or circuit == null or circuit.is_root_region()

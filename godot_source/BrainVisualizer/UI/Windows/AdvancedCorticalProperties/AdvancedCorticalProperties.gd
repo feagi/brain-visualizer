@@ -431,6 +431,8 @@ func _add_neuron_picker(area: AbstractCorticalArea) -> void:
 	section.add_theme_stylebox_override("panel", danger.section_dangerzone.get_theme_stylebox("panel"))
 	_window_internals.add_child(section)
 	_window_internals.move_child(section, 0)
+	# The size decides what the grid shows, so it stands above it. Memory areas and several areas have no grid: theirs stays in the summary.
+	summary.move_size_fields(section.find_child("NeuronPicker", true, false))
 
 
 #NOTE custom logic for sections

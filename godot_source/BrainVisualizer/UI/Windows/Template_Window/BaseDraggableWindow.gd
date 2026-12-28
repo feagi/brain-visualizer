@@ -220,6 +220,7 @@ func leave() -> void:
 func export_window_details() -> Dictionary:
 	return {
 		"position": _floating_position if docked else position,
+		"in_users_place": moved_by_user or in_users_place,
 		"size": _chosen_size,
 	}
 
@@ -232,6 +233,7 @@ func export_default_window_details() -> Dictionary:
 ## Primarily used by Window Manager to load position (plus other details)
 func import_window_details(previous_data: Dictionary) -> void:
 	position = previous_data["position"]
+	in_users_place = previous_data.get("in_users_place", false)
 	_floating_position = position
 	var old_size: Vector2 = previous_data.get("size", Vector2.ZERO)
 	if _chosen_size != Vector2.ZERO and old_size != Vector2.ZERO:
@@ -367,6 +369,7 @@ var _size_scale: float = 1.0 ## The interface scale that [member _chosen_size] w
 var _corner_grabbed_at: Vector2 = Vector2.INF ## From the pointer to the corner. INF: not held
 ## The user dragged it, so it may be anywhere. Until then it stays over the view.
 var moved_by_user: bool = false
+var in_users_place: bool = false ## It opened where the user had dragged it before
 var needed_width: float = 0.0 ## To be drawn at full size
 
 const CORNER: float = 14.0

@@ -10,12 +10,15 @@ signal select_all_asked ## Ctrl/Cmd+A with the pointer over the grid, see [metho
 signal hovered(cell: Vector2i) ## (-1, -1) when the pointer leaves
 
 const NOWHERE := Vector2i(-1, -1)
-const MAX_CELL: float = 26.0
-const MAX_HEIGHT: float = 260.0
-const BIG_HEIGHT: float = 420.0 ## For a layer whose cells would be too small to read otherwise
-const READABLE_CELL: float = 6.0 ## The whole layer is shown when its cells are at least this big
+const MAX_CELL: float = 40.0
+## The layer fills the width of the panel, unless it gets taller than this share of the panel. The settings below it stay in view
+const HEIGHT_SHARE: float = 0.55
+const SMALLEST_MAX_HEIGHT: float = 260.0
+const LARGEST_MAX_HEIGHT: float = 700.0
+const WHOLE_FROM_CELL: float = 2.5 ## The whole layer is shown when its cells are at least this big: 128 across fit. Scroll zooms in
 const SCROLL_CELL: float = 10.0 ## Else they are this big, and the layer scrolls
-const LINES_FROM_CELL: float = 3.0 ## Zoomed out further there is no room between lines, so there are none
+const LEAST_THICKNESS: float = 20.0
+const LINES_FROM_CELL: float = 5.0 ## With smaller cells the lines would blur into grey, so there are none
 const MAX_ZOOM_CELL: float = 40.0
 const SCROLL_RESTS_MSEC: int = 400
 const LEAST_HEIGHT: float = 80.0
@@ -28,6 +31,7 @@ var cells: Vector2i = Vector2i.ONE
 var firing := NeuronGridFiring.new()
 
 var _own_scroll_until: int = 0
+var _panel: Control = null ## What the grid scrolls in
 
 var _selected: ImageTexture
 var _zoom: float = 1.0
@@ -58,6 +62,21 @@ func _init() -> void:
 		add_child(_bars[axis])
 	resized.connect(_fit)
 	mouse_exited.connect(func() -> void: _set_hover(NOWHERE))
+
+
+func _enter_tree() -> void:
+	var above := get_parent()
+	while above != null and not above is ScrollContainer:
+		above = above.get_parent()
+	_panel = above as Control
+	if _panel != null and not _panel.resized.is_connected(_fit):
+		_panel.resized.connect(_fit)
+
+
+func _exit_tree() -> void:
+	if _panel != null and _panel.resized.is_connected(_fit):
+		_panel.resized.disconnect(_fit)
+	_panel = null
 
 
 func show_layer(size_in_cells: Vector2i, selected: Array[Vector2i]) -> void:
@@ -113,22 +132,24 @@ func _ui_scale() -> float:
 
 ## The cell with which the whole layer is in view.
 func _whole_cell(height: float = _height()) -> float:
-	return minf((MAX_ZOOM_CELL if wanted_height() > 0.0 else MAX_CELL) * _ui_scale(), minf(maxf(size.x, 1.0) / cells.x, height / cells.y))
+	return minf(MAX_CELL * _ui_scale(), minf(maxf(size.x, 1.0) / cells.x, height / cells.y))
 
 
 func _height() -> float:
 	if wanted_height() > 0.0:
 		return wanted_height() * _ui_scale()
-	var usual := MAX_HEIGHT * _ui_scale()
-	return usual if _whole_cell(usual) >= READABLE_CELL * _ui_scale() else BIG_HEIGHT * _ui_scale()
+	var share := _panel.size.y * HEIGHT_SHARE if _panel != null else 0.0
+	return clampf(share, SMALLEST_MAX_HEIGHT * _ui_scale(), LARGEST_MAX_HEIGHT * _ui_scale())
 
 
 func _fitted_cell() -> float:
-	return fitted_cell(_whole_cell(), _ui_scale())
+	return fitted_cell(_whole_cell(), _ui_scale(), mini(cells.x, cells.y))
 
 
-static func fitted_cell(whole: float, ui_scale: float) -> float:
-	return whole if whole >= READABLE_CELL * ui_scale else SCROLL_CELL * ui_scale
+## A layer only a few cells thick would be a hairline when shown whole.
+static func fitted_cell(whole: float, ui_scale: float, thickness: int = 1000) -> float:
+	var least := WHOLE_FROM_CELL if thickness * whole >= LEAST_THICKNESS * ui_scale else SCROLL_CELL
+	return whole if whole >= least * ui_scale else SCROLL_CELL * ui_scale
 
 
 func _fit() -> void:

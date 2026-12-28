@@ -308,6 +308,8 @@ func _add_ready_made_circuit() -> void:
 
 
 func _fill_add(add: PopupMenu) -> void:
+	_add(add, "Circuit", func() -> void: SelectionActions.add_circuit())
+	_add(add, "Ready-Made Circuit...", _add_ready_made_circuit)
 	_add(add, "Input Area...", _add_input_or_output.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
 	_add(add, "Output Area...", _add_input_or_output.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
 	_add_line(add)
@@ -317,8 +319,6 @@ func _fill_add(add: PopupMenu) -> void:
 	]
 	_core_menu = _add_submenu(add, "Core Area")
 	_core_menu.about_to_popup.connect(_list_core_areas.bind(_core_menu))
-	_add(add, "Circuit", func() -> void: SelectionActions.add_circuit())
-	_add(add, "Ready-Made Circuit...", _add_ready_made_circuit)
 	_add(add, "Classifier", func() -> void: QuickAdd.classifier(SelectionActions.circuit_to_add_to()))
 	_add_line(add)
 	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)

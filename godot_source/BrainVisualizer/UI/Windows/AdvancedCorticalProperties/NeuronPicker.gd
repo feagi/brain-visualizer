@@ -3,6 +3,7 @@ class_name NeuronPicker
 ## Pick a layer of a cortical area, then neurons in it. Works on the neuron selection of the 3D view in front, so the
 ## same neurons are white there and Space fires them.
 
+const SINGLE_CELL: float = 24.0
 const SECTION: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Collapsable/VerticalCollapsibleHiding.tscn")
 const SECTION_NAME: StringName = &"Neurons"
 const AXES: Array[String] = ["X", "Y", "Z"]
@@ -24,6 +25,9 @@ var _all_layers: Button
 var _details: NeuronDetails
 var _slice: MeshInstance3D = null
 var _isolated_in: UI_BrainMonitor_FiringField = null ## Shows only the picked layer of this area
+var _layer_row: Control
+var _height_grip: Control
+var _footer: Control
 var _in_use: bool = false ## The user picked a layer or a neuron here
 var _hover: Vector2i = NeuronLayerGrid.NOWHERE
 
@@ -88,6 +92,7 @@ static func to_cell(neuron: Vector3i, along: int, dimensions: Vector3i) -> Vecto
 func _init() -> void:
 	name = "NeuronPicker"
 	var row := HBoxContainer.new()
+	_layer_row = row
 	add_child(row)
 	var label := Label.new()
 	label.text = "Layer"
@@ -125,6 +130,7 @@ func _init() -> void:
 	add_child(grid)
 	var strip := Control.new()
 	strip.name = "HeightGrip"
+	_height_grip = strip
 	strip.custom_minimum_size.y = 9.0
 	strip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
 	strip.tooltip_text = "Drag to make the grid taller or shorter. Double-click for the automatic height."
@@ -137,6 +143,7 @@ func _init() -> void:
 			strip.draw_line(middle + Vector2(-14.0, y), middle + Vector2(14.0, y), UIColors.GRIP if strip.get_global_rect().has_point(strip.get_global_mouse_position()) else UIColors.BORDER, 1.0))
 	add_child(strip)
 	var footer := HBoxContainer.new()
+	_footer = footer
 	add_child(footer)
 	_info = Label.new()
 	_info.name = "Info"
@@ -286,6 +293,7 @@ func _refresh() -> void:
 		return
 	var dimensions: Vector3i = _area.dimensions_3D
 	layer = clampi(layer, 0, dimensions[axis] - 1)
+	_take_one_line(dimensions == Vector3i.ONE)
 	for i in 3:
 		_axis_buttons[i].set_pressed_no_signal(i == axis)
 	for range_control: Range in [_slider, _number]:
@@ -309,6 +317,18 @@ func _refresh() -> void:
 	_show_info(neurons.size())
 	_details.show_neuron(neurons[0] if neurons.size() == 1 else null)
 	_show_slice(dimensions)
+
+
+## A single neuron has no layers and needs no grid: its cell stands beside the text.
+func _take_one_line(single: bool) -> void:
+	if single == (grid.get_parent() == _footer):
+		return
+	_layer_row.visible = not single
+	_height_grip.visible = not single
+	grid.reparent(_footer if single else self, false)
+	grid.custom_minimum_size.x = SINGLE_CELL * BV.UI.theming.loaded_theme_scale.x if single else 0.0
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if single else Control.SIZE_EXPAND_FILL
+	grid.get_parent().move_child(grid, 0 if single else _layer_row.get_index() + 1)
 
 
 func _show_info(count: int = -1) -> void:

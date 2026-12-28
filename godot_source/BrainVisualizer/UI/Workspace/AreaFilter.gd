@@ -22,15 +22,16 @@ var _firing_until: Dictionary = {} # area -> msec
 var _listed: int = 0
 
 
-## Notes what fires. A burst is over after some 30 ms, so this looks every frame while a list needs it.
+## Notes what fires, while a list needs it.
 func watch(show: int) -> void:
 	var store := UI_BrainMonitor_FiringField.get_store() if show in [SHOW.FIRING, SHOW.INHIBITED] else null
 	if store == null:
 		return
-	var until := Time.get_ticks_msec() + HOLD_MSEC
+	var now := Time.get_ticks_msec()
 	var areas := FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
 	for id: StringName in areas:
-		if store.firing_now(id) > 0:
+		var until: int = FeagiCore.network.visualization_sink.last_fired_ms(id) + HOLD_MSEC
+		if until > now:
 			_firing_until[areas[id]] = until
 
 

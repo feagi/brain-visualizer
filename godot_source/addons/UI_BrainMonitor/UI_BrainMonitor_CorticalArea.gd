@@ -44,15 +44,9 @@ var _pulse_tweens: Array[Tween] = []  # Pulse tweens of voxel synapse curves
 var _shift_pin_holds_connections: bool = false
 const META_CURVE_ANCHOR := "curve_anchor_local"
 
-# Mark over an area that takes in or gives out signals of its circuit. A child of the area, so it moves along.
-const IO_MARK_SHADER: Shader = preload("res://addons/UI_BrainMonitor/Style/IOMark.gdshader")
-var _io_direction_indicator: Node3D = null
-var _io_direction_indicator_mode: StringName = &"none" # "none" | "input" | "output" | "bidirectional"
-var _io_direction_indicator_label: Label3D = null
 # One-shot diagnostic: if a plate-mounted area receives FEAGI position updates, signal wiring regressed.
 var _plate_signal_drift_log_emitted: bool = false
 # Per-instance deferred-call guards: prevent duplicate queue entries during bulk cortical area creation.
-var _io_indicator_refresh_pending: bool = false
 var _friendly_name_refresh_pending: bool = false
 
 
@@ -170,18 +164,9 @@ func setup(defined_cortical_area: AbstractCorticalArea) -> void:
 		if not defined_cortical_area.recursive_cortical_area_removed.is_connected(_on_mapping_changed):
 			defined_cortical_area.recursive_cortical_area_removed.connect(_on_mapping_changed)
 
-	# Keep I/O direction indicator updated as the area moves/resizes (and after initial parenting settles).
 	if defined_cortical_area:
-		if not defined_cortical_area.coordinates_3D_updated.is_connected(_refresh_io_direction_indicator):
-			defined_cortical_area.coordinates_3D_updated.connect(_refresh_io_direction_indicator)
 		if not defined_cortical_area.dimensions_3D_updated.is_connected(_keep_picks_after_resize): # after the renderers' own
 			defined_cortical_area.dimensions_3D_updated.connect(_keep_picks_after_resize)
-		if not defined_cortical_area.dimensions_3D_updated.is_connected(_refresh_io_direction_indicator):
-			defined_cortical_area.dimensions_3D_updated.connect(_refresh_io_direction_indicator)
-	# Guards prevent duplicate deferred calls when hundreds of cortical areas initialize in the same frame.
-	if not _io_indicator_refresh_pending:
-		_io_indicator_refresh_pending = true
-		call_deferred("_refresh_io_direction_indicator")
 	if not _friendly_name_refresh_pending:
 		_friendly_name_refresh_pending = true
 		call_deferred("_update_friendly_name_label_visibility_for_hover")
@@ -203,90 +188,6 @@ func _exit_tree() -> void:
 	# `is_queued_for_deletion()` is true for real teardown (queue_free / scene shutdown), but false for re-parent.
 	if _representing_cortial_area != null and is_queued_for_deletion():
 		_representing_cortial_area.BV_unregister_renderer(_directpoints_renderer)
-
-## Puts the mark over an input or output area: down into an input, up out of an output, one of each for both.
-## Skips indicators for areas currently positioned on brain-region plates.
-func _refresh_io_direction_indicator(_unused = null) -> void:
-	_io_indicator_refresh_pending = false
-	if not _io_direction_indicators_allowed_by_scene():
-		_clear_io_direction_indicator()
-		return
-	# Skip indicators for plate-positioned areas (explicit user requirement).
-	if _is_on_brain_region_plate():
-		_clear_io_direction_indicator()
-		return
-
-	var region := _get_containing_region_context()
-	if region == null or _representing_cortial_area == null:
-		_clear_io_direction_indicator()
-		return
-
-	# Determine IO directionality: connections from/to areas outside the containing region.
-	var is_input := _has_afferent_from_outside_region(_representing_cortial_area, region)
-	var is_output := _has_efferent_to_outside_region(_representing_cortial_area, region)
-
-	# Always show on IPU/OPU areas (directional override).
-	if _representing_cortial_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
-		is_input = true
-	if _representing_cortial_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-		is_output = true
-
-	var mode: StringName = &"none"
-	if is_input and is_output:
-		mode = &"bidirectional"
-	elif is_input:
-		mode = &"input"
-	elif is_output:
-		mode = &"output"
-
-	if mode == &"none":
-		_clear_io_direction_indicator()
-		return
-
-	# Also when the body it hung on was replaced, which happens when the area moves to another circuit.
-	if mode != _io_direction_indicator_mode or not is_instance_valid(_io_direction_indicator):
-		_clear_io_direction_indicator()
-		_io_direction_indicator_mode = mode
-		_create_io_direction_indicator(mode)
-
-	_update_io_direction_indicator_transform(mode)
-
-func _create_io_direction_indicator(mode: StringName) -> void:
-	var parent_body := _get_best_static_body_for_indicator()
-	if parent_body == null:
-		return
-	const StyleLib = preload("res://addons/UI_BrainMonitor/Style/UI_BrainMonitor_SceneStyle.gd")
-	var mark := MeshInstance3D.new()
-	mark.name = "IODirectionIndicator"
-	mark.mesh = QuadMesh.new()
-	mark.extra_cull_margin = 16.0 # the shader decides how big it is
-	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mark.set_meta("bv_exclude_from_scene_aabb", true)
-	var material := ShaderMaterial.new()
-	material.shader = IO_MARK_SHADER
-	material.set_shader_parameter("color", StyleLib.OUTPUT_TEXT_COLOR if mode == &"output" else StyleLib.INPUT_TEXT_COLOR)
-	material.set_shader_parameter("color_out", StyleLib.INPUT_TEXT_COLOR if mode == &"input" else StyleLib.OUTPUT_TEXT_COLOR)
-	material.set_shader_parameter("way", {&"input": Vector2(-1, -1), &"output": Vector2(1, 1)}.get(mode, Vector2(-1, 1)))
-	mark.material_override = material
-	parent_body.add_child(mark)
-	_io_direction_indicator = mark
-	_io_direction_indicator_label = _create_io_direction_indicator_label(mode)
-
-
-## Over the middle of the area's top.
-func _update_io_direction_indicator_transform(mode: StringName) -> void:
-	if _io_direction_indicator == null or not is_instance_valid(_io_direction_indicator):
-		return
-	var parent_body := _get_best_static_body_for_indicator()
-	if parent_body == null:
-		return
-	var bounds := _compute_world_visual_aabb(parent_body, _io_direction_indicator)
-	if bounds.size.length() < 0.001:
-		_clear_io_direction_indicator()
-		return
-	_io_direction_indicator.global_position = Vector3(bounds.get_center().x, bounds.end.y, bounds.get_center().z)
-	_update_io_direction_indicator_label(mode)
-	_update_io_direction_indicator_label_visibility()
 
 ## The one writer of the area-name label position while the 3D scene lays names out. [param world] is the point the label is
 ## drawn at (the scene computes it from the screen slot). Converted to the label's parent space and written at once;
@@ -347,112 +248,6 @@ func _get_friendly_name_label() -> Label3D:
 		return _directpoints_renderer._friendly_name_label
 	return null
 
-func _create_io_direction_indicator_label(mode: StringName) -> Label3D:
-	if _io_direction_indicator == null or not is_instance_valid(_io_direction_indicator):
-		return null
-	var label := Label3D.new()
-	label.name = "IODirectionLabel"
-	# Keep label independent of arrow rotation/scale so it always appears above in world space.
-	label.top_level = true
-	label.font_size = 256
-	label.modulate = Color.WHITE
-	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.alpha_scissor_threshold = 0.5
-	label.no_depth_test = false
-	label.render_priority = 2  # Render after the arrow geometry
-	label.visible = false  # Only shown on hover
-	label.text = _io_direction_indicator_label_text(mode)
-	_io_direction_indicator.add_child(label)
-	return label
-
-func _io_direction_indicator_label_text(mode: StringName) -> String:
-	if mode == &"input":
-		return "Input Area"
-	if mode == &"output":
-		return "Output Area"
-	if mode == &"bidirectional":
-		return "Input/Output Area"
-	return ""
-
-func _update_io_direction_indicator_label(mode: StringName) -> void:
-	if _io_direction_indicator_label == null or not is_instance_valid(_io_direction_indicator_label):
-		return
-	_io_direction_indicator_label.text = _io_direction_indicator_label_text(mode)
-	_io_direction_indicator_label.global_position = _io_direction_indicator.global_position + Vector3(0.0, 4.0, 0.0)
-
-func _update_io_direction_indicator_label_visibility() -> void:
-	if _io_direction_indicator_label == null or not is_instance_valid(_io_direction_indicator_label):
-		return
-	# Only show label when the cortical area itself is hovered (consistent with hover highlighting).
-	_io_direction_indicator_label.visible = _is_volume_moused_over and _io_direction_indicator_mode != &"none"
-
-## Transform an AABB by a Transform3D by transforming its 8 corners and recomputing bounds.
-func _aabb_transformed_by_transform3d(aabb: AABB, xform: Transform3D) -> AABB:
-	var p: Vector3 = aabb.position
-	var s: Vector3 = aabb.size
-	var min_v := Vector3(INF, INF, INF)
-	var max_v := Vector3(-INF, -INF, -INF)
-
-	for ix in 2:
-		for iy in 2:
-			for iz in 2:
-				var corner := Vector3(
-					p.x + (s.x if ix == 1 else 0.0),
-					p.y + (s.y if iy == 1 else 0.0),
-					p.z + (s.z if iz == 1 else 0.0)
-				)
-				var tc: Vector3 = xform * corner
-				min_v = Vector3(minf(min_v.x, tc.x), minf(min_v.y, tc.y), minf(min_v.z, tc.z))
-				max_v = Vector3(maxf(max_v.x, tc.x), maxf(max_v.y, tc.y), maxf(max_v.z, tc.z))
-
-	return AABB(min_v, max_v - min_v)
-
-func _clear_io_direction_indicator() -> void:
-	_io_direction_indicator_mode = &"none"
-	if _io_direction_indicator != null and is_instance_valid(_io_direction_indicator):
-		_io_direction_indicator.queue_free()
-	_io_direction_indicator = null
-	_io_direction_indicator_label = null
-
-## Computes a merged WORLD-space AABB for all MeshInstance3D descendants under `root`.
-func _compute_world_visual_aabb(root: Node3D, exclude_root: Node = null) -> AABB:
-	var merged := AABB()
-	var has_any := false
-	if root == null or not is_instance_valid(root):
-		return AABB(Vector3.ZERO, Vector3.ONE)
-
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var n := stack.pop_back()
-		if exclude_root != null:
-			if n == exclude_root or exclude_root.is_ancestor_of(n):
-				continue
-		for child in n.get_children():
-			stack.append(child)
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			var aabb := mi.get_aabb()
-			var world_aabb: AABB = _aabb_transformed_by_transform3d(aabb, mi.global_transform)
-			if not has_any:
-				merged = world_aabb
-				has_any = true
-			else:
-				merged = merged.merge(world_aabb)
-
-	if not has_any:
-		return AABB(Vector3.ZERO, Vector3.ZERO)
-	return merged
-
-func _get_best_static_body_for_indicator() -> StaticBody3D:
-	if _dda_renderer != null and _dda_renderer.get("_static_body") != null and _dda_renderer._static_body != null:
-		return _dda_renderer._static_body
-	if _directpoints_renderer != null and _directpoints_renderer.get("_static_body") != null and _directpoints_renderer._static_body != null:
-		return _directpoints_renderer._static_body
-	return null
-
 func _is_on_brain_region_plate() -> bool:
 	# Prefer renderer-side detection (keeps consistent with plate logic in renderers).
 	if _directpoints_renderer != null and _directpoints_renderer.has_method("_is_on_brain_region_plate"):
@@ -465,50 +260,6 @@ func _is_on_brain_region_plate() -> bool:
 		if current_parent.name == "InputAreas" or current_parent.name == "OutputAreas":
 			return true
 		current_parent = current_parent.get_parent()
-	return false
-
-func _io_direction_indicators_allowed_by_scene() -> bool:
-	var current := get_parent()
-	while current != null:
-		if current is UI_BrainMonitor_3DScene:
-			var bm := current as UI_BrainMonitor_3DScene
-			if bm.has_method("are_io_direction_indicators_allowed"):
-				return bm.are_io_direction_indicators_allowed()
-			return true
-		current = current.get_parent()
-	return true
-
-func _get_containing_region_context() -> BrainRegion:
-	# Prefer the nearest brain-region frame (subregion context). Otherwise, use the main BM 3D scene's region.
-	var current := get_parent()
-	while current != null:
-		if current is UI_BrainMonitor_BrainRegion3D:
-			var viz: UI_BrainMonitor_BrainRegion3D = current
-			return viz.representing_region
-		if current is UI_BrainMonitor_3DScene:
-			var bm := current as UI_BrainMonitor_3DScene
-			return bm.representing_region
-		current = current.get_parent()
-	return null
-
-func _has_afferent_from_outside_region(area: AbstractCorticalArea, region: BrainRegion) -> bool:
-	if area == null or region == null:
-		return false
-	for source_area: AbstractCorticalArea in area.afferent_mappings.keys():
-		if source_area == null:
-			continue
-		if not region.is_cortical_area_in_region_recursive(source_area):
-			return true
-	return false
-
-func _has_efferent_to_outside_region(area: AbstractCorticalArea, region: BrainRegion) -> bool:
-	if area == null or region == null:
-		return false
-	for dest_area: AbstractCorticalArea in area.efferent_mappings.keys():
-		if dest_area == null:
-			continue
-		if not region.is_cortical_area_in_region_recursive(dest_area):
-			return true
 	return false
 
 ## Sets new position (in FEAGI space)
@@ -633,7 +384,6 @@ func set_hover_over_volume_state(is_moused_over: bool) -> void:
 	if _directpoints_renderer != null:
 		_directpoints_renderer.set_cortical_area_mouse_over_highlighting(is_moused_over)
 	_update_friendly_name_label_visibility_for_hover()
-	_update_io_direction_indicator_label_visibility()
 	_sync_connection_visibility()
 
 func set_highlighted_neurons(neuron_coordinates: Array[Vector3i]) -> void:
@@ -1191,10 +941,6 @@ func _cleanup_cache_connections() -> void:
 			_representing_cortial_area.recursive_cortical_area_added.disconnect(_on_mapping_changed)
 		if _representing_cortial_area.recursive_cortical_area_removed.is_connected(_on_mapping_changed):
 			_representing_cortial_area.recursive_cortical_area_removed.disconnect(_on_mapping_changed)
-		if _representing_cortial_area.coordinates_3D_updated.is_connected(_refresh_io_direction_indicator):
-			_representing_cortial_area.coordinates_3D_updated.disconnect(_refresh_io_direction_indicator)
-		if _representing_cortial_area.dimensions_3D_updated.is_connected(_refresh_io_direction_indicator):
-			_representing_cortial_area.dimensions_3D_updated.disconnect(_refresh_io_direction_indicator)
 
 #region Cache Event Handlers
 
@@ -1206,11 +952,6 @@ func _on_cache_reloaded() -> void:
 		return
 	# If we're currently showing connections, refresh them with updated cache data
 	refresh_neural_connections_if_shown()
-	# Defer the IO indicator refresh; during genome reload hundreds of cache signals
-	# fire per area, so batching into one deferred call prevents queue saturation.
-	if not _io_indicator_refresh_pending:
-		_io_indicator_refresh_pending = true
-		call_deferred("_refresh_io_direction_indicator")
 
 ## Called when mapping connections change in real-time
 func _on_mapping_changed(_area = null, _mapping_set = null) -> void:
@@ -1218,10 +959,5 @@ func _on_mapping_changed(_area = null, _mapping_set = null) -> void:
 		return
 	# If we're currently showing connections, refresh them immediately
 	refresh_neural_connections_if_shown()
-	# Defer the IO indicator refresh; during genome load thousands of mapping-change
-	# signals can fire across all areas in one frame. One deferred call per area is enough.
-	if not _io_indicator_refresh_pending:
-		_io_indicator_refresh_pending = true
-		call_deferred("_refresh_io_direction_indicator")
 		
 #endregion

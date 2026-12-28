@@ -234,6 +234,8 @@ const AREAS_PER_READ := 100 # FEAGI needs about half a second for these
 
 ## FEAGI answers "updated" to the name cortical_neuron_per_vox_count and leaves the density as it was.
 static func _use_feagis_names(properties: Dictionary) -> void:
+	if properties.has("coding_signage"):
+		properties["coding_signage"] = signage_for_feagi(String(properties["coding_signage"]))
 	if properties.erase("cortical_synaptic_attractivity"): # FEAGI accepts it and keeps its own
 		BV.NOTIF.add_notification("FEAGI does not let the synaptic attractivity of an area be changed, so it stays as it was.")
 	if properties.has("cortical_neuron_per_vox_count"):
@@ -242,6 +244,11 @@ static func _use_feagis_names(properties: Dictionary) -> void:
 	if properties.has("unit_id"):
 		properties["group_id"] = properties["unit_id"]
 		properties.erase("unit_id")
+
+
+## FEAGI names "Misc", "Cartesian Plane" and "Pose Estimation" as signage, but refuses every change that says so.
+static func signage_for_feagi(signage: String) -> String:
+	return signage if signage.begins_with("Percentage") or signage == "Boolean" else "Not Applicable"
 
 
 ## FEAGI accepts more neurons than it has room for, and then stops answering.

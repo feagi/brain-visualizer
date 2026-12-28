@@ -371,14 +371,11 @@ func resync_visualization_after_transport_recovery() -> void:
 
 ## Cache replacement event handler - refreshes all cortical area connections AND creates new brain regions.
 ## Heavy teardown+rebuild is coalesced via [method _request_coalesced_cache_rebuild] so multiple cache
-## signals in one frame produce a single rebuild. The suspend push here is balanced by the deferred release
-## below (1:1 per handler), so the indicator-suspend depth stays correct regardless of how many signals fire.
+## signals in one frame produce a single rebuild.
 func on_cache_replaced_refresh_all_connections() -> void:
 	_picks_are_of_last_brain = true
-	_scene._push_io_indicator_suspend()
 	_cache_full_rebuild_requested = true
 	_request_coalesced_cache_rebuild()
-	_scene._release_io_indicator_suspend_after_settle.call_deferred()
 
 
 ## A cortical ID changed: visuals are keyed by ID, so the next coalesced rebuild is a full one.
@@ -389,13 +386,10 @@ func on_cortical_id_remapped() -> void:
 ## Fires only when the cache saw a real change (area added/removed/changed, regions or classifiers changed; hash-driven
 ## refreshes share this path). Results in a partial reconcile unless a full rebuild was also requested this frame.
 func on_cortical_areas_reloaded() -> void:
-	_scene._push_io_indicator_suspend()
 	_request_coalesced_cache_rebuild()
-	_scene._release_io_indicator_suspend_after_settle.call_deferred()
 
 
 func on_brain_regions_reloaded() -> void:
-	_scene._push_io_indicator_suspend()
 	_cache_full_rebuild_requested = true
 	if _region_reload_debug_enabled():
 		var br = FeagiCore.feagi_local_cache.brain_regions if FeagiCore != null and FeagiCore.feagi_local_cache != null else null
@@ -405,7 +399,6 @@ func on_brain_regions_reloaded() -> void:
 			_scene._brain_region_visualizations_by_ID.size(),
 		])
 	_request_coalesced_cache_rebuild()
-	_scene._release_io_indicator_suspend_after_settle.call_deferred()
 
 
 ## Debounced entry point for the three cache-reload handlers. Queues exactly one full rebuild for the
@@ -674,4 +667,3 @@ func on_mappings_reloaded_refresh_connections() -> void:
 		if cortical_viz != null and is_instance_valid(cortical_viz):
 			if cortical_viz.refresh_neural_connections_if_shown():
 				refreshed_count += 1
-			cortical_viz._refresh_io_direction_indicator()
