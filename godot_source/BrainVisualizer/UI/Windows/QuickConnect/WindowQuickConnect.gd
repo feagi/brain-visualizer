@@ -844,6 +844,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	if cortical_area in _destinations:
 		_destinations.erase(cortical_area)
 		_set_destination_highlight_state(cortical_area, false)
+		_show_what_is_left.call_deferred()
 	else:
 		_destinations.append(cortical_area)
 		_set_destination_highlight_state(cortical_area, true)
@@ -876,6 +877,14 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	if _source != null and _destination != null and _destination != previous_primary:
 		FeagiCore.requests.mappings.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
 
+## The side panel still shows the target that was just taken back.
+func _show_what_is_left() -> void:
+	var left: AbstractCorticalArea = _destinations[-1] if not _destinations.is_empty() else _source
+	var shown: AdvancedCorticalProperties = BV.WM.loaded_windows.get(AdvancedCorticalProperties.WINDOW_NAME, null) as AdvancedCorticalProperties
+	if left != null and shown != null and shown.docked and not shown.shows_areas([left] as Array[AbstractCorticalArea]):
+		BV.WM.spawn_adv_cortical_properties([left] as Array[AbstractCorticalArea])
+
+
 func _sync_destinations_from_selected_objects(objects: Array[GenomeObject]) -> void:
 	_apply_destinations_from_objects(objects, _is_ctrl_modifier_held())
 
@@ -889,12 +898,15 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 	var previous_primary: AbstractCorticalArea = _destination
 	_destination_classifier = null
 	_clear_destination_highlights()
+	var before: int = _destinations.size()
 	_destinations.clear()
 	for area in GenomeObject.filter_cortical_areas(objects):
 		if area == null or area in _destinations:
 			continue
 		_destinations.append(area)
 		_set_destination_highlight_state(area, true)
+	if _destinations.size() < before:
+		_show_what_is_left.call_deferred()
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"

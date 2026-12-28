@@ -234,6 +234,8 @@ func apply_split_layout_digit(digit: int) -> void:
 	if temp_split == null or (int(temp_split.current_state) == state and not temp_split.is_dragged_shut()):
 		return
 	temp_split.set_view(state as TempSplit.STATES)
+	for builder: CircuitBuilder in temp_split.find_children("*", "CircuitBuilder", true, false): # its room has another shape now
+		builder.fit_to_new_shape()
 	if ui._top_bar != null:
 		ui._top_bar.show_split_view_state(state as TempSplit.STATES)
 

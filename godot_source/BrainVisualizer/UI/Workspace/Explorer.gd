@@ -577,6 +577,8 @@ static func _is_listed(item: TreeItem) -> bool:
 
 
 func _on_mouse_selected(_at: Vector2, button: int) -> void:
+	if button == MOUSE_BUTTON_LEFT and BV.UI.selection_system.is_picking_for_a_window():
+		_queue_selection() # a click on the only target takes it back, and that row was selected already
 	if button == MOUSE_BUTTON_RIGHT:
 		(func() -> void:
 			var objects := _selected_objects()
