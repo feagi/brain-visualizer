@@ -70,6 +70,9 @@ func _ready() -> void:
 	var ui_node := Node.new()
 	ui_node.set_script(ui_script)
 	ui_node.name = "UIManager"
+	var version_label := Label.new() # UIManager sets its theme
+	version_label.name = "VersionLabel"
+	ui_node.add_child(version_label)
 	bv_node.add_child(ui_node)
 	get_tree().root.add_child.call_deferred(bv_node)
 	await get_tree().process_frame

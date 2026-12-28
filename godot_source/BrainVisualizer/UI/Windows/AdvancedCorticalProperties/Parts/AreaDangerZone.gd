@@ -32,6 +32,15 @@ func on_agent_capabilities_updated_for_delete_guard() -> void:
 	apply_agent_device_registration_delete_guard()
 
 
+## Asks FEAGI again what connected agents registered, as one may have left since it was last read.
+func reload_registrations_for_delete_guard() -> void:
+	if FeagiCore == null or FeagiCore.requests == null or panel.cortical_area_refs.is_empty():
+		return
+	var objects: Array[GenomeObject] = []
+	objects.assign(panel.cortical_area_refs)
+	FeagiCore.requests.agents.ensure_agent_capabilities_cached_for_delete_guard(objects)
+
+
 @export var section_dangerzone: VerticalCollapsibleHiding
 
 

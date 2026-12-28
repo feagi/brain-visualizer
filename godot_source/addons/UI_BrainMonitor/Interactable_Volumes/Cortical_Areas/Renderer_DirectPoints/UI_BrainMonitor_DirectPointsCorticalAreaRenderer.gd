@@ -405,7 +405,11 @@ func bv_refresh_firing_anchor() -> void:
 ## Keep the firing look until the next burst is clearly late, and never shorter than a few screen frames. This matches the
 ## firing store, so special areas do not blink at fast burst rates either.
 func _start_visibility_timer() -> void:
-	_visibility_timer.start(maxf(FeagiCore.delay_between_bursts, 0.0) * 1.5 + 0.05)
+	var timeout: float = maxf(FeagiCore.delay_between_bursts, 0.0) * 1.5 + 0.05
+	# Longer when FEAGI sends fewer frames than it bursts, or Power would flicker
+	if FeagiCore.network != null and FeagiCore.network.visualization_sink != null:
+		timeout = maxf(timeout, FeagiCore.network.visualization_sink.activity_hold_seconds)
+	_visibility_timer.start(timeout)
 
 func _on_visibility_timeout() -> void:
 	_set_active(false)

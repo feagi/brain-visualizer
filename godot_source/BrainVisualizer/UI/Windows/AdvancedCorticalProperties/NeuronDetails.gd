@@ -19,13 +19,13 @@ var _source_neurons: Dictionary = {} # neuron id -> {outgoing, threshold}
 var _to_read: Array = []
 var _modulators: Dictionary = {} # id -> settings
 var _sent: Dictionary = {} # source cortical id -> {coordinate -> potential it last fired with}
-var _drivers: Dictionary = {} # driver cortical id, lower case -> {msec, potential}
+var _drivers: Dictionary = {} # driver cortical id, lower case -> {msec, potential}; potential is null when the frame has none
 var _asking: bool = false
 var _loaded: bool = false
 var _seen_burst: bool = false
 var _neurons_here: int = 1
 var _fired_at: int = -NeuronExplanation.RECENT_MSEC
-var _fired_with: float = 0.0
+var _fired_with: Variant = null # potential it last fired with; null when the frame only says that it fired
 var _by_hand: bool = false
 var _by_hand_seen: int = -1
 var _source_fired_at: Dictionary = {} # source cortical id, lower case -> {coordinate -> msec}
@@ -186,9 +186,10 @@ func _read_rules(wanted: Vector3i) -> void:
 		var rule: Dictionary = _rules.get(id, {})
 		if rule.is_empty() or (rule["uniform"] and not rule["mp_driven"]):
 			continue
-		var memory := _area_of(id) is MemoryCorticalArea
-		var at: Variant = int(synapse.get("source_neuron_id", -1)) if memory else \
-			Vector3i(int(synapse.get("source_x", 0)), int(synapse.get("source_y", 0)), int(synapse.get("source_z", 0)))
+		# A memory is read by its area and number. A synapse only gives a neuron ID, so a memory source isn't read.
+		if _area_of(id) is MemoryCorticalArea:
+			continue
+		var at := Vector3i(int(synapse.get("source_x", 0)), int(synapse.get("source_y", 0)), int(synapse.get("source_z", 0)))
 		if not asked.has([id, at]):
 			asked[[id, at]] = true
 			_to_read.append([id, at])
@@ -198,15 +199,6 @@ func _read_rules(wanted: Vector3i) -> void:
 func _read_source_neurons(wanted: Vector3i) -> void:
 	while wanted == _neuron and is_inside_tree() and not _to_read.is_empty():
 		var next: Array = _to_read.pop_front()
-		if next[1] is int: # memory neurons have no place in the area
-			var output: FeagiRequestOutput = await FeagiCore.requests.neurons.get_memory_neuron(next[1])
-			if output.has_errored or output.has_timed_out or wanted != _neuron:
-				continue
-			var answer := output.decode_response_as_dict()
-			var replays: int = answer.get("outgoing_synapses", []).filter(func(synapse: Dictionary) -> bool:
-				return "sequential_memory" in synapse.get("edge_flag_names", [])).size()
-			_source_neurons[next[1]] = {"outgoing": int(answer.get("outgoing_synapse_count", 1)) - replays}
-			continue
 		var output: FeagiRequestOutput = await FeagiCore.requests.neurons.get_voxel_neurons(next[0], next[1].x, next[1].y, next[1].z)
 		if output.has_errored or output.has_timed_out or wanted != _neuron:
 			continue
@@ -286,8 +278,17 @@ func _factor_of(synapse: Dictionary) -> float:
 	var firing := {}
 	for id: String in _drivers:
 		if Time.get_ticks_msec() - _drivers[id]["msec"] < NeuronExplanation.RECENT_MSEC:
-			firing[id] = _drivers[id]["potential"]
+			# A graded modulator needs the driver's potential. Unknown is not 0, so the factor is left out.
+			if _drivers[id]["potential"] == null and _needs_potential(rules[0].modulator_ids, id):
+				return 1.0
+			firing[id] = 0.0 if _drivers[id]["potential"] == null else _drivers[id]["potential"] # not read unless graded
 	return NeuronExplanation.modulator_factor(rules[0].modulator_ids, _modulators, firing)
+
+
+func _needs_potential(ids: Array, driver: String) -> bool:
+	return ids.any(func(id: Variant) -> bool:
+		var settings: Dictionary = _modulators.get(id, {})
+		return settings.get("graded", false) and String(settings.get("driver_cortical_id", "")).to_lower() == driver)
 
 
 func _work_out() -> void:
@@ -316,10 +317,10 @@ func _on_burst(areas: Dictionary) -> void:
 			var own := VoxelInspectorSummary.firing_membrane_at_coordinate(x, y, z, data.get("p_array", PackedFloat32Array()), _neuron)
 			if own["found"]:
 				_fired_at = now
-				_fired_with = own["value"]
+				_fired_with = own["value"] if own["has_strength"] else null
 				_note_fired_by_hand(now)
 		if not x.is_empty() and _modulators.values().any(func(settings: Dictionary) -> bool: return String(settings.get("driver_cortical_id", "")).to_lower() == id):
-			_drivers[id] = {"msec": now, "potential": data["p_array"][0] if not data.get("p_array", PackedFloat32Array()).is_empty() else 0.0}
+			_drivers[id] = {"msec": now, "potential": data["p_array"][0] if not data.get("p_array", PackedFloat32Array()).is_empty() else null}
 		for source in _sources:
 			if String(source["id"]).to_lower() != id:
 				continue
@@ -373,7 +374,10 @@ func _is_firing() -> bool:
 
 func _show_facts() -> void:
 	# A neuron that fired is back at 0, so the potential it fired with says more.
-	_potential.text = "" if _state.is_empty() else NeuronExplanation.number(_fired_with if _is_firing() else float(_state.get("membrane_potential", 0.0)))
+	if _state.is_empty() or (_is_firing() and _fired_with == null):
+		_potential.text = ""
+	else:
+		_potential.text = NeuronExplanation.number(_fired_with if _is_firing() else float(_state.get("membrane_potential", 0.0)))
 	_threshold.text = "" if _state.is_empty() else NeuronExplanation.number(float(_state.get("threshold", 0.0)))
 
 
@@ -427,7 +431,10 @@ func _show() -> void:
 		sends.tooltip_text = NeuronExplanation.amount_tooltip(_sources[i], _rules.get(_sources[i]["id"], {}))
 	var fires := _is_firing()
 	_why.custom_minimum_size.y = _why.get_line_height() * (3 if _neurons_here > 1 else 2) + _why.get_theme_constant("line_spacing") # so that what is below stays put
-	_why.text = NeuronExplanation.why(_state.merged({"fired_with": _fired_with, "by_hand": _by_hand}) if fires else _state, fires, firing if fires else firing + inhibiting, inhibiting,
+	var facts := {"by_hand": _by_hand}
+	if _fired_with != null:
+		facts["fired_with"] = _fired_with
+	_why.text = NeuronExplanation.why(_state.merged(facts) if fires else _state, fires, firing if fires else firing + inhibiting, inhibiting,
 		_area is IPUCorticalArea, _seen_burst)
 	if _neurons_here > 1:
 		_why.text += "\nOne of %d neurons in this voxel." % _neurons_here

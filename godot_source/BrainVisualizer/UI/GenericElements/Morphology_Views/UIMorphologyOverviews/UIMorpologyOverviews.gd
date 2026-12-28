@@ -124,30 +124,22 @@ func _user_requested_update_morphology() -> void:
 	var name_trimmed: String = name_from_field
 	var is_name_change: bool = name_trimmed != String(_loaded_morphology.name) and !name_trimmed.is_empty()
 	var is_custom: bool = _loaded_morphology.internal_class == BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM
+	var new_name: String = ""
 	if is_name_change and is_custom:
 		if _morphology_name_edit.text.strip_edges() != name_trimmed:
 			_morphology_name_edit.text = name_trimmed
-		_request_morphology_update_with_warning(_loaded_morphology.name, name_trimmed)
+		new_name = name_trimmed
+	var edit: Dictionary = _UI_morphology_definition.capture_edit()
+	if edit.is_empty():
+		push_error("UI: Connectivity rule %s has no values that can be sent!" % _loaded_morphology.name)
 		return
-	_request_morphology_update_with_warning(_loaded_morphology.name)
-
-## Runs only after the user accepted the impacted mappings, so cancelling leaves both the name and the rule as they were.
-## The edited values go first, because renaming reloads this view from the cache.
-func _update_parameters_then_rename(new_name: String) -> void:
-	var old_name := _loaded_morphology.name
-	if await _confirm_apply_morphology_update(old_name) and await _rename_morphology_async(new_name):
-		rule_saved.emit([old_name, StringName(new_name)] as Array[StringName])
-
-
-func _update_parameters(morphology_name: StringName) -> void:
-	if await _confirm_apply_morphology_update(morphology_name) and _loaded_morphology != null and _loaded_morphology.name == morphology_name:
-		rule_saved.emit([morphology_name] as Array[StringName])
+	# The edit is taken now and sent, with any rename, only once confirmed
+	_request_morphology_update_with_warning(_loaded_morphology, new_name, edit)
 
 ## Checks which mappings share the rule and asks first when there are any. [param new_name] is empty when the rule keeps its name.
-func _request_morphology_update_with_warning(morphology_name: StringName, new_name: String = "") -> void:
-	var apply_action: Callable = _update_parameters.bind(morphology_name)
-	if !new_name.is_empty():
-		apply_action = _update_parameters_then_rename.bind(new_name)
+## Nothing is sent before the user accepted, so cancelling leaves both the name and the rule as they were.
+func _request_morphology_update_with_warning(morphology: BaseMorphology, new_name: String, edit: Dictionary) -> void:
+	var morphology_name: StringName = morphology.name
 	var usage_result: FeagiRequestOutput = await FeagiCore.requests.morphologies.get_morphology_usage(morphology_name)
 	if !usage_result.success:
 		var error_details: PackedStringArray = usage_result.decode_response_as_generic_error_code()
@@ -157,19 +149,17 @@ func _request_morphology_update_with_warning(morphology_name: StringName, new_na
 		)
 		return
 
-	if !_loaded_morphology or _loaded_morphology is NullMorphology:
-		return
-
-	var usage: Array[PackedStringArray] = _loaded_morphology.latest_known_usage_by_cortical_area
+	var usage: Array[PackedStringArray] = morphology.latest_known_usage_by_cortical_area
 	if usage.is_empty():
-		apply_action.call()
+		_confirm_apply_morphology_update(morphology, new_name, edit)
 		return
 
 	var warning_message: String = _build_morphology_update_warning_message(morphology_name, usage)
+	var confirm_action: Callable = _confirm_apply_morphology_update.bind(morphology, new_name, edit)
 	var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_cancel_and_action_popup(
 		"Confirm Connectivity Rule Update",
 		warning_message,
-		apply_action,
+		confirm_action,
 		"Update All Mappings",
 		"Cancel",
 		MORPHOLOGY_UPDATE_WARNING_POPUP_MIN_SIZE
@@ -178,18 +168,35 @@ func _request_morphology_update_with_warning(morphology_name: StringName, new_na
 	popup_window.set_enter_confirms_button("Update All Mappings")
 	popup_window.call_deferred("focus_button_with_text", "Update All Mappings")
 
-## Sends the values shown in the view. Returns true when FEAGI accepted them.
-func _confirm_apply_morphology_update(morphology_name: StringName) -> bool:
-	BV.NOTIF.add_notification("Requesting FEAGI to update Connectivity rule %s" % morphology_name)
-	var update_result: FeagiRequestOutput = await _UI_morphology_definition.request_feagi_apply_morphology_settings(morphology_name)
+## Sends the rename (when [param new_name] is not empty), then the edited values under the rule's name.
+func _confirm_apply_morphology_update(morphology: BaseMorphology, new_name: String, edit: Dictionary) -> void:
+	var is_rename: bool = not new_name.is_empty()
+	var old_name: StringName = morphology.name
+	if is_rename and not await _rename_morphology(morphology, new_name):
+		return
+	BV.NOTIF.add_notification("Requesting FEAGI to update Connectivity rule %s" % morphology.name)
+	var update_result: FeagiRequestOutput = await (edit["send"] as Callable).call(morphology.name)
 	if !update_result.success:
 		var error_details: PackedStringArray = update_result.decode_response_as_generic_error_code()
-		BV.NOTIF.add_notification(
-			"Connectivity rule update failed for %s: %s" % [morphology_name, error_details[1]]
-		)
-		return false
-	BV.NOTIF.add_notification("Connectivity rule update request accepted for %s" % morphology_name)
-	return true
+		var fail_reason: String = error_details[1]
+		if update_result.failed_requirement:
+			fail_reason = String(update_result.failed_requirement_key)
+		if not is_rename:
+			BV.NOTIF.add_notification("Connectivity rule update failed for %s: %s" % [morphology.name, fail_reason])
+			return
+		BV.NOTIF.add_notification("The connectivity rule is now called %s, but its new values weren't saved: %s" % [morphology.name, fail_reason])
+		if _loaded_morphology == morphology:
+			# The rename reloaded FEAGI's values; put the user's edit back so it can be sent again
+			load_morphology(morphology)
+			(edit["show"] as Callable).call()
+		return
+	BV.NOTIF.add_notification("Connectivity rule update request accepted for %s" % morphology.name)
+	if is_rename:
+		if _loaded_morphology == morphology:
+			load_morphology(morphology, true)
+		rule_saved.emit([old_name, StringName(new_name)] as Array[StringName])
+	elif _loaded_morphology == morphology:
+		rule_saved.emit([old_name] as Array[StringName])
 
 func _build_morphology_update_warning_message(
 	morphology_name: StringName,
@@ -273,22 +280,24 @@ func _on_morphology_name_submitted(new_name: String) -> void:
 		return
 	_rename_morphology_async(trimmed)
 
-## Returns true when FEAGI took the name.
-func _rename_morphology_async(new_name: String) -> bool:
-	var result: FeagiRequestOutput = await FeagiCore.requests.morphologies.rename_morphology(_loaded_morphology.name, new_name)
+func _rename_morphology_async(new_name: String) -> void:
+	var morphology: BaseMorphology = _loaded_morphology
+	if await _rename_morphology(morphology, new_name) and _loaded_morphology == morphology:
+		load_morphology(morphology, true)
+
+## Renames [param morphology] and reports the outcome. True when FEAGI accepted the new name.
+func _rename_morphology(morphology: BaseMorphology, new_name: String) -> bool:
+	var result: FeagiRequestOutput = await FeagiCore.requests.morphologies.rename_morphology(morphology.name, new_name)
 	if !result.success:
 		var error_details: PackedStringArray = result.decode_response_as_generic_error_code()
 		var fail_reason: String = error_details[1]
 		if result.failed_requirement:
 			fail_reason = "Another rule already has the name %s." % new_name if result.failed_requirement_key == &"NAME_EXISTS" else String(result.failed_requirement_key)
 		BV.NOTIF.add_notification("Failed to rename connectivity rule: %s" % fail_reason)
-		_morphology_name_edit.text = _loaded_morphology.name
+		if _loaded_morphology == morphology:
+			_morphology_name_edit.text = morphology.name
 		return false
 	BV.NOTIF.add_notification("Renamed connectivity rule to %s" % new_name)
-	_pending_rule_display_name = ""
-	_loaded_morphology = FeagiCore.feagi_local_cache.morphologies.try_get_morphology_object(new_name)
-	if _loaded_morphology:
-		load_morphology(_loaded_morphology, true)
-	else:
-		push_error("UI rename: cache lookup failed for new name '%s'" % new_name)
+	if _loaded_morphology == morphology:
+		_pending_rule_display_name = ""
 	return true

@@ -101,11 +101,11 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 			_label.text = "Are you sure you wish to delete %d cortical areas?" % len(selection)
 			_scroll_show_objects(selection)
+		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
+			_label.text = "Are you sure you wish to delete %d classifiers and everything inside them?" % len(selection)
+			_scroll_show_objects(selection)
 		GenomeObject.ARRAY_MAKEUP.MULTIPLE_BRAIN_REGIONS:
 			_label.text = "Are you sure you wish to delete %d circuits and everything in them?" % len(selection)
-			_scroll_show_objects(selection)
-		GenomeObject.ARRAY_MAKEUP.MULTIPLE_CLASSIFIERS:
-			_label.text = "Are you sure you wish to delete %d classifiers and everything that belongs to them?" % len(selection)
 			_scroll_show_objects(selection)
 		GenomeObject.ARRAY_MAKEUP.VARIOUS_GENOME_OBJECTS:
 			_label.text = "Are you sure you wish to delete these %d items and everything in them?" % len(selection)
@@ -197,7 +197,7 @@ static func parts_that_stay(going: Array[AbstractCorticalArea], cache: CorticalA
 
 
 static func _device_of(area: AbstractCorticalArea) -> String:
-	var bytes := Marshalls.base64_to_raw(String(area.cortical_ID))
+	var bytes := FEAGIUtils.id_to_bytes(area.cortical_ID)
 	return bytes.slice(0, 4).hex_encode() + bytes.slice(6).hex_encode()
 
 
@@ -302,10 +302,12 @@ func _yes_pressed() -> void:
 			var cortical_areas: Array[AbstractCorticalArea] = GenomeObject.filter_cortical_areas(_deletion_targets)
 			if not cortical_areas.is_empty():
 				deleted = await _delete_areas_with_history(cortical_areas)
-			if deleted:
-				deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
+			# Circuits before classifiers: a circuit is read for undo while its classifiers still exist, and FEAGI
+			# removes them with it, so they are skipped afterwards.
 			if deleted:
 				deleted = await _delete_regions(GenomeObject.filter_brain_regions(_deletion_targets), true)
+			if deleted:
+				deleted = await _delete_classifiers(GenomeObject.filter_classifiers(_deletion_targets))
 		_:
 			push_warning("UI: ConfirmDeletion received unsupported mode %s." % _mode)
 	if _deletes_as_one_step:

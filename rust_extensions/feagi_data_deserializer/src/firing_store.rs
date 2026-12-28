@@ -1,7 +1,6 @@
 //! Godot side of [`FiringActivity`]: takes stream packets, fills a MultiMesh.
 
-use crate::firing_activity::{AreaId, FiringActivity, Placement, FLOATS_PER_INSTANCE};
-use base64::{engine::general_purpose::STANDARD, Engine};
+use crate::firing_activity::{area_id, AreaId, FiringActivity, Placement, FLOATS_PER_INSTANCE};
 use feagi_serialization::FeagiByteContainer;
 use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::MultiMesh;
@@ -120,6 +119,21 @@ impl FeagiFiringStore {
         true
     }
 
+    /// The same for one bit per voxel: x first, then y, then z, lowest bit first. False when there are too few bytes.
+    #[func]
+    fn push_bits(
+        &mut self,
+        cortical_id: GString,
+        bits: PackedByteArray,
+        dimensions: Vector3i,
+    ) -> bool {
+        let Some(area) = decode_id(&cortical_id) else {
+            return false;
+        };
+        let dims = [dimensions.x, dimensions.y, dimensions.z].map(|d| d.max(0) as u32);
+        self.activity.push_bits(&area, bits.as_slice(), dims)
+    }
+
     /// How many copies of areas the scenes draw.
     #[func]
     fn placed(&self) -> i64 {
@@ -192,9 +206,5 @@ impl FeagiFiringStore {
 }
 
 fn decode_id(cortical_id: &GString) -> Option<AreaId> {
-    STANDARD
-        .decode(cortical_id.to_string())
-        .ok()?
-        .try_into()
-        .ok()
+    area_id(&cortical_id.to_string())
 }

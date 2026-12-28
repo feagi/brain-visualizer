@@ -5,7 +5,8 @@ class_name StatusBar
 
 const FloatInputScript = preload("res://BrainVisualizer/UI/GenericElements/TextBoxes/FloatInput.gd")
 const MEASURE_SECONDS: float = 3.0
-const BURST_RATE_TOOLTIP: String = "Bursts per second. Type a number and press Enter to change it."
+const BURST_RATE_TOOLTIP: String = "Neural engine step rate: how many times per second the brain advances by one step."
+const RATE_FIELD_TOOLTIP: String = BURST_RATE_TOOLTIP + " Type a number and press Enter to change it."
 
 var context_label: Label ## What the pointer is on
 var fps_label: Label
@@ -46,20 +47,23 @@ func _init() -> void:
 	_counts = _add_label(row)
 	_counts.name = "Counts"
 	row.add_child(VSeparator.new())
-	_add_label(row).text = "Burst Rate"
+	var rate_name := _add_label(row)
+	rate_name.text = "Neural step rate"
+	rate_name.tooltip_text = BURST_RATE_TOOLTIP
+	rate_name.mouse_filter = Control.MOUSE_FILTER_PASS # for its tooltip
 	_burst_rate = FloatInputScript.new()
 	_burst_rate.name = "BurstRate"
 	_burst_rate.number_decimal_places = 2
 	_burst_rate.min_value = 0.1 # FEAGI finishes a pause before it takes another rate: 100 seconds at 0.01 Hz
 	_burst_rate.max_value = 1000.0 # above it BV loses FEAGI
-	_burst_rate.tooltip_text = BURST_RATE_TOOLTIP
+	_burst_rate.tooltip_text = RATE_FIELD_TOOLTIP
 	row.add_child(_burst_rate)
 	_add_label(row).text = "Hz"
 	_real_rate = _add_label(row)
 	_real_rate.name = "RealBurstRate"
 	_real_rate.visible = false
 	_real_rate.mouse_filter = Control.MOUSE_FILTER_PASS
-	_real_rate.tooltip_text = "FEAGI can't keep up with the burst rate. This is how many bursts per second it runs."
+	_real_rate.tooltip_text = "FEAGI can't keep up with the neural step rate. This is how many bursts per second it runs."
 	_real_rate.add_theme_color_override("font_color", UIColors.WARNING)
 	row.add_child(VSeparator.new())
 	fps_label = _add_label(row)
@@ -176,7 +180,7 @@ static func is_too_slow(real: float, wanted: float) -> bool:
 func _on_burst_rate_entered(hz: float) -> void:
 	if hz <= 0.0:
 		_show_burst_rate(FeagiCore.delay_between_bursts)
-		BV.NOTIF.add_notification("The burst rate has to be above 0 Hz. The old value stays.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+		BV.NOTIF.add_notification("The neural step rate has to be above 0 Hz. The old value stays.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	elif FeagiCore.requests != null:
 		FeagiCore.requests.genome.update_burst_delay(1.0 / hz)
 

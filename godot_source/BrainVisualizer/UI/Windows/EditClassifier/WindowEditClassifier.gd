@@ -670,7 +670,10 @@ func _make_spec_control(spec: Dictionary) -> Control:
 	int_field.custom_minimum_size = Vector2(120, 0)
 	int_field.size_flags_horizontal = Control.SIZE_SHRINK_END
 	int_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	int_field.min_value = int(spec.get("min", 1))
+	if spec.has("min"):
+		int_field.min_value = int(spec["min"])
+	if spec.has("max"):
+		int_field.max_value = int(spec["max"])
 	return int_field
 
 
@@ -788,6 +791,7 @@ func _mapping_with_associative_overrides(mapping: SingleMappingDefinition, overr
 		mapping.eligibility_decay_bursts,
 	)
 	overridden.set_modulator_ids(mapping.modulator_ids)
+	overridden.unshown_learning_settings = mapping.unshown_learning_settings
 	return overridden
 
 
@@ -867,9 +871,10 @@ func _apply_associative_section() -> bool:
 	var result: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(
 		kernel_memory,
 		class_memory,
-		next_mappings
+		next_mappings,
+		false # the window says it below
 	)
-	if result == null or result.has_errored or result.failed_requirement:
+	if result == null or not result.success:
 		_notify_failure("Failed to update associative memory parameters.")
 		return false
 	return true

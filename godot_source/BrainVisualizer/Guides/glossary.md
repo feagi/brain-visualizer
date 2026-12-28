@@ -5,7 +5,6 @@
 - **Area**: short for cortical area
 - **Associative memory**: a connection between two memory areas that learns which patterns belong together
 - **Burst**: one step of FEAGI. All neurons are worked out once per burst
-- **Burst rate**: bursts per second, in Hz
 - **Circuit**: a named group of areas and smaller circuits
 - **Classifier**: a ready-made circuit that learns which sample belongs to which class
 - **Connectivity rule**: says which neurons of one area connect to which of another. Also called a morphology
@@ -24,6 +23,7 @@
 - **Mapping**: a connection from one area to another, with a rule and settings
 - **Memory area**: an area that learns patterns and fires when they come back
 - **Modulator**: changes neurons or connections while its trigger area fires
+- **Neural step rate**: bursts per second, in Hz
 - **Output (OPU)**: an area that a motor or program reads
 - **Synapse**: the connection from one neuron to one other
 - **Trigger area**: the one-neuron area that switches a modulator on

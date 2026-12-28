@@ -71,6 +71,21 @@ func decode_response_as_array() -> Array:
 		return parser.data
 	return []
 
+## Returns the single value an endpoint answers with, or null if the answer is unreadable. The new core
+## names it in an object ({"simulation_timestep": 0.05}), the older one sends it bare (0.05).
+func decode_response_as_value(field: String) -> Variant:
+	var parser := JSON.new()
+	if parser.parse(response_body.get_string_from_utf8().replace("\u0000", "").strip_edges()) != OK:
+		return null
+	if parser.data is Dictionary:
+		return parser.data.get(field, null)
+	return parser.data
+
+## [method decode_response_as_value] for a number. NAN if the answer is unreadable or not a number
+func decode_response_as_number(field: String) -> float:
+	var value: Variant = decode_response_as_value(field)
+	return float(value) if value is float or value is int else NAN
+
 #TODO We need a standard for error handling.
 ## Returns the generic error that feagi returned as an array, with the first var being the error code and the second the friendly description
 func decode_response_as_generic_error_code() -> PackedStringArray:

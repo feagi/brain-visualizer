@@ -6,9 +6,19 @@
 //! A voxel is shown while it is part of the newest burst, and for at least [`MIN_SHOWN_MS`] after it fired. The first
 //! rule keeps slow rates exact; the second keeps a single firing visible when bursts are shorter than a screen frame.
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use std::collections::{HashMap, VecDeque};
 
 pub type AreaId = [u8; 8];
+
+/// The id in FEAGI's text form: base64, standard (+ /) or URL safe (- _).
+pub fn area_id(text: &str) -> Option<AreaId> {
+    STANDARD
+        .decode(text.trim().replace('-', "+").replace('_', "/"))
+        .ok()?
+        .try_into()
+        .ok()
+}
 
 /// Shortest time one firing stays on screen.
 pub const MIN_SHOWN_MS: u64 = 50;
@@ -190,6 +200,41 @@ impl FiringActivity {
         for [x, y, z] in neurons {
             area.fired(x, y, z, burst);
         }
+    }
+
+    /// Add what fired in one area as one bit per voxel: x first, then y, then z, lowest bit first. Bits past the last
+    /// voxel are ignored. False, with nothing taken, when there are too few bytes.
+    pub fn push_bits(&mut self, id: &AreaId, bits: &[u8], dims: [u32; 3]) -> bool {
+        let [dx, dy, dz] = dims.map(u64::from);
+        let Some(voxels) = dx.checked_mul(dy).and_then(|n| n.checked_mul(dz)) else {
+            return false;
+        };
+        let Some(bytes) = usize::try_from(voxels.div_ceil(8))
+            .ok()
+            .and_then(|n| bits.get(..n))
+        else {
+            return false;
+        };
+        let burst = self.burst;
+        let mut area = self.areas.get_mut(id);
+        let mut count = 0;
+        for (at, byte) in bytes.iter().enumerate() {
+            let mut left = *byte;
+            while left != 0 {
+                let voxel = at as u64 * 8 + u64::from(left.trailing_zeros());
+                left &= left - 1;
+                if voxel >= voxels {
+                    break;
+                }
+                count += 1;
+                if let Some(area) = area.as_deref_mut() {
+                    let [x, y, z] = [voxel % dx, voxel / dx % dy, voxel / (dx * dy)];
+                    area.fired(x as u32, y as u32, z as u32, burst);
+                }
+            }
+        }
+        self.counts.insert(*id, (burst, count));
+        true
     }
 
     /// Add one burst in FEAGI's Type 11 layout. The whole packet is checked before any of it is used.
@@ -546,6 +591,51 @@ mod tests {
             vec![[2009.0, 2019.0, -969.0]]
         );
         assert_eq!(positions(&mut a, 1000, 100.0).unwrap().len(), 0);
+    }
+
+    /// Where the one voxel of a 5x3x2 area shows when only bit `bit` is set: x first, then y, then z.
+    #[test]
+    fn each_bit_lights_its_own_voxel_and_padding_is_ignored() {
+        let mut a = FiringActivity::default();
+        a.place(VIEW, 1, [5, 3, 2], unit(A));
+        for bit in 0..32usize {
+            let mut bits = [0u8; 4];
+            bits[bit / 8] = 1 << (bit % 8);
+            let now = bit as u64 * 1000;
+            a.begin_burst(now);
+            assert!(a.push_bits(&A, &bits, [5, 3, 2]));
+            let expected = if bit < 30 {
+                let (x, y, z) = (bit % 5, bit / 5 % 3, bit / 15);
+                vec![[10.0 + x as f32, 20.0 + y as f32, 30.0 - z as f32]]
+            } else {
+                vec![]
+            };
+            assert_eq!(
+                positions(&mut a, now, 100.0).unwrap(),
+                expected,
+                "bit {bit}"
+            );
+            assert_eq!(a.firing_now(&A), expected.len() as u32);
+        }
+    }
+
+    #[test]
+    fn too_few_bytes_are_refused_and_nothing_is_drawn() {
+        let mut a = setup();
+        a.begin_burst(0);
+        assert!(!a.push_bits(&A, &[0xff; 3], [5, 3, 2]));
+        assert_eq!(a.firing_now(&A), 0);
+        assert_eq!(positions(&mut a, 0, 100.0).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn ids_are_read_in_both_base64_forms() {
+        assert_eq!(
+            area_id("-_8AAAAAAAA="),
+            Some([0xfb, 0xff, 0, 0, 0, 0, 0, 0])
+        );
+        assert_eq!(area_id("+/8AAAAAAAA="), area_id("-_8AAAAAAAA="));
+        assert_eq!(area_id("QUJD"), None);
     }
 
     #[test]

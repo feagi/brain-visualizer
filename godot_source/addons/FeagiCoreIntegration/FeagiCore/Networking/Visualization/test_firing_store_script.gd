@@ -20,6 +20,7 @@ func _run() -> void:
 		return
 	for seed_number in 6:
 		_compare(seed_number)
+	_test_bits()
 	_test_refusals()
 	if _failures == 0:
 		print("PASS: the GDScript firing store")
@@ -73,6 +74,30 @@ func _compare(seed_number: int) -> void:
 		_same(rust.placed(), script.placed(), "copies placed")
 		if _failures > 5:
 			return
+
+
+## The same bits light the same voxels in both stores, with padding ignored and too few bytes refused
+func _test_bits() -> void:
+	var rust: Object = ClassDB.instantiate("FeagiFiringStore")
+	var script := FiringStoreScript.new()
+	var id := Marshalls.raw_to_base64("AREABITS".to_ascii_buffer())
+	var dims := Vector3i(5, 3, 2)
+	var meshes := [MultiMesh.new(), MultiMesh.new()]
+	var stores := [rust, script]
+	for i in 2:
+		stores[i].place(0, 0, id, dims, Transform3D(), Vector3.ONE)
+	for voxel in 32:
+		var bits := PackedByteArray([0, 0, 0, 0])
+		bits[voxel / 8] = 1 << (voxel % 8)
+		for i in 2:
+			stores[i].begin_burst(1000 * (voxel + 1))
+			_same(stores[i].push_bits(id, bits, dims), true, "bits taken")
+			stores[i].draw(0, meshes[i], 1000 * (voxel + 1), 30.0)
+		_same(rust.firing_now(id), script.firing_now(id), "voxels of bit %d" % voxel)
+		_same(rust.firing_now(id), 1 if voxel < 30 else 0, "bit %d" % voxel)
+		_same(_instances(meshes[0]), _instances(meshes[1]), "where bit %d is drawn" % voxel)
+	for store: Object in stores:
+		_same(store.push_bits(id, PackedByteArray([1, 1, 1]), dims), false, "too few bytes")
 
 
 func _instances(mesh: MultiMesh) -> Array:

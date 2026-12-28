@@ -161,6 +161,12 @@ func run_position_history(forward: bool) -> void:
 	await FeagiCore.requests.ports.end_many()
 	_set_history_accepting(was_accepting)
 	if not bool(outcome.get("ok", false)):
+		# Kept, a delete that can never be undone would block every earlier step
+		if bool(outcome.get("never_restorable", false)):
+			_undo_that_failed = null
+			ui.genome_history.drop_unrestorable_delete()
+			ui._notification_system.add_notification("The %s can't be undone. Undo again for the step before it." % edit.label)
+			return
 		var hopeless := edit is GenomeChangeEdit and GenomeChangeApplier.needs_something_gone((edit as GenomeChangeEdit).parts)
 		if not forward and (hopeless or _undo_that_failed == edit): # it would block every step before it
 			_undo_that_failed = null

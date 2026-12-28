@@ -33,8 +33,6 @@ func detect_and_setup_isvi_segment() -> void:
 		return
 
 	var area = panel.cortical_area_refs[0]
-	area.ensure_unit_subunit_ids_from_cortical_id()
-
 	if area.normalized_subtype() != "isvi":
 		return
 

@@ -177,6 +177,9 @@ func user_delete_blocked_reason() -> String:
 			return "Core cortical areas cannot be deleted."
 		return "This cortical area cannot be deleted."
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
+		var need := FeagiCore.feagi_local_cache.connected_agent_need_of_cortical_id(cortical_ID)
+		if need == FeagiCore.feagi_local_cache.RegisteredUnitAreas.Need.UNKNOWN:
+			return "This cortical area can't be deleted yet because Brain Visualizer can't tell whether a connected agent needs it."
 		var device: String = FeagiCore.feagi_local_cache.device_that_uses(cortical_ID)
 		if device != "":
 			return "%s is using %s. Disconnect it first." % [device, friendly_name]
@@ -315,12 +318,12 @@ static func cortical_type_to_str(cortical_type: CORTICAL_AREA_TYPE) -> StringNam
 static func get_neuron_count(dimensions: Vector3i, density: float) -> int:
 	return int(float(dimensions.x * dimensions.y * dimensions.z) * density)
 
-## If [param token] is standard base64 for an 8-byte FEAGI cortical ID, returns the UTF-8 label; else "".
+## If [param token] is base64 for an 8-byte FEAGI cortical ID, returns the UTF-8 label; else "".
 static func _utf8_label_from_base64_cortical_token(token: String) -> String:
 	var trimmed := token.strip_edges()
 	if trimmed.is_empty():
 		return ""
-	var raw: PackedByteArray = Marshalls.base64_to_raw(trimmed)
+	var raw: PackedByteArray = FEAGIUtils.id_to_bytes(trimmed)
 	if raw.size() != 8:
 		return ""
 	# Only decode known ASCII-safe labels (e.g., "___death", "___power", "___fatig", "___pain_", "___pleas").
@@ -519,7 +522,7 @@ static func summary_may_join_root(area_summary: Dictionary) -> bool:
 	var cortical_id := String(area_summary.get("cortical_id", area_summary.get("cortical_id_s", ""))).strip_edges()
 	if cortical_id == "":
 		return false
-	var raw := Marshalls.base64_to_raw(cortical_id)
+	var raw := FEAGIUtils.id_to_bytes(cortical_id)
 	if raw.size() == 0:
 		return false
 	var first := int(raw[0])
@@ -772,10 +775,6 @@ func FEAGI_apply_detail_dictionary(data: Dictionary) -> void:
 		if value != null:
 			_subunit_id = int(value)
 	
-	# Ensure IO unit/subunit IDs are available even if omitted by API.
-	# This derives values deterministically from cortical_id bytes (no defaults/fallbacks).
-	ensure_unit_subunit_ids_from_cortical_id()
-
 	if "coding_signage" in data.keys():
 		var value = data["coding_signage"]
 		if value != null:
@@ -973,7 +972,6 @@ func normalized_subtype() -> String:
 ## all_areas: Array of AbstractCorticalArea to search (e.g. from cortical_areas.available_cortical_areas.values()).
 func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 	var members: Array[AbstractCorticalArea] = []
-	ensure_unit_subunit_ids_from_cortical_id()
 	if _unit_id < 0 or _subunit_id < 0:
 		return members
 	var anchor_subtype := normalized_subtype()
@@ -990,7 +988,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 	for cortical_area in all_areas:
 		if cortical_area == null:
 			continue
-		cortical_area.ensure_unit_subunit_ids_from_cortical_id()
 		if cortical_area.unit_id != _unit_id:
 			continue
 		if cortical_area.subunit_id < 0:
@@ -1018,7 +1015,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 		for cortical_area in all_areas:
 			if cortical_area == null:
 				continue
-			cortical_area.ensure_unit_subunit_ids_from_cortical_id()
 			if cortical_area.cortical_type != cortical_type:
 				continue
 			if cortical_area.unit_id != _unit_id:
@@ -1031,27 +1027,6 @@ func get_unit_group_members(all_areas: Array) -> Array[AbstractCorticalArea]:
 		if loose_members.size() > members.size():
 			members = loose_members
 	return members
-
-## Ensures unit_id and subunit_id are derived from cortical_id when missing.
-## Unit index is little-endian u16 in bytes 6-7; subunit is flag bits 4-7 of bytes 4-5.
-func ensure_unit_subunit_ids_from_cortical_id() -> void:
-	if _unit_id >= 0 and _subunit_id >= 0:
-		return
-	if cortical_type not in [CORTICAL_AREA_TYPE.IPU, CORTICAL_AREA_TYPE.OPU]:
-		return
-	var raw_id: PackedByteArray = Marshalls.base64_to_raw(String(cortical_ID))
-	if raw_id.size() != 8:
-		return
-	if _cortical_subtype.strip_edges() == "":
-		var subtype_bytes: PackedByteArray = raw_id.slice(0, 4)
-		var subtype_raw: String = subtype_bytes.get_string_from_ascii()
-		subtype_raw = subtype_raw.replace("\u0000", "").strip_edges()
-		if subtype_raw != "":
-			_cortical_subtype = subtype_raw
-	if _subunit_id < 0:
-		_subunit_id = FEAGIUtils.io_cortical_sub_unit_index_from_id_bytes(raw_id)
-	if _unit_id < 0:
-		_unit_id = FEAGIUtils.io_cortical_unit_index_from_id_bytes(raw_id)
 
 # The following functions are often overridden in child classes
 func _get_group() -> CORTICAL_AREA_TYPE:

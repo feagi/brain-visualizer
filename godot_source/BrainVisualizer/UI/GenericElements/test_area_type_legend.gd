@@ -1,6 +1,6 @@
 extends SceneTree
 ## Modulator boxes have a color of their own in Circuit Builder and Circuit Schematic, and the legend lists that color.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/GenericElements/test_area_type_legend.gd
+## Run: python3 tests/run_godot_tests.py -k test_area_type_legend
 
 
 func _initialize() -> void:

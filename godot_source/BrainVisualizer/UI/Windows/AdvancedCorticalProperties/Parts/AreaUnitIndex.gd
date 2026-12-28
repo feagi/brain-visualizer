@@ -51,13 +51,12 @@ func show_unit_id_update_confirmation(update_data: Dictionary, send_button: Butt
 	unit_id_question.tree_exited.connect(_on_unit_id_answered.bind(send_button), CONNECT_DEFERRED)
 
 
-## An area outside the unit of [param area] that already has the id this unit would get, or null.
+## An area outside the unit of [param area] that already has this unit index for the same kind of unit, or null.
 func _area_with_unit_index(area: AbstractCorticalArea, unit_index: int) -> AbstractCorticalArea:
 	var members := _get_unit_group_members(area)
-	for member in members:
-		var taken: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(_compute_unit_index_cortical_id(member.cortical_ID, unit_index)), null)
-		if taken != null and taken not in members:
-			return taken
+	for other: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
+		if other not in members and other.cortical_type == area.cortical_type and other.cortical_subtype == area.cortical_subtype and other.unit_id == unit_index:
+			return other
 	return null
 
 
@@ -93,41 +92,32 @@ func send_unit_group_update(send_button: Button, update_data: Dictionary) -> boo
 		var message = "No unit group members were found for this unit. Unable to apply the Unit Index update."
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", message, "OK", AreaEdits.UPDATE_FAILED_POPUP_MIN_SIZE))
 		return false
+	var unit_number := int(update_data["unit_id"])
+	var renames: Dictionary = {}
+	for member in members: # FEAGI's own name for it carries the number
+		if String(member.friendly_name).ends_with(" Unit %d" % member.unit_id):
+			renames[member] = String(member.friendly_name).trim_suffix(str(member.unit_id)) + str(unit_number)
 	var changes: GenomeChangeLog = FeagiCore.requests.changes
-	var result: FeagiRequestOutput = null
 	changes.begin("", panel) # one step of undo for the whole unit
-	for member in members:
-		var data: Dictionary = update_data.duplicate(true)
-		if data.has("unit_id") and String(member.friendly_name).ends_with(" Unit %d" % member.unit_id): # FEAGI's own name for it
-			data["cortical_name"] = String(member.friendly_name).trim_suffix(str(member.unit_id)) + str(int(data["unit_id"]))
-		result = await FeagiCore.requests.areas.update_cortical_area(member.cortical_ID, data)
-		if result.has_errored:
-			break
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.change_unit_number(members, unit_number)
+	if result.success:
+		for member: AbstractCorticalArea in renames:
+			result = await FeagiCore.requests.areas.update_cortical_area(member.cortical_ID, {"cortical_name": renames[member]})
+			if result.has_errored:
+				break
 	changes.end(panel)
-	if result.has_errored:
+	if result.has_errored or not result.success:
 		var error_details = result.decode_response_as_generic_error_code()
 		var error_message = "Error Code: %s, Description: %s" % [error_details[0], error_details[1]]
 		push_error("UI: Failed to update unit group. %s" % error_message)
 		var detailed_popup_message = "FEAGI was unable to update the unit group.\n\n%s\n\nCheck console for full details." % error_message
+		if result.failed_requirement_key == &"UNIT_NUMBER_NOT_APPLIED":
+			# FEAGI took the request but its records don't carry the number: there is no error to quote
+			detailed_popup_message = "FEAGI was unable to update the unit group.\n\nCheck console for full details."
 		BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Update Failed", detailed_popup_message, "OK", AreaEdits.UPDATE_FAILED_POPUP_MIN_SIZE))
 		return false
 	panel.refresh_all_relevant()
 	return true
-
-
-func _compute_unit_index_cortical_id(cortical_id: StringName, new_unit_id: int) -> StringName:
-	if not ClassDB.class_exists("FeagiDataDeserializer"):
-		push_error("AdvancedCorticalProperties: FeagiDataDeserializer not available for unit ID computation")
-		return ""
-	var resolver: Object = ClassDB.instantiate("FeagiDataDeserializer")
-	if resolver == null or not resolver.has_method("compute_io_cortical_id_with_unit_index"):
-		push_error("AdvancedCorticalProperties: compute_io_cortical_id_with_unit_index not available")
-		return ""
-	var result: Dictionary = resolver.call("compute_io_cortical_id_with_unit_index", cortical_id, new_unit_id)
-	if not result.get("success", false):
-		push_error("AdvancedCorticalProperties: Failed to compute unit index cortical ID: %s" % result.get("error", "unknown"))
-		return ""
-	return StringName(result.get("cortical_id", ""))
 
 
 func _get_unit_group_member_names(area: AbstractCorticalArea) -> Array[String]:

@@ -160,11 +160,16 @@ func reload_genome() -> FeagiRequestOutput:
 		push_error("FEAGI Requests: Unable to grab FEAGI region data!")
 		return region_data
 	
+	# Geometry doesn't say which unit an input or output area belongs to; its record does
+	var geometry: Dictionary = cortical_data.decode_response_as_dict()
+	var io_records: Dictionary = await FeagiCore.requests.new_areas._load_io_area_records(geometry)
+	
 	FeagiCore.feagi_local_cache.replace_whole_genome(
-		cortical_data.decode_response_as_dict(),
+		geometry,
 		morphologies_data.decode_response_as_dict(),
 		mapping_data.decode_response_as_dict(),
-		region_data.decode_response_as_dict()
+		region_data.decode_response_as_dict(),
+		io_records
 	)
 	if health_before.success:
 		FeagiCore.feagi_local_cache._remember_hashes(health_before.decode_response_as_dict())
@@ -233,8 +238,11 @@ func get_burst_delay() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI Burst rate delay!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_retrieved_burst_rate(response.to_float())
+	var delay: float = FEAGI_response_data.decode_response_as_number("simulation_timestep")
+	if is_nan(delay) or delay <= 0.0:
+		push_error("FEAGI Requests: Unreadable FEAGI Burst rate delay: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_retrieved_burst_rate(delay)
 	return FEAGI_response_data
 
 
@@ -273,7 +281,7 @@ func update_burst_delay(new_delay_between_bursts: float) -> FeagiRequestOutput:
 	var delay_before := FeagiCore.delay_between_bursts
 	FeagiCore.feagi_retrieved_burst_rate(new_delay_between_bursts)
 	if delay_before > 0.0 and not is_equal_approx(delay_before, new_delay_between_bursts):
-		FeagiCore.requests.changes.report("burst rate change", {"kind": GenomeChangeLog.BURST_RATE, "id": &"", "before": delay_before, "after": new_delay_between_bursts})
+		FeagiCore.requests.changes.report("neural step rate change", {"kind": GenomeChangeLog.BURST_RATE, "id": &"", "before": delay_before, "after": new_delay_between_bursts})
 	return FEAGI_response_data
 
 
@@ -288,9 +296,11 @@ func get_plasticity_queue_depth() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI plasticity queue depth!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	
-	FeagiCore.feagi_local_cache.update_plasticity_queue_depth(response.to_int())
+	var depth: float = FEAGI_response_data.decode_response_as_number("depth")
+	if is_nan(depth):
+		push_error("FEAGI Requests: Unreadable FEAGI plasticity queue depth: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_local_cache.update_plasticity_queue_depth(int(depth))
 	return FEAGI_response_data
 
 
@@ -328,8 +338,11 @@ func get_skip_rate() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI skip rate!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_recieved_skip_rate(response.to_int())
+	var skip_rate: float = FEAGI_response_data.decode_response_as_number("skip_rate")
+	if is_nan(skip_rate):
+		push_error("FEAGI Requests: Unreadable FEAGI skip rate: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_recieved_skip_rate(int(skip_rate))
 	return FEAGI_response_data
 
 
@@ -363,8 +376,11 @@ func get_supression_threshold() -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI supression threshold!")
 		return FEAGI_response_data
-	var response: String = FEAGI_response_data.decode_response_as_string()
-	FeagiCore.feagi_recieved_supression_threshold(response.to_int())
+	var threshold: float = FEAGI_response_data.decode_response_as_number("threshold")
+	if is_nan(threshold):
+		push_error("FEAGI Requests: Unreadable FEAGI supression threshold: %s" % FEAGI_response_data.decode_response_as_string())
+		return FEAGI_response_data
+	FeagiCore.feagi_recieved_supression_threshold(int(threshold))
 	return FEAGI_response_data
 
 
@@ -457,4 +473,5 @@ func get_burst_count() -> int:
 	if not FeagiCore.can_interact_with_feagi():
 		return -1
 	var answer := await _call_feagi(APIRequestWorkerDefinition.define_single_GET_call(FeagiCore.network.http_API.address_list.GET_burstEngine_burstCounter))
-	return -1 if answer.has_errored or answer.has_timed_out else answer.decode_response_as_string().to_int()
+	var count: float = NAN if answer.has_errored or answer.has_timed_out else answer.decode_response_as_number("burst_count")
+	return -1 if is_nan(count) else int(count)

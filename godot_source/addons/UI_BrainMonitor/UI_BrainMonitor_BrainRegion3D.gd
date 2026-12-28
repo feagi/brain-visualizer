@@ -60,6 +60,8 @@ var _frame_collision: StaticBody3D
 var _input_areas_container: Node3D
 var _output_areas_container: Node3D
 var _region_name_label: Label3D
+## The small ID line under a robot's name, as a share of the name's size.
+const IO_ID_LINE_SCALE: float = 0.7
 var _description_hover_label: Label3D
 var _description_hover_timer: Timer
 var _description_hover_pending: String = ""
@@ -1299,11 +1301,18 @@ func _lay_out_title() -> void:
 	var name_size: Vector2 = _title_text_size(_region_name_label)
 	var top: float = _title_nudge_font_px + TITLE_GAP_FONT_PX
 	_set_label_offset(_region_name_label, Vector2(name_size.x * 0.5, -top - name_size.y * 0.5))
+	var below: float = top + name_size.y * 0.92
+	var id_line := _io_id_line()
+	if id_line != null:
+		id_line.pixel_size = _region_name_label.pixel_size * IO_ID_LINE_SCALE
+		var id_size: Vector2 = _title_text_size(id_line)
+		_set_label_offset(id_line, Vector2(id_size.x * 0.5, -below / IO_ID_LINE_SCALE - id_size.y * 0.5))
+		below += id_size.y * IO_ID_LINE_SCALE * 0.92
 	var x: float = 0.0
 	for count in _title_counts:
 		count.pixel_size = _region_name_label.pixel_size * TITLE_COUNT_SCALE
 		var size: Vector2 = _title_text_size(count)
-		_set_label_offset(count, Vector2(x + size.x * 0.5, -(top + name_size.y * 0.92) / TITLE_COUNT_SCALE - size.y * 0.5))
+		_set_label_offset(count, Vector2(x + size.x * 0.5, -below / TITLE_COUNT_SCALE - size.y * 0.5))
 		x += size.x + size.y * 0.6
 
 
@@ -1319,6 +1328,10 @@ static func _title_text_size(label: Label3D) -> Vector2:
 ## Size of the name and the line under it, in the name's font pixels.
 func _title_block_size() -> Vector2:
 	var block: Vector2 = _title_text_size(_region_name_label)
+	var id_line := _io_id_line()
+	if id_line != null:
+		var id_size: Vector2 = _title_text_size(id_line) * IO_ID_LINE_SCALE
+		block = Vector2(maxf(block.x, id_size.x), block.y * 0.92 + id_size.y)
 	var x: float = 0.0
 	for count in _title_counts:
 		var size: Vector2 = _title_text_size(count) * TITLE_COUNT_SCALE
@@ -1838,7 +1851,10 @@ func fade_title_with_distance(camera: Camera3D) -> bool:
 	var depth: float = maxf(-camera.to_local(global_transform * _circuit_box.get_center()).z, 0.01)
 	var share: float = _circuit_box.size.length() / depth / maxf(_title_text_size(_region_name_label).x * _region_name_label.pixel_size, 1e-9)
 	var alpha: float = snappedf(smoothstep(TITLE_GONE_SHARE, TITLE_FULL_SHARE, share), 0.05)
-	for label: Label3D in [_region_name_label] + _title_counts:
+	var faded: Array = [_region_name_label] + _title_counts
+	if _io_id_line() != null:
+		faded.append(_io_id_line())
+	for label: Label3D in faded:
 		if not is_equal_approx(label.modulate.a, alpha):
 			label.modulate.a = alpha
 			label.outline_modulate.a = alpha
@@ -2036,7 +2052,6 @@ func _io_block_layout(areas: Array) -> Dictionary:
 	var entries: Array = []
 	for area in areas:
 		var ca: AbstractCorticalArea = area
-		ca.ensure_unit_subunit_ids_from_cortical_id()
 		entries.append({
 			"id": String(ca.cortical_ID),
 			"subtype": ca.normalized_subtype(),
@@ -3061,8 +3076,25 @@ func _place_external_io_label() -> void:
 		_region_name_label = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"ExternalIOLabel")
 		_frame_container.add_child(_region_name_label)
 	_region_name_label.text = String(_io_pair_spec["title"]) if not _io_pair_spec.is_empty() else EXTERNAL_IO_LABEL_TEXT
+	_set_io_id_line(String(_io_pair_spec.get("id_line", "")))
 	_place_title()
 	_region_name_label.visible = not is_circuit_io()
+
+
+## A robot's ID in small text on its own line under its name. [method _lay_out_title] places it.
+func _set_io_id_line(text: String) -> void:
+	var line: Label3D = _region_name_label.get_node_or_null("IOPlateIdLine") as Label3D
+	if line == null:
+		if text.is_empty():
+			return
+		line = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, &"IOPlateIdLine")
+		_region_name_label.add_child(line)
+	line.text = text
+
+
+func _io_id_line() -> Label3D:
+	var line := _region_name_label.get_node_or_null("IOPlateIdLine") as Label3D
+	return line if line != null and not line.text.is_empty() else null
 
 
 ## Updates the region label position to center it between the new plates after refresh

@@ -107,7 +107,7 @@ func duplicate_classifier(original: GenomeClassifier, new_name: String, place: V
 		var source: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(input[0]))
 		if source == null or wiring == "none" or (wiring == "system" and not CircuitCopy.is_system(source)):
 			continue
-		if not (await map_classifier_input(copy, source, input[1])).success:
+		if not (await map_classifier_input(copy, source, input[1], false)).success:
 			refused += 1
 	if original.reward_training:
 		var reward: FeagiRequestOutput = await edit_classifier_reward(copy, true, original.answer_feedback_area_id, original.answer_latency_bursts, original.learn_area_id, original.confidence_area_id, [] as Array[String])
@@ -300,7 +300,7 @@ func edit_classifier_reward(editing_classifier: GenomeClassifier, reward_trainin
 
 ## Maps [param source_area] onto the classifier with classifier_sample or classifier_class.
 ## A class mapping creates the matching class output on the server.
-func map_classifier_input(classifier: GenomeClassifier, source_area: AbstractCorticalArea, morphology_name: StringName) -> FeagiRequestOutput:
+func map_classifier_input(classifier: GenomeClassifier, source_area: AbstractCorticalArea, morphology_name: StringName, say_if_refused: bool = true) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
@@ -318,7 +318,7 @@ func map_classifier_input(classifier: GenomeClassifier, source_area: AbstractCor
 		push_error("FEAGI Requests: Classifier memory %s is not in cache!" % destination_id)
 		return FeagiRequestOutput.requirement_fail("DESTINATION_NOT_FOUND")
 	var morphology: BaseMorphology = GenomeClassifier.input_rule_morphology(morphology_name)
-	var mapped: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(source_area, destination_area, morphology)
+	var mapped: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(source_area, destination_area, morphology, say_if_refused)
 	if mapped == null or not mapped.success:
 		return mapped
 	await _refresh_after_classifier_field_change(classifier)

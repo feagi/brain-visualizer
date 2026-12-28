@@ -23,6 +23,7 @@ var _reset_weights_button: Button
 var _loaded_source: GenomeObject = null
 var _loaded_destination: GenomeObject = null
 var _saved_mapping_values: Array = []
+var _learned_count: MappingEditorLearnedCount
 
 
 ## Source / Destination cortical are or region, or null.
@@ -36,6 +37,8 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	_generic_mapping_settings_partial = _window_internals.get_node("GenericMappingDetailSettingsPartial")
 	_set_mapping_button = _window_internals.get_node("HBoxContainer/Button")
 	_setup_base_window(WINDOW_NAME)
+	_learned_count = MappingEditorLearnedCount.new()
+	_generic_mapping_settings.add_sibling(_learned_count)
 	# "Reset weights" sits left of Cancel in the bottom row; built in code to keep the scene untouched.
 	_reset_weights_button = Button.new()
 	_reset_weights_button.name = "ResetWeightsButton"
@@ -150,6 +153,7 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 	_classifier_destination = null
 	# Learning needs a plain cortical-area pair; cleared here, set again below for that case only.
 	_generic_mapping_settings.set_learning_pair(null, null)
+	_learned_count.show_pair(null, null)
 	if _reset_weights_button != null:
 		_reset_weights_button.disabled = not (source is AbstractCorticalArea and destination is AbstractCorticalArea)
 	_source_button.update_selection_no_signal(source)
@@ -239,12 +243,15 @@ func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping
 		if not _memory_mapping_setting.can_edit():
 			_set_mapping_button.disabled = true
 			BV.NOTIF.add_notification("This connection has rules that a memory area does not normally have. It can't be edited here and stays as it is.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+		_memory_mapping_setting.set_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		return
 	else:
 		_generic_mapping_settings.visible = true
 		_memory_mapping_setting.visible = false
 		_generic_mapping_settings.set_learning_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 		_generic_mapping_settings.load_mappings(current_mappings, restrictions, defaults)
+		if source_is_memory:
+			_learned_count.show_pair(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 
 
 func _footer() -> Control:
@@ -280,9 +287,11 @@ func _user_pressed_set_mappings() -> void:
 			var classifier_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.map_classifier_input(
 				_classifier_destination,
 				source_area,
-				mapping.morphology_used.name
+				mapping.morphology_used.name,
+				false # the window says it below
 			)
 			if classifier_result == null or not classifier_result.success:
+				_notify_unsaved_connection(classifier_result)
 				return
 		close_window()
 		return
@@ -323,6 +332,7 @@ func _set_mappings(mappings: Array[SingleMappingDefinition]) -> void:
 		_source_button.current_selected as AbstractCorticalArea,
 		_destination_button.current_selected as AbstractCorticalArea,
 		mappings,
+		false # the window says it below
 	)
 	_setting = false
 	if out.failed_requirement and out.failed_requirement_key in [
@@ -331,6 +341,14 @@ func _set_mappings(mappings: Array[SingleMappingDefinition]) -> void:
 		return
 	if out.success:
 		close_window()
+	else:
+		_notify_unsaved_connection(out)
+
+
+func _notify_unsaved_connection(result: FeagiRequestOutput) -> void:
+	var message: String = FeagiCore.requests.mappings.describe_unsaved_connection(result)
+	if message != "":
+		BV.NOTIF.add_notification(message)
 
 
 ## The mapping as FEAGI would receive it, so only real differences count as edits.

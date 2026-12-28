@@ -792,7 +792,6 @@ func _setup_manipulation_group_previews(area: AbstractCorticalArea) -> void:
 		if member == area:
 			continue
 		if is_peripheral_resize:
-			member.ensure_unit_subunit_ids_from_cortical_id()
 			if member.subunit_id == 4:
 				continue
 		_manipulation_group_start_positions[member] = member.coordinates_3D + _scene.compact_view.shift_of(member)
@@ -1372,7 +1371,6 @@ func _current_size_plan(area: AbstractCorticalArea) -> Dictionary:
 func _is_isvi_peripheral(area: AbstractCorticalArea) -> bool:
 	if area == null:
 		return false
-	area.ensure_unit_subunit_ids_from_cortical_id()
 	var subtype := area.cortical_subtype.replace("\u0000", "").strip_edges()
 	if subtype != "isvi":
 		return false
@@ -1466,8 +1464,7 @@ func _would_overflow_capacity(candidate_dims: Vector3i) -> bool:
 		return false
 	var old_count: int = _manipulation_area.neuron_count
 	var new_count: int = AbstractCorticalArea.get_neuron_count(candidate_dims, float(_manipulation_area.cortical_neuron_per_vox_count))
-	var projected_total: int = FeagiCore.feagi_local_cache.neuron_count_current - old_count + new_count
-	return projected_total > FeagiCore.feagi_local_cache.neuron_count_max
+	return FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(new_count - old_count)
 
 
 func _axis_dir_world(axis: int) -> Vector3:

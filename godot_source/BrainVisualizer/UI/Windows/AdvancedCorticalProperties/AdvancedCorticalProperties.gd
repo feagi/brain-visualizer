@@ -233,11 +233,11 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	if len(cortical_area_refs) == 1:
 		if vision.is_isvi_segment:
 			
-			# Collect all vision segment IDs (those starting with "aXN2aQ")
+			# Collect all vision segments, by the unit kind on their records
 			var all_vision_segments: Array[AbstractCorticalArea] = []
 			var all_cortical_areas = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
 			for cortical_area in all_cortical_areas:
-				if cortical_area.cortical_ID.begins_with("aXN2aQ"):
+				if cortical_area.normalized_subtype() == "isvi":
 					all_vision_segments.append(cortical_area)
 			
 			
@@ -258,6 +258,7 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 		if not FeagiCore.feagi_local_cache.agent_capabilities_updated.is_connected(danger.on_agent_capabilities_updated_for_delete_guard):
 			FeagiCore.feagi_local_cache.agent_capabilities_updated.connect(danger.on_agent_capabilities_updated_for_delete_guard)
 	danger.apply_agent_device_registration_delete_guard()
+	danger.reload_registrations_for_delete_guard()
 	
 	for area in cortical_area_refs:
 		for changed: Signal in [area.coordinates_3D_updated, area.dimensions_3D_updated, area.friendly_name_updated]:
@@ -418,9 +419,22 @@ func refresh_all_relevant() -> void:
 	danger.apply_agent_device_registration_delete_guard()
 
 
-## Edits apply by themselves, also when the window closes, so there is never a question about them.
+## Edits apply by themselves, also when the window closes. A temporal depth is the exception: it waits for its Apply,
+## so closing would lose it.
 func has_unsaved_changes() -> bool:
-	return false
+	if edits.leaving or memory.button_memory_send == null:
+		return false
+	if memory.forgetting_accepted or memory.forgetting_under_way: # applied: discarding would not stop it
+		return false
+	return edits.growing_cortical_update.get(memory.button_memory_send.name, {}).has("temporal_depth")
+
+
+func _on_keep_editing() -> void:
+	if not docked:
+		return
+	BV.UI.selection_system.clear_all_highlighted()
+	for area in cortical_area_refs:
+		BV.UI.selection_system.add_to_highlighted(area)
 
 
 func shows_areas(cortical_areas: Array[AbstractCorticalArea]) -> bool:

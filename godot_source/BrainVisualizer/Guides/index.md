@@ -10,7 +10,7 @@ Brain Visualizer (BV) shows and edits a brain that is running in FEAGI. FEAGI do
 - **Mapping**: a connection from one area to another
 - **Connectivity rule**: says which neuron of the first area connects to which neuron of the second
 - **Modulator**: changes how neurons or connections behave while its trigger area fires
-- **Burst**: one step of the brain. The burst rate is the number of steps per second
+- **Burst**: one step of the brain. The neural step rate is the number of steps per second
 
 More words are in the [Glossary](glossary.md).
 

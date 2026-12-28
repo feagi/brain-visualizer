@@ -1,6 +1,6 @@
 extends SceneTree
 ## Change-history window opens wide enough for a four-column table and can be dragged.
-## Run: godot --headless --path godot_source --script res://BrainVisualizer/UI/Windows/GenomeChangeHistory/test_genome_change_history_window.gd
+## Run: python3 tests/run_godot_tests.py -k test_genome_change_history_window
 
 
 func _initialize() -> void:

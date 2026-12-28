@@ -3,8 +3,12 @@
 
     python3 tests/run_godot_tests.py [-k pattern] [-j jobs]
 
-Godot is taken from GODOT, else from PATH. Exit code 1 when a test fails.
-A script that extends SceneTree runs on its own; one that extends Node runs through the scene of the same name.
+Godot is taken from GODOT, else from PATH, else from its usual place on macOS. Exit code 1 when a test fails.
+A script that extends SceneTree runs through tests/run_test.gd, once the autoloads exist; one that extends Node runs
+through the scene of the same name.
+A test also fails when Godot reports a script error while it runs or when its script doesn't load, whatever the exit
+code: GDScript has no exceptions, so a test function that hits an error just stops, which counts as 0 failures, and a
+test whose script doesn't load would print PASS.
 A test that fails is run once more alone: the ones that measure time can fail while others are running.
 """
 import argparse
@@ -21,10 +25,12 @@ PROJECT = Path(__file__).resolve().parent.parent / "godot_source"
 TIMEOUT_S = 90
 # Needs an optional extension that is not part of the normal build.
 SKIP = {"test_feagi_embedded.gd"}
+MACOS_GODOT = "/Applications/Godot 4.7.app/Contents/MacOS/Godot"
+SCRIPT_ERROR = re.compile(r"^(?:SCRIPT ERROR|ERROR: Failed to load script)", re.M)
 
 
-def run(godot, args, timeout):
-    env = dict(os.environ)
+def run(godot, args, timeout, extra_env=None):
+    env = dict(os.environ, **(extra_env or {}))
     env.setdefault("FEAGI_API_URL", "http://127.0.0.1:9")  # tests never talk to a real FEAGI
     env.setdefault("FEAGI_DESKTOP_EVENTS_WS_URL", "")
     try:
@@ -35,17 +41,29 @@ def run(godot, args, timeout):
         return "timeout", (late.stdout or b"").decode("utf-8", "replace")
 
 
+def run_test(godot, test):
+    """Runs one test. A script error turns an exit code of 0 into a failure."""
+    _, args, env = test
+    code, log = run(godot, args, TIMEOUT_S, env)
+    if code == 0 and SCRIPT_ERROR.search(log):
+        code = "script error"
+    return code, log
+
+
 def find_tests():
-    """(resource path, Godot arguments), and the scripts nothing can start."""
+    """(resource path, Godot arguments, extra environment), and the scripts nothing can start."""
     tests, lost = [], []
     for path in sorted(PROJECT.rglob("test_*.gd")):
         if path.name in SKIP or path.name.endswith("_impl.gd"):
             continue
         res = "res://" + path.relative_to(PROJECT).as_posix()
-        if re.search(r"^extends (SceneTree|MainLoop)", path.read_text(encoding="utf-8"), re.M):
-            tests.append((res, ["-s", res]))
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"^extends SceneTree", text, re.M):
+            tests.append((res, ["-s", "res://tests/run_test.gd"], {"BV_TEST": res}))
+        elif re.search(r"^extends MainLoop", text, re.M):
+            tests.append((res, ["-s", res], {}))
         elif path.with_suffix(".tscn").exists():
-            tests.append((res, [res[:-3] + ".tscn"]))
+            tests.append((res, [res[:-3] + ".tscn"], {}))
         else:
             lost.append(res)
     return tests, lost
@@ -57,6 +75,8 @@ def main():
     options.add_argument("-j", type=int, default=max(1, min(6, (os.cpu_count() or 2) // 2)))
     options = options.parse_args()
     godot = os.environ.get("GODOT") or shutil.which("godot")
+    if not godot and os.access(MACOS_GODOT, os.X_OK):
+        godot = MACOS_GODOT
     if not godot:
         sys.exit("Godot not found: set GODOT to its path.")
 
@@ -76,13 +96,14 @@ def main():
     tests, lost = find_tests()
     tests = [t for t in tests if re.search(options.k, t[0])]
     with ThreadPoolExecutor(options.j) as pool:
-        results = list(pool.map(lambda t: run(godot, t[1], TIMEOUT_S), tests))
+        results = list(pool.map(lambda t: run_test(godot, t), tests))
     failed = []
-    for (res, args), (code, log) in zip(tests, results):
+    for test, (code, log) in zip(tests, results):
+        res = test[0]
         if code == 0:
             print("ok    ", res)
             continue
-        code, log = run(godot, args, TIMEOUT_S)
+        code, log = run_test(godot, test)
         print("ok (alone)" if code == 0 else f"FAILED ({code})", res)
         if code != 0:
             failed.append((res, log))

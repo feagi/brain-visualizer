@@ -147,13 +147,13 @@ func follow_area_name(area: AbstractCorticalArea, old_name: String) -> void:
 
 
 ## Deletes a modulator, takes it out of everything that uses it, and deletes the trigger area that was made for it.
-func delete_modulator(modulator_id: String, driver_id: String) -> FeagiRequestOutput:
+func delete_modulator(modulator_id: String, driver_id: String = "") -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var before: Variant = await ModulatorSnapshot.take(modulator_id) if FeagiCore.requests.changes.active else null
 	var address := StringName(str(FeagiCore.network.http_API.address_list.DELETE_modulator_modulator) + "?modulator_id=" + modulator_id.uri_encode() + "&force=true")
-	var output: FeagiRequestOutput = await _call_feagi(APIRequestWorkerDefinition.define_single_DELETE_call(address, {}))
+	var output: FeagiRequestOutput = await _call_feagi(APIRequestWorkerDefinition.define_single_DELETE_call(address, {"modulator_id": modulator_id})) # the new core reads the body, the older one the query
 	if _return_if_HTTP_failed_and_automatically_handle(output):
 		push_error("FEAGI Requests: Unable to delete modulator %s" % modulator_id)
 		return output

@@ -81,7 +81,7 @@ func on_rate_changed_elsewhere(before: float, now: float) -> void:
 	if not is_equal_approx(FeagiCore.delay_between_bursts, now) or Time.get_ticks_msec() - opened_at < LOADING_MSEC:
 		return
 	BV.UI.genome_saver.unsaved = true
-	BV.NOTIF.add_notification("Burst rate went from %s to %s Hz. A robot or another program set it." % [
+	BV.NOTIF.add_notification("Neural step rate went from %s to %s Hz. A robot or another program set it." % [
 		_hz(before), _hz(now)], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
 

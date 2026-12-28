@@ -2,6 +2,8 @@ extends FEAGIRequestGroup
 class_name AreaRequests
 ## Reading, changing and deleting areas.
 
+const MemoryForgetting = preload("res://addons/FeagiCoreIntegration/FeagiCore/MemoryForgetting.gd")
+
 
 ## Moves areas in 3D with one call. [param moves]: AbstractCorticalArea -> Vector3i. They move here at once.
 ## Areas FEAGI did not move go back. Returns the ids of those.
@@ -195,26 +197,38 @@ func get_cortical_areas(checking_areas: Array[AbstractCorticalArea], update_cach
 	if not update_cache:
 		return FEAGI_response_data
 	
-	# Response is a dictionary with cortical_id as keys: {"cortical_id": {...properties...}}
-	var responses_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
-	
 	var areas_cache: CorticalAreasCache = FeagiCore.feagi_local_cache.cortical_areas
 	var were_suppressed: bool = areas_cache.suppress_update_notifications
 	areas_cache.suppress_update_notifications = were_suppressed or not is_news
-	for cortical_id in responses_dict.keys():
-		var area_data_raw: Dictionary = responses_dict[cortical_id]
-		# Log visualization_voxel_granularity if present (suppressed)
-		
-		var area_data: Dictionary = _flatten_cortical_area_response_dict(area_data_raw)
-		# Ensure cortical_id is in the dict (some responses omit it).
-		# IMPORTANT: Cast to StringName so cache lookups using StringName keys work reliably.
-		if not "cortical_id" in area_data:
-			area_data["cortical_id"] = StringName(cortical_id)
-		areas_cache.FEAGI_update_cortical_area_from_dict(area_data, asked_at)
+	_cache_cortical_area_records(FEAGI_response_data.decode_response_as_dict(), asked_at)
 	areas_cache.suppress_update_notifications = were_suppressed
 	
 	return FEAGI_response_data
 	
+
+
+## Records of many areas in one request: {cortical_id: record}, each as cortical_area_properties gives it.
+## The cache is left as it is. Empty when the request fails.
+func get_cortical_area_records(ids: Array[StringName]) -> Dictionary:
+	var request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_POST_call(
+		FeagiCore.network.http_API.address_list.POST_corticalArea_multi_corticalAreaProperties, {"cortical_id_list": ids})
+	request.only_reads = true
+	var output: FeagiRequestOutput = await _call_feagi(request)
+	if _return_if_HTTP_failed_and_automatically_handle(output):
+		push_error("FEAGI Requests: Unable to grab the records of %d cortical areas!" % ids.size())
+		return {}
+	return output.decode_response_as_dict()
+
+
+## Stores a multi/cortical_area_properties reply: {cortical_id: {...record...}}
+func _cache_cortical_area_records(records: Dictionary, asked_at: int = CorticalAreasCache.MAX_TIME) -> void:
+	for cortical_id in records.keys():
+		var area_data: Dictionary = _flatten_cortical_area_response_dict(records[cortical_id])
+		# Ensure cortical_id is in the dict (some responses omit it).
+		# IMPORTANT: Cast to StringName so cache lookups using StringName keys work reliably.
+		if not "cortical_id" in area_data:
+			area_data["cortical_id"] = StringName(cortical_id)
+		FeagiCore.feagi_local_cache.cortical_areas.FEAGI_update_cortical_area_from_dict(area_data, asked_at)
 
 
 ## {id: what FEAGI says of the area}, without those it did not answer for. Also updates the cache, without telling the user.
@@ -230,6 +244,18 @@ func read_areas(areas: Array) -> Dictionary:
 	return told
 
 const AREAS_PER_READ := 100 # FEAGI needs about half a second for these
+
+
+## Gives every area of one unit a new unit number, which FEAGI takes as group_id; the area IDs stay.
+## Succeeds only when the records FEAGI returns afterwards carry the new number.
+func change_unit_number(members: Array[AbstractCorticalArea], unit_number: int) -> FeagiRequestOutput:
+	var output: FeagiRequestOutput = await update_cortical_areas(members, {"group_id": unit_number})
+	if output.has_errored or not output.success:
+		return output
+	for area in members:
+		if area.unit_id != unit_number:
+			return FeagiRequestOutput.requirement_fail("UNIT_NUMBER_NOT_APPLIED")
+	return output
 
 
 ## FEAGI answers "updated" to the name cortical_neuron_per_vox_count and leaves the density as it was.
@@ -329,7 +355,14 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 		print("🔴 FEAGI REQUEST: ❌ PUT request failed for %s - Error code: %s, Description: %s" % [editing_ID, error_details[0], error_details[1]])
 		print("🔴 FEAGI REQUEST: ❌ Raw response body: %s" % raw_response)
 		print("🔴 FEAGI REQUEST: ❌ Request data sent: %s" % properties)
-		return FEAGI_response_data
+		var one_area: Array[AbstractCorticalArea] = [FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[editing_ID]]
+		var refusal: Dictionary = MemoryForgetting.resize_refusal(raw_response)
+		if refusal.is_empty() or properties.has("forget_memories"):
+			return FEAGI_response_data
+		if not await _await_forgetting_resize_confirmation(one_area, properties, refusal):
+			return FeagiRequestOutput.requirement_fail("USER_CANCELLED_RESIZE")
+		properties["forget_memories"] = true
+		return await update_cortical_area(editing_ID, properties, refresh_cache_from_server)
 	
 	# Re-fetch the cortical area from FEAGI to ensure cache is synchronized with backend
 	var response_dict: Dictionary = FEAGI_response_data.decode_response_as_dict()
@@ -340,6 +373,7 @@ func update_cortical_area(editing_ID: StringName, properties: Dictionary, refres
 	_report_area_settings(updated_id, records.get(String(editing_ID), {}), properties)
 	if refresh_cache_from_server:
 		await get_cortical_area(updated_id)
+	await _refresh_after_forgetting(response_dict)
 	return FEAGI_response_data
 
 
@@ -369,6 +403,12 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 		var raw_response = FEAGI_response_data.decode_response_as_string()
 		print("🔴 FEAGI REQUEST: API Error - Code: %s, Description: %s" % [error_details[0], error_details[1]])
 		print("🔴 FEAGI REQUEST: Raw response: %s" % raw_response)
+		var refusal: Dictionary = MemoryForgetting.resize_refusal(raw_response)
+		if not refusal.is_empty() and not properties.has("forget_memories"):
+			if not await _await_forgetting_resize_confirmation(editing_areas, properties, refusal):
+				return FeagiRequestOutput.requirement_fail("USER_CANCELLED_RESIZE")
+			properties["forget_memories"] = true
+			return await update_cortical_areas(editing_areas, properties)
 	
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to update %d cortical area!" % len(editing_areas))
@@ -381,7 +421,77 @@ func update_cortical_areas(editing_areas: Array[AbstractCorticalArea], propertie
 	FeagiCore.requests.changes.end()
 	# Re-fetch all updated cortical areas from FEAGI to ensure cache is synchronized with backend
 	await get_cortical_areas(editing_areas)
+	await _refresh_after_forgetting(FEAGI_response_data.decode_response_as_dict())
 	return FEAGI_response_data
+
+
+## Asks before a resize that makes memory areas forget. [param refusal] is FEAGI's list of them.
+func _await_forgetting_resize_confirmation(resizing: Array[AbstractCorticalArea], properties: Dictionary, refusal: Dictionary) -> bool:
+	var cache = FeagiCore.feagi_local_cache.cortical_areas
+	var listed: Array = refusal.get("memory_areas", [])
+	var twin_names: Array = []
+	var twins: Array = []
+	var forgetting: Array = []
+	for entry in listed:
+		forgetting.append(cache.try_to_get_cortical_area_by_ID(StringName(str(entry.get("cortical_id", "")))))
+		if entry.get("twin") != null:
+			var twin: AbstractCorticalArea = cache.try_to_get_cortical_area_by_ID(StringName(str(entry["twin"])))
+			if twin != null and not twin in twins:
+				twins.append(twin)
+				twin_names.append(String(twin.friendly_name))
+	var rows: Array = []
+	for i in listed.size():
+		var memory: AbstractCorticalArea = forgetting[i]
+		var direct: bool = bool(listed[i].get("learned_directly", false))
+		var learned_from: String = ""
+		if memory != null:
+			for source in memory.afferent_mappings.keys():
+				if source in resizing if direct else (source != memory and (source in forgetting or source in twins)):
+					learned_from = String(source.friendly_name)
+					break
+		if learned_from.is_empty() and direct and resizing.size() == 1:
+			learned_from = String(resizing[0].friendly_name)
+		rows.append({
+			"name": String(memory.friendly_name) if memory != null else "(area not loaded)",
+			"memories": int(listed[i].get("memories", 0)),
+			"learned_from": learned_from,
+		})
+	var to: Array = properties.get("cortical_dimensions", [])
+	var resized: Array = []
+	for area in resizing:
+		resized.append({"name": String(area.friendly_name), "from": area.dimensions_3D, "to": Vector3i(int(to[0]), int(to[1]), int(to[2])) if to.size() == 3 else area.dimensions_3D})
+
+	var state := {"done": false, "accepted": false}
+	var b_cancel: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
+		func() -> void: state["done"] = true, MemoryForgetting.CANCEL_BUTTON)
+	var b_forget: ConfigurablePopupButtonDefinition = ConfigurablePopupDefinition.create_action_button(
+		func() -> void:
+			state["accepted"] = true
+			state["done"] = true,
+		MemoryForgetting.CONFIRM_BUTTON)
+	var definition := ConfigurablePopupDefinition.new(
+		MemoryForgetting.TITLE, StringName(MemoryForgetting.resize_message(resized, rows, twin_names, int(refusal.get("not_listed", 0)))), [b_cancel, b_forget], Vector2i(520, 0))
+	var popup_window: WindowConfigurablePopup = BV.WM.spawn_popup(definition)
+	popup_window.call_deferred("focus_button_with_text", MemoryForgetting.CANCEL_BUTTON)
+	# Closing the window any other way is a Cancel.
+	while not state["done"] and is_instance_valid(popup_window):
+		await Engine.get_main_loop().process_frame
+	return state["accepted"]
+
+
+## Re-reads what a resize or another Temporal Depth changed besides the edited areas.
+func _refresh_after_forgetting(reply: Dictionary) -> void:
+	for twin_id in reply.get("resized_twins", []):
+		await get_cortical_area(StringName(str(twin_id)))
+	var forgot: Array[StringName] = []
+	for entry in reply.get("forgotten_memories", []):
+		forgot.append(StringName(str(entry.get("cortical_id", ""))))
+	if forgot.is_empty():
+		return
+	FeagiCore.feagi_local_cache.note_memory_neurons_cleared(forgot)
+	var inspector: WindowMemoryInspector = BV.WM.loaded_windows.get(WindowMemoryInspector.WINDOW_NAME, null) as WindowMemoryInspector
+	if inspector != null:
+		inspector.reload_if_showing(forgot)
 
 
 ## Attempts to delete a cortical area
@@ -418,11 +528,11 @@ func mass_delete_cortical_areas(deleting_areas: Array[AbstractCorticalArea]) -> 
 	
 	# Define Request
 	var ID_list: Array[StringName] = AbstractCorticalArea.cortical_area_array_to_ID_array(deleting_areas)
-	# Rust API expects DELETE payload as top-level JSON sequence (Vec<String>), not an object wrapper.
+	# The core expects {"cortical_ids": [..]} as the DELETE body.
 	var area_list_strings: Array[String] = []
 	for id in ID_list:
 		area_list_strings.append(String(id))
-	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, area_list_strings)
+	var FEAGI_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_DELETE_call(FeagiCore.network.http_API.address_list.DELETE_corticalArea_multi_corticalArea, {"cortical_ids": area_list_strings})
 
 	FEAGI_request.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
 	# Send request and await results
@@ -527,7 +637,7 @@ func _report_area_settings(id: StringName, record: Dictionary, sent: Dictionary)
 		return
 	var after: Dictionary = {}
 	for key in sent:
-		if String(key) not in ["cortical_id", "cortical_id_list"]:
+		if String(key) not in ["cortical_id", "cortical_id_list", "forget_memories"]: # the last one is a consent, not a setting
 			after[String(key)] = sent[key]
 	var known: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(id)
 	FeagiCore.requests.changes.report_values(GenomeChangeLog.AREA, id, String(record.get("cortical_name", known.friendly_name if known != null else id)), settings_before(record, after), after)

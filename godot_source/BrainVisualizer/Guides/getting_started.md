@@ -10,7 +10,7 @@ BV needs a running FEAGI. When you open BV from Neurorobotics Studio, FEAGI is a
 - **Explorer** on the left (**O**): every circuit and area, with a search field
 - **Views** in the middle: the 3D view of the whole brain, and beside it tabs for single circuits
 - **Properties** on the right (**N**): the settings of the selected area
-- **Status bar** at the bottom: counts, burst rate and switches for what the 3D view shows
+- **Status bar** at the bottom: counts, neural step rate and switches for what the 3D view shows
 
 Text too small or too large? Use **View > Interface Size**.
 

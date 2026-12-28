@@ -197,7 +197,8 @@ func _establish_connection_button_in_one_step() -> void:
 		var field_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.map_classifier_input(
 			_destination_classifier,
 			_source,
-			_selected_morphology.name
+			_selected_morphology.name,
+			false # the window says it below
 		)
 		if field_result == null or not field_result.success:
 			_notify_classifier_mapping_failed(field_result)
@@ -208,7 +209,7 @@ func _establish_connection_button_in_one_step() -> void:
 		return
 	if _destinations.is_empty():
 		return
-	# Await each mapping so designation-conflict popups and update_region_designated_io complete before
+	# Await each mapping so its popups and update_region_designated_io complete before
 	# the next call. Without await, the first await inside set_mappings_between_corticals would yield
 	# and this function would hit close_window() immediately — breaking confirm/cancel and causing 500s.
 	if _destinations.size() > 1:
@@ -226,18 +227,19 @@ func _establish_connection_button_in_one_step() -> void:
 				_source,
 				destination_area,
 				mapping,
+				false # the window says it below
 			)
 		else:
 			out = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 				_source,
 				destination_area,
 				_selected_morphology,
+				false
 			)
-		if out.failed_requirement and out.failed_requirement_key in [
-			&"USER_CANCELLED_ALL_TO_ALL",
-		]:
-			return
 		if not out.success:
+			var message: String = FeagiCore.requests.mappings.describe_unsaved_connection(out)
+			if message != "":
+				BV.NOTIF.add_notification(message)
 			return
 		_destinations.erase(destination_area) # done, also when a later one fails and this is pressed again
 	close_window()
@@ -1027,13 +1029,8 @@ func _stop_quick_connect_guide() -> void:
 
 
 func _notify_classifier_mapping_failed(result: FeagiRequestOutput) -> void:
-	var message := "Could not map this area onto the classifier."
-	if result != null and result.has_errored:
-		var details: PackedStringArray = result.decode_response_as_generic_error_code()
-		if details.size() > 1 and details[1] != "":
-			message = details[1]
-	push_error("UI: WINDOW: QUICKCONNECT: %s" % message)
-	if BV != null and BV.NOTIF != null:
+	var message: String = FeagiCore.requests.mappings.describe_unsaved_connection(result)
+	if message != "" and BV != null and BV.NOTIF != null:
 		BV.NOTIF.add_notification(message)
 
 

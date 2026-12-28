@@ -51,7 +51,7 @@ func follow() -> void:
 func ask(text: String) -> void:
 	_hint.text = text
 	if _window() != null:
-		_window().close_window()
+		_window().request_close_window()
 	_show_details(null)
 
 
@@ -62,6 +62,12 @@ func _follow() -> void:
 		return
 	var areas := selection.get_highlighted_cortical_areas()
 	var selected: Array[GenomeObject] = selection.get_highlighted()
+	var open := _window()
+	if open != null and open.has_unsaved_changes() and (areas.is_empty() or not open.shows_areas(areas)):
+		open.ask_to_discard_changes(func() -> void: # nothing else is shown until the user has answered
+			open.close_window()
+			follow())
+		return
 	_hint.text = "Select an area or a circuit to see its properties" if selected.is_empty() else "Select one circuit to see its properties"
 	_show_details(selected[0] if selected.size() == 1 else null)
 	var window := _window()
@@ -106,7 +112,7 @@ func _on_area_changed() -> void:
 	if visible:
 		if (window == null and _open_details().is_empty()) or not BV.UI.selection_system.get_highlighted_cortical_areas().is_empty(): # a new size alone closes nothing
 			_timer.start()
-	elif window != null and window.docked:
+	elif window != null and window.docked and not window.has_unsaved_changes(): # one with edits becomes a window of its own
 		window.close_window()
 		return
 	if window != null:

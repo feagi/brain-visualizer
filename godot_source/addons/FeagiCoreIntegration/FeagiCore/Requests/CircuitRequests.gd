@@ -92,6 +92,10 @@ func mass_move_genome_objects_2D(genome_objects_mapped_to_new_locations_as_vecto
 		for brain_region in brain_regions_to_move.keys():
 			region_dict_to_send[(brain_region as BrainRegion).region_ID] = {"coordinate_2d": FEAGIUtils.vector2i_to_array(brain_regions_to_move[brain_region])}
 		
+		if FeagiCore.network.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.ZENOH:
+			# The new core takes the regions in a named field, the older one takes them bare
+			region_dict_to_send = {"regions": region_dict_to_send}
+		
 		var region_request: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_genome_relocate_members, region_dict_to_send)
 		
 		var region_result: FeagiRequestOutput = await _call_feagi(region_request)
@@ -503,11 +507,14 @@ func delete_region_and_internals(deleting_region: BrainRegion) -> FeagiRequestOu
 	for region in regions_deepest_first:
 		gone.append_array(region.contained_cortical_areas)
 	FeagiCore.feagi_local_cache.expect_gone(gone) # with the replay twins these areas had outside the circuit
+	var removes_classifiers: bool = regions_deepest_first.any(func(region: BrainRegion) -> bool: return not region.contained_classifiers.is_empty())
 	for region in regions_deepest_first:
 		for area in region.contained_cortical_areas.duplicate():
 			FeagiCore.feagi_local_cache.FEAGI_delete_all_mappings_involving_area_and_area(area)
 		FeagiCore.feagi_local_cache.brain_regions.FEAGI_remove_emptied_region(region)
 	await FeagiCore.requests.areas.synchronize_cache_after_cortical_delete()
+	if removes_classifiers: # FEAGI removed them with their circuit
+		await FeagiCore.feagi_local_cache.refresh_classifiers_from_feagi()
 	return FEAGI_response_data
 
 

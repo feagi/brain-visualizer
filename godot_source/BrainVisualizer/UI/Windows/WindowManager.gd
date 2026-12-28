@@ -147,8 +147,10 @@ func spawn_guide_page(guide_filename: String, heading: String = "") -> void:
 
 func spawn_adv_cortical_properties(cortical_areas: Array[AbstractCorticalArea]) -> void:
 	var open_properties := loaded_windows.get(AdvancedCorticalProperties.WINDOW_NAME, null) as AdvancedCorticalProperties
-	if open_properties != null and open_properties.edits.has_edits_on_the_way() and open_properties.shows_areas(cortical_areas):
+	if open_properties != null and open_properties.shows_areas(cortical_areas) and (open_properties.edits.has_edits_on_the_way() or open_properties.has_unsaved_changes()):
 		bring_window_to_top(open_properties)
+		return
+	if _hold_for_unsaved_changes(AdvancedCorticalProperties.WINDOW_NAME, spawn_adv_cortical_properties.bind(cortical_areas)):
 		return
 	var cortical_window: AdvancedCorticalProperties = _default_spawn_window(_PREFAB_ADV_CORTICAL_PROPERTIES, AdvancedCorticalProperties.WINDOW_NAME) as AdvancedCorticalProperties
 	cortical_window.setup(cortical_areas)

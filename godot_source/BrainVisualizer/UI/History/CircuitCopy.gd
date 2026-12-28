@@ -175,7 +175,7 @@ static func connect_missing(pairs: Dictionary, only_system: bool = false) -> int
 			continue # only its memory area leads to a twin, and FEAGI makes that connection
 		var rules: Array[SingleMappingDefinition] = []
 		rules.assign(connection[2])
-		var made: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(connection[0], connection[1], rules)
+		var made: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(connection[0], connection[1], rules, false) # the caller counts them
 		if made.has_errored or made.failed_requirement or not made.success:
 			refused += 1
 	return refused

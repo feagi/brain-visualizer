@@ -36,7 +36,7 @@ A narrow BV window leaves some of these out.
 - **Connections**: shows every connection, not only those of the area under the pointer. Backtick does it for the view under the pointer
 - **Firing Chain**: shows only connections that carry firing now
 - What the pointer is on, and how many neurons and synapses the brain has
-- **Burst Rate**: steps per second. Type a number and press **Enter**. Fast brains need more computing power
+- **Neural step rate**: steps per second. Type a number and press **Enter**. Fast brains need more computing power
 - FPS, and whether BV is **Connected** to FEAGI
 
 ## Inspectors

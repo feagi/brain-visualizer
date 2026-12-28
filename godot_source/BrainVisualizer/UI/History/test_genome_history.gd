@@ -17,13 +17,43 @@ func _initialize() -> void:
 	failures += _test_delete_shares_the_history_stack()
 	failures += _test_delete_snapshot_keeps_properties_and_mappings()
 	failures += _test_memory_replay_edge_is_not_restored()
+	failures += _test_learned_results_are_not_sent_back()
+	failures += _test_unit_create_keeps_neighbour_sizes()
+	failures += _test_unit_create_needs_the_coding_number()
+	failures += _test_unrestorable_delete_leaves_earlier_steps()
+	failures += _test_restored_areas_are_picked_by_subunit()
+	failures += _test_unit_area_gets_name_and_place_back()
 	failures += _test_position_scripts_compile()
+	failures += _test_undo_sends_settings_only()
 	if failures == 0:
 		print("Genome history tests: PASS")
 		quit(0)
 	else:
 		push_error("Genome history tests: FAIL (%d)" % failures)
 		quit(1)
+
+
+## Every setting an area had is restored; a value a newer FEAGI adds to the record is not sent.
+func _test_undo_sends_settings_only() -> int:
+	var record := {"cortical_id": "a", "neuron_count": 4, "some_new_read_only_value": 7, "coding_type": "Linear"}
+	var wanted := {}
+	for key in DeleteAreaEdit._SETTINGS:
+		record[key] = 2
+		wanted[key] = 2
+	for key in DeleteAreaEdit._OLDER_SETTINGS:
+		record[key] = 2
+	var payload: Dictionary = DeleteAreaEdit.update_payload(record)
+	if payload != wanted:
+		push_error("Undo of a delete must send the area's settings and nothing else, not %s" % payload)
+		return 1
+	# The area made again holds its own value of an older setting: it is set only where that differs
+	var created := {"mp_learning_enabled": 2, "mp_change_mode": 1}
+	wanted["mp_change_mode"] = 2
+	payload = DeleteAreaEdit.update_payload(record, created)
+	if payload != wanted:
+		push_error("Undo must restore an older setting only where the new area differs, not %s" % payload)
+		return 1
+	return 0
 
 
 func _test_equal_coordinates_are_not_stored() -> int:
@@ -201,6 +231,175 @@ func _test_position_writers_record_history() -> int:
 	var confirm_text := FileAccess.get_file_as_string("res://BrainVisualizer/UI/Windows/ConfirmDeletion/WindowConfirmDeletion.gd")
 	if not confirm_text.contains("DeleteAreaApplier.capture") or not confirm_text.contains("record_genome_edit"):
 		push_error("Area delete must snapshot the area and record one history step")
+		return 1
+	return 0
+
+
+## A memory area's record also holds what it has learned. FEAGI works that out and refuses it in an edit.
+func _test_learned_results_are_not_sent_back() -> int:
+	var record := {
+		"cortical_id": "memory",
+		"cortical_name": "Memory",
+		"neuron_count": 40,
+		"synapse_count": 12,
+		"incoming_synapse_count": 30,
+		"outgoing_synapse_count": 12,
+		"temporal_depth": 3,
+		"properties": {
+			"cortical_mapping_dst": {"other": [{"morphology_id": "projector"}]},
+			"modulators": ["reward"],
+			"memory_twin_areas": {"source": "twin"},
+			"associative_mappings": {"other": {"synapse_count": 12, "synapse_limit": 100}},
+		},
+	}
+	var payload: Dictionary = DeleteAreaEdit.update_payload(record)
+	if payload != {"temporal_depth": 3, "modulators": ["reward"]}:
+		push_error("Undo of a delete must send a memory area's settings only, not %s" % payload)
+		return 1
+	return 0
+
+
+## Three areas; the last has one coding, the others have four, as in a servo unit.
+func _several_codings_template() -> Dictionary:
+	var four: Array = []
+	for coding in [["Absolute", "Linear", 1.0], ["Absolute", "Fractional", 513.0], ["Incremental", "Linear", 257.0], ["Incremental", "Fractional", 769.0]]:
+		four.append({"frame_change_handling": coding[0], "percentage_positioning": coding[1], "config_value": coding[2]})
+	var one: Array = [{"frame_change_handling": "Absolute", "percentage_positioning": null, "config_value": 9.0}]
+	return {"subunits": {"0": {"supported_data_types": four}, "1": {"supported_data_types": four}, "2": {"supported_data_types": one}}}
+
+
+func _unit_area_record(subunit: int, height: int, number: int = -1) -> Dictionary:
+	var record := {
+		"cortical_group": "OPU", "cortical_subtype": "opse", "cortical_name": "Elbow %d" % subunit,
+		"coordinates_3d": [float(subunit), 2.0, 3.0], "subunit_id": float(subunit), "dev_count": 2.0,
+		"neurons_per_voxel": 1.0, "cortical_dimensions_per_device": [1.0, 1.0, float(height)],
+	}
+	if number >= 0:
+		record["data_type_config"] = float(number)
+	return record
+
+
+func _unit_snapshot(record: Dictionary) -> Dictionary:
+	return {"original_id": "gone_%d" % int(record["subunit_id"]), "restored_id": "", "unit_id": 4, "properties": record}
+
+
+func _test_unit_create_keeps_neighbour_sizes() -> int:
+	var edit := DeleteAreaEdit.new()
+	edit.add_area(_unit_snapshot(_unit_area_record(1, 11, 513)))
+	edit.add_area(_unit_snapshot(_unit_area_record(2, 12)))
+	var units := edit.pending_units()
+	if units.size() != 1 or units.values()[0].size() != 2:
+		push_error("Deleted areas of one unit must be restored with one request")
+		return 1
+	var survivors: Array = [_unit_area_record(0, 7, 513)]
+	var plan := DeleteAreaEdit.plan_unit([edit.snapshot_at(0), edit.snapshot_at(1)], survivors, _several_codings_template())
+	if not bool(plan.get("ok", false)):
+		push_error("A unit with its coding number must be planned: %s" % plan.get("reason", ""))
+		return 1
+	if plan["sizes"] != {"0": [1, 1, 7], "1": [1, 1, 11], "2": [1, 1, 12]}:
+		push_error("The area that stayed must be asked for at its own size, got %s" % plan["sizes"])
+		return 1
+	if plan["data_types"] != {"0": 513, "1": 513, "2": 9} or plan["device_count"] != 2 or plan["unit_id"] != 4:
+		push_error("Wrong coding, channels or unit in %s" % plan)
+		return 1
+	var other_channels := _unit_area_record(0, 7, 513)
+	other_channels["dev_count"] = 3.0
+	plan = DeleteAreaEdit.plan_unit([edit.snapshot_at(0), edit.snapshot_at(1)], [other_channels], _several_codings_template())
+	if plan.get("device_count", 0) != 3:
+		push_error("The channel count of the area that stayed must not change")
+		return 1
+	return 0
+
+
+func _test_unit_create_needs_the_coding_number() -> int:
+	var snapshot := _unit_snapshot(_unit_area_record(1, 11))
+	var plan := DeleteAreaEdit.plan_unit([snapshot], [_unit_area_record(0, 7)], _several_codings_template())
+	if bool(plan.get("ok", false)):
+		push_error("Without the coding number no create request may be planned")
+		return 1
+	var single: Array = [{"frame_change_handling": "Absolute", "percentage_positioning": null, "config_value": 9.0}]
+	plan = DeleteAreaEdit.plan_unit([snapshot], [_unit_area_record(0, 7)], {"subunits": {"0": {"supported_data_types": single}, "1": {"supported_data_types": single}}})
+	if not bool(plan.get("ok", false)) or plan["data_types"] != {"0": 9, "1": 9}:
+		push_error("A unit with one coding needs no number in the records")
+		return 1
+	for lacking in [[_unit_area_record(1, 11), []], [_unit_area_record(1, 11, 513), [_unit_area_record(0, 7)]]]:
+		var short: Dictionary = lacking[1][0] if not lacking[1].is_empty() else lacking[0]
+		short.erase("cortical_dimensions_per_device")
+		var refusal := DeleteAreaEdit.plan_unit([_unit_snapshot(lacking[0])], lacking[1], _several_codings_template())
+		if refusal.get("cause") != DeleteAreaEdit.CAUSE_CHANNEL_DETAILS_MISSING or refusal.get("area") != short["cortical_name"] or not refusal.get("never", false):
+			push_error("A record without channel details must be named, got %s" % refusal)
+			return 1
+	if bool(DeleteAreaEdit.plan_unit([snapshot], [], {}).get("ok", false)):
+		push_error("Without the template nothing can be planned")
+		return 1
+	# An older FEAGI names the coding of an area instead of its number
+	var old_record := _unit_area_record(1, 11)
+	old_record.merge({"coding_behavior": "Absolute", "coding_type": "Linear"})
+	var old_neighbour := _unit_area_record(0, 7)
+	old_neighbour["properties"] = {"coding_behavior": "Absolute", "coding_type": "Fractional"}
+	plan = DeleteAreaEdit.plan_unit([_unit_snapshot(old_record)], [old_neighbour], _several_codings_template())
+	if not bool(plan.get("ok", false)) or plan["data_types"] != {"0": 513, "1": 1, "2": 9}:
+		push_error("The named coding must give the number, got %s" % plan)
+		return 1
+	old_record["coding_type"] = "N/A"
+	if bool(DeleteAreaEdit.plan_unit([_unit_snapshot(old_record)], [], _several_codings_template()).get("ok", false)):
+		push_error("A coding the template does not list gives no number")
+		return 1
+	return 0
+
+
+func _test_unrestorable_delete_leaves_earlier_steps() -> int:
+	var history := GenomeHistory.new()
+	history.set_accepting(true)
+	var only_gone := PositionEdit.new()
+	only_gone.add_cortical_3d(&"gone_1", Vector3i.ZERO, Vector3i.ONE)
+	var both := PositionEdit.new()
+	both.add_cortical_3d(&"gone_1", Vector3i.ZERO, Vector3i.ONE)
+	both.add_cortical_3d(&"stays", Vector3i.ZERO, Vector3i.ONE)
+	var earlier := DeleteAreaEdit.new()
+	earlier.add_area({"original_id": "first", "restored_id": "", "unit_id": -1, "properties": {},
+		"incoming": [{"source_id": "gone_1", "rules": [{"morphology_id": "projector"}]}, {"source_id": "stays", "rules": [{"morphology_id": "projector"}]}]})
+	var unrestorable := DeleteAreaEdit.new()
+	unrestorable.add_area(_unit_snapshot(_unit_area_record(1, 11)))
+	for edit in [only_gone, both, earlier, unrestorable]:
+		history.record(edit)
+	history.drop_unrestorable_delete()
+	if history.undo_count() != 2 or history.redo_count() != 0:
+		push_error("The delete and the move of only its area must go, got %d steps" % history.undo_count())
+		return 1
+	if both.entry_count() != 1 or both.entry_at(0)["id"] != &"stays":
+		push_error("A move must keep the areas that are still there")
+		return 1
+	var writes := earlier.mapping_writes()
+	if writes.size() != 1 or writes[0]["source_id"] != "stays":
+		push_error("An earlier delete must not write mappings of the gone area, got %s" % [writes])
+		return 1
+	return 0
+
+
+func _test_restored_areas_are_picked_by_subunit() -> int:
+	var created: Array = [
+		{"cortical_id": "new_0", "subunit_id": 0.0},
+		{"cortical_id": "new_2", "subunit_id": 2.0},
+		{"cortical_id": "new_1", "subunit_id": 1.0},
+	]
+	var picked := DeleteAreaEdit.match_created(created, {1: 0, 2: 1})
+	if picked["ids"] != {0: "new_1", 1: "new_2"} or picked["extra"] != ["new_0"] or not picked["complete"]:
+		push_error("Areas must be picked by sub-unit, got %s" % picked)
+		return 1
+	if DeleteAreaEdit.match_created([], {1: 0})["complete"]:
+		push_error("A reply without the area is not complete")
+		return 1
+	return 0
+
+
+func _test_unit_area_gets_name_and_place_back() -> int:
+	var payload: Dictionary = DeleteAreaEdit.update_payload(_unit_area_record(1, 11, 513))
+	if payload.has("data_type_config"):
+		push_error("The coding number is given when the area is created, not edited")
+		return 1
+	if payload.get("cortical_name") != "Elbow 1" or JSON.stringify(payload.get("coordinates_3d")) != "[1,2,3]" or payload.get("dev_count") != 2.0:
+		push_error("A restored sensor or motor area must get its own name, place and channels, got %s" % payload)
 		return 1
 	return 0
 

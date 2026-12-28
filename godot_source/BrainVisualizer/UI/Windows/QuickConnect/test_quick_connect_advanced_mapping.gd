@@ -107,6 +107,11 @@ func _test_inhibitory_negates_psp_and_plasticity_exports_stdp() -> int:
 		push_error("LTP or LTD was not exported")
 		panel.queue_free()
 		return 1
+	panel.get_node("AdvancedSection/VerticalCollapsible/PanelContainer/PutThingsHere/Rows/PlasticityRows/LTD").current_float = 300.0
+	if panel.export_mapping(morphology).to_FEAGI_JSON()["ltd_multiplier"] != 127.0:
+		push_error("LTD left the range FEAGI stores")
+		panel.queue_free()
+		return 1
 	if payload.has("modulators") or payload.has("morphology_scalar") == false:
 		push_error("compact form must keep scalar and omit modulators")
 		panel.queue_free()

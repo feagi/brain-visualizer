@@ -257,7 +257,7 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 	# Ensure all created areas appear in the correct region's 3D view immediately
 	# This fixes timing issues with large areas where get_cortical_area takes longer
 	var root_region: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	if root_region != null:
+	if root_region != null and BV.UI != null:
 		var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(root_region)
 		if bm != null:
 			for cortical_id in created_cortical_ids:
@@ -271,6 +271,18 @@ func add_IOPU_cortical_area(IOPU_template: CorticalTemplate, device_count: int, 
 	
 	_report_areas_created(IOPU_template.cortical_name, created_cortical_ids)
 	return FEAGI_response_data
+
+
+## The full records of the input and output areas in [param geometry], where their unit kind and
+## number are. Empty when the request fails: an unknown area counts as needed by any connected agent.
+func _load_io_area_records(geometry: Dictionary) -> Dictionary:
+	var ids: Array[StringName] = []
+	for cortical_id in geometry.keys():
+		if str((geometry[cortical_id] as Dictionary).get("cortical_group", "")).to_upper() in ["IPU", "OPU"]:
+			ids.append(StringName(cortical_id))
+	if ids.is_empty():
+		return {}
+	return await FeagiCore.requests.areas.get_cortical_area_records(ids)
 
 
 ## Safely call add_cortical_area on a brain monitor without static member resolution.

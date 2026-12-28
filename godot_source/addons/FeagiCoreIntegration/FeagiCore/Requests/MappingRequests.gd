@@ -70,8 +70,40 @@ func _await_all_to_all_mapping_confirmation(
 	return state["accepted"]
 
 
-func _say_not_connected(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, output: FeagiRequestOutput) -> void:
-	BV.NOTIF.add_notification("%s is not connected to %s. %s" % [source_area.friendly_name, destination_area.friendly_name, _why_refused(output)], NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+## FEAGI's own reply only goes to the log. Not [param say_if_refused] when the caller tells the user itself.
+## [param sends_none] and [param was_connected] are of the change that was refused, see [method describe_refused_change].
+func _say_refused_change(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, output: FeagiRequestOutput, say_if_refused: bool, sends_none: bool, was_connected: bool) -> void:
+	push_warning("FEAGI Requests: The change of the mapping from %s to %s failed. Status %d, reply: %s" % [source_area.friendly_name, destination_area.friendly_name, output.response_code, output.decode_response_as_string()])
+	if say_if_refused:
+		BV.NOTIF.add_notification(describe_refused_change(source_area.friendly_name, destination_area.friendly_name, sends_none, was_connected), NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+
+
+## What to say of a refused change: [param sends_none] when it was to remove the connection, [param was_connected]
+## when the two areas had one before, which then stays.
+static func describe_refused_change(source_name: StringName, destination_name: StringName, sends_none: bool, was_connected: bool) -> String:
+	if sends_none:
+		return "Delete failed"
+	if was_connected:
+		return "FEAGI didn't save this connection."
+	return "%s is not connected to %s." % [source_name, destination_name]
+
+
+## What to tell the user when a connection wasn't saved. Empty if there is nothing to add: it was saved or the
+## user cancelled. FEAGI's own error text only goes to the log.
+static func describe_unsaved_connection(output: FeagiRequestOutput) -> String:
+	if output == null:
+		return "FEAGI didn't save this connection. Your changes are still in this window."
+	if output.success or output.failed_requirement_key == &"USER_CANCELLED_ALL_TO_ALL":
+		return ""
+	var reply: String = output.decode_response_as_string()
+	var reason: String = "Your changes are still in this window."
+	if "UnsupportedMorphologyScalar" in reply:
+		reason = "This version of FEAGI only supports a scalar of 1, 1, 1."
+	elif "UnsupportedRewardGatedPlasticity" in reply:
+		reason = "This version of FEAGI doesn't support R-STDP yet."
+	elif "UnsupportedModulators" in reply:
+		reason = "This version of FEAGI doesn't support modulators on connections yet."
+	return "FEAGI didn't save this connection. " + reason
 
 
 ## Get mappings between 2 cortical areas. Can also be used to get mappings froma  cortical area to itself
@@ -109,13 +141,14 @@ func get_mappings_between_2_cortical_areas(source_cortical_ID: StringName, desti
 	if source_cortical_ID not in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys() or destination_cortical_ID not in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys():
 		push_error("FEAGI Requests: Retrieved cortical mapping refers to a cortical area no longer in the cache!")
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
-	var response: Array = FEAGI_response_data.decode_response_as_array()
+	var rules: Variant = FEAGI_response_data.decode_response_as_value("rules")
+	if not rules is Array:
+		# Keep the rules we know. An unreadable answer is not an empty mapping
+		push_error("FEAGI Requests: Unreadable mapping of %s toward %s!" % [source_cortical_ID, destination_cortical_ID])
+		return FEAGI_response_data
 	var source_area: AbstractCorticalArea =  FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[source_cortical_ID]
 	var destination_area: AbstractCorticalArea =  FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas[destination_cortical_ID]
-	var raw_dicts: Array = []
-	raw_dicts.assign(response)
-	
-	FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, raw_dicts)
+	FeagiCore.feagi_local_cache.mapping_data.FEAGI_set_mapping_JSON(source_area, destination_area, rules)
 
 	# CRITICAL NEW FEATURE: Process brain region I/O data from response if available (robust extraction)
 	var full_response: Dictionary = FEAGI_response_data.decode_response_as_dict()
@@ -225,11 +258,12 @@ func _apply_modulator_change(source: AbstractCorticalArea, destination: Abstract
 
 
 ## Set (overwrite) the mappings between 2 areas
-func set_mappings_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  mappings: Array[SingleMappingDefinition]) -> FeagiRequestOutput:
+func set_mappings_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  mappings: Array[SingleMappingDefinition], say_if_refused: bool = true) -> FeagiRequestOutput:
 	var source_cortical_ID = source_area.cortical_ID
 	var destination_cortical_ID = destination_area.cortical_ID
 	var creates_memory_twin: bool = _mapping_creates_memory_twin(source_area, destination_area, mappings)
 	var known_areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.keys() if creates_memory_twin else []
+	var was_connected: bool = not source_area.get_mapping_array_toward_cortical_area(destination_area).is_empty()
 	
 	# Requirement checking
 	if !FeagiCore.can_interact_with_feagi():
@@ -268,7 +302,7 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	var opened: Array[Dictionary] = []
 	var refused: FeagiRequestOutput = await FeagiCore.requests.ports.open_ports(PortRequests.ports_needed(source_area, destination_area), opened) if mappings.size() > 0 else null
 	if refused != null:
-		_say_not_connected(source_area, destination_area, refused)
+		_say_refused_change(source_area, destination_area, refused, say_if_refused, mappings.is_empty(), was_connected)
 		FeagiCore.requests.changes.end()
 		return refused
 
@@ -304,7 +338,7 @@ func set_mappings_between_corticals(source_area: AbstractCorticalArea, destinati
 	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		await FeagiCore.requests.ports.close_ports(opened)
-		_say_not_connected(source_area, destination_area, FEAGI_response_data)
+		_say_refused_change(source_area, destination_area, FEAGI_response_data, say_if_refused, mappings.is_empty(), was_connected)
 		push_error("FEAGI Requests: Unable to set mappings of %s toward %s" % [source_cortical_ID, destination_cortical_ID])
 		FeagiCore.requests.changes.end()
 		return FEAGI_response_data
@@ -414,17 +448,17 @@ func _watch_connections_in_views(enabled: bool) -> void:
 
 
 ## Append a mapping betwseen 2 cortical areas. Assumes the current mapping information is up to date
-func append_mapping_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  mapping: SingleMappingDefinition) -> FeagiRequestOutput:
+func append_mapping_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  mapping: SingleMappingDefinition, say_if_refused: bool = true) -> FeagiRequestOutput:
 	var current_mappings: Array[SingleMappingDefinition] = source_area.get_mapping_array_toward_cortical_area(destination_area).duplicate() # not the cached list: FEAGI may refuse
 	current_mappings.append(mapping)
-	var return_data: FeagiRequestOutput = await set_mappings_between_corticals(source_area, destination_area, current_mappings)
+	var return_data: FeagiRequestOutput = await set_mappings_between_corticals(source_area, destination_area, current_mappings, say_if_refused)
 	return return_data
 
 
 ## Append a default mapping betwseen 2 cortical areas, given the morphology to use. Assumes the current mapping information is up to date
-func append_default_mapping_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  morphology: BaseMorphology) -> FeagiRequestOutput:
+func append_default_mapping_between_corticals(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea,  morphology: BaseMorphology, say_if_refused: bool = true) -> FeagiRequestOutput:
 	var appending_mapping: SingleMappingDefinition = SingleMappingDefinition.create_default_mapping(morphology)
-	var return_data: FeagiRequestOutput = await append_mapping_between_corticals(source_area, destination_area, appending_mapping)
+	var return_data: FeagiRequestOutput = await append_mapping_between_corticals(source_area, destination_area, appending_mapping, say_if_refused)
 	return return_data
 
 
@@ -480,7 +514,8 @@ func read_mapping_rules(source_id: StringName, destination_id: StringName, only_
 	if output.has_errored and output.response_code == 404:
 		return []
 	_rules_text = output.decode_response_as_string() if output.success else ""
-	return output.decode_response_as_array() if output.success else null
+	var rules: Variant = output.decode_response_as_value("rules") if output.success else null
+	return rules if rules is Array else null
 
 
 ## Set while an area is duplicated: its copy takes a share of what the original got, so both can go silent. Said once.

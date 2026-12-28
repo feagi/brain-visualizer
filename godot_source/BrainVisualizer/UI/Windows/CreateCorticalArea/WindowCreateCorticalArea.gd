@@ -268,6 +268,13 @@ func _show_inline_validation_error(message: String) -> void:
 	_validation_message_label.text = message
 	_validation_message_label.add_theme_color_override("font_color", _VALIDATION_ERROR_COLOR)
 
+## For custom and memory areas only: sensor and motor areas may sit in the root circuit
+func _show_creation_refused(result: FeagiRequestOutput, region: BrainRegion) -> void:
+	if "RegionNotAllowed" in result.decode_response_as_string():
+		_show_inline_validation_error("Custom and memory areas can't be created directly in %s. Open a circuit inside it, or create one, and add the area there." % region.friendly_name)
+	else:
+		_show_inline_validation_error("FEAGI couldn't create this area. Your settings are still in this window.")
+
 func _on_name_enter_submit(_text: String) -> void:
 	_user_requesing_creation()
 
@@ -275,7 +282,7 @@ func _iopu_dimension_block_message() -> String:
 	if not _IOPU_definition.has_per_device_dimensions():
 		return "Per-device dimensions are not available for this area."
 	var planned_neurons: int = _IOPU_definition.get_planned_neuron_count()
-	if planned_neurons + FeagiCore.feagi_local_cache.neuron_count_current > FeagiCore.feagi_local_cache.neuron_count_max:
+	if FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(planned_neurons):
 		return "The resultant cortical area adds too many neurons!!"
 	return ""
 
@@ -442,7 +449,7 @@ func _create_area() -> void:
 				_show_inline_validation_error("Please define a name for your cortical area")
 				return
 			
-			if AbstractCorticalArea.get_neuron_count(_custom_definition.dimensions.current_vector, 1.0) + FeagiCore.feagi_local_cache.neuron_count_current > FeagiCore.feagi_local_cache.neuron_count_max:
+			if FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(AbstractCorticalArea.get_neuron_count(_custom_definition.dimensions.current_vector, 1.0)):
 				var popup_definition: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup("ERROR", "The resultant cortical area adds too many neurons!!", "OK")
 				BV.WM.spawn_popup(popup_definition)
 				return
@@ -453,7 +460,22 @@ func _create_area() -> void:
 			
 			#Create
 			var parent_region: BrainRegion = _context_region if _context_region != null else FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-			_add_and_select(_custom_definition.cortical_name.text, _custom_definition.location.current_vector, _custom_definition.dimensions.current_vector, parent_region)
+			_add_button.disabled = true # one request per press
+			var custom_result: FeagiRequestOutput = await FeagiCore.requests.new_areas.add_custom_cortical_area(
+				_custom_definition.cortical_name.text,
+				_custom_definition.location.current_vector,
+				_custom_definition.dimensions.current_vector,
+				parent_region,
+				false,
+				Vector2i.ZERO
+				)
+			if not custom_result.success:
+				if not is_queued_for_deletion():
+					_add_button.disabled = false
+					_show_creation_refused(custom_result, parent_region)
+				return # stay open with everything the user typed
+			_add_button.disabled = false
+			BV.UI.views.select_new_area(custom_result)
 			# Update session last-created position and size
 			BV.UI.last_created_cortical_location = _custom_definition.location.current_vector
 			BV.UI.last_created_cortical_size = _custom_definition.dimensions.current_vector
@@ -468,7 +490,7 @@ func _create_area() -> void:
 				_show_inline_validation_error("This name is already taken!")
 				return
 			var memory_dims: Vector3i = Vector3i(1, 1, 1)
-			if AbstractCorticalArea.get_neuron_count(memory_dims, 1.0) + FeagiCore.feagi_local_cache.neuron_count_current > FeagiCore.feagi_local_cache.neuron_count_max:
+			if FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(AbstractCorticalArea.get_neuron_count(memory_dims, 1.0)):
 				var popup_definition_mem: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup("ERROR", "The resultant cortical area adds too many neurons!!", "OK")
 				BV.WM.spawn_popup(popup_definition_mem)
 				return
@@ -483,15 +505,10 @@ func _create_area() -> void:
 				false,
 				Vector2i.ZERO
 			)
-			if create_result.has_errored:
+			if not create_result.success:
 				FeagiCore.requests.changes.end(self)
-				var err_details = create_result.decode_response_as_generic_error_code()
-				var popup_create_fail: ConfigurablePopupDefinition = ConfigurablePopupDefinition.create_single_button_close_popup(
-					"ERROR",
-					"Failed to create memory cortical area:\n%s\n\n%s" % [err_details[0], err_details[1]],
-					"OK"
-				)
-				BV.WM.spawn_popup(popup_create_fail)
+				if not is_queued_for_deletion():
+					_show_creation_refused(create_result, parent_region_mem)
 				return
 			var response_dict: Dictionary = create_result.decode_response_as_dict()
 			var new_cortical_id: StringName = StringName(str(response_dict.get("cortical_id", "")))
@@ -516,11 +533,6 @@ func _create_area() -> void:
 	
 	_cleanup_creation_previews()
 	close_window()
-
-## Static, because the window closes meanwhile.
-static func _add_and_select(area_name: String, place: Vector3i, size: Vector3i, circuit: BrainRegion) -> void:
-	BV.UI.views.select_new_area(await FeagiCore.requests.new_areas.add_custom_cortical_area(area_name, place, size, circuit, false, Vector2i.ZERO))
-
 
 func _cleanup_creation_previews() -> void:
 	if _IOPU_definition != null:

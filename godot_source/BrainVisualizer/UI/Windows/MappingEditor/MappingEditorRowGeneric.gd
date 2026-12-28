@@ -36,6 +36,8 @@ var _synaptic_delay: IntInput
 var _inhibitory: ToggleButton
 var _plasticity_mode: OptionButton  # Off / STDP / R-STDP
 var _modulators: MappingEditorModulatorChips
+## Learning settings of the loaded rule that this row does not show; handed back unchanged on export.
+var _unshown_learning_settings: Dictionary = {}
 var _main_row: HBoxContainer
 var _sub_row: HBoxContainer
 var _eligibility_group: HBoxContainer
@@ -61,6 +63,8 @@ var _reward_row: HBoxContainer = null
 var _reward_field: MappingEditorModulatorChips = null
 var _punishment_field: MappingEditorModulatorChips = null
 var _filling_rewards: bool = false
+## True while learning is on only because associative_memory needs it, not because the user or the rule chose it.
+var _learning_forced_by_rule: bool = false
 
 func _ready() -> void:
 	_main_row = $MainRow
@@ -74,6 +78,7 @@ func _ready() -> void:
 	_plasticity_mode = $MainRow/Plasticity_Mode
 	_plasticity_window = $SubRow/Panel/Fields/Plasticity_Window
 	_plasticity_window.min_value = SingleMappingDefinition.MIN_PLASTICITY_WINDOW
+	_plasticity_window.max_value = SingleMappingDefinition.MAX_PLASTICITY_WINDOW
 	_plasticity_constant = $SubRow/Panel/Fields/Plasticity_Constant
 	_LTP_multiplier = $SubRow/Panel/Fields/LTP_Multiplier
 	_LTD_multiplier = $SubRow/Panel/Fields/LTD_Multiplier
@@ -304,6 +309,7 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 		_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[USUAL_RULE])
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(_MODE_OFF)
 	_apply_associative_plasticity_mode(_morphologies.get_selected_morphology())
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -317,6 +323,7 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_inhibitory.set_toggle_no_signal(mapping.post_synaptic_current_multiplier < 0)
 
 	var mode_index: int = _resolve_mode_index_from_mapping(mapping)
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(mode_index)
 
 	_plasticity_window.current_int = mapping.plasticity_window
@@ -325,6 +332,7 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_LTD_multiplier.current_float = mapping.LTD_multiplier
 	_eligibility_decay.current_int = mapping.eligibility_decay_bursts
 	_modulators.set_ids(mapping.modulator_ids)
+	_unshown_learning_settings = mapping.unshown_learning_settings
 
 	_apply_associative_plasticity_mode(mapping.morphology_used)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -377,6 +385,7 @@ func export_mapping() -> SingleMappingDefinition:
 		eligibility_decay_bursts,
 	)
 	mapping.set_modulator_ids(_modulators.get_ids())
+	mapping.unshown_learning_settings = _unshown_learning_settings
 	return mapping
 
 ## Returns a user-facing message when this row cannot be sent to FEAGI, or "" when it is fine.
@@ -398,6 +407,7 @@ func _on_user_PSP(value: float) -> void:
 ## according to the new mode selection.
 func _on_user_select_plasticity_mode(mode_index: int) -> void:
 	var mode: int = _plasticity_mode.get_item_id(mode_index)
+	_learning_forced_by_rule = false
 	_apply_mode_field_state(mode)
 
 ## Full morphology name on hover (the dropdown ellipsizes names longer than its 240px).
@@ -409,18 +419,22 @@ func _on_morphology_selected(morphology: BaseMorphology) -> void:
 	_apply_associative_plasticity_mode(morphology)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
 
-## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP.
+## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP. Learning that
+## was only on for that rule goes off again with it.
 func _apply_associative_plasticity_mode(morphology: BaseMorphology) -> void:
 	if _is_associative_memory_morphology(morphology):
-		_set_off_mode_visible(false)
 		if _get_selected_plasticity_mode() == _MODE_OFF:
-			_select_plasticity_mode(_MODE_STDP)
+			_learning_forced_by_rule = true
+		_set_off_mode_visible(false)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:
 			_plasticity_mode.disabled = false
 	else:
 		_set_off_mode_visible(true)
+		if _learning_forced_by_rule:
+			_learning_forced_by_rule = false
+			_select_plasticity_mode(_MODE_OFF)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:

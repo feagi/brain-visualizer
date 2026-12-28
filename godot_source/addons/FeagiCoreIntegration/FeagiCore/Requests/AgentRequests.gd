@@ -169,7 +169,6 @@ func refresh_agent_capabilities_cache(include_device_registrations: bool = true)
 	if agent_caps_data.response_code == 404:
 		push_warning("FEAGI Requests: Agent capabilities endpoint unavailable (404); skipping cache refresh.")
 		FeagiCore.feagi_local_cache.set_agent_capabilities_schema_errors({})
-		FeagiCore.feagi_local_cache.set_agent_capabilities_map({})
 		return FeagiRequestOutput.generic_success()
 	if _return_if_HTTP_failed_and_automatically_handle(agent_caps_data):
 		push_error("FEAGI Requests: Unable to grab FEAGI agent capability data!")

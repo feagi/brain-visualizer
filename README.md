@@ -126,7 +126,7 @@ godot --path godot_source --editor
 
 Exporting and release builds: [BUILD.md](BUILD.md).
 
-### Tests
+### Run the Tests
 
 ```bash
 python3 tests/run_godot_tests.py            # everything
@@ -134,6 +134,9 @@ python3 tests/run_godot_tests.py -k Mapping # only paths that match
 ```
 
 Godot is taken from `GODOT`, else from `PATH`. No running FEAGI is needed.
+
+The project must have been imported once. Trust this script over a test's own "PASS": it also fails a test
+that hit a script error.
 
 ### Architecture
 

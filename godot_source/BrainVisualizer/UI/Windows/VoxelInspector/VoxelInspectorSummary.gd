@@ -100,7 +100,8 @@ static func summarize_voxel_neurons(d: Dictionary) -> Dictionary:
 
 
 ## Average fire-time membrane potential for [param coord] in one visualization frame.
-## `found` is false when that voxel did not fire in the frame.
+## `found` is false when that voxel did not fire in the frame. `has_strength` is false when the frame only says
+## that neurons fired and has no potentials; `value` then means nothing.
 static func firing_membrane_at_coordinate(
 	x_array: PackedInt32Array,
 	y_array: PackedInt32Array,
@@ -109,17 +110,19 @@ static func firing_membrane_at_coordinate(
 	coord: Vector3i
 ) -> Dictionary:
 	var n: int = x_array.size()
-	if y_array.size() != n or z_array.size() != n or p_array.size() != n:
-		return {"found": false, "value": 0.0, "count": 0}
+	if y_array.size() != n or z_array.size() != n or (not p_array.is_empty() and p_array.size() != n):
+		return {"found": false, "value": 0.0, "count": 0, "has_strength": false}
+	var has_strength: bool = not p_array.is_empty()
 	var total: float = 0.0
 	var count: int = 0
 	for i in n:
 		if x_array[i] == coord.x and y_array[i] == coord.y and z_array[i] == coord.z:
-			total += p_array[i]
+			if has_strength:
+				total += p_array[i]
 			count += 1
 	if count == 0:
-		return {"found": false, "value": 0.0, "count": 0}
-	return {"found": true, "value": total / float(count), "count": count}
+		return {"found": false, "value": 0.0, "count": 0, "has_strength": false}
+	return {"found": true, "value": total / float(count), "count": count, "has_strength": has_strength}
 
 
 ## Multi-line hover box. Same metrics as the inspector Summary block.
@@ -127,7 +130,8 @@ static func firing_membrane_at_coordinate(
 ## visualization frame. After a spike the live neuron state is reset to 0.
 static func format_live_inspector_text(area_name: String, coord: Vector3i, d: Dictionary, firing_sample: Variant = null) -> String:
 	var summary: Dictionary = summarize_voxel_neurons(d)
-	if firing_sample is Dictionary and bool((firing_sample as Dictionary).get("found", false)):
+	if firing_sample is Dictionary and bool((firing_sample as Dictionary).get("found", false)) \
+			and bool((firing_sample as Dictionary).get("has_strength", true)):
 		var sample: Dictionary = firing_sample
 		summary["membrane"] = format_membrane_for_display(float(sample.get("value", 0.0)))
 		if int(sample.get("count", 1)) > 1:

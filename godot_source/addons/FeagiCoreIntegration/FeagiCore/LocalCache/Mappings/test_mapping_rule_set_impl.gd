@@ -23,6 +23,11 @@ static func run() -> int:
 	failed += _check("associative is memory, not episodic", Rules.new([episodic, associative]).is_every_mapping_memory_kind()
 		and not Rules.new([episodic, associative]).is_every_mapping_episodic() and Rules.new([plus, associative]).is_any_mapping_associative_memory())
 	failed += _check("a rule without its shape", not Rules.new([SingleMappingDefinition.new(null, Vector3i.ONE, 1.0, false)]).is_every_mapping_memory_kind())
+	# Loaded here, as the class reads the autoloads
+	var mappings: GDScript = load("res://addons/FeagiCoreIntegration/FeagiCore/Requests/MappingRequests.gd")
+	failed += _check("a refused delete", mappings.describe_refused_change(&"A", &"B", true, true) == "Delete failed")
+	failed += _check("a refused edit of a connection", mappings.describe_refused_change(&"A", &"B", false, true) == "FEAGI didn't save this connection.")
+	failed += _check("a refused new connection", mappings.describe_refused_change(&"A", &"B", false, false) == "A is not connected to B.")
 	return failed
 
 

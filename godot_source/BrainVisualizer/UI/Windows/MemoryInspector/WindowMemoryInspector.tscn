@@ -1,8 +1,13 @@
+
+
 [gd_scene load_steps=8 format=3 uid="uid://bvmemoryinspector01"]
 
 [ext_resource type="Script" path="res://BrainVisualizer/UI/Windows/MemoryInspector/WindowMemoryInspector.gd" id="1_mem"]
+
 [ext_resource type="PackedScene" uid="uid://c10sw6pgpfy48" path="res://BrainVisualizer/UI/GenericElements/TitleBar/TitleBar.tscn" id="2_titlebar"]
+
 [ext_resource type="Script" path="res://BrainVisualizer/UI/GenericElements/DropDown/CorticalDropDown.gd" id="3_cortical"]
+
 [ext_resource type="Script" uid="uid://b2x7frsukqro5" path="res://BrainVisualizer/UI/GenericElements/TextBoxes/IntInput.gd" id="4_int_in"]
 
 [node name="WindowMemoryInspector" type="VBoxContainer"]
@@ -165,26 +170,19 @@ script = ExtResource("4_int_in")
 [node name="SummaryDivider" type="HSeparator" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 
+[node name="NoMemoriesLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
+visible = false
+layout_mode = 2
+text = "No memories yet."
+
+[node name="MemoryList" type="ItemList" parent="WindowPanel/WindowMargin/WindowInternals"]
+custom_minimum_size = Vector2(0, 220)
+layout_mode = 2
+size_flags_vertical = 3
+
 [node name="PaginationRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 theme_override_constants/separation = 10
-
-[node name="NeuronDetailsTitleInline" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_stretch_ratio = 20.0
-text = "Memory area JSON"
-text_overrun_behavior = 3
-
-[node name="PaginationSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="NeuronIdPageLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
-layout_mode = 2
-mouse_filter = 1
-tooltip_text = "Neuron id page. Enter a memory neuron id below to see a single neuron."
-text = "Page:"
 
 [node name="PagePrevButton" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
 layout_mode = 2
@@ -200,38 +198,49 @@ layout_mode = 2
 disabled = true
 text = "Next"
 
-[node name="AreaJsonText" type="TextEdit" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(0, 260)
+[node name="DetailsScroll" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+visible = false
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Details" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/DetailsScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
+
+[node name="TechnicalToggle" type="Button" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+alignment = 0
+flat = true
+text = "Technical details"
+
+[node name="TechnicalDetails" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="AreaJsonLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/TechnicalDetails"]
+layout_mode = 2
+text = "Memory area JSON"
+
+[node name="AreaJsonText" type="TextEdit" parent="WindowPanel/WindowMargin/WindowInternals/TechnicalDetails"]
+custom_minimum_size = Vector2(0, 120)
 layout_mode = 2
 size_flags_vertical = 3
 editable = false
 wrap_mode = 1
 placeholder_text = "What FEAGI reports about this memory area."
 
-[node name="NeuronSectionLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals"]
+[node name="NeuronSectionLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/TechnicalDetails"]
 layout_mode = 2
 theme_type_variation = &"Label_Header"
 text = "Single memory neuron"
 
-[node name="NeuronQueryRow" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="NeuronIdLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow"]
-layout_mode = 2
-text = "Neuron id"
-
-[node name="NeuronIdField" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-placeholder_text = "e.g. 50000000"
-
-[node name="FetchNeuronButton" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/NeuronQueryRow"]
-layout_mode = 2
-text = "Fetch neuron"
-
-[node name="NeuronJsonText" type="TextEdit" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(0, 200)
+[node name="NeuronJsonText" type="TextEdit" parent="WindowPanel/WindowMargin/WindowInternals/TechnicalDetails"]
+custom_minimum_size = Vector2(0, 120)
 layout_mode = 2
 size_flags_vertical = 3
 editable = false

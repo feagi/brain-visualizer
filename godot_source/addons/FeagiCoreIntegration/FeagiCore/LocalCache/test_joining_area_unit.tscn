@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/test_joining_area_unit.gd" id="1"]
+
+[node name="TestJoiningAreaUnit" type="Node"]
+script = ExtResource("1")

@@ -87,6 +87,9 @@ static func array_to_vector2i(input: Array) -> Vector2i:
 
 ## What FEAGI sends as a size or a place: [x, y, z], {x, y, z} or {width, height, depth}. Anything else is reported and gives [fallback].
 static func to_vector3i(data: Variant, field_name: String, fallback: Vector3i = Vector3i.ONE) -> Vector3i:
+	# An area passes its own size where an update holds none
+	if data is Vector3i:
+		return data
 	if data is Array:
 		return array_to_vector3i(data)
 	if data is Dictionary:
@@ -183,6 +186,10 @@ static func bounds(input: float, lower: float, upper: float) -> float:
 		return upper
 	return input
 
+## The bytes of a cortical or agent ID. FEAGI writes IDs in standard base64 (+ /) or in the URL safe
+## form (- _), and Godot reads only the first
+static func id_to_bytes(id: String) -> PackedByteArray:
+	return Marshalls.base64_to_raw(id.strip_edges().replace("-", "+").replace("_", "/"))
 ## Decode agent_name from base64 agent_id (48-byte AgentDescriptor format).
 ## Format: instance_id(4) + manufacturer(20) + agent_name(20) + version(4).
 ## Returns empty string if decode fails or agent_name is invalid.
@@ -191,7 +198,7 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 	if id_str.is_empty():
 		return ""
 	var raw: PackedByteArray
-	raw = Marshalls.base64_to_raw(id_str)
+	raw = id_to_bytes(id_str)
 	const AGENT_DESC_SIZE: int = 48
 	if raw.size() == 0:
 		return ""
@@ -209,7 +216,10 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 			return ""
 	return name
 
-## Resolve display name for an agent. Never returns base64 - uses decoded name or "Agent" fallback.
+## What a robot that connected without a name is shown as
+const UNNAMED_ROBOT: String = "Unnamed robot"
+
+## Resolve display name for an agent. Never returns base64 - uses the decoded name, or "Unnamed robot".
 static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -> String:
 	var name_str := str(agent_name).strip_edges()
 	var id_str := str(agent_id).strip_edges()
@@ -218,7 +228,7 @@ static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -
 	var decoded := decode_agent_name_from_id(id_str)
 	if decoded != "":
 		return decoded
-	return "Agent"
+	return UNNAMED_ROBOT
 
 static func _looks_like_base64(s: String) -> bool:
 	if s.length() < 20:
@@ -226,7 +236,9 @@ static func _looks_like_base64(s: String) -> bool:
 	for c in s:
 		var code := ord(c)
 		var is_alnum := (code >= 48 and code <= 57) or (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
-		if not (is_alnum or c == "+" or c == "/" or c == "="):
+		# "-" and "_" count only at the length of an agent ID, as long names hold them too
+		var is_url_safe := s.length() == 64 and (c == "-" or c == "_")
+		if not (is_alnum or is_url_safe or c == "+" or c == "/" or c == "="):
 			return false
 	return true
 
@@ -387,17 +399,3 @@ static func region_ids_missing_from_genome(open_region_ids: Array[StringName], a
 ## Close the split pane when a genome replace left no Brain Monitor region tabs.
 static func should_close_split_after_stale_region_tabs(remaining_secondary_tab_count: int) -> bool:
 	return remaining_secondary_tab_count <= 0
-
-
-## Cortical unit (group) index packed as little-endian u16 in bytes 6-7 of an 8-byte IO cortical ID.
-static func io_cortical_unit_index_from_id_bytes(raw_id: PackedByteArray) -> int:
-	if raw_id.size() != 8:
-		return -1
-	return int(raw_id[6]) | (int(raw_id[7]) << 8)
-
-## Cortical sub-unit index packed in flag bits 4-7 of bytes 4-5 of an 8-byte IO cortical ID.
-static func io_cortical_sub_unit_index_from_id_bytes(raw_id: PackedByteArray) -> int:
-	if raw_id.size() != 8:
-		return -1
-	var flags: int = int(raw_id[4]) | (int(raw_id[5]) << 8)
-	return (flags >> 4) & 0xF

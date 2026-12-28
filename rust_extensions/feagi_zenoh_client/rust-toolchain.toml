@@ -1,0 +1,5 @@
+# The compiler feagi-core integration needs (rust-version in its Cargo.toml)
+[toolchain]
+channel = "1.99"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

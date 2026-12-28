@@ -79,7 +79,9 @@ func _test_three_pairs_one_unassigned_dashed_side() -> void:
 	_eq(IOPlatesLib.parse_response(none_unused)["pairs"].size(), 2, "no pair when nothing is unused")
 	_eq(pairs[2]["kind"], IOPlatesLib.KIND_UNASSIGNED, "Unassigned pair comes last")
 	_eq(pairs[0]["title"], "Arm", "agent plate title is the label")
-	_eq(pairs[1]["title"], "Agent bbbbbbbb", "null label falls back to Agent + 8 chars of uuid")
+	_eq(pairs[0]["id_line"], "ID …444444", "named robot has its ID on the line below")
+	_eq(pairs[1]["id_line"], "ID …444444", "unnamed robot has its ID on the line below")
+	_eq(pairs[1]["title"], "Unnamed robot", "null label falls back to Unnamed robot")
 	_eq(pairs[2]["title"], "Unused", "Unassigned title")
 	_eq(pairs[2]["label"], "Unused", "Unassigned label")
 	var wired: Dictionary = _fixture()
@@ -106,15 +108,15 @@ func _test_hover_strings() -> void:
 	var pairs: Array = IOPlatesLib.parse_response(_fixture())["pairs"]
 	_eq(IOPlatesLib.hover_text(pairs[0], "INPUT"), "Agent - Arm (INPUT)", "connected agent input hover")
 	_eq(IOPlatesLib.hover_text(pairs[0], "OUTPUT"), "Agent - Arm (OUTPUT)", "connected agent output hover")
-	_eq(IOPlatesLib.hover_text(pairs[1], "INPUT"), "Agent - Agent bbbbbbbb (INPUT, offline)", "offline agent input hover")
-	_eq(IOPlatesLib.hover_text(pairs[1], "OUTPUT"), "Agent - Agent bbbbbbbb (OUTPUT, offline)", "offline agent output hover")
+	_eq(IOPlatesLib.hover_text(pairs[1], "INPUT"), "Agent - Unnamed robot (INPUT, offline)", "offline agent input hover")
+	_eq(IOPlatesLib.hover_text(pairs[1], "OUTPUT"), "Agent - Unnamed robot (OUTPUT, offline)", "offline agent output hover")
 	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Inputs that are not part of a circuit yet", "Unassigned input hover")
 	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Outputs that are not part of a circuit yet", "Unassigned output hover")
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	var frame: Node3D = region_script.new()
 	frame._io_pair_spec = pairs[1]
-	_eq(frame.io_pair_hover_text("Input plate"), "Agent - Agent bbbbbbbb (INPUT, offline)", "plate frame hover uses the lib wording")
-	_eq(frame.io_pair_hover_text("Output plate"), "Agent - Agent bbbbbbbb (OUTPUT, offline)", "plate frame output hover")
+	_eq(frame.io_pair_hover_text("Input plate"), "Agent - Unnamed robot (INPUT, offline)", "plate frame hover uses the lib wording")
+	_eq(frame.io_pair_hover_text("Output plate"), "Agent - Unnamed robot (OUTPUT, offline)", "plate frame output hover")
 	frame.free()
 
 
@@ -138,8 +140,8 @@ func _test_move_button() -> void:
 	_expect(IOPlatesLib.move_available(pairs[0]), "agent plate offers Move")
 	_expect(not IOPlatesLib.move_available(pairs[2]), "Unassigned pair does not offer Move")
 	var scene: PackedScene = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.tscn")
+	# Not added to the tree: its _ready needs the app's whole UI
 	var menu: Node = scene.instantiate()
-	root.add_child(menu)
 	var move_btn: TextureButton = menu.get_node_or_null("WindowPanel/WindowMargin/WindowInternals/ToolbarGrid/Move3D") as TextureButton
 	_expect(move_btn != null, "prefab has the Move3D button")
 	if move_btn != null:
@@ -155,7 +157,7 @@ func _test_move_button() -> void:
 func _test_delete_lock_registry() -> void:
 	IOPlatesLib.register_owners(IOPlatesLib.parse_response(_fixture()))
 	_eq(IOPlatesLib.owner_label_for_area("iarm001"), "Arm", "agent area is locked to its owner label")
-	_eq(IOPlatesLib.owner_label_for_area("ibee001"), "Agent bbbbbbbb", "null-label owner uses the fallback label")
+	_eq(IOPlatesLib.owner_label_for_area("ibee001"), "Unnamed robot", "null-label owner uses the fallback label")
 	_eq(IOPlatesLib.owner_label_for_area("ostray1"), "", "Unassigned area is deletable")
 	var QM: GDScript = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.gd")
 	var locked := {"cortical_ID": "iarm001"}

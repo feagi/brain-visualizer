@@ -1,7 +1,7 @@
 extends Node
 class_name FEAGIVisualizationSink
 ## Single consumer of the FEAGI data stream, whatever transport delivered it (WebSocket, shared
-## memory, later zenoh). Transports hand raw packet bytes to [method ingest_packet]; this node routes
+## memory, zenoh). Transports hand raw packet bytes to [method ingest_packet]; this node routes
 ## them, keeps [member firing_store] up to date for the Brain Monitors, and hands decoded arrays to the firing
 ## recorder and the live inspector.
 
@@ -13,6 +13,8 @@ signal feagi_return_visual_data(SingleRawImage: PackedByteArray)
 
 const MISSING_AREA_WARNING_INTERVAL: float = 10.0  # Only warn every 10 seconds per area
 const _FRAME_ERROR_LOG_INTERVAL_MS: int = 5000
+## A longer time between two frames is a break in the stream, not its rate
+const _LONGEST_FRAME_INTERVAL_MS: int = 1000
 
 # Opt-in Type 11 root-cause: set env BV_TYPE11_ROOTCAUSE=1
 const _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS: int = 2000
@@ -30,6 +32,16 @@ var frame_decoder_name: String:
 ## Copies of cortical areas whose firing the 3D scenes draw.
 var drawn_area_count: int:
 	get: return firing_store.placed()
+## Where the new feagi-core's areas have their bits, set by [FEAGINetworking]
+var bit_visualization: FEAGIBitVisualization = null
+## How long an area with an animation of its own stays lit after it fired, at least. The new feagi-core sends fewer
+## frames than it bursts, so one burst is shorter than the time to the next frame, and those areas would flicker. 0 for
+## streams with a frame per burst.
+var activity_hold_seconds: float:
+	get: return _activity_hold_seconds
+
+var _activity_hold_seconds: float = 0.0
+var _last_frame_ms: int = 0
 
 # Decodes frames for the stream format in use; null when BV has no decoder for it.
 var _frame_decoder: VisualizationFrameDecoder = null
@@ -239,7 +251,7 @@ func ingest_frame(frame: PackedByteArray) -> void:
 			var why := "no decoder for this FEAGI's stream format" if _frame_decoder == null else "%s decoder is not available (build/enable rust_extensions/feagi_data_deserializer)" % _frame_decoder.get_format_name()
 			push_warning("[VIZ] Neural activity is not being processed: %s." % why)
 		return
-	if _frame_decoder.supports_firing_store() and firing_store.has_method("push_packet"):
+	if _frame_decoder.supports_firing_store() and (_frame_decoder is BitFrameDecoder or firing_store.has_method("push_packet")):
 		_ingest_into_firing_store(frame)
 	else:
 		_ingest_decoding_all_areas(frame)
@@ -250,6 +262,8 @@ func set_frame_decoder(decoder: VisualizationFrameDecoder) -> void:
 	_frame_decoder = decoder
 	_decoder_missing_warned = false
 	_pending_frames.clear()
+	_activity_hold_seconds = 0.0
+	_last_frame_ms = 0
 	set_process(false)
 	print("[VIZ] Frame decoder: %s" % ("none" if decoder == null else decoder.get_format_name()))
 
@@ -259,8 +273,7 @@ func set_frame_decoder(decoder: VisualizationFrameDecoder) -> void:
 func select_frame_decoder_for_protocol(protocol: FEAGINetworking.FEAGI_PROTOCOL) -> void:
 	match protocol:
 		FEAGINetworking.FEAGI_PROTOCOL.ZENOH:
-			# The feagi-interop stream format is not defined yet.
-			set_frame_decoder(null)
+			set_frame_decoder(BitFrameDecoder.new(bit_visualization) if bit_visualization != null else null)
 		_:
 			# Choose by capability, checked now (not cached): the GDExtension accepts FeagiByteContainer v4.
 			if ClassDB.class_exists("FeagiDataDeserializer"):
@@ -360,10 +373,10 @@ func last_fired_ms(cortical_id: StringName) -> int:
 
 
 ## Notes which of the areas that someone asks about are in the burst just taken in.
-func _note_firing() -> void:
+func _note_firing(firing: Array[StringName] = []) -> void:
 	var now := Time.get_ticks_msec()
 	for id: StringName in _last_fired_ms:
-		if now - _last_fired_ms[id] >= FIRED_NOTED_EVERY_MS and firing_store.firing_now(String(id)) > 0:
+		if now - _last_fired_ms[id] >= FIRED_NOTED_EVERY_MS and (firing.has(id) or firing_store.firing_now(String(id)) > 0):
 			_last_fired_ms[id] = now
 
 
@@ -381,6 +394,15 @@ func show_history(answers: Array[Dictionary]) -> void:
 				area.BV_notify_firing(fired["most"])
 
 
+## Keeps [member activity_hold_seconds] above the longest recent time between frames, as they come unevenly
+func _note_frame_interval() -> void:
+	var now_ms := Time.get_ticks_msec()
+	var interval_ms := now_ms - _last_frame_ms
+	_last_frame_ms = now_ms
+	if interval_ms <= _LONGEST_FRAME_INTERVAL_MS:
+		_activity_hold_seconds = maxf(interval_ms * 1.5 / 1000.0, _activity_hold_seconds * 0.95)
+
+
 func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 	var now_ms := Time.get_ticks_msec()
 	history.count_streamed()
@@ -390,8 +412,12 @@ func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 			_last_frame_error_log_ms = now_ms
 			push_warning("[VIZ] A firing frame could not be read: %s" % error)
 		return
-	_note_firing()
-	_notify_reacting_areas()
+	# A memory area's bits are not places in the area, so the store's counts can miss that it fired
+	var firing: Array[StringName] = _frame_decoder.get_firing_areas(frame)
+	if _frame_decoder is BitFrameDecoder:
+		_note_frame_interval()
+	_note_firing(firing)
+	_notify_reacting_areas(firing)
 	_dispatch_decoded_arrays(frame)
 	if _type11_rootcause_due():
 		var decoded: Dictionary = _frame_decoder.decode_areas(frame)
@@ -410,11 +436,13 @@ func reacting_areas() -> Array[AbstractCorticalArea]:
 
 
 ## Tell those that they fired in the burst just taken in.
-func _notify_reacting_areas() -> void:
+func _notify_reacting_areas(firing: Array[StringName] = []) -> void:
 	if FeagiCore.feagi_local_cache == null:
 		return
 	for area in reacting_areas():
 		var fired: int = firing_store.firing_now(String(area.cortical_ID))
+		if fired == 0 and firing.has(area.cortical_ID):
+			fired = 1
 		if fired > 0:
 			area.BV_notify_firing(fired)
 

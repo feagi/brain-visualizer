@@ -14,6 +14,7 @@ func _initialize() -> void:
 	failures += _test_status_line_keeps_area_and_coordinate()
 	failures += _test_firing_sample_replaces_reset_membrane()
 	failures += _test_firing_membrane_lookup_averages_same_voxel()
+	failures += _test_firing_without_strengths()
 	failures += _test_live_hover_policy()
 	failures += _test_inspector_labels()
 	if failures == 0:
@@ -155,6 +156,28 @@ func _test_firing_membrane_lookup_averages_same_voxel() -> int:
 		return 1
 	if not is_equal_approx(float(hit.get("value", 0.0)), 2.0):
 		push_error("firing voxel average")
+		return 1
+	return 0
+
+
+func _test_firing_without_strengths() -> int:
+	var x := PackedInt32Array([0, 1])
+	var y := PackedInt32Array([0, 2])
+	var z := PackedInt32Array([0, 3])
+	var hit: Dictionary = SummaryScript.firing_membrane_at_coordinate(x, y, z, PackedFloat32Array(), Vector3i(1, 2, 3))
+	if not bool(hit.get("found", false)) or bool(hit.get("has_strength", true)) or int(hit.get("count", 0)) != 1:
+		push_error("firing without strengths not found: %s" % hit)
+		return 1
+	var wrong: Dictionary = SummaryScript.firing_membrane_at_coordinate(x, y, z, PackedFloat32Array([1.0]), Vector3i(1, 2, 3))
+	if bool(wrong.get("found", true)):
+		push_error("strengths of the wrong length accepted")
+		return 1
+	var text: String = SummaryScript.format_live_inspector_text("vision", Vector3i(1, 2, 3), {
+		"neuron_count": 1,
+		"neurons": [{"membrane_potential": 0.25, "threshold": 1.0}],
+	}, hit)
+	if text.find("Membrane Potential: " + String.num(0.25, 4)) < 0:
+		push_error("membrane replaced without a strength: %s" % text)
 		return 1
 	return 0
 

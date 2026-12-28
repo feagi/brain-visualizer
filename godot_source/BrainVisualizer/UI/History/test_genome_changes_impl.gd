@@ -172,3 +172,8 @@ func _test_twins() -> void:
 	_check(edit.mapping_writes().is_empty(), "The old replay twin is gone, so nothing can be connected from it")
 	var twins := edit.twins()
 	_check(twins.size() == 1 and twins[0]["memory"] == "M2" and twins[0]["outgoing"].has("D2"), "Connections from a replay twin are drawn again, once, from the new twin")
+	for gone: String in ["M", "A"]:
+		var without := DeleteAreaEdit.new()
+		without.add_twin(twin.duplicate())
+		without.forget_areas({gone: true})
+		_check(without.twins().is_empty(), "A twin of an area that can never come back is left out")

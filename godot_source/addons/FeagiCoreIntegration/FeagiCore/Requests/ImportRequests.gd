@@ -2,6 +2,8 @@ extends FEAGIRequestGroup
 class_name ImportRequests
 ## Bringing a circuit in from a file, or as a copy of one that is here.
 
+const SECONDS_TO_WAIT_FOR_A_CIRCUIT_ADD: float = 600.0
+
 
 ## Upload a genome file to create a pending amalgamation.
 func request_amalgamation_by_upload(genome_path: String) -> FeagiRequestOutput:
@@ -130,7 +132,7 @@ func _stop_all_flashing_previews() -> void:
 
 #TODO move wiring mode to enum!
 ## Confirm the import of a pending amalgamation at a specific coordinate
-func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName, copy_of: BrainRegion = null) -> FeagiRequestOutput:
+func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName, parent_region_ID: StringName, wiring_mode: StringName = &"all", copy_of: BrainRegion = null) -> FeagiRequestOutput:
 	
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
@@ -159,8 +161,16 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		, dict_to_send)
 	
 	# Send request and await results
-	FEAGI_request.http_timeout = APIRequestWorkerDefinition.CIRCUIT_TIMEOUT_SECONDS
+	if FeagiCore.is_adding_circuit:
+		return FeagiRequestOutput.requirement_fail("CIRCUIT_ADD_RUNNING")
+	# Never sent twice: FEAGI may still be adding the circuit from the first one. The limit is for a FEAGI that
+	# never answers and keeps its connections open; a FEAGI that is gone is noticed before that.
+	FEAGI_request.number_of_retries_allowed = 0
+	FEAGI_request.http_timeout = SECONDS_TO_WAIT_FOR_A_CIRCUIT_ADD
+	
+	FeagiCore.set_adding_circuit(true)
 	var FEAGI_response_data: FeagiRequestOutput = await _call_feagi(FEAGI_request)
+	FeagiCore.set_adding_circuit(false)
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to confirm amalgamation %s!" % amalgamation_ID)
 		return FEAGI_response_data
@@ -211,6 +221,10 @@ func request_import_amalgamation(position: Vector3i, amalgamation_ID: StringName
 		if read.success or not FeagiCore.can_interact_with_feagi():
 			break
 		await (Engine.get_main_loop() as SceneTree).create_timer(2.0).timeout
+	# The new input and output areas need their records, which say their unit
+	var geometry: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area_geometry()
+	if geometry.success:
+		FeagiCore.requests.areas._cache_cortical_area_records(await FeagiCore.requests.new_areas._load_io_area_records(geometry.decode_response_as_dict()))
 	await cache.refresh_mappings_from_feagi()
 	await cache.refresh_classifiers_from_feagi()
 	for monitor in BV.UI.views.find_all_brain_monitors_in_scene_tree() if BV.UI else []:

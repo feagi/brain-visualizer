@@ -37,7 +37,45 @@ func init_memory() -> void:
 		_dropdown_ltm_eviction.option_changed.connect(_on_ltm_eviction_changed)
 	
 	button_memory_send.pressed.connect(panel.edits.send_update.bind(button_memory_send))
+	_init_temporal_depth_warning()
 	_init_learning_row()
+
+
+## Another temporal depth makes a memory area forget, so the window says so while the field differs
+## from what is stored, and only Apply then sends it, telling FEAGI to go ahead.
+const _TEMPORAL_DEPTH_WARNING: String = "Changing Temporal Depth makes this area forget its memories."
+var _temporal_depth_warning: Label
+var forgetting_accepted: bool = false ## Apply was pressed for the temporal depth that is waiting
+var forgetting_under_way: bool = false ## The applied temporal depth is with FEAGI and not yet answered
+
+
+func _init_temporal_depth_warning() -> void:
+	if _temporal_depth_warning != null or line_temporal_depth == null:
+		return
+	var depth_row: Node = line_temporal_depth.get_parent()
+	_temporal_depth_warning = Label.new()
+	_temporal_depth_warning.name = "TemporalDepthWarning"
+	_temporal_depth_warning.text = _TEMPORAL_DEPTH_WARNING
+	_temporal_depth_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_temporal_depth_warning.custom_minimum_size = Vector2(240, 0)
+	_temporal_depth_warning.visible = false
+	depth_row.get_parent().add_child(_temporal_depth_warning)
+	depth_row.get_parent().move_child(_temporal_depth_warning, depth_row.get_index() + 1)
+	line_temporal_depth.text_changed.connect(func(text: String) -> void: _sync_temporal_depth_warning(text))
+	line_temporal_depth.int_confirmed.connect(func(value: int) -> void: _sync_temporal_depth_warning(str(value)))
+
+
+func _sync_temporal_depth_warning(text: String) -> void:
+	if _temporal_depth_warning != null:
+		_temporal_depth_warning.visible = text.is_valid_int() and differs_from_stored_temporal_depth(int(text))
+
+
+func differs_from_stored_temporal_depth(value: int) -> bool:
+	for area in panel.cortical_area_refs:
+		var stored: Variant = area.return_property_by_name_and_section("memory_parameters", "temporal_depth")
+		if stored != null and int(stored) != value:
+			return true
+	return false
 
 
 ## Learning on/off for memory areas: a Summary row right after Neuron Count (visible in simple mode too, since the
@@ -160,6 +198,8 @@ func refresh_from_cache_memory() -> void:
 	panel.fields.update_control_with_value_from_areas(line_lifespan_growth_rate, "memory_parameters", "lifespan_growth_rate")
 	panel.fields.update_control_with_value_from_areas(line_longterm_memory_threshold, "memory_parameters", "longterm_memory_threshold")
 	panel.fields.update_control_with_value_from_areas(line_temporal_depth, "memory_parameters", "temporal_depth")
+	if _temporal_depth_warning != null:
+		_temporal_depth_warning.visible = false
 	panel.fields.update_control_with_value_from_areas(dropdown_mp_encoding, "memory_parameters", "mp_encoding")
 	panel.fields.update_control_with_value_from_areas(line_mp_delta_quantization, "memory_parameters", "mp_delta_quantization")
 	panel.fields.update_control_with_value_from_areas(line_mp_ratio_quantization, "memory_parameters", "mp_ratio_quantization")

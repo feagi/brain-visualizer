@@ -18,6 +18,7 @@ var is_running: bool:
 	get: return _thread != null and not _stop
 
 var _sink: FEAGIVisualizationSink = null
+var _address: String = "" ## only the thread touches it
 var _thread: Thread = null
 var _lock: Mutex = Mutex.new()
 # Shared with the thread, only touched under the lock.
@@ -115,6 +116,7 @@ class Group extends RefCounted:
 
 
 func _ask_on_and_on(address: String, headers: PackedStringArray) -> void:
+	_address = address
 	var client := HTTPClient.new()
 	var groups: Array[Group] = []
 	var known: PackedStringArray = []
@@ -190,21 +192,7 @@ func _ask(client: HTTPClient, headers: PackedStringArray, areas: Array, group: G
 	if client.request(HTTPClient.METHOD_GET, path, headers) != OK or not _wait(client, [HTTPClient.STATUS_REQUESTING]):
 		client.close()
 		return
-	var code := client.get_response_code()
-	var body := PackedByteArray()
-	while client.get_status() == HTTPClient.STATUS_BODY:
-		if _is_ending():
-			client.close()
-			return
-		client.poll()
-		var chunk := client.read_response_body_chunk()
-		if chunk.is_empty():
-			OS.delay_usec(200)
-		body.append_array(chunk)
-	if code != 200: # an area was just deleted, or this FEAGI does not know the question
-		OS.delay_msec(300)
-		return
-	var answer: Variant = JSON.parse_string(body.get_string_from_utf8())
+	var answer: Variant = _read_answer(client)
 	if not answer is Dictionary:
 		return
 	group.asked_ms = now
@@ -213,6 +201,8 @@ func _ask(client: HTTPClient, headers: PackedStringArray, areas: Array, group: G
 	group.last_burst = newest
 	if before < 0 or newest < before: # the first answer, or another brain
 		return
+	if answer.get("truncated", false):
+		_follow_pages(client, headers, areas, answer, before)
 	var fired := what_fired(answer["areas"], before, biggest)
 	_lock.lock()
 	bursts_read += newest - before - fired["missed"]
@@ -220,6 +210,70 @@ func _ask(client: HTTPClient, headers: PackedStringArray, areas: Array, group: G
 	if not (fired["areas"] as Dictionary).is_empty():
 		_answers.append(fired["areas"])
 	_lock.unlock()
+
+
+## The answer to the request just sent, or null
+func _read_answer(client: HTTPClient) -> Variant:
+	var code := client.get_response_code()
+	var body := PackedByteArray()
+	while client.get_status() == HTTPClient.STATUS_BODY:
+		if _is_ending():
+			client.close()
+			return null
+		client.poll()
+		var chunk := client.read_response_body_chunk()
+		if chunk.is_empty():
+			OS.delay_usec(200)
+		body.append_array(chunk)
+	if code != 200: # an area was just deleted, or this FEAGI does not know the question
+		OS.delay_msec(300)
+		return null
+	return JSON.parse_string(body.get_string_from_utf8())
+
+
+## The new feagi-core answers in pages. Brings the bursts after [param after] that [param answer] leaves out into it,
+## up to its current_burst. A page that can't be read ends this.
+func _follow_pages(client: HTTPClient, headers: PackedStringArray, areas: Array, answer: Dictionary, after: int) -> void:
+	var last := int(answer["current_burst"])
+	var cursor := [0, 0] # since, skip
+	var page := answer
+	while page.get("truncated", false) and page.get("next_since") != null:
+		var skip: int = 0 if page.get("next_skip") == null else int(page["next_skip"])
+		var next := [maxi(int(page["next_since"]), after + 1), skip if int(page["next_since"]) > after else 0]
+		if next[0] > last or next <= cursor or _is_ending():
+			return
+		# Without a skip the first page, newest first, is sent again from the older end
+		var sent_again: bool = cursor[0] == 0 and skip == 0
+		cursor = next
+		var path := "%s?areas=%s&bursts=%d&since=%d" % [PATH, ",".join(areas).uri_encode(), mini(last - next[0] + 1, MOST_BURSTS), next[0]]
+		if next[1] > 0:
+			path += "&skip=%d" % next[1]
+		if not _connected(client, _address) or client.request(HTTPClient.METHOD_GET, path, headers) != OK or not _wait(client, [HTTPClient.STATUS_REQUESTING]):
+			client.close()
+			return
+		var read: Variant = _read_answer(client)
+		if not read is Dictionary:
+			return
+		page = read
+		if sent_again: # only now, so a page that can't be read keeps what the first one told
+			for id: String in answer["areas"]:
+				answer["areas"][id]["frames"] = []
+		add_page(answer["areas"], page["areas"])
+
+
+## Appends the frames of [param page] to [param areas]. A burst that a page boundary cut in two becomes one frame again.
+static func add_page(areas: Dictionary, page: Dictionary) -> void:
+	for id: String in page:
+		if not areas.has(id):
+			areas[id] = page[id]
+			continue
+		var frames: Array = areas[id]["frames"]
+		for frame: Dictionary in page[id]["frames"]:
+			if frames.is_empty() or int(frames.back()["burst"]) != int(frame["burst"]):
+				frames.append(frame)
+				continue
+			(frames.back()["voxels"] as Array).append_array(frame["voxels"])
+			(frames.back().get("memory_neuron_ids", []) as Array).append_array(frame.get("memory_neuron_ids", []))
 
 
 ## What fired after burst [param after], as {"areas": {id: {x, y, z, most}}, "missed": bursts}. most = the most neurons in one burst.

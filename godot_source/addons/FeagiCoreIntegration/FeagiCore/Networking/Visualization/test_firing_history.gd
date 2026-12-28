@@ -27,10 +27,30 @@ func _run() -> void:
 	_check(History.stream_leaves_out(22.0, 40.0, false), "22 of 40 leaves bursts out")
 	_check(not History.stream_leaves_out(40.0, 40.0, false) and not History.stream_leaves_out(14.0, 15.0, false), "a full stream does not")
 	_check(History.stream_leaves_out(38.0, 41.0, true) and not History.stream_leaves_out(38.0, 41.0, false), "once on, it stays on until the stream is clearly full")
+	var whole := {"eye": {"frames": [frame.call(12.0, [[1.0, 0.0, 0.0]])]}}
+	History.add_page(whole, {"eye": {"frames": [frame.call(12.0, [[2.0, 0.0, 0.0]]), frame.call(13.0, [[3.0, 0.0, 0.0]])]}, "late": {"frames": [frame.call(13.0, [])]}})
+	var frames: Array = whole.eye.frames
+	_check(frames.size() == 2 and frames[0].voxels.size() == 2 and frames[1].voxels.size() == 1 and whole.has("late"), "a burst cut by a page boundary is one burst again")
+	_failing_second_page(History)
 	await _stop_while_asking(History)
 	if _failed == 0:
 		print("PASS: the firing history")
 	quit(mini(_failed, 1))
+
+
+## The first page is cut off and asking for the rest fails: what the first page told stays.
+func _failing_second_page(History: GDScript) -> void:
+	var server := TCPServer.new() # listening only to find a port nobody else has, then closed
+	server.listen(0, "127.0.0.1")
+	var port := server.get_local_port()
+	server.stop()
+	var history: Node = History.new(null)
+	history._address = "http://127.0.0.1:%d" % port
+	var frames := [{"burst": 12.0, "voxels": [[1.0, 0.0, 0.0]]}, {"burst": 13.0, "voxels": []}]
+	var answer := {"current_burst": 13.0, "truncated": true, "next_since": 11.0, "areas": {"eye": {"frames": frames.duplicate(true)}}}
+	history._follow_pages(HTTPClient.new(), PackedStringArray(), ["eye"], answer, 10)
+	_check(answer["areas"]["eye"]["frames"] == frames, "a second page that can't be read keeps the first page's bursts")
+	history.free()
 
 
 ## FEAGI accepts the question and never answers. Stopping then must not hold up the app.

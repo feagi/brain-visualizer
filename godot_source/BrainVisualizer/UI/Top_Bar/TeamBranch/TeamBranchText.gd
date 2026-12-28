@@ -103,7 +103,8 @@ static func history_line(event: Dictionary) -> String:
 
 
 ## Rows for the history window from one `GET /v1/genome/changes` page.
-## Local edits and edits with no author are this member. A replayed change keeps its author id.
+## Local edits, and edits with this member's author id, are this member's. A replayed change keeps its author id;
+## one without an author is a teammate's, as FEAGI records an author only if the caller gave one.
 static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	for entry in changes:
@@ -120,12 +121,13 @@ static func events_from_ledger(changes: Array, self_agent_id: String) -> Array[D
 		if agent == "<null>":
 			agent = ""
 		var by_device := str(entry.get("source", "")) == "device_registration" # a robot or camera makes its own areas when it connects
-		var mine := not by_device and (str(entry.get("origin", "")) == "local" or agent == "" or (self_agent_id != "" and agent == self_agent_id))
-		var actor := "You" if mine else "A device" if by_device else agent
+		var mine := not by_device and (str(entry.get("origin", "")) == "local" or (self_agent_id != "" and agent == self_agent_id))
+		var actor := "You" if mine else "A device" if by_device else agent if agent != "" else "A teammate"
 		events.append({
 			"kind": "genome_change",
 			"actor_display_name": actor,
 			"agent_id": agent,
+			"group_id": str(entry.get("group_id", "")),
 			"operation": str(operation.get("kind", "change")),
 			"target_id": _ledger_target_label(entry),
 			"target_ids": _ledger_target_ids(entry),
@@ -161,7 +163,8 @@ static func _remember_names(snapshot: Variant) -> void:
 
 
 ## History rows, oldest first, with each burst of layout moves folded into one row.
-## A burst is consecutive moves by the same person, of the same kind, in the same second.
+## A burst is consecutive moves by the same person, of the same kind, in the same second. Teammates without an
+## author id can't be told apart, so their moves fold only within one request (group_id).
 ## What BV writes right after making an area (its place, or all its settings after a redo) belongs to that row.
 ## Every other change (deletes, creates, renames, parameter edits) keeps its own row.
 static func grouped_history(events: Array) -> Array:
@@ -228,6 +231,10 @@ static func _made_for_classifier(event: Dictionary, classifiers: Array) -> bool:
 static func _same_burst(first: Dictionary, event: Dictionary) -> bool:
 	if not bool(event.get("position_only", false)) or str(event.get("kind", "")) != "genome_change":
 		return false
+	if not bool(event.get("mine", false)) and str(event.get("agent_id", "")) == "":
+		var request := str(event.get("group_id", ""))
+		if request == "" or request != str(first.get("group_id", "")):
+			return false
 	return (
 		str(event.get("operation", "")) == str(first.get("operation", ""))
 		and bool(event.get("mine", false)) == bool(first.get("mine", false))
@@ -415,7 +422,7 @@ static func _ledger_target_label(change: Dictionary) -> String:
 	if kind == "update_cortical_mapping" or kind == "rekey_memory_twin_source":
 		return "a connection"
 	if kind == "set_simulation_timestep":
-		return "Burst Rate"
+		return "Neural step rate"
 	if kind.ends_with("_morphology") and typeof(operation.get("morphology_id")) == TYPE_STRING:
 		return "Rule %s" % operation["morphology_id"]
 	if kind == "":
@@ -663,7 +670,7 @@ static func _property_label(field: String) -> String:
 		"leak_variability":
 			return "Leak variability"
 		"burst_engine_active":
-			return "Burst engine"
+			return "Neural engine"
 		"visualization_voxel_granularity":
 			return "Voxel granularity"
 		"neurons_per_voxel":

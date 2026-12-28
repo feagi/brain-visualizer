@@ -1,6 +1,6 @@
 extends SceneTree
 ## The creation blink is 1 Hz for 3 seconds, bright first, and keys a mapping by its two cortical ids.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/CircuitSchematic/test_schematic_blink.gd
+## Run: python3 tests/run_godot_tests.py -k test_schematic_blink
 
 
 ## Loaded after the first frame: a class_name reference would compile the window before BV is registered.

@@ -19,8 +19,13 @@ func _ready() -> void:
 func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 
-func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.morphologies.update_vector_morphology(morphology_name, get_vector_array())
+## The values shown now: "send" updates the rule of a given name with them, "show" puts them back on screen.
+func capture_edit() -> Dictionary:
+	var vectors: Array[Vector3i] = get_vector_array()
+	return {
+		"send": FeagiCore.requests.morphologies.update_vector_morphology.bind(vectors),
+		"show": _set_vector_array.bind(vectors, true),
+	}
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
 	FeagiCore.requests.morphologies.add_vector_morphology(morphology_name, get_vector_array())

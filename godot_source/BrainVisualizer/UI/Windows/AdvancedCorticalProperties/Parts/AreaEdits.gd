@@ -4,6 +4,8 @@ class_name AreaEdits
 
 
 const UPDATE_FAILED_POPUP_MIN_SIZE: Vector2i = Vector2i(440, 0)
+## Refusals the user already knows of, or chose: no second message
+const SAID_ALREADY: Array[StringName] = [&"NO_ROOM", &"USER_CANCELLED_RESIZE"]
 var growing_cortical_update: Dictionary = {}
 
 ## An edit is sent when the user is done with it: a moment after Enter, after leaving the field or picking an option. Numbers with
@@ -65,10 +67,16 @@ func _apply_edits() -> void:
 	while not _to_apply.is_empty():
 		var send_button: Button = _to_apply.pop_front()
 		await send(send_button)
+		if send_button == panel.memory.button_memory_send: # answered: a refused depth waits again
+			panel.memory.forgetting_under_way = false
+			if send_button not in _to_apply: # an Apply pressed meanwhile is for the next send
+				panel.memory.forgetting_accepted = false
 		if send_button == panel.coding.button_coding_send and send_button not in _to_apply and has_unsent_edits(send_button):
 			growing_cortical_update.erase(send_button.name) # a choice, nothing typed to correct: show what FEAGI really has
 			panel.coding.refresh_from_cache_neuron_coding()
 		send_button.visible = send_button not in _to_apply and has_unsent_edits(send_button)
+		if send_button.visible: # what still waits can be applied, also after the rest of its section was sent
+			send_button.disabled = false
 		if send_button == panel.summary.button_summary_send and send_button not in _to_apply and not has_unsent_edits(send_button):
 			panel.placement.close_previews() # the area itself shows it now
 	_applying = false
@@ -107,7 +115,7 @@ func refresh_when_free() -> void:
 
 func is_being_edited() -> bool:
 	var focused: Control = get_viewport().gui_get_focus_owner()
-	return panel.role.pending_io_preset != &"" or not growing_cortical_update.is_empty() or (focused is LineEdit and panel.is_ancestor_of(focused))
+	return panel.role.pending_io_preset != &"" or has_edits_on_the_way() or (focused is LineEdit and panel.is_ancestor_of(focused))
 
 
 ## True when the section owned by [param send_button] holds edits that were not sent to FEAGI yet.
@@ -168,6 +176,9 @@ func add_to_dict_to_send(value: Variant, send_button: Button, key_name: StringNa
 		# Convert from 0-100 percentage back to 0-1 range for FEAGI API
 		value = float(value) / 100.0
 	growing_cortical_update[send_button.name][key_name] = value
+	if key_name == "temporal_depth": # another value is another question
+		panel.memory.forgetting_accepted = false
+		panel.memory.forgetting_under_way = false
 	send_button.disabled = false
 	apply_soon(send_button, APPLY_DELAY_STEPS_SEC if original_value is Vector3i or original_value is Vector3 or key_name in [&"unit_id", &"dev_count"] else APPLY_DELAY_SEC)
 
@@ -212,6 +223,8 @@ func _update_areas(update_data: Dictionary) -> FeagiRequestOutput:
 
 func send_update(send_button: Button) -> void:
 	commit_focused_editor()
+	if send_button == panel.memory.button_memory_send: # the warning under Temporal Depth was the question
+		panel.memory.forgetting_accepted = true
 	apply_soon(send_button)
 
 
@@ -251,6 +264,17 @@ func send(send_button: Button) -> void:
 		var update_data: Dictionary = growing_cortical_update[send_button.name].duplicate(true)
 		if send_button == panel.firing.button_firing_send:
 			panel.firing.strip_memory_inapplicable_firing_keys(update_data)
+		if send_button == panel.memory.button_memory_send and update_data.has("temporal_depth") and panel.memory.differs_from_stored_temporal_depth(int(update_data["temporal_depth"])):
+			if panel.memory.forgetting_accepted:
+				update_data["forget_memories"] = true
+				panel.memory.forgetting_accepted = false
+				panel.memory.forgetting_under_way = true
+			else: # never sent by itself: it waits in its field for Apply
+				update_data.erase("temporal_depth")
+				sent[send_button.name].erase("temporal_depth")
+				if update_data.is_empty():
+					send_button.disabled = false
+					return
 		if update_data.is_empty():
 			send_button.disabled = true
 			growing_cortical_update.erase(send_button.name)
@@ -265,7 +289,7 @@ func send(send_button: Button) -> void:
 				area_names.append(area.cortical_ID)
 			var area_names_str = ", ".join(area_names)  # Join array elements with commas
 			var result: FeagiRequestOutput = await _update_areas(update_data)
-			if result.has_errored and result.failed_requirement_key != &"NO_ROOM":
+			if result.has_errored and result.failed_requirement_key not in SAID_ALREADY:
 				# Get detailed error information
 				var error_details = result.decode_response_as_generic_error_code()
 				var error_message = "Error Code: %s, Description: %s" % [error_details[0], error_details[1]]
@@ -289,6 +313,11 @@ func send(send_button: Button) -> void:
 				
 				var success_count = 0
 				var failed_areas = []
+				# The unit number belongs to the whole unit, so it is not sent segment by segment
+				if update_data.has("unit_id"):
+					if not await panel.unit_index.send_unit_group_update(send_button, {"unit_id": update_data["unit_id"]}):
+						send_button.disabled = false
+						return
 				
 				FeagiCore.requests.changes.begin("", panel) # one step of undo for the whole view
 				# Send updates for all segments that have changes
@@ -298,6 +327,7 @@ func send(send_button: Button) -> void:
 					# Regular control edits are stored by send button name.
 					if send_button.name in growing_cortical_update:
 						segment_update_data = growing_cortical_update[send_button.name].duplicate(true)
+						segment_update_data.erase("unit_id")
 						if send_button == panel.summary.button_summary_send: # each segment has a place, a size and a name of its own
 							segment_update_data.erase("coordinates_3d")
 							segment_update_data.erase("cortical_dimensions")
@@ -318,6 +348,9 @@ func send(send_button: Button) -> void:
 				if len(failed_areas) > 0:
 					var error_message = "Failed to update %d/%d isvi segments: %s" % [len(failed_areas), len(panel.vision.isvi_all_segments), ", ".join(failed_areas)]
 					BV.WM.spawn_popup(ConfigurablePopupDefinition.create_single_button_close_popup("Partial Update Failure", error_message))
+					sent.erase(send_button.name) # what did not arrive stays to be sent again
+					for failed in failed_areas:
+						sent.erase(failed)
 				_discard_sent_edits(send_button, sent)
 				# Refresh UI from cache to show updated values
 				refresh_when_free()
@@ -359,7 +392,7 @@ func send(send_button: Button) -> void:
 						if result.success:
 							await FeagiCore.requests.modulators.follow_area_name(renamed, old_name)
 						FeagiCore.requests.changes.end()
-				if result.failed_requirement_key == &"NO_ROOM": # said already
+				if result.failed_requirement_key in SAID_ALREADY:
 					_discard_sent_edits(send_button, sent)
 					refresh_when_free()
 				elif result.has_errored:

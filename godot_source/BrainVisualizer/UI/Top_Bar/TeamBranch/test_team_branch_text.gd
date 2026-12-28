@@ -1,6 +1,6 @@
 extends SceneTree
 ## Unit tests for the team branch badge text and desktop message dispatch.
-## Run: godot --headless --path godot_source --script res://BrainVisualizer/UI/Top_Bar/TeamBranch/test_team_branch_text.gd
+## Run: python3 tests/run_godot_tests.py -k test_team_branch_text
 
 const TeamBranchTextScript = preload("res://BrainVisualizer/UI/Top_Bar/TeamBranch/TeamBranchText.gd")
 const DesktopTeamEventsScript = preload("res://Autoload/DesktopTeamEvents.gd")
@@ -18,6 +18,7 @@ func _initialize() -> void:
 	failures += _test_layout_moves_fold_into_one_row()
 	failures += _test_one_row_for_one_action()
 	failures += _test_teammate_names()
+	failures += _test_changes_without_an_author()
 	if failures == 0:
 		print("TeamBranchText tests: PASS")
 		quit(0)
@@ -155,6 +156,8 @@ func _test_history_line() -> int:
 	failures += _expect(not str(named[0].get("target_id")).contains("="), "update does not show the cortical id")
 	failures += _expect(str(named[1].get("target_id")) == "Motor", "delete uses the area name")
 	failures += _expect(str(named[2].get("target_id")) == "a cortical area", "an id alone is not shown")
+	var rate := TeamBranchTextScript.events_from_ledger([{"replayable": true, "origin": "local", "operation": {"kind": "set_simulation_timestep"}, "targets": []}], "")
+	failures += _expect(str(rate[0].get("target_id")) == "Neural step rate", "the step rate is named")
 	var wire := func(before: Array, rules: Array) -> Dictionary:
 		var entry := {"replayable": true, "origin": "local", "operation": {"kind": "update_cortical_mapping", "mapping_data": rules}, "targets": []}
 		if not before.is_empty():
@@ -367,13 +370,13 @@ func _test_one_row_for_one_action() -> int:
 	for number in 10:
 		whole["setting_%d" % number] = number
 	var ledger := [
-		{"timestamp_ms": 10_000, "targets": [{"id": "aWQx"}], "after": {"name": "Alpha"}, "operation": {"kind": "create_cortical_areas"}},
-		{"timestamp_ms": 10_300, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"coordinate_2d": [1, 2]}}},
-		{"timestamp_ms": 10_400, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"neuron_post_synaptic_potential_max": 10000.0}}},
-		{"timestamp_ms": 12_900, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
-		{"timestamp_ms": 13_000, "targets": [{"id": "aWQx"}], "before": {"name": "Alpha"}, "after": {"name": "Beta"}, "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "Beta"}}},
-		{"timestamp_ms": 13_100, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
-		{"timestamp_ms": 13_200, "targets": [{"id": "aWQx"}], "before": {"firing_threshold": 1.0, "leak_coefficient": 0.0}, "operation": {"kind": "update_cortical_area", "changes": {"neuron_fire_threshold": 5, "neuron_leak_coefficient": 0}}},
+		{"origin": "local", "timestamp_ms": 10_000, "targets": [{"id": "aWQx"}], "after": {"name": "Alpha"}, "operation": {"kind": "create_cortical_areas"}},
+		{"origin": "local", "timestamp_ms": 10_300, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"coordinate_2d": [1, 2]}}},
+		{"origin": "local", "timestamp_ms": 10_400, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"neuron_post_synaptic_potential_max": 10000.0}}},
+		{"origin": "local", "timestamp_ms": 12_900, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"origin": "local", "timestamp_ms": 13_000, "targets": [{"id": "aWQx"}], "before": {"name": "Alpha"}, "after": {"name": "Beta"}, "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "Beta"}}},
+		{"origin": "local", "timestamp_ms": 13_100, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"origin": "local", "timestamp_ms": 13_200, "targets": [{"id": "aWQx"}], "before": {"firing_threshold": 1.0, "leak_coefficient": 0.0}, "operation": {"kind": "update_cortical_area", "changes": {"neuron_fire_threshold": 5, "neuron_leak_coefficient": 0}}},
 	]
 	var events: Array = TeamBranchTextScript.events_from_ledger(ledger, "")
 	var rows: Array = TeamBranchTextScript.grouped_history(events)
@@ -402,6 +405,33 @@ func _test_one_row_for_one_action() -> int:
 	store.append_ledger_events(events.slice(1), 6)
 	failures += _expect(store.unseen_own_count == 4, "the counter counts rows: got %d" % store.unseen_own_count)
 	store.free()
+	return failures
+
+
+## The new core records an author only if the caller gave one.
+func _test_changes_without_an_author() -> int:
+	var failures := 0
+	var unnamed := func(origin: String, sequence: int, request: String) -> Dictionary:
+		var entry := _move("", sequence, 5_000 + sequence, "a%d" % sequence)
+		entry.erase("agent_id")
+		entry["origin"] = origin
+		entry["group_id"] = request
+		return entry
+	var events: Array = TeamBranchTextScript.events_from_ledger([
+		unnamed.call("local", 1, "r1"),
+		unnamed.call("replayed", 2, "r2"),
+		unnamed.call("replayed", 3, "r2"),
+		unnamed.call("replayed", 4, "r3"),
+	], "NU-0")
+	failures += _expect(str(events[0]["actor_display_name"]) == "You", "an unnamed change made here is yours")
+	failures += _expect(str(events[1]["actor_display_name"]) == "A teammate" and not bool(events[1]["mine"]), "an unnamed change from elsewhere is a teammate's")
+	failures += _expect(TeamBranchTextScript.actor_name(events[1], {}) == "A teammate", "the table says so too")
+	var mine := _move("NU-0", 5, 6_000, "b")
+	mine["origin"] = "replayed"
+	failures += _expect(str(TeamBranchTextScript.events_from_ledger([mine], "NU-0")[0]["actor_display_name"]) == "You", "your own id is you, from elsewhere too")
+	var rows: Array = TeamBranchTextScript.grouped_history(events)
+	failures += _expect(rows.size() == 3, "moves of unnamed teammates fold only within one request: got %d rows" % rows.size())
+	failures += _expect(int(rows[1].get("group_count", 0)) == 2, "the moves of one request are one row")
 	return failures
 
 

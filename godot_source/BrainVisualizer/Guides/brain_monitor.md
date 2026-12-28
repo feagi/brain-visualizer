@@ -63,7 +63,7 @@ You can also type the numbers in the properties panel. Where an area stands does
 
 **Nothing fires**
 
-- Is the **Burst Rate** in the status bar above 0?
+- Is the **Neural step rate** in the status bar above 0?
 - Do the areas have connections coming in? Choose **No Input** in the list beside the explorer's search field
 - Does the source fire? Pick some of its neurons and press **Space**
 - Select a neuron that should fire and read why it stays silent
@@ -72,4 +72,4 @@ You can also type the numbers in the properties panel. Where an area stands does
 
 **An area is not where you look for it.** Press **Ctrl+F**, type its name, press **Enter**.
 
-**It is slow.** Turn off **Connections**, press **1** to hide the other views, or lower the **Burst Rate**.
+**It is slow.** Turn off **Connections**, press **1** to hide the other views, or lower the **Neural step rate**.

@@ -66,6 +66,7 @@ func _run() -> void:
 	_check("fired", explain.why(neuron, true, ["A"], [], false, true), "Fired: A brought it to its threshold of 4.")
 	_check("fired with Space", explain.why(neuron.merged({"by_hand": true}), true, ["A"], [], false, true), "Fired: you fired it.")
 	_check("by hand", explain.why(neuron.merged({"fired_with": 1.0}), true, [], [], false, true), "Fired, though below its threshold of 4: by hand or by a device.")
+	_check("no strength known", explain.why(neuron, true, [], [], false, true), "Fired: it reached its threshold of 4.")
 	_check("below", explain.why(neuron, false, ["A"], [], false, true), "Silent: its potential of 1.5 is below its threshold of 4.")
 	_check("at the threshold", explain.why(neuron.merged({"membrane_potential": 5.0}, true), false, ["A"], [], false, true), "Silent: at its threshold of 4, it fires with its next input.")
 	_check("inhibited", explain.why(neuron, false, ["A", "B"], ["B"], false, true), "Silent: inhibited by B.")

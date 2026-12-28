@@ -17,8 +17,8 @@ func get_voxel_neurons(cortical_id: String, x: int, y: int, z: int, synapse_page
 	return await _call_feagi(req)
 
 
-## GET /v1/cortical_area/memory — memory area runtime stats and paginated memory neuron ids.
-func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int = 50) -> FeagiRequestOutput:
+## GET /v1/cortical_area/memory — memory area runtime stats and a page of its memories (at most 32).
+func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int = 32) -> FeagiRequestOutput:
 	var network_check = _check_network_components_ready()
 	if network_check != null:
 		return network_check
@@ -29,12 +29,12 @@ func get_memory_cortical_area(cortical_id: String, page: int = 0, page_size: int
 	return await _call_feagi(req)
 
 
-## GET /v1/connectome/memory_neuron — plasticity + synapse detail for one memory neuron id.
-func get_memory_neuron(neuron_id: int) -> FeagiRequestOutput:
+## GET /v1/connectome/memory_neuron — one memory, named by its area and its number in that area.
+func get_memory_neuron(cortical_id: String, number: int) -> FeagiRequestOutput:
 	var network_check = _check_network_components_ready()
 	if network_check != null:
 		return network_check
-	var q: String = "neuron_id=%d" % neuron_id
+	var q: String = "cortical_id=%s&number=%d" % [cortical_id.uri_encode(), number]
 	var full_path: StringName = StringName(str(FeagiCore.network.http_API.address_list.GET_connectome_memoryNeuron) + "?" + q)
 	var req: APIRequestWorkerDefinition = APIRequestWorkerDefinition.define_single_GET_call(full_path)
 	return await _call_feagi(req)

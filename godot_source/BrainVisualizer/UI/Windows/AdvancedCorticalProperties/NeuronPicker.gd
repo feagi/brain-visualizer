@@ -163,7 +163,8 @@ func _init() -> void:
 func _ready() -> void:
 	_details = NeuronDetails.new(_area)
 	add_child(_details)
-	BV.UI.temp_root_bm.cortical_area_selected_neurons_changed.connect(_on_selection_changed)
+	if BV.UI.temp_root_bm != null: # no 3D view, as in a test of this window
+		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed.connect(_on_selection_changed)
 	_area.dimensions_3D_updated.connect(func(new: Vector3i) -> void:
 		if not _in_use:
 			axis = default_axis(new)

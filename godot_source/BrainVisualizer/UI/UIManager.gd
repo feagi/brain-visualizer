@@ -113,6 +113,7 @@ func _ready():
 	FeagiCore.feagi_local_cache.genome_availability_changed.connect(loading.on_genome_availability_changed)
 	FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_genome_cache_replaced)
 	FeagiCore.network.connection_state_changed.connect(loading.on_connection_state_changed)
+	FeagiCore.circuit_add_changed.connect(loading.on_circuit_add_changed)
 	FeagiCore.network.visualization_link_health_changed.connect(loading.on_websocket_health_changed)
 	FeagiCore.genome_load_state_changed.connect(_on_genome_load_state_changed)
 	add_child(genome_saver)

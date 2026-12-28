@@ -833,7 +833,7 @@ func _build_unique_morphology_name(base_name: StringName) -> StringName:
 	return output_name
 
 
-func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, source_voxels: Array[Vector3i], destination_voxels: Array[Vector3i]) -> FeagiRequestOutput:
+func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, source_voxels: Array[Vector3i], destination_voxels: Array[Vector3i], say_if_refused: bool) -> FeagiRequestOutput:
 	var morphology_name: StringName = _build_unique_morphology_name("%s to %s" % [source_area.friendly_name, destination_area.friendly_name])
 	var pairs: Array[PatternVector3Pairs] = []
 	match(_mode):
@@ -862,6 +862,9 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 	FeagiCore.requests.changes.begin("connection from %s to %s" % [source_area.friendly_name, destination_area.friendly_name], self)
 	var create_out: FeagiRequestOutput = await FeagiCore.requests.morphologies.add_pattern_morphology(morphology_name, pairs)
 	if not create_out.success:
+		if say_if_refused: # the connection that uses the rule isn't made
+			BV.NOTIF.add_notification(MappingRequests.describe_refused_change(source_area.friendly_name, destination_area.friendly_name, false,
+				not source_area.get_mapping_array_toward_cortical_area(destination_area).is_empty()), NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		FeagiCore.requests.changes.end(self)
 		return create_out
 	var new_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name]
@@ -869,6 +872,7 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 		source_area,
 		destination_area,
 		new_morphology,
+		say_if_refused
 	)
 	if not mapped.success: # nothing uses the rule that was made for this connection
 		await FeagiCore.requests.morphologies.delete_morphology(new_morphology)
@@ -1003,6 +1007,7 @@ func _confirm_establish_mapping_in_one_step() -> void:
 				destination_area_job,
 				source_voxels_job,
 				destination_voxels_job,
+				jobs.size() == 1 # of several, the count below says it
 			)
 			if out_pat.failed_requirement and out_pat.failed_requirement_key in [
 				&"USER_CANCELLED_ALL_TO_ALL",
@@ -1015,7 +1020,7 @@ func _confirm_establish_mapping_in_one_step() -> void:
 		if success_count == jobs.size():
 			close_window()
 			return
-		if BV != null and BV.NOTIF != null:
+		if jobs.size() > 1 and BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Created %d/%d quick-connect mappings." % [success_count, jobs.size()])
 
 func asks_for_areas() -> bool:

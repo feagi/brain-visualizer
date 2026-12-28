@@ -97,6 +97,34 @@ func push_arrays(cortical_id: String, x: PackedInt32Array, y: PackedInt32Array, 
 	return true
 
 
+## One bit per voxel: x first, then y, then z, lowest bit first. Bits past the last voxel are ignored. False, with
+## nothing taken, when there are too few bytes.
+func push_bits(cortical_id: String, bits: PackedByteArray, dimensions: Vector3i) -> bool:
+	var dims := dimensions.max(Vector3i.ZERO)
+	var voxels := dims.x * dims.y * dims.z
+	@warning_ignore("integer_division")
+	var bytes := (voxels + 7) / 8
+	if bits.size() < bytes:
+		return false
+	var x := PackedInt32Array()
+	var y := PackedInt32Array()
+	var z := PackedInt32Array()
+	for at in bytes:
+		var byte := bits[at]
+		var voxel := at * 8
+		while byte != 0 and voxel < voxels:
+			if byte & 1:
+				@warning_ignore("integer_division")
+				var row := voxel / dims.x
+				x.append(voxel % dims.x)
+				y.append(row % dims.y)
+				@warning_ignore("integer_division")
+				z.append(row / dims.y)
+			byte >>= 1
+			voxel += 1
+	return push_arrays(cortical_id, x, y, z)
+
+
 func placed() -> int:
 	var total := 0
 	for view: View in _views.values():

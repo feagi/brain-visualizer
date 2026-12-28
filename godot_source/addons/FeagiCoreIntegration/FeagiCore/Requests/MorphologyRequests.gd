@@ -59,7 +59,10 @@ func get_morphology_usage(morphology_name: StringName) -> FeagiRequestOutput:
 	if _return_if_HTTP_failed_and_automatically_handle(FEAGI_response_data):
 		push_error("FEAGI Requests: Unable to get morphology usage of name %s!" % morphology_name)
 		return FEAGI_response_data
-	var response: Array = FEAGI_response_data.decode_response_as_array()
+	var response: Variant = FEAGI_response_data.decode_response_as_value("usage")
+	if not response is Array:
+		push_error("FEAGI Requests: Unreadable usage of morphology %s!" % morphology_name)
+		return FEAGI_response_data
 	var output: Array[Array] = [] # Why can't godot figure out these types?
 	output.assign(response)
 	FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name].feagi_update_usage(output)

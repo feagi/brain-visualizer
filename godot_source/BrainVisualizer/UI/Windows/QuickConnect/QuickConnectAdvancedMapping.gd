@@ -40,6 +40,7 @@ func _ready() -> void:
 	_plasticity_constant = get_node(NodePath(str(_ROWS) + "/PlasticityRows/PlasticityConstant"))
 	_plasticity_window = get_node(NodePath(str(_ROWS) + "/PlasticityRows/PlasticityWindow"))
 	_plasticity_window.min_value = SingleMappingDefinition.MIN_PLASTICITY_WINDOW
+	_plasticity_window.max_value = SingleMappingDefinition.MAX_PLASTICITY_WINDOW
 	_ltp_multiplier = get_node(NodePath(str(_ROWS) + "/PlasticityRows/LTP"))
 	_ltd_multiplier = get_node(NodePath(str(_ROWS) + "/PlasticityRows/LTD"))
 	_plasticity.toggled.connect(_on_plasticity_toggled)
