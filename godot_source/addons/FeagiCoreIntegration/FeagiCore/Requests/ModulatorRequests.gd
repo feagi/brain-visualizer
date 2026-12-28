@@ -135,6 +135,17 @@ func rename_modulator(old_id: String, new_id: String) -> FeagiRequestOutput:
 	return FEAGI_response_data
 
 
+## A modulator is named after the area that drives it, so it takes over that area's new name.
+func follow_area_name(area: AbstractCorticalArea, old_name: String) -> void:
+	if area == null or area.friendly_name == old_name:
+		return
+	var output: FeagiRequestOutput = await list_modulators()
+	var all: Dictionary = output.decode_response_as_dict() if output != null and output.success else {}
+	var record: Variant = all.get(old_name)
+	if record is Dictionary and str(record.get("driver_cortical_id", "")) == String(area.cortical_ID) and not all.has(String(area.friendly_name)):
+		await rename_modulator(old_name, String(area.friendly_name))
+
+
 ## Deletes a modulator, takes it out of everything that uses it, and deletes the trigger area that was made for it.
 func delete_modulator(modulator_id: String, driver_id: String) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():

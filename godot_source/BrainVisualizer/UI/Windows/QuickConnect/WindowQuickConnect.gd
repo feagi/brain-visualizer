@@ -813,6 +813,7 @@ func _hold_lines(and_follow: bool) -> void:
 func _set_source(cortical_area: AbstractCorticalArea) -> void:
 	_source = cortical_area
 	_step1_label.text = " Selected Source Area: [" + cortical_area.friendly_name + "]"
+	_follow_name(cortical_area)
 	_step1_panel.theme_type_variation = "PanelContainer_QC_Complete"
 	if !_finished_selecting:
 		_step2_panel.visible = true
@@ -937,6 +938,16 @@ func _open_destination_explorer() -> void:
 func _on_destination_explorer_selection(genome_objects: Array[GenomeObject]) -> void:
 	_apply_destinations_from_objects(genome_objects, false)
 
+func _follow_name(area: AbstractCorticalArea) -> void:
+	if not area.friendly_name_updated.is_connected(_on_area_renamed):
+		area.friendly_name_updated.connect(_on_area_renamed)
+
+func _on_area_renamed(_new_name: StringName) -> void:
+	if _source != null:
+		_step1_label.text = " Selected Source Area: [" + _source.friendly_name + "]"
+	if not _destinations.is_empty():
+		_update_destination_label()
+
 func _update_destination_label() -> void:
 	if _destinations.is_empty():
 		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
@@ -945,6 +956,7 @@ func _update_destination_label() -> void:
 	for area in _destinations:
 		if area != null:
 			target_names.append(area.friendly_name)
+			_follow_name(area)
 	_step2_label.text = " Selected Destination Targets (%d):\n - %s" % [_destinations.size(), "\n - ".join(target_names)]
 
 func _set_destination_highlight_state(cortical_area: AbstractCorticalArea, is_selected: bool) -> void:

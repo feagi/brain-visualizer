@@ -452,21 +452,30 @@ func _open_create_window() -> void:
 	var preset: float = NAN if magnitude_sign == 0 else 100.0 * magnitude_sign
 	var window: WindowCreateModulator = BV.WM.spawn_create_modulator(_field, types, TYPE_REWARD if TYPE_REWARD in types else types[0], preset)
 	if window != null:
+		window.closes_when_made = true
 		window.modulator_created.connect(_on_modulator_created)
+		var asks_for_it := _window_above()
+		if asks_for_it != null: # a modulator made after it closed would belong to nothing
+			asks_for_it.tree_exited.connect(func() -> void:
+				if is_instance_valid(window) and not window.is_queued_for_deletion():
+					window.close_window(), CONNECT_ONE_SHOT)
 
-## In a window that can still be cancelled. The properties panel uses a new modulator at once.
-func _forget_if_cancelled(instance_id: String) -> void:
+## The window this field is in. Null in the properties panel, which uses a new modulator at once.
+func _window_above() -> BaseDraggableWindow:
 	var above: Node = get_parent()
 	while above != null and not above is BaseDraggableWindow:
 		above = above.get_parent()
-	if above == null or above is AdvancedCorticalProperties:
+	return null if above is AdvancedCorticalProperties else above as BaseDraggableWindow
+
+
+## In a window that can still be cancelled.
+func _forget_if_cancelled(instance_id: String) -> void:
+	var above := _window_above()
+	if above == null:
 		return
 	FeagiCore.requests.modulators.note_made_on_the_way(instance_id)
 	above.tree_exited.connect(func() -> void:
 		if FeagiCore != null and FeagiCore.requests != null:
-			var maker := BV.WM.loaded_windows.get(WindowCreateModulator.WINDOW_NAME) as WindowCreateModulator if BV.WM != null else null
-			if is_instance_valid(maker): # it still explains how to use the modulator
-				maker.close_window()
 			FeagiCore.requests.modulators.remove_left_over([instance_id] as Array[String]), CONNECT_ONE_SHOT)
 
 

@@ -350,7 +350,15 @@ func send(send_button: Button) -> void:
 				if remaining_update_data.has("parent_region_id"):
 					result = await _update_areas(remaining_update_data)
 				else:
+					var renamed: AbstractCorticalArea = panel.cortical_area_refs[0] if remaining_update_data.has("cortical_name") else null
+					var old_name: String = renamed.friendly_name if renamed != null else &""
+					if renamed != null:
+						FeagiCore.requests.changes.begin("rename of %s" % old_name)
 					result = await FeagiCore.requests.areas.update_cortical_area(cortical_id, remaining_update_data)
+					if renamed != null:
+						if result.success:
+							await FeagiCore.requests.modulators.follow_area_name(renamed, old_name)
+						FeagiCore.requests.changes.end()
 				if result.failed_requirement_key == &"NO_ROOM": # said already
 					_discard_sent_edits(send_button, sent)
 					refresh_when_free()

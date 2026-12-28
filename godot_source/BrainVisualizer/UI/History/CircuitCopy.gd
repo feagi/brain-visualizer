@@ -108,6 +108,35 @@ static func as_creation(step: GenomeChangeEdit, label: String) -> GenomeChangeEd
 	return GenomeChangeEdit.new(label, parts)
 
 
+## The circuits inside [param original], each with its counterpart inside [param copy].
+static func inner_counterparts(original: BrainRegion, copy: BrainRegion) -> Dictionary:
+	var pairs: Dictionary = {}
+	var left: Array = copy.contained_regions.duplicate()
+	for circuit in original.contained_regions:
+		var same: Array = left.filter(func(other: BrainRegion) -> bool: return other.friendly_name == circuit.friendly_name)
+		if not same.is_empty():
+			pairs[circuit] = same[0]
+			pairs.merge(inner_counterparts(circuit, same[0]))
+			left.erase(same[0])
+	return pairs
+
+
+## FEAGI also pushes an area aside when its spot is taken for a moment while it copies. A copy has the places of [param original].
+static func take_places_of(original: BrainRegion, copy: BrainRegion) -> void:
+	var moves: Dictionary = {}
+	var pairs: Dictionary = counterparts(original, copy)
+	for area: AbstractCorticalArea in pairs:
+		if pairs[area].coordinates_3D != area.coordinates_3D:
+			moves[pairs[area]] = area.coordinates_3D
+	if not moves.is_empty():
+		await FeagiCore.requests.areas.move_cortical_areas_3D(moves)
+	var circuits: Dictionary = inner_counterparts(original, copy)
+	for one: BrainRegion in circuits:
+		var twin: BrainRegion = circuits[one]
+		if twin.coordinates_3D != one.coordinates_3D:
+			await FeagiCore.requests.circuits.edit_region_object(twin, twin.current_parent_region, twin.friendly_name, twin.description, twin.coordinates_2D, one.coordinates_3D)
+
+
 ## FEAGI adds the place of the new circuit to everything in it, but a place inside a circuit counts from the circuit.
 static func take_off_origin(circuit: BrainRegion, origin: Vector3i) -> void:
 	if origin == Vector3i.ZERO:

@@ -289,6 +289,7 @@ func _CACHE_add_cortical_area(area: AbstractCorticalArea) -> void:
 	add_child(cortical_node)
 	cortical_node.setup(area)
 	cortical_node.node_moved.connect(_genome_object_moved)
+	cortical_node.resized.connect(_on_box_resized.bind(cortical_node))
 	if FeagiCore != null and FeagiCore.feagi_local_cache != null:
 		var owner: GenomeClassifier = FeagiCore.feagi_local_cache.get_classifier_owning_area(area.cortical_ID)
 		if owner != null and (owner.is_class_output_id(area.cortical_ID) or owner.is_answer_area_id(area.cortical_ID)):
@@ -316,6 +317,7 @@ func _CACHE_add_classifier(classifier: GenomeClassifier) -> void:
 	add_child(classifier_node)
 	classifier_node.setup(classifier)
 	classifier_node.node_moved.connect(_genome_object_moved)
+	classifier_node.resized.connect(_on_box_resized.bind(classifier_node))
 	_CACHE_add_classifier_twin_visual(classifier)
 	_uncover_new_node(classifier_node)
 
@@ -345,6 +347,7 @@ func _CACHE_add_subregion(subregion: BrainRegion) -> void:
 	region_node.setup(subregion)
 	region_node.double_clicked.connect(_user_double_clicked_region)
 	region_node.node_moved.connect(_genome_object_moved)
+	region_node.resized.connect(_on_box_resized.bind(region_node))
 	for link: ConnectionChainLink in subregion.input_open_chain_links:
 		_CACHE_link_region_input_open_added(link)
 	for link: ConnectionChainLink in subregion.output_open_chain_links:
@@ -1187,6 +1190,33 @@ func _show_layout(positions: Dictionary) -> void:
 	for box in positions:
 		if not (box is CBNodeConnectableBase):
 			box.position_offset = positions[box]
+
+
+## A box grows with every connection. Those it grows over step aside, like boxes that are opened on top of each other.
+func _on_box_resized(box: CBNodeConnectableBase) -> void:
+	var before: Vector2 = box.get_meta(&"room", box.size)
+	box.set_meta(&"room", box.size)
+	if _cb_setup_in_progress or not (_boxes_placed or _initial_fit_done) or not is_inside_tree() or (box.size.x <= before.x and box.size.y <= before.y):
+		return
+	if BV.UI != null and not BV.UI.genome_history.is_accepting():
+		return
+	var was := Rect2(box.position_offset, before)
+	var now := Rect2(box.position_offset, box.size)
+	var taken: Array[Rect2] = []
+	var covered: Array[CBNodeConnectableBase] = []
+	for other in _layout_target_nodes():
+		if not is_instance_valid(other) or other.is_queued_for_deletion():
+			continue
+		var place := Rect2(other.position_offset, _measured_layout_size(other))
+		if other != box and other is CBNodeConnectableBase and now.intersects(place) and not was.intersects(place):
+			covered.append(other)
+		else:
+			taken.append(place)
+	for other in covered:
+		var room: Vector2 = _measured_layout_size(other)
+		var spot: Vector2 = FREE_SPOT.find(other.position_offset, room, taken, LAYOUT_ROW_GAP)
+		_take_place(other, spot)
+		taken.append(Rect2(spot, room))
 
 
 ## A box that appears on top of others is shown in the nearest free spot. Nothing else moves and nothing is saved.

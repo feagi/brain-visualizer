@@ -3,7 +3,7 @@ extends RefCounted
 
 const SOURCE := "res://BrainVisualizer/UI/Themes/source_themes/source_dark.tres"
 const FOLDER := "res://BrainVisualizer/UI/Themes/"
-const SCALES: Array[float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+const SCALES: Array[float] = [0.5, 0.625, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 const SCALED_CONSTANTS: PackedStringArray = ["size_x", "size_y", "separation", "margin_left", "margin_top", "margin_right", "margin_bottom"]
 ## The handle images of split views have a fixed size, so the space for them has too.
 const FIXED_TYPES: PackedStringArray = ["SplitContainer", "HSplitContainer", "VSplitContainer"]

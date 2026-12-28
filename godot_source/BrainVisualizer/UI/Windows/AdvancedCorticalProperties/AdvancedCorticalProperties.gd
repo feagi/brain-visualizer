@@ -263,6 +263,8 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 		for changed: Signal in [area.coordinates_3D_updated, area.dimensions_3D_updated, area.friendly_name_updated]:
 			if not changed.is_connected(refresh_soon):
 				changed.connect(refresh_soon)
+		if not area.parent_region_updated.is_connected(_on_moved_to_circuit):
+			area.parent_region_updated.connect(_on_moved_to_circuit)
 		for wired: Signal in [area.afferent_input_cortical_area_added, area.afferent_input_cortical_area_removed, area.efferent_input_cortical_area_added,
 				area.efferent_input_cortical_area_removed, area.recursive_cortical_area_added, area.recursive_cortical_area_removed]:
 			if not wired.is_connected(connections.on_connection_changed):
@@ -273,6 +275,10 @@ func setup(cortical_area_references: Array[AbstractCorticalArea]) -> void:
 	var updated := FeagiCore.feagi_local_cache.cortical_areas.cortical_area_mass_updated
 	if not updated.is_connected(_on_any_area_updated):
 		updated.connect(_on_any_area_updated)
+
+
+func _on_moved_to_circuit(_old: BrainRegion, _new: BrainRegion) -> void:
+	refresh_soon()
 
 
 func _on_any_area_updated(area: AbstractCorticalArea) -> void:

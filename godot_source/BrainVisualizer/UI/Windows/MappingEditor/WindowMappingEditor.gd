@@ -60,6 +60,7 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	BV.UI.selection_system.objects_selection_event_called.connect(_on_selected_elsewhere)
 	BV.UI.selection_system.highlighted_object_added.connect(_on_highlighted_elsewhere)
 	var known := FeagiCore.feagi_local_cache.mapping_data
+	FeagiCore.feagi_local_cache.morphologies.morphology_renamed.connect(_on_rule_renamed)
 	known.mapping_created.connect(_on_mapping_changed_elsewhere)
 	known.mapping_updated.connect(_on_mapping_changed_elsewhere)
 	known.mapping_deleted.connect(_on_mapping_changed_elsewhere)
@@ -339,6 +340,11 @@ func _mapping_values() -> Array:
 	if _memory_mapping_setting.visible:
 		return SingleMappingDefinition.to_FEAGI_JSON_array(_memory_mapping_setting.export_mappings())
 	return []
+
+func _on_rule_renamed(old_name: StringName, rule: BaseMorphology) -> void:
+	for saved: Dictionary in _saved_mapping_values:
+		if StringName(str(saved.get("morphology_id", ""))) == old_name:
+			saved["morphology_id"] = rule.name
 
 ## True when this connection uses a rule of one of [param names] and holds no edits.
 func uses_only_as_saved(names: Array[StringName]) -> bool:

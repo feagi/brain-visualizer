@@ -57,8 +57,9 @@ func setup(editing_region: BrainRegion) -> void:
 	_region_parent.pressed.connect(func() -> void: BV.WM.spawn_move_to_region([_editing_region] as Array[GenomeObject], _editing_region.current_parent_region))
 	editing_region.parent_region_updated.connect(func(_old: BrainRegion, now: BrainRegion) -> void: _region_parent.text = now.shown_name)
 	# changed elsewhere, or undone
-	editing_region.friendly_name_updated.connect(func(now: StringName) -> void: if not _region_name.has_focus(): _show_text(_region_name, now))
-	editing_region.description_updated.connect(func(now: StringName) -> void: if not _region_description.has_focus(): _show_text(_region_description, now))
+	_known = {_region_name: String(editing_region.friendly_name), _region_description: String(editing_region.description)}
+	editing_region.friendly_name_updated.connect(func(now: StringName) -> void: _follow(_region_name, now))
+	editing_region.description_updated.connect(func(now: StringName) -> void: _follow(_region_description, now))
 	editing_region.coordinates_3D_updated.connect(func(now: Vector3i) -> void:
 		if _apply_timer.is_stopped():
 			_cleanup_preview()
@@ -80,6 +81,15 @@ func setup(editing_region: BrainRegion) -> void:
 func _follow_drag(object: GenomeObject, place: Vector3i, _size: Vector3i) -> void:
 	if object == _editing_region and _apply_timer.is_stopped():
 		_region_3D_position.current_vector = place
+
+
+var _known: Dictionary = {} ## Field to what the circuit had when it was last shown
+
+## Shows a change made elsewhere, such as an undo, unless the user is typing. A field that kept the old text would apply it again.
+func _follow(field: Control, now: String) -> void:
+	if not field.has_focus() or field.text == _known.get(field, ""):
+		_show_text(field, now)
+	_known[field] = now
 
 
 func _show_text(field: Control, text: String) -> void:

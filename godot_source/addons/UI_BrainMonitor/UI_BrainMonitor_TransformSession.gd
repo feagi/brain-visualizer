@@ -1007,6 +1007,7 @@ func end_drag() -> void:
 	_manipulation_dragging = false
 	if _scene._pancake_cam != null:
 		_scene._pancake_cam.set_tank_pan_enabled(true)
+	_reframe_if_manipulation_near_viewport_edge.call_deferred() # dropped at the edge, the tick or the cross can be past it
 
 
 func _process_manipulation_drag(bm_hover_event: UI_BrainMonitor_InputEvent_Hover) -> void:

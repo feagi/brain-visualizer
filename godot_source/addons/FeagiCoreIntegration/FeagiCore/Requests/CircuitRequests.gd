@@ -295,6 +295,14 @@ func move_objects_to_region(target_region: BrainRegion, objects_to_move: Array[G
 		var error_msg = "Cannot move objects: Target region '%s' does not exist!" % target_region.friendly_name
 		BV.NOTIF.add_notification(error_msg, NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		return FeagiRequestOutput.requirement_fail("INVALID_REGION_ID")
+	if FeagiCore.requests.changes.active:
+		var inside: Array[GenomeObject] = objects_to_move
+		objects_to_move = []
+		objects_to_move.assign(inside.filter(func(object: GenomeObject) -> bool: return object.current_parent_region != target_region))
+		if objects_to_move.is_empty() and not inside.is_empty():
+			var where: String = "not in a circuit" if target_region.is_root_region() else "already in %s" % target_region.friendly_name
+			BV.NOTIF.add_notification("%s is %s." % [inside[0].friendly_name, where] if inside.size() == 1 else "These %d are %s." % [inside.size(), where])
+			return FeagiRequestOutput.requirement_fail("ALREADY_THERE")
 	for object in objects_to_move:
 		if object is BrainRegion:
 			if (object as BrainRegion).is_root_region():

@@ -254,7 +254,8 @@ func _strip_classifier_internal_memory_visuals() -> void:
 		_scene._remove_cortical_area(viz.cortical_area)
 
 
-## Classifier internals stay off Brain Monitor; regular memories stay off the root monitor only.
+## Classifier internals stay off Brain Monitor. Regular memories stay off the root monitor only, except on the plates of a
+## circuit they are an input or output of: the circuit leaves them to its plates.
 func area_hidden_as_memory_in_this_monitor(area: AbstractCorticalArea) -> bool:
 	if area == null:
 		return false
@@ -262,7 +263,8 @@ func area_hidden_as_memory_in_this_monitor(area: AbstractCorticalArea) -> bool:
 		return true
 	if area.is_classifier_sample_memory():
 		return false
-	return _scene._brain_monitor_viewing_feagi_root_region() and area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY
+	return _scene._brain_monitor_viewing_feagi_root_region() and area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY \
+		and not is_area_input_output_of_child_region(area)
 
 
 func is_area_direct_child_of_representing_region(area: AbstractCorticalArea) -> bool:

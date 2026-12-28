@@ -157,15 +157,18 @@ static func region_in_view() -> BrainRegion:
 	return _region_in_view()
 
 
-## Where a new area goes: the circuit in view. In the main view it is the selected circuit, or the only one there is.
+## Where a new area goes: the circuit in view. In the main view it is the selected circuit, the one that holds the selected areas, or the only one there is.
 static func circuit_to_add_to() -> BrainRegion:
 	var region := region_in_view()
 	if region == null or not region.is_root_region():
 		return region
-	var selected: Array = BV.UI.selection_system.get_highlighted().filter(func(object: GenomeObject) -> bool: return object is BrainRegion)
-	if selected.size() == 1 and holds_areas(selected[0]):
-		return selected[0]
-	var circuits: Array = all_circuits().filter(holds_areas)
+	var chosen: Dictionary = {}
+	for object: GenomeObject in BV.UI.selection_system.get_highlighted():
+		var circuit: BrainRegion = object if object is BrainRegion else object.current_parent_region
+		chosen[circuit.current_parent_region if circuit != null and circuit.is_classifier_circuit else circuit] = true
+	if chosen.size() == 1 and chosen.keys()[0] != null and holds_areas(chosen.keys()[0]):
+		return chosen.keys()[0]
+	var circuits: Array = all_circuits().filter(func(circuit: BrainRegion) -> bool: return holds_areas(circuit) and not circuit.is_classifier_circuit)
 	return circuits[0] if circuits.size() == 1 else region
 
 
@@ -328,7 +331,12 @@ static func rename(object: GenomeObject, new_name: String) -> void:
 	var requests: FEAGIRequests = FeagiCore.requests
 	var result: FeagiRequestOutput
 	if object is AbstractCorticalArea:
+		var old_name: String = object.friendly_name
+		requests.changes.begin("rename of %s" % old_name)
 		result = await requests.areas.update_cortical_area(object.cortical_ID, {"cortical_name": new_name})
+		if result.success:
+			await requests.modulators.follow_area_name(object, old_name)
+		requests.changes.end()
 	elif object is BrainRegion:
 		result = await requests.circuits.edit_region_object(object, object.current_parent_region, new_name, object.description, object.coordinates_2D, object.coordinates_3D)
 	else:

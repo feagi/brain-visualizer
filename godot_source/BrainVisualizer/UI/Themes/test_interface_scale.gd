@@ -3,7 +3,7 @@ extends SceneTree
 ## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/Themes/test_interface_scale.gd
 
 const SCALE := preload("res://BrainVisualizer/UI/Themes/InterfaceScale.gd")
-const STEPS: Array[float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+const STEPS: Array[float] = [0.5, 0.625, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 var _failures := 0
 
 
@@ -21,7 +21,8 @@ func _initialize() -> void:
 		for window: Vector2 in [monitor[1], maximized]:
 			var got := SCALE.automatic(system, SCALE.room_factor(window, system, false), false, STEPS)
 			_check(absf(got - set_to * SCALE.DESKTOP_DENSITY) <= 0.17, "%s at %d%%, window %s: got %s" % [monitor[0], set_to * 100, window, got])
-	_check(SCALE.nearest(1.0 * SCALE.room_factor(Vector2(900, 700), 1.0, false), STEPS) == 0.75, "a small window shrinks the interface")
+	_check(SCALE.automatic(1.0, 1.0, false, STEPS) == 0.75, "a window with room has the normal size")
+	_check(SCALE.automatic(1.0, SCALE.room_factor(Vector2(900, 700), 1.0, false), false, STEPS) == 0.625, "a small window shrinks the interface, and its text can still be read")
 	_check(SCALE.automatic(2.0, 1.0, false, STEPS) > SCALE.automatic(1.0, 1.0, false, STEPS), "a denser screen gets a larger interface")
 	_check(SCALE.automatic(1.5, 1.0, true, STEPS) == 1.5, "a browser keeps its own size")
 	_check(SCALE.system_scale("macOS", 220, 2.0) == 2.0, "a Retina screen draws at 2")
@@ -30,7 +31,7 @@ func _initialize() -> void:
 	_check(SCALE.room_factor(Vector2(1000, 700), 1.0, true) == 0.75, "a web panel shrinks")
 	_check(SCALE.room_factor(Vector2(400, 700), 1.0, true) == 1.0, "a narrow web column does not")
 	_check(SCALE.room_factor(Vector2(1230, 900), 1.0, false, 1.0) == 1.0, "just under the limit nothing changes yet")
-	_check(SCALE.room_factor(Vector2(1190, 900), 1.0, false, 1.0) == 0.75, "well under it the interface shrinks")
+	_check(SCALE.room_factor(Vector2(1190, 900), 1.0, false, 1.0) == SCALE.DESKTOP_SHRINK, "well under it the interface shrinks")
 	if _failures > 0:
 		quit(1)
 		return

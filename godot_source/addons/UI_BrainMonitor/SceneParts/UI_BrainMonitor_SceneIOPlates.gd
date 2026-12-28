@@ -371,6 +371,17 @@ func rebuild_io_plate_pairs_if_volumes_replaced() -> void:
 	_build_io_plate_pairs(parsed)
 
 
+## Inputs, outputs and modulators stand where the plates put them, whatever their own position is. Empty for an area that can
+## be moved in the main view, else where it stands.
+func fixed_place_of(area: AbstractCorticalArea) -> String:
+	if area == null or area.current_parent_region == null or not area.current_parent_region.is_root_region():
+		return ""
+	var circuit: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(UI_BrainMonitor_3DScene.IOPlatesLib.circuit_of_area(area.cortical_ID))
+	if circuit != null:
+		return "%s stands with %s and moves when that circuit does." % [area.friendly_name, circuit.friendly_name]
+	return "%s stands on a plate and moves when the plate does." % area.friendly_name if io_plate_pair_holds_area(area) else ""
+
+
 func io_plate_pair_holds_area(area: AbstractCorticalArea) -> bool:
 	for pair in io_plate_pairs:
 		if pair != null and is_instance_valid(pair) and pair.holds_external_area(area):

@@ -12,6 +12,9 @@ signal modulator_created(instance_id: String)
 ## Emitted with the instance id (the new one after a rename) after FEAGI accepted the update request.
 signal modulator_updated(instance_id: String)
 
+## Set by a field that takes the new modulator in by itself: there is nothing left to explain here, so the window closes.
+var closes_when_made: bool = false
+
 const _TILE_SCENE: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Buttons/PanelContainerButton/PanelContainerButton.tscn")
 const _ICON_MAPPING: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/neuron.png")
 const _ICON_AREA: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/top_bar_connectivity_rules.png")
@@ -896,6 +899,12 @@ func _on_create_in_one_step() -> void:
 	if not is_instance_valid(self):
 		return
 	modulator_created.emit(new_id)
+	if closes_when_made:
+		var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(driver_id))
+		if trigger != null:
+			BV.NOTIF.add_notification("%s acts when its area fires. Connect something to the area %s." % [new_id, trigger.friendly_name])
+		close_window()
+		return
 	_show_done_step(driver_id, body)
 
 

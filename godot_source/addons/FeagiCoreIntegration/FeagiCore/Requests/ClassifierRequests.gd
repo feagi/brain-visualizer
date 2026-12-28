@@ -335,6 +335,9 @@ func store_class_outputs(class_memory: AbstractCorticalArea) -> void:
 	var body: Dictionary = {}
 	for area in classifier.get_visible_output_areas():
 		if classifier.is_class_output_id(area.cortical_ID) and area.current_parent_region == classifier.own_circuit():
+			var made_with: String = classifier.name_in_feagi + " "
+			if classifier.name_in_feagi != classifier.friendly_name and String(area.friendly_name).begins_with(made_with):
+				await FeagiCore.requests.areas.update_cortical_area(area.cortical_ID, {"cortical_name": "%s %s" % [classifier.friendly_name, String(area.friendly_name).trim_prefix(made_with)]})
 			body[area.cortical_ID] = {"parent_region_id": classifier.own_circuit().region_ID, "coordinate_2d": FEAGIUtils.vector2i_to_array(area.coordinates_2D)}
 	if not body.is_empty():
 		await _call_feagi(APIRequestWorkerDefinition.define_single_PUT_call(FeagiCore.network.http_API.address_list.PUT_region_relocateMembers, body))

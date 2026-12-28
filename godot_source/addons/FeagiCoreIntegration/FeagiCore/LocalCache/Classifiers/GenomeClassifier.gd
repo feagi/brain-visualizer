@@ -168,6 +168,7 @@ static func from_feagi_dict(data: Dictionary, parent_region: BrainRegion) -> Gen
 	var classifier_name: StringName = StringName(str(data.get("name", id)))
 	var coords_3d: Vector3i = _coords_3d_from_feagi(data.get("coordinates_3d", [0, 0, 0]))
 	var classifier := GenomeClassifier.new(id, classifier_name, Vector2i.ZERO, coords_3d)
+	classifier.name_in_feagi = classifier_name
 	classifier.apply_feagi_dict(data)
 	if parent_region != null:
 		classifier._init_self_to_brain_region(parent_region)
@@ -177,6 +178,7 @@ static func from_feagi_dict(data: Dictionary, parent_region: BrainRegion) -> Gen
 
 func apply_feagi_dict(data: Dictionary) -> void:
 	var next_name: StringName = StringName(str(data.get("name", _friendly_name)))
+	name_in_feagi = str(data.get("name", name_in_feagi))
 	FEAGI_change_friendly_name(next_name)
 	FEAGI_change_coordinates_3D(_coords_3d_from_feagi(data.get("coordinates_3d", [_coordinates_3D.x, _coordinates_3D.y, _coordinates_3D.z])))
 	_sample_memory_id = StringName(str(data.get("sample_memory_id", "")).strip_edges())
@@ -290,6 +292,9 @@ func sample_area_ids() -> Array[StringName]:
 func class_bindings() -> Array[Dictionary]:
 	return _class_bindings.duplicate(true)
 
+
+## The name FEAGI made the classifier with. It names new class outputs after it, though the circuit has another name by now.
+var name_in_feagi: String = ""
 
 func class_output_ids() -> Array[StringName]:
 	var output_ids: Array[StringName] = []

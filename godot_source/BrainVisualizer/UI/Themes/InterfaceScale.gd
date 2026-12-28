@@ -9,7 +9,10 @@ const DESKTOP_ROOM := Vector2(1240, 600)
 const WEB_ROOM := Vector2(1600, 900)
 ## Narrower than this the web layout is a single column with room for full-size text.
 const WEB_COLUMN: float = 480.0
-const SHRINK: float = 0.75
+const WEB_SHRINK: float = 0.75
+const DESKTOP_SHRINK: float = 0.85
+## Only for a window with too little room: text of 10 pixels. At 8 nobody can read the properties.
+const TIGHT_SCALE: float = 0.625
 ## The sizes in the theme are made for a page seen from further away. On a desktop this gives text the size other programs use.
 const DESKTOP_DENSITY: float = 0.67
 ## A size has to be this far past a limit before the scale changes, so dragging an edge does not make it flicker.
@@ -38,13 +41,14 @@ static func room_factor(window_size: Vector2, system: float, web: bool, previous
 
 static func _room_factor(room: Vector2, web: bool) -> float:
 	if web:
-		return SHRINK if room.x >= WEB_COLUMN and room.x <= WEB_ROOM.x and room.y <= WEB_ROOM.y else 1.0
-	return SHRINK if room.x < DESKTOP_ROOM.x or room.y < DESKTOP_ROOM.y else 1.0
+		return WEB_SHRINK if room.x >= WEB_COLUMN and room.x <= WEB_ROOM.x and room.y <= WEB_ROOM.y else 1.0
+	return DESKTOP_SHRINK if room.x < DESKTOP_ROOM.x or room.y < DESKTOP_ROOM.y else 1.0
 
 
 ## The interface scale to use when the user has not picked one. [param room] is the answer of [method room_factor].
 static func automatic(system: float, room: float, web: bool, available: Array[float]) -> float:
-	return nearest(system * room * (1.0 if web else DESKTOP_DENSITY), available)
+	var steps: Array[float] = available if room < 1.0 else available.filter(func(scale: float) -> bool: return scale != TIGHT_SCALE)
+	return nearest(system * room * (1.0 if web else DESKTOP_DENSITY), steps)
 
 
 ## The available scale nearest to [param wanted]. Between two equally near ones, the larger.

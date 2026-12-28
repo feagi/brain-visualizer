@@ -180,6 +180,10 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				if _btn_move_3d.visible:
 					_btn_move_3d.disabled = is_on_plate_of_other_region
 					_btn_move_3d.tooltip_text = "Relocate from within the area's circuit" if is_on_plate_of_other_region else "Relocate this cortical area"
+					var fixed: String = BV.UI.temp_root_bm.io_plates.fixed_place_of(area)
+					if not fixed.is_empty():
+						_btn_move_3d.disabled = true
+						_btn_move_3d.tooltip_text = fixed
 			if _btn_resize_3d != null:
 				_btn_resize_3d.visible = true
 				_btn_resize_3d.disabled = is_circuit_builder_context or is_on_plate_of_other_region or not area.user_can_edit_dimensions_directly
@@ -646,6 +650,13 @@ func _button_move_3d() -> void:
 		return
 	if _mode == GenomeObject.ARRAY_MAKEUP.MULTIPLE_CORTICAL_AREAS:
 		var areas: Array[AbstractCorticalArea] = AbstractCorticalArea.genome_array_to_cortical_area_array(_selection)
+		if areas.is_empty():
+			close_window()
+			return
+		var fixed: Array = areas.map(BV.UI.temp_root_bm.io_plates.fixed_place_of).filter(func(place: String) -> bool: return not place.is_empty())
+		areas.assign(areas.filter(func(area: AbstractCorticalArea) -> bool: return BV.UI.temp_root_bm.io_plates.fixed_place_of(area).is_empty()))
+		if not fixed.is_empty():
+			BV.NOTIF.add_notification(fixed[0] if fixed.size() == 1 else "%d of the selected areas stand on plates and move when those do." % fixed.size())
 		if areas.is_empty():
 			close_window()
 			return

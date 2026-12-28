@@ -266,6 +266,13 @@ func _collect_inside_entries(entries: Array, seen: Dictionary, center_cache: Dic
 				seen[key] = true
 				entries.append(MappingCurveRendererLib.entry_from_set(
 					key, area.cortical_ID, destination.cortical_ID, shown_at.cortical_ID, start, end, area.efferent_mappings[destination]))
+			for itself: AbstractCorticalArea in area.recursive_mappings.keys():
+				var loop_key: String = "%s>%s" % [area.cortical_ID, itself.cortical_ID]
+				if start == Vector3.ZERO or seen.has(loop_key):
+					continue
+				seen[loop_key] = true
+				entries.append(MappingCurveRendererLib.entry_from_set(
+					loop_key, area.cortical_ID, itself.cortical_ID, itself.cortical_ID, start, start, area.recursive_mappings[itself], true))
 
 
 ## Stamp has no NPU afferents, so sample and class inputs are drawn onto the stamp. Stamp to output twins are drawn too.

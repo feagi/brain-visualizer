@@ -235,6 +235,9 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 		BV.UI.news.area_news_paused = true
 	await CircuitCopy.remove_double_twins(added)
 	await CircuitCopy.take_off_origin(added, origin)
+	var original: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(copy_of.region_ID, null) if copy_of != null else null
+	if original != null:
+		await CircuitCopy.take_places_of(original, added)
 	if copy_of != null and wiring != "none":
 		copy_of = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(copy_of.region_ID, null)
 		if copy_of != null:
