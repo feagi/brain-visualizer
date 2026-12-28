@@ -407,6 +407,19 @@ var _previous_morphologies_hash: int = 0
 var _previous_cortical_mappings_hash: int = 0
 var _previous_classifiers_hash: int = 0
 var _previous_agent_data_hash: int = 0
+var _last_refresh_token: int = 0
+var _refresh_again: Dictionary = {} # keys whose refresh failed, was killed or ended late; survives brain changes
+const _HASH_REFRESH_METHODS: Dictionary = {
+	&"brain_regions_hash": &"_refresh_brain_regions_from_feagi",
+	&"cortical_areas_hash": &"_refresh_cortical_areas_from_feagi",
+	&"brain_geometry_hash": &"_refresh_brain_geometry_from_feagi",
+	&"morphologies_hash": &"_refresh_morphologies_from_feagi",
+	&"cortical_mappings_hash": &"_refresh_mappings_from_feagi",
+	&"classifiers_hash": &"_refresh_classifiers_from_feagi",
+	&"agent_data_hash": &"_refresh_agent_data_from_feagi",
+}
+const _GENOME_HASH_KEYS: Array[StringName] = [&"brain_regions_hash", &"cortical_areas_hash",
+	&"brain_geometry_hash", &"morphologies_hash", &"cortical_mappings_hash", &"classifiers_hash"]
 var _hash_refresh_in_flight: Dictionary = {}
 var _pending_hash_values: Dictionary = {}
 var _active_hash_refresh_target: Dictionary = {}
@@ -493,6 +506,9 @@ func update_health_from_FEAGI_dict(health: Dictionary) -> void:
 			and current_genome_num > 0
 		)
 		var trigger_full_reload: bool = session_changed or genome_changed or force_reload_needed
+		# Same condition under which _previous_genome_num advances, so this happens once per change.
+		if session_changed or (genome_changed and effective_feagi_session > 0):
+			_forget_first_hashes()
 
 		if trigger_full_reload:
 			var is_initial_startup: bool = (_previous_feagi_session == 0)
@@ -1053,7 +1069,14 @@ func _refresh_single_brain_region_cache(region: BrainRegion) -> void:
 ## Checks health hashes and triggers targeted cache refreshes
 func _process_hash_change_detection(health: Dictionary) -> void:
 	if not _should_process_hash_refreshes():
+		_take_first_hashes(health)
 		return
+	
+	# Ahead of the comparisons below, so that a change in this same answer shares the one refresh
+	for hash_key: StringName in _refresh_again.keys():
+		if health.get(hash_key, null) != null and not _hash_refresh_in_flight.has(hash_key):
+			_refresh_again.erase(hash_key)
+			_queue_hash_refresh(hash_key, int(health[hash_key]), _HASH_REFRESH_METHODS[hash_key])
 	
 	_previous_brain_regions_hash = _check_hash_and_queue(
 		&"brain_regions_hash",
@@ -1095,6 +1118,37 @@ func _process_hash_change_detection(health: Dictionary) -> void:
 		health.get("agent_data_hash", null),
 		_previous_agent_data_hash
 	)
+
+## Starting points are taken even while refreshes are held off: the first answer predates the area
+## reads, so later additions differ from it. agent_data_hash handles its own first value.
+func _take_first_hashes(health: Dictionary) -> void:
+	for hash_key: StringName in _GENOME_HASH_KEYS:
+		var property: String = "_previous_" + hash_key
+		if get(property) == 0 and health.get(hash_key, null) != null:
+			set(property, int(health[hash_key]))
+
+## On a new session or genome number. A starting point from the old brain could equal the new one and
+## hide a change, and a refresh still running for it must not write one back.
+func _forget_first_hashes() -> void:
+	for hash_key: StringName in _GENOME_HASH_KEYS:
+		set("_previous_" + hash_key, 0)
+		_release_hash_refresh(hash_key)
+
+## For killed HTTP workers: they never finish, so their refreshes would stay in flight for good.
+## Each is marked to run once more, as a repeat after a late or failed end has no hash difference
+## left to bring it back. Starting points stay, so a change made while disconnected is still seen.
+func release_hash_refreshes() -> void:
+	for hash_key: StringName in _hash_refresh_in_flight.keys():
+		_refresh_again[hash_key] = true
+		_release_hash_refresh(hash_key)
+
+## A released refresh that ends later no longer matches its token, so it touches no bookkeeping.
+## It may still have applied its old data to the cache, so its key is then refreshed once more.
+func _release_hash_refresh(hash_key: StringName) -> void:
+	_hash_refresh_in_flight.erase(hash_key)
+	_pending_hash_values.erase(hash_key)
+	_active_hash_refresh_target.erase(hash_key)
+	_hash_refresh_methods.erase(hash_key)
 
 ## Determines if hash-driven refreshes should run
 func _should_process_hash_refreshes() -> bool:
@@ -1151,30 +1205,36 @@ func _check_agent_hash_and_queue(current_value: Variant, previous_value: int) ->
 
 ## Queue a hash refresh if one is not already running for the given key
 func _queue_hash_refresh(hash_key: StringName, new_hash: int, refresh_method: StringName) -> void:
-	if _hash_refresh_in_flight.get(hash_key, false):
+	if _hash_refresh_in_flight.has(hash_key):
 		_pending_hash_values[hash_key] = new_hash
 		return
 	
-	_hash_refresh_in_flight[hash_key] = true
+	_last_refresh_token += 1
+	_hash_refresh_in_flight[hash_key] = _last_refresh_token
 	_pending_hash_values[hash_key] = new_hash
 	_hash_refresh_methods[hash_key] = refresh_method
-	call_deferred("_run_hash_refresh", hash_key, refresh_method)
+	call_deferred("_run_hash_refresh", hash_key, refresh_method, _last_refresh_token)
 
 ## Runs the refresh method and updates the hash when successful
-func _run_hash_refresh(hash_key: StringName, refresh_method: StringName) -> void:
+func _run_hash_refresh(hash_key: StringName, refresh_method: StringName, token: int) -> void:
+	if _hash_refresh_in_flight.get(hash_key, 0) != token:
+		return
 	_active_hash_refresh_target[hash_key] = int(_pending_hash_values.get(hash_key, 0))
 	var call_result = call(refresh_method)
 	if typeof(call_result) == TYPE_OBJECT and call_result.has_signal("completed"):
-		call_result.completed.connect(_on_hash_refresh_completed.bind(hash_key), CONNECT_ONE_SHOT)
+		call_result.completed.connect(_on_hash_refresh_completed.bind(hash_key, token), CONNECT_ONE_SHOT)
 		return
-	_finalize_hash_refresh(hash_key, call_result)
+	_finalize_hash_refresh(hash_key, call_result, token)
 
 ## Handles completion of async hash refresh calls
-func _on_hash_refresh_completed(result: Variant, hash_key: StringName) -> void:
-	_finalize_hash_refresh(hash_key, result)
+func _on_hash_refresh_completed(result: Variant, hash_key: StringName, token: int) -> void:
+	_finalize_hash_refresh(hash_key, result, token)
 
 ## Applies refresh results and updates tracked hash values
-func _finalize_hash_refresh(hash_key: StringName, result: Variant) -> void:
+func _finalize_hash_refresh(hash_key: StringName, result: Variant, token: int) -> void:
+	if _hash_refresh_in_flight.get(hash_key, 0) != token:
+		_refresh_again[hash_key] = true
+		return
 	if result is FeagiRequestOutput and result.success:
 		var started_hash: int = int(_active_hash_refresh_target.get(hash_key, 0))
 		var latest_hash: int = int(_pending_hash_values.get(hash_key, 0))
@@ -1182,9 +1242,12 @@ func _finalize_hash_refresh(hash_key: StringName, result: Variant) -> void:
 			var refresh_method: StringName = _hash_refresh_methods.get(hash_key, &"")
 			_active_hash_refresh_target.erase(hash_key)
 			if refresh_method != &"":
-				call_deferred("_run_hash_refresh", hash_key, refresh_method)
+				call_deferred("_run_hash_refresh", hash_key, refresh_method, token)
 				return
 		_set_previous_hash_value(hash_key, latest_hash)
+	else:
+		# Retried on the next health answer, even if the hash no longer differs
+		_refresh_again[hash_key] = true
 	_hash_refresh_in_flight.erase(hash_key)
 	_active_hash_refresh_target.erase(hash_key)
 	_hash_refresh_methods.erase(hash_key)

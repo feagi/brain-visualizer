@@ -23,8 +23,10 @@ zenoh-buffers = { version = "=1.10.1", default-features = false }
 godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
 # The only link to the core: its inner crates are reached through it
 feagi-core = { path = "../../../feagi-core", default-features = false, features = ["std"] }
-# Same version and features feagi-interop uses, for the observer session
-zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws"] }
+# Same version and features feagi-interop uses, for the observer session. With shared memory, large data from a
+# FEAGI on the same computer stays off the network. Named here and not through feagi-core's `zenoh_shm`, which
+# older checkouts of it don't have
+zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws", "shared-memory"] }
 
 # On the web: no sockets, no threads. Godot's WebSocketPeer carries the bytes. feagi-core without
 # `std`, so only the key names, node IDs and roles are used

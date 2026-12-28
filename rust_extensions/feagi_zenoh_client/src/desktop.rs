@@ -69,6 +69,8 @@ struct SharedState {
     /// Newest sample of that brain, older ones are dropped like the websocket does
     newest_visualization_packet: Option<Vec<u8>>,
     received_packet_count: u64,
+    /// Those of them that came through shared memory instead of the network
+    shared_memory_packet_count: u64,
 }
 
 impl SharedState {
@@ -179,6 +181,7 @@ impl FeagiZenohClient {
             shared.error = None;
             shared.clear_network();
             shared.received_packet_count = 0;
+            shared.shared_memory_packet_count = 0;
         }
 
         let shared = Arc::clone(&self.shared);
@@ -216,7 +219,8 @@ impl FeagiZenohClient {
     }
 
     /// Returns a Dictionary with: state (String: idle, connecting, waiting_for_server,
-    /// connected, failed), error (String), server_count (int), received_packet_count (int)
+    /// connected, failed), error (String), server_count (int), received_packet_count (int),
+    /// shared_memory_packet_count (int)
     #[func]
     pub fn poll_state(&self) -> VarDictionary {
         let shared = self.shared.lock().unwrap();
@@ -224,7 +228,8 @@ impl FeagiZenohClient {
             "state" => shared.client_state().as_str(),
             "error" => shared.error.clone().unwrap_or_default(),
             "server_count" => shared.brain_keys.len() as i64,
-            "received_packet_count" => shared.received_packet_count as i64
+            "received_packet_count" => shared.received_packet_count as i64,
+            "shared_memory_packet_count" => shared.shared_memory_packet_count as i64
         )
     }
 
@@ -293,19 +298,28 @@ fn open_connection(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Res
     }
 }
 
-type Observer = (zenoh::Session, zenoh::pubsub::Subscriber<()>, zenoh::pubsub::Subscriber<()>);
-
-fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Result<Observer, String> {
-    // Matches what the worker connects with: a client of the server's websocket, no scouting
+/// Matches what the worker connects with: a client of the server's websocket, no scouting.
+///
+/// Shared memory is offered. Zenoh uses it only if the server offers it too and runs on this computer, and
+/// everything goes over the network otherwise
+fn observer_configuration(address: SocketAddr) -> zenoh::Result<zenoh::Config> {
     let mut config = zenoh::Config::default();
     let settings = [
         ("mode", "\"client\"".to_string()),
         ("connect/endpoints", format!("[\"ws/{address}\"]")),
         ("scouting/multicast/enabled", "false".to_string()),
+        ("transport/shared_memory/enabled", "true".to_string()),
     ];
     for (key, value) in settings {
-        config.insert_json5(key, &value).map_err(|error| format!("observer configuration {key}: {error}"))?;
+        config.insert_json5(key, &value)?;
     }
+    Ok(config)
+}
+
+type Observer = (zenoh::Session, zenoh::pubsub::Subscriber<()>, zenoh::pubsub::Subscriber<()>);
+
+fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Result<Observer, String> {
+    let config = observer_configuration(address).map_err(|error| format!("observer configuration: {error}"))?;
     let observer = zenoh::open(config).wait().map_err(|error| format!("observer session: {error}"))?;
 
     // Every node's token, with history so brains already on the network are seen too
@@ -338,8 +352,10 @@ fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Resul
             if state.visualization_key.as_deref() != Some(sample.key_expr().as_str()) {
                 return;
             }
+            // Copied, so that a packet in shared memory is given back to the server's pool at once
             state.newest_visualization_packet = Some(sample.payload().to_bytes().into_owned());
             state.received_packet_count += 1;
+            state.shared_memory_packet_count += u64::from(sample.payload().as_shm().is_some());
         })
         .wait()
         .map_err(|error| format!("visualization subscriber: {error}"))?;
@@ -353,7 +369,127 @@ fn open_observer(address: SocketAddr, shared: &Arc<Mutex<SharedState>>) -> Resul
 mod tests {
     use super::*;
     use feagi_core::interop::node::feagi_node_flags::FeagiNodeFlags;
+    use feagi_core::feagi_basis::feagi_id::feagi_id::FeagiID;
+    use feagi_core::interop::node::feagi_node_id::FeagiNodeID;
     use feagi_core::interop::node::feagi_role::{FeagiRole, FeagiRoles};
+    use feagi_core::interop::transport::zenoh::zenoh_liveliness_path::{FeagiNodeLivelinessPath, FeagiNodeLivelinessPathConfigurables};
+    use feagi_core::interop::transport::zenoh::zenoh_visualization_key::neuron_visualization_key;
+    use std::time::{Duration, Instant};
+    use zenoh::qos::CongestionControl;
+
+    /// A stand-in for FEAGI: its token, and packets on its visualization key
+    struct Server {
+        session: zenoh::Session,
+        _token: zenoh::liveliness::LivelinessToken,
+        visualization_key: String,
+    }
+
+    impl Server {
+        fn start(shared_memory: bool) -> (Server, SocketAddr) {
+            let address = std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr()).expect("a free port");
+            let mut config = zenoh::Config::default();
+            for (key, value) in [
+                ("mode", "\"router\"".to_string()),
+                ("listen/endpoints", format!("[\"ws/{address}\"]")),
+                ("scouting/multicast/enabled", "false".to_string()),
+                ("transport/shared_memory/enabled", shared_memory.to_string()),
+            ] {
+                config.insert_json5(key, &value).expect("a setting");
+            }
+            let session = zenoh::open(config).wait().expect("the server opens");
+
+            let brain = FeagiNodeID::try_from_id_bytes([0x42; 8]).expect("an id");
+            let mut roles = FeagiRoles::new();
+            roles.set_role(FeagiRole::FeagiBrainVisualizationGeneration, true);
+            roles.set_role(FeagiRole::FeagiBrainDesignerMode, true);
+            let mut flags = FeagiNodeFlags::new();
+            flags.set_roles(roles);
+            let token_key = FeagiNodeLivelinessPath::key(&FeagiNodeLivelinessPathConfigurables::new(brain), flags);
+            let token = session.liveliness().declare_token(token_key.as_str().to_string()).wait().expect("a token");
+            let visualization_key = neuron_visualization_key(brain).as_str().to_string();
+            (Server { session, _token: token, visualization_key }, address)
+        }
+
+        /// Sends one packet, and waits until Brain Visualizer has it or `patience` is over
+        fn send(&self, packet: &[u8], shared: &Mutex<SharedState>, patience: Duration) -> Option<Vec<u8>> {
+            let put = self.session.put(self.visualization_key.clone(), packet.to_vec());
+            put.congestion_control(CongestionControl::Block).wait().expect("a put");
+            let started = Instant::now();
+            while started.elapsed() < patience {
+                if let Some(received) = shared.lock().unwrap().newest_visualization_packet.take() {
+                    return Some(received);
+                }
+                thread::sleep(Duration::from_micros(20));
+            }
+            None
+        }
+    }
+
+    /// Sends large activity packets for up to 5 seconds. Every one received has to be whole. Returns whether one
+    /// came through shared memory
+    fn large_packets_use_shared_memory(server_allows: bool) -> bool {
+        let (server, address) = Server::start(server_allows);
+        let shared = Arc::new(Mutex::new(SharedState::default()));
+        let connection = open_connection(address, &shared).expect("connects");
+        let started = Instant::now();
+        // Zenoh sets shared memory up when it is first needed. The first packets go over the network meanwhile, or
+        // come before the server knows of the subscription
+        while started.elapsed() < Duration::from_secs(5) && shared.lock().unwrap().shared_memory_packet_count == 0 {
+            let seed = started.elapsed().as_micros() as usize;
+            let packet: Vec<u8> = (0..205_063).map(|at| (at * 31 + seed) as u8).collect();
+            if let Some(received) = server.send(&packet, &shared, Duration::from_millis(500)) {
+                assert!(received == packet, "the packet arrives as it was sent");
+            }
+        }
+        let (received, through_shared_memory) = {
+            let state = shared.lock().unwrap();
+            (state.received_packet_count, state.shared_memory_packet_count)
+        };
+        connection.close();
+        assert!(received > 0, "no packet arrived");
+        through_shared_memory > 0
+    }
+
+    #[test]
+    fn large_activity_packets_come_through_shared_memory() {
+        assert!(large_packets_use_shared_memory(true));
+    }
+
+    #[test]
+    fn large_activity_packets_come_over_the_network_when_feagi_has_shared_memory_off() {
+        assert!(!large_packets_use_shared_memory(false));
+    }
+
+    /// Run with: `SHM=0 PACKET=205063 PACKETS=1000 cargo test --release measures_packets -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn measures_packets() {
+        let setting = |name: &str, default: usize| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default);
+        let (shared_memory, bytes, packets) = (setting("SHM", 1) == 1, setting("PACKET", 205_063), setting("PACKETS", 1000));
+        let (server, address) = Server::start(shared_memory);
+        let shared = Arc::new(Mutex::new(SharedState::default()));
+        let connection = open_connection(address, &shared).expect("connects");
+        let packet = vec![7_u8; bytes];
+        for _ in 0..50 {
+            let _ = server.send(&packet, &shared, Duration::from_millis(100));
+        }
+        let before = shared.lock().unwrap().shared_memory_packet_count;
+        let mut times: Vec<Duration> = (0..packets)
+            .map(|_| {
+                let started = Instant::now();
+                server.send(&packet, &shared, Duration::from_secs(5)).expect("the packet arrives");
+                started.elapsed()
+            })
+            .collect();
+        times.sort();
+        let through_shared_memory = shared.lock().unwrap().shared_memory_packet_count - before;
+        connection.close();
+        println!(
+            "MEASURE shm={shared_memory} bytes={bytes} packets={packets} median={:?} p95={:?} in_shared_memory={through_shared_memory}",
+            times[packets / 2],
+            times[packets * 95 / 100]
+        );
+    }
 
     #[test]
     fn brain_liveliness_keys_are_told_apart() {
@@ -382,12 +518,16 @@ mod tests {
     /// `cargo run --example designer_brain_server`) and prints the state as it changes.
     /// Stop the server partway through to see its token go away.
     ///
-    /// Run with: `cargo test connects_to_brain_server -- --ignored --nocapture`
+    /// Run with: `cargo test connects_to_brain_server -- --ignored --nocapture`. `FEAGI_ZENOH_ENDPOINT` names
+    /// another server than the one on 127.0.0.1:7446. Prints how many activity packets came, and how many of them
+    /// through shared memory
     #[test]
     #[ignore = "manual: needs a running brain server on 127.0.0.1:7446"]
     fn connects_to_brain_server() {
         let shared = Arc::new(Mutex::new(SharedState::default()));
-        let address = parse_server_address("127.0.0.1:7446").unwrap();
+        let endpoint = std::env::var("FEAGI_ZENOH_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:7446".to_string());
+        let address = parse_server_address(&endpoint).unwrap();
+        let mut largest = 0;
         let connection = open_connection(address, &shared).expect("connects to the brain server");
         let mut last = None;
         let started = std::time::Instant::now();
@@ -395,6 +535,7 @@ mod tests {
             let state = {
                 let mut shared = shared.lock().unwrap();
                 shared.connection = None;
+                largest = largest.max(shared.newest_visualization_packet.take().map_or(0, |packet| packet.len()));
                 (shared.brain_keys.len(), shared.brain_keys.iter().next().cloned())
             };
             if last.as_ref() != Some(&state) {
@@ -403,6 +544,11 @@ mod tests {
             }
             thread::sleep(std::time::Duration::from_millis(100));
         }
+        let (received, through_shared_memory) = {
+            let state = shared.lock().unwrap();
+            (state.received_packet_count, state.shared_memory_packet_count)
+        };
+        println!("{received} packets, {through_shared_memory} through shared memory, largest {largest} bytes");
         connection.close();
     }
 }

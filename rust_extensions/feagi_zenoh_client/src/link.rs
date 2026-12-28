@@ -474,6 +474,9 @@ impl Link {
                 batch_size: BATCH_SIZE,
                 ext_qos: None,
                 ext_qos_link: None,
+                // Off the web, Zenoh is built with shared memory and its messages have this field. This link never offers it
+                #[cfg(not(target_os = "emscripten"))]
+                ext_shm: None,
                 ext_auth: None,
                 ext_mlink: None,
                 ext_lowlatency: None,
@@ -672,6 +675,9 @@ impl Link {
                 initial_sn: self.tx_sn,
                 cookie: ack.cookie,
                 ext_qos: None,
+                // Off the web, Zenoh is built with shared memory and its messages have this field. This link never offers it
+                #[cfg(not(target_os = "emscripten"))]
+                ext_shm: None,
                 ext_auth: None,
                 ext_mlink: None,
                 ext_lowlatency: None,
@@ -1068,6 +1074,8 @@ mod tests {
                 timestamp: None,
                 encoding: Encoding::empty(),
                 ext_sinfo: None,
+                #[cfg(not(target_os = "emscripten"))]
+                ext_shm: None,
                 ext_attachment: None,
                 ext_unknown: Vec::new(),
                 payload: ZBuf::from(ZSlice::from(payload.to_vec())),
@@ -1089,6 +1097,9 @@ mod tests {
             cookie: ZSlice::from(vec![1, 2, 3]),
             ext_qos: None,
             ext_qos_link: None,
+            // Off the web, Zenoh is built with shared memory and its messages have this field. This link never offers it
+            #[cfg(not(target_os = "emscripten"))]
+            ext_shm: None,
             ext_auth: None,
             ext_mlink: None,
             ext_lowlatency: None,
@@ -1103,6 +1114,9 @@ mod tests {
             lease: Duration::from_millis(lease_ms),
             initial_sn,
             ext_qos: None,
+            // Off the web, Zenoh is built with shared memory and its messages have this field. This link never offers it
+            #[cfg(not(target_os = "emscripten"))]
+            ext_shm: None,
             ext_auth: None,
             ext_mlink: None,
             ext_lowlatency: None,

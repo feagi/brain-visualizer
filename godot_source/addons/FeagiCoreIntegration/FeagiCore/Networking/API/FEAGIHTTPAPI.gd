@@ -95,6 +95,9 @@ func _kill_all_web_workers() -> void:
 		else:
 			child.queue_free()
 	_retrying_workers = []
+	# Killed workers never emit worker_done, so whatever awaits them has to be released
+	if FeagiCore.feagi_local_cache:
+		FeagiCore.feagi_local_cache.release_hash_refreshes()
 
 ## When a worker is retrying, this function is run per retry
 func _worker_retrying(current_retry_attempt: int, max_number_retries: int, request_definition: APIRequestWorkerDefinition, retrying_worker: APIRequestWorker):
