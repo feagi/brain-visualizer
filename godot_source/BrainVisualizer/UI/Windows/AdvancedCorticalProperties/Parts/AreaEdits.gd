@@ -339,6 +339,8 @@ func send(send_button: Button) -> void:
 					if segment_update_data.is_empty():
 						continue
 					var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(segment.cortical_ID, segment_update_data)
+					if result.user_declined:
+						continue # their answer: the size stays, and the edit is dropped
 					if result.has_errored:
 						failed_areas.append(segment.cortical_ID)
 					else:

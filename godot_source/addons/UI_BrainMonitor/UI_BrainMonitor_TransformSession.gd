@@ -1338,17 +1338,23 @@ func _apply_resize(new_dims: Vector3i) -> void:
 	_refresh_io_positioning_after_resize(area)
 	var refused: PackedStringArray = []
 	var reason := ""
+	var declined: int = 0
 	FeagiCore.requests.changes.begin("", _scene)
 	for i in targets.size():
 		var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(targets[i].cortical_ID, resize_plan["payload"])
 		if not result.has_errored:
 			continue
 		_apply_resize_to_cache(targets[i], old_sizes[i])
+		if result.user_declined:
+			declined += 1
+			continue
 		refused.append(String(targets[i].friendly_name))
 		reason = result.decode_response_as_generic_error_code()[1]
 	FeagiCore.requests.changes.end(_scene)
-	if refused.size() < targets.size():
+	if refused.size() + declined < targets.size():
 		FeagiCore.requests.genome.save_genome_soon()
+	if declined > 0:
+		_refresh_io_positioning_after_resize(area)
 	if refused.is_empty():
 		return
 	_refresh_io_positioning_after_resize(area)

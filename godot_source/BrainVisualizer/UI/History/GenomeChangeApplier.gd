@@ -18,14 +18,17 @@ static func apply(edit: GenomeChangeEdit, forward: bool) -> Dictionary:
 			if not is_same(part, same.back()):
 				continue
 			part = final_ports(same, forward) # now, because areas that came back may have new ids
-		if await _write(part, forward):
+		var answer: Dictionary = {}
+		if await _write(part, forward, answer):
 			written.append(part)
 			continue
 		# All or nothing: put back what this step already wrote.
 		written.reverse()
+		var put_back := true
 		for done in written:
-			await _write(done, not forward)
-		return {"ok": false, "save_failed": false}
+			put_back = await _write(done, not forward) and put_back
+		# Only a step that left nothing behind is silently dropped by a no
+		return {"ok": false, "save_failed": false, "declined": put_back and answer.get("declined", false)}
 	if ports_come_last(edit.parts):
 		await FeagiCore.requests.ports.refresh_ports()
 	FeagiCore.requests.genome.save_genome_soon()
@@ -121,7 +124,8 @@ static func _is_ports(part: Dictionary) -> bool:
 	return part["kind"] == GenomeChangeLog.CIRCUIT and (values.has("designated_inputs") or values.has("designated_outputs"))
 
 
-static func _write(part: Dictionary, forward: bool) -> bool:
+## [param answer] gets "declined" when the user was asked about the write and said no.
+static func _write(part: Dictionary, forward: bool, answer: Dictionary = {}) -> bool:
 	var wanted: Variant = part["after"] if forward else part["before"]
 	var current: Variant = part["before"] if forward else part["after"]
 	var requests: FEAGIRequests = FeagiCore.requests
@@ -129,7 +133,9 @@ static func _write(part: Dictionary, forward: bool) -> bool:
 	var id := StringName(part["id"])
 	match part["kind"]:
 		GenomeChangeLog.AREA:
-			if not HistoryLookup.accepted(await requests.areas.update_cortical_area(id, (wanted as Dictionary).duplicate(true))):
+			var result: FeagiRequestOutput = await requests.areas.update_cortical_area(id, (wanted as Dictionary).duplicate(true))
+			if not HistoryLookup.accepted(result):
+				answer["declined"] = result != null and result.user_declined
 				return false
 			if (wanted as Dictionary).has("modulators"):
 				requests.modulators.modulators_changed.emit()

@@ -10,6 +10,9 @@ var response_body: PackedByteArray = [] # The raw data FEAGI returned to us
 var response_code: int = 0 # HTTP response code (0 = no response, 200 = success, 4xx/5xx = error)
 var failed_requirement: bool: ## If a requirement was failed in [FEAGIRequests]
 	get: return failed_requirement_key != ""
+const DECLINED_KEYS: Array[StringName] = [&"USER_CANCELLED_RESIZE", &"USER_CANCELLED_ALL_TO_ALL"]
+var user_declined: bool: ## The user was asked and said no, so there is nothing to report
+	get: return failed_requirement_key in DECLINED_KEYS
 var success: bool: ## If everything went ok
 	get: return !(has_timed_out or has_errored or failed_requirement)
 

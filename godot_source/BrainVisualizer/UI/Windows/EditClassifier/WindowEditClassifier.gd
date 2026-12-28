@@ -897,6 +897,8 @@ func _apply_associative_section() -> bool:
 		next_mappings,
 		false # the window says it below
 	)
+	if result != null and result.user_declined:
+		return false # not applied, and they know why
 	if result == null or not result.success:
 		_notify_failure("Failed to update associative memory parameters.")
 		return false

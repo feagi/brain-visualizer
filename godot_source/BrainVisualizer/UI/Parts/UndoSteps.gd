@@ -161,6 +161,9 @@ func run_position_history(forward: bool) -> void:
 	await FeagiCore.requests.ports.end_many()
 	_set_history_accepting(was_accepting)
 	if not bool(outcome.get("ok", false)):
+		if bool(outcome.get("declined", false)):
+			_waiting_history.clear() # what was pressed meanwhile counted on this step: not asked again, no other step moves
+			return # they said no to what the step costs: it stays, and there is nothing to say
 		# Kept, a delete that can never be undone would block every earlier step
 		if bool(outcome.get("never_restorable", false)):
 			_undo_that_failed = null
