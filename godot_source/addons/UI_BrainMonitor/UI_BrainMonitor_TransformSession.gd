@@ -217,7 +217,7 @@ func _reframe_if_manipulation_near_viewport_edge() -> void:
 		slide_handles_into_view()
 
 
-const HANDLES_ROOM := {"left": 60.0, "top": 130.0, "right": 150.0, "bottom": 110.0} ## Pixels that the arrows, the tick and the cross take around the middle
+const HANDLES_ROOM := {"left": 60.0, "top": 130.0, "right": 115.0, "bottom": 110.0} ## Pixels that the arrows, the tick and the cross take around the middle. More would move the view without need
 
 ## In a narrow view the arrows or the tick can be past the edge. The camera moves sideways just as far as they need.
 func slide_handles_into_view() -> void:

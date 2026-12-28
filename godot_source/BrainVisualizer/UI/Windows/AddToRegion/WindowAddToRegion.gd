@@ -35,7 +35,9 @@ func _region_selected(object: GenomeObject) -> void:
 	var region: BrainRegion = (object as BrainRegion)
 	_region_to_move_to = region
 	_region_label.text = "Goes into %s" % region.shown_name
-	_select.disabled = false
+	_select.disabled = _objects_adding.all(func(adding: GenomeObject) -> bool: return adding.current_parent_region == region)
+	if _select.disabled:
+		_region_label.text = "Already in %s" % region.shown_name
 
 func _add_region_pressed() -> void:
 	var top_region: BrainRegion

@@ -40,6 +40,11 @@ func _cortical_area_was_added_to_cache(area: AbstractCorticalArea) -> void:
 		_list_sorted(_listed + [area])
 
 
+func _on_renamed(area: Variant) -> void:
+	if area in _listed:
+		_list_sorted(_listed.duplicate())
+
+
 func _list_sorted(areas: Array) -> void:
 	areas.sort_custom(func(a: AbstractCorticalArea, b: AbstractCorticalArea) -> bool:
 		return _name_of(a).to_lower() < _name_of(b).to_lower())

@@ -37,6 +37,7 @@ var _learn_row: HBoxContainer
 var _confidence_row: HBoxContainer
 var _kernel_memory_count: IntInput
 var _class_memory_count: IntInput
+var _training_hint: Label
 var _memory_count_generation: int = 0
 ## Sections the user changed since opening; Update applies each of them before closing.
 var _dirty_sections: Dictionary = {}
@@ -209,6 +210,10 @@ func _build_classifier_fields() -> void:
 	_class_memory_count = _make_memory_count_field()
 	form.add_child(_labeled("Sample Memory Neurons", _kernel_memory_count))
 	form.add_child(_labeled("Class Memory Neurons", _class_memory_count))
+	_training_hint = Label.new()
+	_training_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(_training_hint)
+	_show_training_hint()
 	_show_cached_memory_count(_kernel_memory_count, _editing_classifier.sample_memory_id)
 	_show_cached_memory_count(_class_memory_count, _editing_classifier.class_memory_id)
 	_refresh_memory_counts()
@@ -412,6 +417,22 @@ func _apply_fitted_size() -> void:
 	size = Vector2i(width, height)
 
 
+func _show_training_hint() -> void:
+	var bursts := 0
+	for area_id: StringName in [_editing_classifier.sample_memory_id, _editing_classifier.class_memory_id]:
+		var params: CorticalPropertyMemoryParameters = _memory_parameters(_cached_area(area_id))
+		if params == null:
+			_training_hint.visible = false
+			return
+		var needed: int = _Tunables.bursts_to_remember(params.initial_neuron_lifespan, params.lifespan_growth_rate, params.longterm_memory_threshold, params.temporal_depth)
+		if needed == 0:
+			bursts = 0
+			break
+		bursts = maxi(bursts, needed)
+	_training_hint.visible = true
+	_training_hint.text = _Tunables.training_hint(bursts, FeagiCore.delay_between_bursts)
+
+
 func _make_memory_count_field() -> IntInput:
 	var field := IntInput.new()
 	field.editable = false
@@ -434,6 +455,8 @@ func _show_cached_memory_count(field: IntInput, area_id: StringName) -> void:
 func reload_live_memory_counts() -> void:
 	if _editing_classifier == null:
 		return
+	if is_instance_valid(_training_hint): # the burst rate and the settings can change
+		_show_training_hint()
 	_refresh_memory_counts()
 
 

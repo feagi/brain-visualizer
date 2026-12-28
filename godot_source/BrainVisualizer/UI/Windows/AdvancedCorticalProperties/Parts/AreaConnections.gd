@@ -129,6 +129,7 @@ func _add_connection_row(list: VBoxContainer, rows: Dictionary, area: AbstractCo
 				title, question, _delete_mapping.bind(source, destination), "Yes"))
 		popup_window.set_enter_confirms_button("Yes")
 		popup_window.call_deferred("focus_button_with_text", "Yes"))
+	area.friendly_name_updated.connect((rows[area].get_node("Text") as Button).set_text)
 	_show_connection_count()
 
 
@@ -171,7 +172,8 @@ func _spawn_text_button_with_delete_row(parent_container: VBoxContainer, text: S
 	delete_button.theme_type_variation = &"TextureButton_icon"
 	# Keep delete icon visible in flat lists (no nested ScrollSection theme scaler here).
 	if BV and BV.UI:
-		delete_button.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(delete_button, &"TextureButton_icon")
+		_scale_delete_button(delete_button)
+		delete_button.theme_changed.connect(_scale_delete_button.bind(delete_button))
 	else:
 		delete_button.custom_minimum_size = Vector2(40, 40)
 	if not button_action.is_null():
@@ -180,6 +182,10 @@ func _spawn_text_button_with_delete_row(parent_container: VBoxContainer, text: S
 		delete_button.pressed.connect(delete_action)
 	parent_container.add_child(row)
 	return row
+
+
+static func _scale_delete_button(button: TextureButton) -> void:
+	button.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(button, &"TextureButton_icon")
 
 
 func _remove_flat_row(rows_lookup: Dictionary, key: Variant) -> void:

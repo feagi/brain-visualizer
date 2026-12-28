@@ -50,7 +50,7 @@ func setup(editing_region: BrainRegion) -> void:
 		close_window()
 		return
 	_editing_region = editing_region
-	_region_name.text = editing_region.friendly_name
+	_show_text(_region_name, editing_region.friendly_name)
 	_region_ID.text = editing_region.region_ID
 	_region_description.text = String(editing_region.description)
 	_region_parent.text = editing_region.current_parent_region.shown_name
@@ -94,7 +94,7 @@ func _follow(field: Control, now: String) -> void:
 
 func _show_text(field: Control, text: String) -> void:
 	field.set(&"text", text)
-	field.set(&"_previous_text", text)
+	field.set(&"_previous_text" if field is TextEdit else &"previous_text", text) # what an emptied field or Escape goes back to
 
 
 func _list_contents() -> void:

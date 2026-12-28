@@ -927,6 +927,35 @@ func _is_in_picture(place: Vector3) -> bool:
 	return place.is_finite() and _scene._pancake_cam != null and _scene._pancake_cam.is_position_in_frustum(place)
 
 
+const RELOAD_SETTLE_SEC: float = 1.0
+
+## The brain is loaded again, and rows and plates are laid out afresh. A circuit tab with nothing
+## in the picture after that shows its contents. Never moves a view that still has something in it: this also runs after a circuit is moved.
+func refill_emptied_view() -> void:
+	if not has_auto_framed_once or not is_inside_tree() or not _scene._is_circuit_view():
+		return
+	await get_tree().create_timer(RELOAD_SETTLE_SEC).timeout
+	if not is_inside_tree() or _scene.transforms._manipulation_active or startup_intro_animating:
+		return
+	if not _places_of_areas().is_empty() and not _shows_an_area():
+		fit_everything()
+
+
+func _shows_an_area() -> bool:
+	return _places_of_areas().values().any(_is_in_picture)
+
+
+func _places_of_areas() -> Dictionary:
+	var places: Dictionary = {}
+	var cache: Dictionary = {}
+	for viz in _scene._all_cortical_visualizations():
+		if is_instance_valid(viz) and viz.cortical_area != null:
+			var place: Vector3 = _scene.lines.mapping_center_of(viz.cortical_area.cortical_ID, cache)
+			if place != Vector3.ZERO: # not drawn
+				places[viz.cortical_area.cortical_ID] = place
+	return places
+
+
 ## BV gave [param area] another place, so the camera goes along. Otherwise the user would look at an empty floor.
 func follow_area(area: AbstractCorticalArea, stood_at: Vector3) -> void:
 	if area == null:

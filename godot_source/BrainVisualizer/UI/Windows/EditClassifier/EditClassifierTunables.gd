@@ -264,6 +264,21 @@ static func configure_theme_toggle(toggle: TextureButton) -> void:
 	toggle.size_flags_vertical = Control.SIZE_FILL
 
 
+## How many bursts in a row an example has to be shown to be remembered for good. 0: it never is.
+static func bursts_to_remember(init_lifespan: int, growth: float, longterm_threshold: int, temporal_depth: int) -> int:
+	if init_lifespan >= longterm_threshold:
+		return maxi(temporal_depth, 1)
+	if growth <= 0.0:
+		return 0
+	return ceili((longterm_threshold - init_lifespan) / growth) + maxi(temporal_depth, 1)
+
+
+static func training_hint(bursts: int, seconds_per_burst: float) -> String:
+	if bursts <= 0:
+		return "With these settings nothing is remembered for good."
+	return "Show each example for %d bursts in a row (%.1f s) to have it remembered for good." % [bursts, bursts * seconds_per_burst]
+
+
 ## Active memory neurons are partitioned into short-term and long-term; total is ST + LT.
 static func memory_neuron_total(short_term_count: int, long_term_count: int) -> int:
 	return short_term_count + long_term_count

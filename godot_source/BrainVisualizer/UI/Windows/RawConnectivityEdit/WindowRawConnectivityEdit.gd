@@ -64,7 +64,8 @@ func _parse_json(raw: String) -> Dictionary:
 	var json := JSON.new()
 	var err: Error = json.parse(raw)
 	if err != OK:
-		return {"ok": false, "error": "Invalid JSON: " + json.get_error_message()}
+		var unquoted: bool = RegEx.create_from_string("(^|[\\[,\\s])[*?!]").search(raw) != null
+		return {"ok": false, "error": 'Invalid JSON: *, ? and ! need quotes, like "*".' if unquoted else "Invalid JSON: " + json.get_error_message()}
 	var data: Variant = json.data
 	if !(data is Array):
 		return {"ok": false, "error": "Expected JSON array as root. Got: " + _type_name(data)}

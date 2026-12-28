@@ -33,6 +33,7 @@ func _run_tests() -> void:
 	failures += _test_sources_split_by_sign()
 	failures += _test_empty_sources_default_to_answer_modulators()
 	failures += _test_sources_change_ignores_order()
+	failures += _test_bursts_to_remember()
 	if failures == 0:
 		print("Edit classifier tunable tests: PASS")
 		quit(0)
@@ -498,5 +499,18 @@ func _test_sources_change_ignores_order() -> int:
 		return 1
 	if not Tunables.sources_changed(c, b):
 		push_error("a removed source is a change")
+		return 1
+	return 0
+
+
+func _test_bursts_to_remember() -> int:
+	if Tunables.bursts_to_remember(9, 1.0, 100, 1) != 92: # measured with FEAGI: 88 is forgotten, 94 is kept
+		push_error("9 bursts, 1 more each time, for good at 100: 92 bursts")
+		return 1
+	if Tunables.bursts_to_remember(9, 10.0, 100, 3) != 13 or Tunables.bursts_to_remember(100, 1.0, 100, 1) != 1:
+		push_error("a faster growth and a long first lifespan take fewer bursts")
+		return 1
+	if Tunables.bursts_to_remember(9, 0.0, 100, 1) != 0:
+		push_error("without growth nothing is kept")
 		return 1
 	return 0

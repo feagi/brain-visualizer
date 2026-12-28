@@ -376,6 +376,7 @@ func resync_visualization_after_transport_recovery() -> void:
 ## signals in one frame produce a single rebuild.
 func on_cache_replaced_refresh_all_connections() -> void:
 	_picks_are_of_last_brain = true
+	_scene.framing.refill_emptied_view()
 	_cache_full_rebuild_requested = true
 	_request_coalesced_cache_rebuild()
 

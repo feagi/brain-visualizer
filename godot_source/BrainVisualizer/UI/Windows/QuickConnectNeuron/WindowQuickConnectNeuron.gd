@@ -461,7 +461,17 @@ func _apply_explorer_destination_areas(areas: Array[AbstractCorticalArea]) -> vo
 	_refresh_clipboard_paste_buttons()
 
 
+func _on_area_renamed(_new_name: StringName) -> void:
+	if _source != null:
+		_update_label_of_source_or_destination(true)
+	if _destination != null:
+		_update_label_of_source_or_destination(false)
+
+
 func _update_label_of_source_or_destination(is_source: bool) -> void:
+	for area: AbstractCorticalArea in [_source] if is_source else [_destination] + _destination_areas:
+		if area != null and not area.friendly_name_updated.is_connected(_on_area_renamed):
+			area.friendly_name_updated.connect(_on_area_renamed)
 	var text: String
 	if is_source:
 		if !_source:

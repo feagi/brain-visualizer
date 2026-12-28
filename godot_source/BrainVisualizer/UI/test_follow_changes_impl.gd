@@ -41,10 +41,11 @@ func _test_selection() -> void:
 	var area := _area(&"a", 0, mine)
 	var selection := SelectionSystem.new()
 	selection.add_to_highlighted(area)
-	selection.clear_if_about(other)
-	_check(selection.is_highlighted(area), "a circuit that comes or goes leaves other selections alone")
-	selection.clear_if_about(mine)
-	_check(not selection.has_highlighted_objects(), "nothing stays selected in a circuit that goes")
+	selection.add_to_highlighted(mine)
+	selection.drop_removed([other])
+	_check(selection.is_highlighted(area) and selection.is_highlighted(mine), "a circuit that goes leaves other selections alone")
+	selection.drop_removed([mine])
+	_check(not selection.is_highlighted(mine), "a circuit that goes does not stay selected")
 
 
 func _test_ports() -> void:
