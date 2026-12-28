@@ -544,6 +544,7 @@ func _populate_core_morphology_icons(restrictions: MappingRestrictionCorticalMor
 		if icon_widget != null:
 			_core_icons.add_child(icon_widget)
 			total_icons_added += 1
+	_mark_card_of_rule()
 
 
 ## Creates an icon+label widget (VBoxContainer) for a morphology.
@@ -616,6 +617,7 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 	border_panel.set_meta("border_selected", selected_border_style)
 	border_panel.add_child(button)
 	button.set_meta("border_panel", border_panel)
+	button.set_meta("rule", morphology)
 	button.pressed.connect(Callable(self, "_on_core_icon_pressed").bind(morphology, button))
 	var name_label := Label.new()
 	name_label.text = GenomeClassifier.input_rule_label(morphology.name)
@@ -688,10 +690,15 @@ func _set_core_icon_hover(button: TextureButton, is_hovered: bool) -> void:
 		return
 	button.modulate = CORE_ICON_HOVER_MODULATE if is_hovered else CORE_ICON_NORMAL_MODULATE
 
+## The framed card is the chosen rule, also when it was chosen in the list. A rule without a card frames none.
+func _mark_card_of_rule() -> void:
+	var cards: Array = _core_icon_buttons.filter(func(card: TextureButton) -> bool: return card.get_meta("rule", null) == _selected_morphology)
+	_set_core_icon_selected(cards[0] if _selected_morphology != null and not cards.is_empty() else null)
+
+
 ## Keep a visible selected state for the last chosen icon.
 func _set_core_icon_selected(button: TextureButton) -> void:
-	if button == null:
-		return
+	_selected_core_icon_button = button
 	for icon_button in _core_icon_buttons:
 		if icon_button == null:
 			continue
@@ -702,6 +709,8 @@ func _set_core_icon_selected(button: TextureButton) -> void:
 				icon_panel.add_theme_stylebox_override("panel", normal_style as StyleBox)
 		icon_button.button_pressed = false
 		icon_button.modulate = CORE_ICON_NORMAL_MODULATE
+	if button == null:
+		return
 	button.button_pressed = true
 	button.modulate = CORE_ICON_SELECTED_MODULATE
 	var selected_panel: PanelContainer = button.get_meta("border_panel", null) as PanelContainer
@@ -709,7 +718,6 @@ func _set_core_icon_selected(button: TextureButton) -> void:
 		var selected_style: StyleBoxFlat = selected_panel.get_meta("border_selected", null) as StyleBoxFlat
 		if selected_style:
 			selected_panel.add_theme_stylebox_override("panel", selected_style as StyleBox)
-	_selected_core_icon_button = button
 
 func _classifier_for_mapping_destination(genome_object: GenomeObject) -> GenomeClassifier:
 	if genome_object == null or FeagiCore == null or FeagiCore.feagi_local_cache == null:
@@ -979,6 +987,7 @@ func _clear_destination_highlights() -> void:
 
 func _set_morphology(morphology: BaseMorphology) -> void:
 	_selected_morphology = morphology
+	_mark_card_of_rule()
 	var classifier_rule: bool = _destination_classifier != null or GenomeClassifier.is_input_rule(morphology.name)
 	var rule_label: String = GenomeClassifier.input_rule_label(morphology.name) if classifier_rule else morphology.name
 	_step3_label.text = " Selected Connectivity Rule: " + rule_label

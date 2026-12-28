@@ -340,7 +340,6 @@ func _CACHE_add_subregion(subregion: BrainRegion) -> void:
 	if (subregion.region_ID in subregion_nodes.keys()):
 		push_error("UI CB: Unable to add region %s node when a node of it already exists!!" % subregion.region_ID)
 		return
-	BV.UI.selection_system.clear_if_about(subregion)
 	var region_node: CBNodeRegion = PREFAB_NODE_BRAINREGION.instantiate()
 	_subregion_nodes[subregion.region_ID] = region_node
 	add_child(region_node)
@@ -359,7 +358,6 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 	if !(subregion.region_ID in subregion_nodes.keys()):
 		push_error("UI CB: Unable to find region %s to remove node of!" % subregion.region_ID)
 		return
-	BV.UI.selection_system.clear_if_about(subregion)
 	#NOTE: We assume that all connections to / from this region have already been called to beremoved by the cache FIRST
 	var node: CBNodeRegion = subregion_nodes[subregion.region_ID]
 	subregion_nodes.erase(subregion.region_ID)
@@ -710,6 +708,8 @@ func _node_select(element: GraphElement) -> void:
 		return
 
 func _node_deselect(element: GraphElement) -> void:
+	if element.has_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED): # its box goes, for example into another circuit. What it stands for stays selected
+		return
 	if element is CBNodeRegion:
 		if (element as CBNodeRegion).representing_region.UI_is_highlighted: # else the box only follows the selection
 			BV.UI.selection_system.remove_from_highlighted((element as CBNodeRegion).representing_region)

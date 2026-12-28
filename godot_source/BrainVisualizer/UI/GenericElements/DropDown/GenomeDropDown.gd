@@ -46,6 +46,16 @@ func _add(item: Variant) -> void:
 	_listed.append(item)
 	add_item(_name_of(item))
 	get_popup().set_item_as_radio_checkable(item_count - 1, false) # no circle in front
+	if item is GenomeObject:
+		var renamed: Callable = _on_renamed.bind(item).unbind(1)
+		if not (item as GenomeObject).friendly_name_updated.is_connected(renamed):
+			(item as GenomeObject).friendly_name_updated.connect(renamed)
+
+
+func _on_renamed(item: Variant) -> void:
+	var index: int = _listed.find(item)
+	if index != -1:
+		set_item_text(index, _name_of(item))
 
 
 func _remove(item: Variant) -> void:

@@ -1278,7 +1278,7 @@ func _place_title() -> void:
 	if brain_monitor != null and brain_monitor.area_names.region_title_pixel_size() > 0.0:
 		_region_name_label.pixel_size = brain_monitor.area_names.region_title_pixel_size() * _title_scale()
 	_title_counts.clear()
-	for side in [["InputCount", _get_input_cortical_areas().size(), "input", SceneStyle.INPUT_TEXT_COLOR], ["OutputCount", _get_output_cortical_areas().size(), "output", SceneStyle.OUTPUT_TEXT_COLOR]]:
+	for side in [["InputCount", _count_with_inner(_get_input_cortical_areas(), true), "input", SceneStyle.INPUT_TEXT_COLOR], ["OutputCount", _count_with_inner(_get_output_cortical_areas(), false), "output", SceneStyle.OUTPUT_TEXT_COLOR]]:
 		var count := _region_name_label.get_node_or_null(side[0]) as Label3D
 		if count == null:
 			count = SceneLabel3D.create(SceneLabel3D.ROLE.REGION_TITLE, StringName(side[0]))
@@ -1290,6 +1290,22 @@ func _place_title() -> void:
 			_title_counts.append(count)
 	_lay_out_title()
 	_sync_region_label_click_area()
+
+
+## FEAGI only lists the areas that lie directly in the circuit. What crosses its border from a circuit inside it counts as well.
+func _count_with_inner(own: Array[AbstractCorticalArea], inputs: bool) -> int:
+	if _external_io_anchor or not _io_pair_spec.is_empty() or _representing_region == null or _representing_region.contained_regions.is_empty():
+		return own.size()
+	var inner: Array[AbstractCorticalArea] = []
+	for child in _representing_region.contained_regions:
+		_collect_region_areas(child, inner)
+	var all_inside: Array[AbstractCorticalArea] = _representing_region.contained_cortical_areas + inner
+	var count: int = own.size()
+	for area in inner:
+		var partners: Array = (area.afferent_mappings if inputs else area.efferent_mappings).keys()
+		if area not in own and partners.any(func(partner: AbstractCorticalArea) -> bool: return partner not in all_inside):
+			count += 1
+	return count
 
 
 ## Labels are centred on their point. These offsets, in font pixels, put them to the right of it and below.
@@ -2729,6 +2745,8 @@ func _start_connection_monitoring() -> void:
 			mappings_cache.mapping_created.connect(_on_global_mapping_changed)
 		if not mappings_cache.mapping_updated.is_connected(_on_global_mapping_changed):
 			mappings_cache.mapping_updated.connect(_on_global_mapping_changed)
+		if not mappings_cache.mapping_deleted.is_connected(_count_inner_again):
+			mappings_cache.mapping_deleted.connect(_count_inner_again)
 
 	# Listen to region-level partial mapping updates (if emitted) to trigger refresh
 	if _representing_region:
@@ -2826,6 +2844,12 @@ func _disconnect_area_signals(area: AbstractCorticalArea) -> void:
 
 
 ## Global mapping cache event handler (created/updated)
+## The title also counts what crosses the border from a circuit inside this one.
+func _count_inner_again(_mapping: InterCorticalMappingSet) -> void:
+	if _representing_region != null and not _external_io_anchor and not _representing_region.contained_regions.is_empty():
+		_place_title.call_deferred()
+
+
 func _on_global_mapping_changed(mapping: InterCorticalMappingSet) -> void:
 	if not _connection_monitoring_enabled:
 		return
@@ -2838,6 +2862,7 @@ func _on_global_mapping_changed(mapping: InterCorticalMappingSet) -> void:
 			touches_host = _representing_region.is_cortical_area_in_region_recursive(src) or _representing_region.is_cortical_area_in_region_recursive(dst)
 		else:
 			touches_host = src in _representing_region.contained_cortical_areas or dst in _representing_region.contained_cortical_areas
+			_count_inner_again(mapping)
 	if touches_host:
 		# Suppressed spam log during clone
 		_schedule_io_check()
@@ -3264,6 +3289,8 @@ func _disable_connection_monitoring() -> void:
 			mappings_cache.mapping_created.disconnect(_on_global_mapping_changed)
 		if mappings_cache.mapping_updated.is_connected(_on_global_mapping_changed):
 			mappings_cache.mapping_updated.disconnect(_on_global_mapping_changed)
+		if mappings_cache.mapping_deleted.is_connected(_count_inner_again):
+			mappings_cache.mapping_deleted.disconnect(_count_inner_again)
 	# Disconnect region-level partial mapping listeners
 	if _representing_region:
 		if _representing_region.partial_mappings_inputted.is_connected(_on_region_partial_mappings_changed):

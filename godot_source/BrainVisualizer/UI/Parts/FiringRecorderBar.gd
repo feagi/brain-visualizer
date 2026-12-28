@@ -129,7 +129,15 @@ func on_selection_highlighted_objects_changed(_objects: Array[GenomeObject]) -> 
 	if area_firing_recorder == null:
 		return
 	if area_firing_recorder_wanted and not area_firing_recorder.is_recording():
-		area_firing_recorder.set_monitored_areas(ui._selection_system.get_highlighted_cortical_areas())
+		var areas: Array[AbstractCorticalArea] = ui._selection_system.get_highlighted_cortical_areas()
+		area_firing_recorder.set_monitored_areas(areas)
+		for area in areas:
+			if not area.friendly_name_updated.is_connected(_on_area_renamed):
+				area.friendly_name_updated.connect(_on_area_renamed)
+	_refresh_area_firing_recorder_overlay()
+
+
+func _on_area_renamed(_new_name: StringName) -> void:
 	_refresh_area_firing_recorder_overlay()
 
 
