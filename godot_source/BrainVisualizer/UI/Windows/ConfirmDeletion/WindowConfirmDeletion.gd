@@ -75,6 +75,9 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 			return
 		selection = split["others"]
 	selection.assign(selection.map(GenomeClassifier.of_circuit))
+	for index in range(selection.size() - 1, -1, -1): # a circuit and its classifier are one thing to delete
+		if selection.find(selection[index]) != index:
+			selection.remove_at(index)
 	_deletion_targets = selection
 	_is_deleting_internals = region_deleting_internals
 	_mode = GenomeObject.get_makeup_of_array(selection)
@@ -378,6 +381,10 @@ func _delete_regions(regions: Array[BrainRegion], with_internals: bool) -> bool:
 
 ## Snapshots restorable areas, deletes them, and records one undo step when FEAGI accepts the delete.
 func _delete_areas_with_history(areas: Array[AbstractCorticalArea]) -> bool:
+	# On a second try, what the first one deleted is gone and can't be read again
+	areas = areas.filter(func(area: AbstractCorticalArea) -> bool: return area.cortical_ID in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas)
+	if areas.is_empty():
+		return true
 	var edit: DeleteAreaEdit = await DeleteAreaApplier.capture(areas)
 	if edit == null:
 		BV.NOTIF.add_notification("Could not read the area before deleting it.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)

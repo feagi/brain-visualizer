@@ -237,11 +237,12 @@ func _follow_pages(client: HTTPClient, headers: PackedStringArray, areas: Array,
 	var last := int(answer["current_burst"])
 	var cursor := [0, 0] # since, skip
 	var page := answer
+	var aside := {} # what the first page told, while it is read again from the older end
 	while page.get("truncated", false) and page.get("next_since") != null:
 		var skip: int = 0 if page.get("next_skip") == null else int(page["next_skip"])
 		var next := [maxi(int(page["next_since"]), after + 1), skip if int(page["next_since"]) > after else 0]
 		if next[0] > last or next <= cursor or _is_ending():
-			return
+			break
 		# Without a skip the first page, newest first, is sent again from the older end
 		var sent_again: bool = cursor[0] == 0 and skip == 0
 		cursor = next
@@ -250,15 +251,17 @@ func _follow_pages(client: HTTPClient, headers: PackedStringArray, areas: Array,
 			path += "&skip=%d" % next[1]
 		if not _connected(client, _address) or client.request(HTTPClient.METHOD_GET, path, headers) != OK or not _wait(client, [HTTPClient.STATUS_REQUESTING]):
 			client.close()
-			return
+			break
 		var read: Variant = _read_answer(client)
 		if not read is Dictionary:
-			return
+			break
 		page = read
 		if sent_again: # only now, so a page that can't be read keeps what the first one told
 			for id: String in answer["areas"]:
+				aside[id] = answer["areas"][id]["frames"]
 				answer["areas"][id]["frames"] = []
 		add_page(answer["areas"], page["areas"])
+	_add_newer(answer["areas"], aside) # its newest bursts, when not every page could be read
 
 
 ## Appends the frames of [param page] to [param areas]. A burst that a page boundary cut in two becomes one frame again.
@@ -274,6 +277,14 @@ static func add_page(areas: Dictionary, page: Dictionary) -> void:
 				continue
 			(frames.back()["voxels"] as Array).append_array(frame["voxels"])
 			(frames.back().get("memory_neuron_ids", []) as Array).append_array(frame.get("memory_neuron_ids", []))
+
+
+static func _add_newer(areas: Dictionary, aside: Dictionary) -> void:
+	for id: String in aside:
+		var frames: Array = areas[id]["frames"]
+		for frame: Dictionary in aside[id]:
+			if frames.is_empty() or int(frame["burst"]) > int(frames.back()["burst"]):
+				frames.append(frame)
 
 
 ## What fired after burst [param after], as {"areas": {id: {x, y, z, most}}, "missed": bursts}. most = the most neurons in one burst.

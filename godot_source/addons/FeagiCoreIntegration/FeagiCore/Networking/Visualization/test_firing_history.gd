@@ -32,6 +32,7 @@ func _run() -> void:
 	var frames: Array = whole.eye.frames
 	_check(frames.size() == 2 and frames[0].voxels.size() == 2 and frames[1].voxels.size() == 1 and whole.has("late"), "a burst cut by a page boundary is one burst again")
 	_failing_second_page(History)
+	_failing_third_page(History)
 	await _stop_while_asking(History)
 	if _failed == 0:
 		print("PASS: the firing history")
@@ -51,6 +52,44 @@ func _failing_second_page(History: GDScript) -> void:
 	history._follow_pages(HTTPClient.new(), PackedStringArray(), ["eye"], answer, 10)
 	_check(answer["areas"]["eye"]["frames"] == frames, "a second page that can't be read keeps the first page's bursts")
 	history.free()
+
+
+## The first page is read again from the older end, and the page after that fails: its newest bursts stay.
+func _failing_third_page(History: GDScript) -> void:
+	var server := TCPServer.new()
+	server.listen(0, "127.0.0.1")
+	var port := server.get_local_port()
+	var older := {"current_burst": 14.0, "truncated": true, "next_since": 12.0, "next_skip": 1, "areas": {"eye": {"frames": [{"burst": 11.0, "voxels": [[0.0, 0.0, 0.0]]}]}}}
+	var answering := Thread.new()
+	answering.start(_answer_once.bind(server, JSON.stringify(older)))
+	var history: Node = History.new(null)
+	history._address = "http://127.0.0.1:%d" % port
+	var newest := [{"burst": 13.0, "voxels": [[1.0, 0.0, 0.0]]}, {"burst": 14.0, "voxels": [[2.0, 0.0, 0.0]]}]
+	var answer := {"current_burst": 14.0, "truncated": true, "next_since": 11.0, "areas": {"eye": {"frames": newest.duplicate(true)}}}
+	history._follow_pages(HTTPClient.new(), PackedStringArray(), ["eye"], answer, 10)
+	answering.wait_to_finish()
+	var bursts: Array = (answer["areas"]["eye"]["frames"] as Array).map(func(frame: Dictionary) -> int: return int(frame["burst"]))
+	_check(bursts == [11, 13, 14], "a third page that can't be read keeps the newest bursts (%s)" % str(bursts))
+	history.free()
+
+
+## Answers one question with [param body], then listens no more.
+func _answer_once(server: TCPServer, body: String) -> void:
+	var until := Time.get_ticks_msec() + 5000
+	while not server.is_connection_available() and Time.get_ticks_msec() < until:
+		OS.delay_msec(1)
+	var open := server.take_connection()
+	server.stop()
+	if open == null:
+		return
+	while open.get_available_bytes() == 0 and Time.get_ticks_msec() < until:
+		OS.delay_msec(1)
+		open.poll()
+	OS.delay_msec(20)
+	open.get_data(open.get_available_bytes())
+	open.put_data(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % [body.to_utf8_buffer().size(), body]).to_utf8_buffer())
+	OS.delay_msec(200)
+	open.disconnect_from_host()
 
 
 ## FEAGI accepts the question and never answers. Stopping then must not hold up the app.

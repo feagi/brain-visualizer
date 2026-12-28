@@ -11,9 +11,11 @@ func _ready() -> void:
 		await _single_refused()
 		await _area_and_classifier()
 		await _circuit_and_classifiers()
+		await _circuit_of_one_classifier()
 		await _several()
 		await _several_refused()
 		await _quick_menu()
+		await _second_try() # last: a repeated "Delete failed" notice is left out for a while
 	get_tree().quit(exit_code())
 
 
@@ -94,6 +96,37 @@ func _circuit_and_classifiers() -> void:
 	await settle()
 	check("circuit and classifiers: only the one outside the circuit is deleted by itself", _deleted_classifiers() == ["outside"], feagi.writes())
 	check("circuit and classifiers: no failure, window closed", _window() == null and not notices().contains("Delete failed"), notices())
+	await _close()
+
+
+func _circuit_of_one_classifier() -> void:
+	var cache := FeagiCore.feagi_local_cache.brain_regions
+	cache.FEAGI_add_region(&"plate", root, "Plate", Vector2i.ZERO, Vector3i.ZERO)
+	var circuit: BrainRegion = cache.available_brain_regions[&"plate"]
+	var only: GenomeClassifier = add_classifier(&"only", "Only", circuit)
+	var window: Variant = await _open([circuit, only] as Array[GenomeObject])
+	check("circuit of one classifier: asked as one classifier", window != null and window._label.text.begins_with("Are you sure you wish to delete classifier "), "no window" if window == null else window._label.text)
+	if window == null:
+		return
+	_confirm()
+	await settle()
+	check("circuit of one classifier: the classifier is deleted, once", _deleted_classifiers() == ["only"] and _window() == null, feagi.writes())
+	await _close()
+
+
+func _second_try() -> void:
+	await _open([add_area(&"cBBBBBBB3", "AreaC"), add_classifier(&"again", "Again")] as Array[GenomeObject])
+	feagi.failing["DELETE " + CLASSIFIER + "again"] = 500
+	_confirm()
+	await settle()
+	check("second try: first try deletes the area and stays open", not (&"cBBBBBBB3" in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas) and _window() != null, notices())
+	feagi.failing.clear()
+	feagi.clear()
+	for card in BV.NOTIF.get_children():
+		card.free()
+	_confirm()
+	await settle()
+	check("second try: deletes the classifier and closes", _deleted_classifiers() == ["again"] and _window() == null, [feagi.writes(), notices()])
 	await _close()
 
 
