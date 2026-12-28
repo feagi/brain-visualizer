@@ -157,6 +157,43 @@ static func region_in_view() -> BrainRegion:
 	return _region_in_view()
 
 
+## Where a new area goes: the circuit in view. In the main view it is the selected circuit, or the only one there is.
+static func circuit_to_add_to() -> BrainRegion:
+	var region := region_in_view()
+	if region == null or not region.is_root_region():
+		return region
+	var selected: Array = BV.UI.selection_system.get_highlighted().filter(func(object: GenomeObject) -> bool: return object is BrainRegion)
+	if selected.size() == 1 and holds_areas(selected[0]):
+		return selected[0]
+	var circuits: Array = all_circuits().filter(holds_areas)
+	return circuits[0] if circuits.size() == 1 else region
+
+
+## Adds a circuit inside [param parent], or in the circuit in view, and selects it. [param contents] move into it.
+## Its name and place can be changed afterwards.
+static func add_circuit(parent: BrainRegion = null, contents: Array[GenomeObject] = []) -> void:
+	if parent == null:
+		parent = region_in_view()
+	if parent == null or parent.is_display_only:
+		parent = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
+	if parent == null:
+		return
+	var taken: Array = all_circuits().map(func(circuit: BrainRegion) -> String: return String(circuit.friendly_name).to_lower())
+	var number: int = 1
+	while "circuit %d" % number in taken:
+		number += 1
+	var monitor: UI_BrainMonitor_3DScene = BV.UI.temp_root_bm if parent.is_root_region() else BV.UI.views.get_brain_monitor_for_region(parent)
+	var place: Vector3i = monitor.preview_placement.suggest_feagi_position_for_new_circuit_visible_open_space() if monitor != null else Vector3i.ZERO
+	BV.WM.set_suppress_auto_open_3d_tabs(true, 8000)
+	var answer: FeagiRequestOutput = await FeagiCore.requests.circuits.create_region(parent, contents, "Circuit %d" % number, Vector2i(place.x, place.z), place)
+	if answer == null or not answer.success:
+		return # the request has told the user
+	var added: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.get(answer.decode_response_as_dict().get("region_id", ""))
+	if added != null:
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_to_highlighted(added)
+
+
 ## Interconnect and memory areas belong in a circuit. The main view would not even show a memory area.
 static func holds_areas(region: BrainRegion) -> bool:
 	return region != null and not region.is_root_region() and not region.is_display_only
@@ -165,7 +202,7 @@ static func holds_areas(region: BrainRegion) -> bool:
 ## True when [param region] can get such an area. Tells the user when it can't.
 static func check_holds_areas(region: BrainRegion) -> bool:
 	if not holds_areas(region):
-		BV.NOTIF.add_notification("Open a circuit first. Interconnect and memory areas go inside one.")
+		BV.NOTIF.add_notification("Select or open a circuit first. Interconnect and memory areas go inside one.")
 		return false
 	return true
 
@@ -175,6 +212,56 @@ static func _region_in_view() -> BrainRegion:
 		return _view_in_use.representing_region
 	var monitor := BV.UI.views.get_active_brain_monitor()
 	return monitor.representing_region if monitor != null else null
+
+
+static var _copied: GenomeObject = null ## The area or circuit that Paste makes a copy of. Null when neurons were copied last
+
+
+static func _can_be_copied(object: GenomeObject) -> bool:
+	return (object is AbstractCorticalArea and object.user_can_clone_this_cortical_area) or (object is BrainRegion and not object.is_root_region())
+
+
+## Copies the selected neurons, or else the selected area or circuit. Returns false when the key is not for the selection.
+static func copy() -> bool:
+	var selected := BV.UI.selection_system.get_highlighted()
+	var of_circuit: bool = not neurons_are_newest and selected.any(func(object: GenomeObject) -> bool: return object is BrainRegion)
+	if not of_circuit and BV.UI.voxel_capture.can_copy_voxels_from_selection() and BV.UI.voxel_capture.copy_selected_voxels_to_clipboard():
+		_copied = null
+		return true
+	if selected.is_empty() or _is_working_elsewhere():
+		return false
+	if selected.size() > 1 or not _can_be_copied(selected[0]):
+		BV.NOTIF.add_notification("Select one area or circuit to copy." if selected.size() > 1 else "%s can't be copied." % selected[0].friendly_name)
+		return true
+	_copied = selected[0]
+	BV.NOTIF.add_notification("Copied %s. Paste adds another one." % _copied.friendly_name)
+	return true
+
+
+static func paste() -> bool:
+	if is_instance_valid(_copied) and (_copied in all_areas() or _copied in all_circuits()):
+		if _is_working_elsewhere():
+			return false
+		if _copied is AbstractCorticalArea:
+			QuickAdd.copy_of(_copied)
+		else:
+			QuickAdd.copy_of_circuit(_copied)
+		return true
+	return BV.UI.voxel_capture.try_paste_clipboard_voxels_to_hovered_area()
+
+
+## Asks which circuit the selection goes into.
+static func move_to_circuit() -> void:
+	var selected := BV.UI.selection_system.get_highlighted()
+	if not can_move_to_circuit(selected):
+		return
+	BV.WM.force_close_window(QuickCorticalMenu.WINDOW_NAME)
+	BV.WM.spawn_move_to_region(selected, selected[0].current_parent_region)
+
+
+static func can_move_to_circuit(selected: Array[GenomeObject]) -> bool:
+	return not selected.is_empty() and selected.all(func(object: GenomeObject) -> bool:
+		return (object is BrainRegion and not object.is_root_region()) or (object is AbstractCorticalArea and object.can_exist_in_subregion))
 
 
 static func _duplicate(selected: Array[GenomeObject]) -> void:

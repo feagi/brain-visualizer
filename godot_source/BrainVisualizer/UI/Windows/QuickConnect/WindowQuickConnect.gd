@@ -302,7 +302,11 @@ func _setting_destination() -> void:
 	_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 	_step4_button.disabled = true
 	_release_quick_connect_stick()
-	# Begin live 3D guide from source center to mouse tip while picking destination.
+	_start_line()
+
+
+## The line goes from the source to the mouse while the destination is picked.
+func _start_line() -> void:
 	# Use the monitor the user is in. The root scene also contains the area and must not draw a second line.
 	if _source != null:
 		var bm: UI_BrainMonitor_3DScene = _quick_connect_scene_for(_source)
@@ -365,7 +369,7 @@ func _apply_locked_episodic_memory_rule() -> void:
 	shrink_window()
 
 func _setting_morphology() -> void:
-	_stop_quick_connect_guide()
+	_hold_lines(false)
 	if _destination_classifier != null:
 		_show_classifier_input_rules()
 		return
@@ -794,6 +798,12 @@ func _set_classifier_destination(classifier: GenomeClassifier) -> void:
 	shrink_window()
 
 
+## The chosen destinations keep their lines while the rule is picked.
+func _hold_lines(and_follow: bool) -> void:
+	if is_instance_valid(BV.UI.qc_guide_source_bm):
+		BV.UI.qc_guide_source_bm.quick_connect.hold(_destinations, and_follow)
+
+
 func _set_source(cortical_area: AbstractCorticalArea) -> void:
 	_source = cortical_area
 	_step1_label.text = " Selected Source Area: [" + cortical_area.friendly_name + "]"
@@ -802,6 +812,8 @@ func _set_source(cortical_area: AbstractCorticalArea) -> void:
 		_step2_panel.visible = true
 		current_state = POSSIBLE_STATES.DESTINATION
 	else:
+		_start_line()
+		_hold_lines(false)
 		current_state = POSSIBLE_STATES.IDLE
 
 
@@ -824,6 +836,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
+		_hold_lines(true)
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -834,6 +847,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 		# Keep destination mode active while Ctrl is held so multi-select can continue
 		# with the live guide still visible. Transition to morphology when Ctrl is released.
 		if _is_ctrl_modifier_held():
+			_hold_lines(true)
 			_step3_panel.visible = false
 			_step3_morphology_container.visible = false
 			_set_core_bar_visibility(false)
@@ -870,6 +884,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
+		_hold_lines(true)
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -878,6 +893,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 		_step2_panel.theme_type_variation = "PanelContainer_QC_Complete"
 		_update_destination_label()
 		if stay_in_destination_mode:
+			_hold_lines(true)
 			_step3_panel.visible = false
 			_step3_morphology_container.visible = false
 			_set_core_bar_visibility(false)
@@ -1080,4 +1096,7 @@ func close_window():
 	super()
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
 	_clear_destination_highlights()
+	if _source != null and _source in SelectionActions.all_areas(): # the properties show it, so it is what the next key is for
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_to_highlighted(_source)
 	BV.UI.explorer.show_selection_again() # rows clicked for this window are not selected

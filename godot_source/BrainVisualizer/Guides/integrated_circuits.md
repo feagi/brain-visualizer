@@ -16,9 +16,8 @@ It makes these areas by itself:
 ## Add a Classifier
 
 1. Open the circuit it should go into
-2. Choose **Add > Classifier...**
-3. Type a name and set the **3D Position**, or drag the arrows in the 3D view
-4. Click **Create Classifier**
+2. Choose **Add > Classifier**. It is there at once, and selected
+3. Change its name and **3D Position** in the panel on the right, or drag the arrows in the 3D view
 
 ## Connect It
 

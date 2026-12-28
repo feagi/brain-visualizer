@@ -140,8 +140,12 @@ func _show_switches() -> void:
 
 func _show_counts() -> void:
 	var cache := FeagiCore.feagi_local_cache
-	_counts.text = "%s Areas   %s Neurons   %s Synapses" % [with_commas(cache.cortical_areas.available_cortical_areas.size()),
-		with_commas(cache.neuron_count_current), with_commas(cache.synapse_count_current)]
+	_counts.text = "   ".join([_counted(cache.cortical_areas.available_cortical_areas.size(), "Area"),
+		_counted(cache.neuron_count_current, "Neuron"), _counted(cache.synapse_count_current, "Synapse")])
+
+
+static func _counted(amount: int, what: String) -> String:
+	return "%s %s%s" % [with_commas(amount), what, "" if amount == 1 else "s"]
 
 
 func _show_burst_rate(delay: float) -> void:

@@ -140,4 +140,7 @@ func _on_create_morphology_pressed():
 	_is_creating = false
 	if made != null and not made.success: # what was drawn stays, to try again
 		return
+	var opened_from: Variant = stands_in_for
 	close_window()
+	if made != null and is_instance_valid(opened_from) and opened_from is WindowMorphologyManager and not (opened_from as WindowMorphologyManager).has_unsaved_changes():
+		(opened_from as WindowMorphologyManager).close_window() # an open connection stays: the new rule is chosen there

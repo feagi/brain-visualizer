@@ -15,7 +15,7 @@ script = ExtResource("1_mvyuv")
 
 [node name="TitleBar" parent="." instance=ExtResource("2_qajk0")]
 layout_mode = 2
-title = "Add to a Circuit"
+title = "Move to Circuit"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2

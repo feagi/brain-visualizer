@@ -74,7 +74,6 @@ var _cortical_visualizations_by_ID: Dictionary[StringName, UI_BrainMonitor_Corti
 ## Outputs-plate copy of each both-way area (a full instance, not a mirror). Untyped so a freed node cannot throw on read.
 var _cortical_visualization_twins_by_ID: Dictionary = {}
 var _brain_region_visualizations_by_ID: Dictionary  # Dictionary[StringName, UI_BrainMonitor_BrainRegion3D]
-var _restrict_neuron_selection_to: AbstractCorticalArea = null
 var _io_indicator_suspend_depth: int = 0
 
 
@@ -318,6 +317,8 @@ func setup(region: BrainRegion) -> void:
 		if framing.enable_startup_camera_intro:
 			framing.startup_intro_center = framing.last_scene_center
 			framing.play_startup_camera_intro()
+	elif _pancake_cam and _is_circuit_view():
+		framing.start_empty()
 	
 	# Ensure cortical area labels are snapped to the camera-facing edge after initial camera framing.
 	area_names._update_all_cortical_area_label_positions_to_camera_edge.call_deferred()
@@ -544,15 +545,6 @@ func apply_voxels_to_cortical_area_selection(cortical_id: StringName, voxels: Ar
 	for voxel in newly_added:
 		cortical_area_selected_neurons_changed_delta.emit(viz.cortical_area, voxel, true)
 	return result
-
-
-func set_further_neuron_selection_restriction_to_cortical_area(restrict_to: AbstractCorticalArea) -> void:
-	if restrict_to.cortical_ID in _cortical_visualizations_by_ID:
-		_restrict_neuron_selection_to = restrict_to
-
-
-func remove_neuron_cortical_are_selection_restrictions() -> void:
-	_restrict_neuron_selection_to = null
 
 
 func _find_area_in_array_by_id(areas: Array[AbstractCorticalArea], cortical_id: Variant) -> AbstractCorticalArea:

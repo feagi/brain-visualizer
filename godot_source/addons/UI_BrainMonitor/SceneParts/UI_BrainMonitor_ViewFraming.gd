@@ -36,7 +36,7 @@ func focus_on_cortical_area(area: AbstractCorticalArea) -> void:
 		return
 	var viz := _scene.get_cortical_area_visualization(String(area.cortical_ID))
 	if viz != null:
-		var volume_aabb := viz.get_volume_world_aabb()
+		var volume_aabb := viz.drawn_world_aabb()
 		if _scene.scene_bounds.aabb_can_frame_camera(volume_aabb):
 			frame_camera_to_aabb(volume_aabb)
 			return
@@ -231,6 +231,12 @@ func _note_user_moving_view() -> void:
 	await get_tree().process_frame
 	if is_inside_tree() and _previews_open > 0 and not _scene._pancake_cam.global_transform.is_equal_approx(before):
 		_user_moved_since_preview = true
+
+
+## Nothing is in the circuit yet. What is added from now on comes into frame, until the user moves the camera.
+func start_empty() -> void:
+	framed_as = _scene._pancake_cam.global_transform
+	has_auto_framed_once = true
 
 
 func keep_in_frame(added := true) -> void:
@@ -594,7 +600,7 @@ func on_camera_standard_view_requested(view_id: int, exact: bool = false) -> voi
 		var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
 		if whole.size.z > whole.size.y: # rows behind one another: look down on them, or the first hides the rest
 			basis = Basis.from_euler(Vector3(BOXED_VIEW_ANGLES.x, 0.0, 0.0))
-	_scene._pancake_cam.global_transform = _fit_view(boxes, basis, (OWN_VIEW_BOTTOM_MARGIN_PX if _scene._is_circuit_view() else VIEW_BOTTOM_MARGIN_PX) * BV.UI.theming.loaded_theme_scale.y)
+	_scene._pancake_cam.global_transform = _clear_of_boxes(_fit_view(boxes, basis, (OWN_VIEW_BOTTOM_MARGIN_PX if _scene._is_circuit_view() else VIEW_BOTTOM_MARGIN_PX) * BV.UI.theming.loaded_theme_scale.y))
 	_scene.area_names._update_all_cortical_area_label_positions_to_camera_edge()
 
 
@@ -706,7 +712,22 @@ func frame_selected() -> bool:
 
 
 func _frame_boxes(boxes: Array[AABB]) -> void:
-	_scene._pancake_cam.global_transform = _fit_view(boxes, _scene._pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y)
+	_scene._pancake_cam.global_transform = _clear_of_boxes(_fit_view(boxes, _scene._pancake_cam.global_basis.orthonormalized(), OWN_VIEW_BOTTOM_MARGIN_PX * BV.UI.theming.loaded_theme_scale.y))
+
+
+## Something else can stand where the camera would. It backs up until it is outside, so nobody ends up inside an area.
+func _clear_of_boxes(view: Transform3D) -> Transform3D:
+	var boxes: Array[AABB] = []
+	for viz in _scene._all_cortical_visualizations():
+		if viz != null and is_instance_valid(viz) and viz.drawn_world_aabb().size != Vector3.ZERO:
+			boxes.append(viz.drawn_world_aabb().grow(1.0))
+	boxes.append_array(_scene.scene_bounds.core_plate_boxes())
+	for _attempt in 200:
+		var inside: Array[AABB] = boxes.filter(func(box: AABB) -> bool: return box.has_point(view.origin))
+		if inside.is_empty():
+			break
+		view.origin += view.basis.z * maxf(inside[0].get_shortest_axis_size() * 0.25, 0.5)
+	return view
 
 
 ## Camera placement for the whole brain. Names keep their size on screen and make way for each other downwards, so how much
@@ -786,6 +807,7 @@ func fit_clip_planes() -> void:
 	for box in _clip_boxes:
 		nearest = minf(nearest, _scene.preview_placement.distance_point_to_aabb(eye, box))
 		farthest = maxf(farthest, eye.distance_to(box.get_center()) + box.size.length() * 0.5)
+	_scene._pancake_cam.set_cull_mask_value(UI_BrainMonitor_3DScene.SceneStyle.GROUND_LAYER, scene_floor == null or eye.y >= scene_floor.global_position.y)
 	nearest *= 0.2
 	if scene_floor != null and scene_floor.visible: # the floor in front of the camera is not cut off either
 		nearest = minf(nearest, absf(eye.y - scene_floor.global_position.y) * 0.6)
@@ -823,7 +845,10 @@ func on_view_compacted() -> void:
 		_scene.circuit_boxes.request_arrange() # circuits stand behind the loose areas
 	else:
 		refit_opening_view()
-		_look_for_lost_view.call_deferred()
+		if _scene._pancake_cam != null and _scene._pancake_cam.global_transform.is_equal_approx(framed_as):
+			keep_in_frame(false) # it has only now placed what was added
+		else:
+			_look_for_lost_view.call_deferred()
 	_scene.area_names._mark_name_geometry_membership_changed()
 	_scene.lines.refresh_connection_lines()
 

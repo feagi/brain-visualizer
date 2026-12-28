@@ -66,7 +66,7 @@ var _ws_disabled_by_shm_notice_printed: bool = false
 var _ws_last_rx_log_ms: int = 0
 const _WS_RX_LOG_INTERVAL_MS: int = 1000
 const _WS_DIAGNOSTICS_ENABLED: bool = false
-const _MAX_BURSTS_PER_FRAME: int = 32
+const _MAX_BURSTS_PER_FRAME: int = 128
 
 
 

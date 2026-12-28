@@ -115,6 +115,11 @@ func follow_selection() -> void:
 	(_panels[SIDE.LEFT] as Explorer).show_selection_again() # a connection window took clicks in it without selecting
 
 
+## Nothing is selected, and [param text] in the properties says what a window waits for.
+func ask_for_selection(text: String) -> void:
+	(_panels[SIDE.RIGHT] as PropertiesPanel).ask(text)
+
+
 func panel_rect(side: SIDE) -> Rect2:
 	return (_panels[side] as Control).get_global_rect()
 

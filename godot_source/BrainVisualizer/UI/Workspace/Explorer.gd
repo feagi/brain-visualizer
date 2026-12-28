@@ -24,6 +24,7 @@ var _modulators: Dictionary = {} # id -> definition
 var _reading_modulators: bool = false
 var _signature: int = 0
 var _items: Dictionary = {} # object -> TreeItem
+var _reveal_when_listed: bool = false
 var _open: Dictionary = {} # key of a row the user unfolded -> true
 var _icons: Dictionary = {} # kind -> Texture2D
 var _areas: AreaFilter = AreaFilter.new()
@@ -195,8 +196,9 @@ func _build(root: BrainRegion) -> void:
 					_add_row(trigger, String(trigger.friendly_name), Catalog.kind_for_cortical_type(trigger.cortical_type), row)
 	_taking_over = false
 	_filter()
-	_show_selection(false)
-	if scrolled.y > 0:
+	var unfold := _reveal_when_listed
+	_show_selection(unfold)
+	if scrolled.y > 0 and not unfold:
 		tree.set_deferred("scroll_vertical", scrolled.y)
 
 
@@ -531,6 +533,8 @@ func _show_selection(reveal: bool) -> void:
 	_taking_over = true
 	tree.deselect_all()
 	var objects := BV.UI.selection_system.get_highlighted()
+	if reveal:
+		_reveal_when_listed = objects.size() == 1 and item_of(objects[0]) == null # something new, selected before its row is made
 	for object in objects:
 		var item := item_of(object)
 		if item == null or not _is_listed(item): # a click does not unselect a row that the search hides

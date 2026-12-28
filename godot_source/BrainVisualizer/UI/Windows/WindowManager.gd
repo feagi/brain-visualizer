@@ -246,6 +246,7 @@ func spawn_create_morphology() -> void:
 		return
 	var create_morphology: WindowCreateMorphology = _default_spawn_window(_PREFAB_CREATE_MORPHOLOGY, WindowCreateMorphology.WINDOW_NAME) as WindowCreateMorphology
 	create_morphology.setup()
+	_stand_in(create_morphology, loaded_windows.get(WindowMorphologyManager.WINDOW_NAME) as Control)
 
 func spawn_manager_morphology(morphology_to_preload: BaseMorphology = null) -> void:
 	if _hold_for_unsaved_changes(WindowMorphologyManager.WINDOW_NAME, spawn_manager_morphology.bind(morphology_to_preload)):
@@ -355,7 +356,6 @@ func spawn_clone_region(source_region: BrainRegion) -> void:
 func spawn_quick_connect(initial_source_area: AbstractCorticalArea = null) -> WindowQuickConnect:
 	var quick_connect: WindowQuickConnect = _default_spawn_window(_PREFAB_QUICK_CONNECT, WindowQuickConnect.WINDOW_NAME) as WindowQuickConnect
 	quick_connect.setup(initial_source_area)
-	_keep_out_of_view_middle.call_deferred(quick_connect)
 	return quick_connect
 
 
@@ -424,26 +424,58 @@ func spawn_popup(popup_definition: ConfigurablePopupDefinition) -> WindowConfigu
 		focused.release_focus()
 	return configurable_popup
 
-func spawn_raw_connectivity_edit(mode: WindowRawConnectivityEdit.MODE, initial_json: String, on_save: Callable) -> WindowRawConnectivityEdit:
-	if _hold_for_unsaved_changes(WindowRawConnectivityEdit.WINDOW_NAME, spawn_raw_connectivity_edit.bind(mode, initial_json, on_save)):
+func spawn_raw_connectivity_edit(mode: WindowRawConnectivityEdit.MODE, initial_json: String, on_save: Callable, opened_in: Control = null) -> WindowRawConnectivityEdit:
+	if _hold_for_unsaved_changes(WindowRawConnectivityEdit.WINDOW_NAME, spawn_raw_connectivity_edit.bind(mode, initial_json, on_save, opened_in)):
 		return null
 	var edit_window: WindowRawConnectivityEdit = _default_spawn_window(_PREFAB_RAW_CONNECTIVITY_EDIT, WindowRawConnectivityEdit.WINDOW_NAME) as WindowRawConnectivityEdit
 	edit_window.setup(mode, initial_json, on_save)
+	_stand_in(edit_window, opened_in)
 	return edit_window
 
-func spawn_visual_vector_edit(initial_vectors: Array[Vector3i], on_save: Callable) -> WindowVisualVectorEdit:
-	if _hold_for_unsaved_changes(WindowVisualVectorEdit.WINDOW_NAME, spawn_visual_vector_edit.bind(initial_vectors, on_save)):
+func spawn_visual_vector_edit(initial_vectors: Array[Vector3i], on_save: Callable, opened_in: Control = null) -> WindowVisualVectorEdit:
+	if _hold_for_unsaved_changes(WindowVisualVectorEdit.WINDOW_NAME, spawn_visual_vector_edit.bind(initial_vectors, on_save, opened_in)):
 		return null
 	var edit_window: WindowVisualVectorEdit = _default_spawn_window(_PREFAB_VISUAL_VECTOR_EDIT, WindowVisualVectorEdit.WINDOW_NAME) as WindowVisualVectorEdit
 	edit_window.setup(initial_vectors, on_save)
+	_stand_in(edit_window, opened_in)
 	return edit_window
 
-func spawn_pattern_visual_edit(initial_pair: PatternVector3Pairs, on_save: Callable) -> WindowPatternVisualEdit:
-	if _hold_for_unsaved_changes(WindowPatternVisualEdit.WINDOW_NAME, spawn_pattern_visual_edit.bind(initial_pair, on_save)):
+func spawn_pattern_visual_edit(initial_pair: PatternVector3Pairs, on_save: Callable, opened_in: Control = null) -> WindowPatternVisualEdit:
+	if _hold_for_unsaved_changes(WindowPatternVisualEdit.WINDOW_NAME, spawn_pattern_visual_edit.bind(initial_pair, on_save, opened_in)):
 		return null
 	var edit_window: WindowPatternVisualEdit = _default_spawn_window(_PREFAB_PATTERN_VISUAL_EDIT, WindowPatternVisualEdit.WINDOW_NAME) as WindowPatternVisualEdit
 	edit_window.setup(initial_pair, on_save)
+	_stand_in(edit_window, opened_in)
 	return edit_window
+
+
+## An editor takes the place of the window that [param opened_in] is part of, until it closes. Side by side they rarely fit,
+## and another rule could be picked behind the editor's back.
+func _stand_in(editor: BaseDraggableWindow, opened_in: Control) -> void:
+	var node: Node = opened_in
+	while node != null and not node is BaseDraggableWindow:
+		node = node.get_parent()
+	if node == null or (node as BaseDraggableWindow).docked:
+		return
+	editor.stands_in_for = node
+	editor.stands_in_for.visible = false
+
+
+func _editor_standing_in_for(window: BaseDraggableWindow) -> BaseDraggableWindow:
+	for open: Variant in loaded_windows.values():
+		if is_instance_valid(open) and open is BaseDraggableWindow and (open as BaseDraggableWindow).stands_in_for == window:
+			return open
+	return null
+
+
+func _show_again(window: BaseDraggableWindow) -> void:
+	if not is_instance_valid(window) or window.is_queued_for_deletion():
+		return
+	window.visible = true
+	window.fit_into(room_for(window))
+	bring_window_to_top(window)
+	if not window.moved_by_user:
+		_find_place(window)
 
 func spawn_create_region(
 	parent_region: BrainRegion,
@@ -537,6 +569,8 @@ func spawn_quick_cortical_menu(selected_objects: Array[GenomeObject], context: S
 		# may clear current selection (default behavior). During single->multi mode
 		# transitions this would immediately wipe highlights.
 		force_close_window(QuickCorticalMenu.WINDOW_NAME)
+	if not QuickCorticalMenu.has_buttons_for(selected_objects, context):
+		return
 	var quick_cortical_menu: QuickCorticalMenu = _default_spawn_window(_PREFAB_QUICK_MENU, QuickCorticalMenu.WINDOW_NAME, false) as QuickCorticalMenu
 	quick_cortical_menu.setup(selected_objects, context)
 
@@ -619,10 +653,15 @@ func apply_open_edits() -> void:
 ## True when [param window_name] is open with edits. The user is asked, and [param retry] runs if they discard them.
 func _hold_for_unsaved_changes(window_name: StringName, retry: Callable) -> bool:
 	var window := loaded_windows.get(window_name, null) as BaseDraggableWindow
-	if window == null or not window.has_unsaved_changes():
+	if window == null:
+		return false
+	var editor := _editor_standing_in_for(window)
+	if editor != null and editor.has_unsaved_changes():
+		window = editor
+	if not window.has_unsaved_changes():
 		return false
 	window.ask_to_discard_changes(func() -> void:
-		force_close_discarded(window_name)
+		force_close_discarded(window._window_name)
 		retry.call()
 	)
 	return true
@@ -659,10 +698,16 @@ func force_close_window(window_name: StringName) -> void:
 	if window_name in loaded_windows.keys():
 		_remember_window(window_name, loaded_windows[window_name].export_window_details())
 		var window: BaseDraggableWindow = loaded_windows[window_name]
+		var editor := _editor_standing_in_for(window)
+		if editor != null:
+			editor.stands_in_for = null
+			force_close_window(editor._window_name)
 		window.close_window_requesed_no_arg.emit() # previews in the 3D view wait for this
 		loaded_windows.erase(window_name)
 		window.leave()
 		_make_view_room()
+		if window.stands_in_for != null:
+			_show_again(window.stands_in_for)
 		if _needs_arranging():
 			_arrange_windows()
 
@@ -830,12 +875,52 @@ func _recall_window(window_name: StringName, defaults: Dictionary) -> Dictionary
 
 ## Every window opens over the view, never over a side panel, and beside the windows that are already open.
 func _keep_on_screen(window: BaseDraggableWindow) -> void:
+	var pointer: Vector2 = window.get_global_mouse_position() # where it was when the question came up
+	if window.is_question():
+		window.modulate.a = 0.0 # it would jump there otherwise
 	await get_tree().process_frame
 	await get_tree().process_frame # its size is known only after the layout
 	if is_instance_valid(window):
 		_make_view_room(window)
 		window.fit_into(opening_room())
+		if window.is_question():
+			_place_at_pointer(window, pointer)
+			window.modulate.a = 1.0
+			return
 		_find_place(window)
+		if window is WindowQuickConnect or window is WindowQuickConnectNeuron:
+			_keep_off_areas(window)
+
+
+## A question comes to the pointer, so that the answer is one short move away. It stays over the view, and beside other windows
+## where there is room for that.
+func _place_at_pointer(window: BaseDraggableWindow, pointer: Vector2) -> void:
+	var room := opening_room()
+	var drawn: Vector2 = window.size * window.scale
+	var answer := window.answer_button()
+	var button := Rect2(drawn, Vector2.ZERO)
+	if answer != null:
+		button = Rect2(answer.global_position - window.global_position, answer.size * window.scale)
+	var gap: float = QUESTION_GAP * BV.UI.theming.loaded_theme_scale.x
+	var wanted := WindowPlacement.at_pointer(drawn, button, room, pointer, gap)
+	var taken := rects_of_other_windows(window)
+	var at := WindowPlacement.free_place(drawn, room, taken, wanted, WINDOW_GAP * BV.UI.theming.loaded_theme_scale.x)
+	window.position = at if WindowPlacement.covered(Rect2(at, drawn), taken) <= 1.0 else wanted
+
+
+## [param window] asks for clicks on areas, so it goes where it covers the fewest of them, and never the selected ones if there
+## is another way.
+func _keep_off_areas(window: BaseDraggableWindow) -> void:
+	var view: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
+	if view == null or window.moved_by_user:
+		return
+	var room := opening_room()
+	var drawn: Vector2 = window.size * window.scale
+	var chosen: Array[Rect2] = []
+	for area in BV.UI.selection_system.get_highlighted_cortical_areas():
+		chosen.append(view.scene_bounds.screen_rect_of(view.scene_bounds.get_area_world_aabb(area)))
+	var shown: Array[Rect2] = view.scene_bounds.screen_rects()
+	window.position = WindowPlacement.clearest_place(drawn, room, rects_of_other_windows(window), chosen, shown, window.position)
 
 
 ## A window that opens beside a menu or another window finds its place first and then shows.
@@ -852,6 +937,7 @@ func _fit_when_shown(window: BaseDraggableWindow) -> void:
 
 const OPENING_MARGIN: Vector2 = Vector2(12.0, 12.0)
 const WINDOW_GAP: float = 8.0
+const QUESTION_GAP: float = 14.0 ## Between the pointer and the answer of a question
 
 ## Asks the side panels to give way while a window is open that would otherwise be drawn too small to read.
 func _make_view_room(opened: BaseDraggableWindow = null) -> void:
@@ -898,6 +984,8 @@ func _arrange_windows() -> void:
 	var flexible: Array[BaseDraggableWindow] = []
 	var kept: Array[Rect2] = BV.UI.connection_inspector.corner_rects()
 	for window in _floating_windows():
+		if window.is_question(): # it stays at the pointer
+			continue
 		if window.moved_by_user:
 			kept.append(Rect2(window.position, window.size * window.scale))
 		elif window.is_resizable():
@@ -932,6 +1020,8 @@ func _arrange_windows() -> void:
 func _needs_arranging() -> bool:
 	var open := _floating_windows()
 	for window in open:
+		if window.is_question():
+			continue
 		if window.squeezed_size != Vector2.ZERO:
 			return true
 		if not window.moved_by_user and WindowPlacement.covered(Rect2(window.position, window.size * window.scale), rects_of_other_windows(window)) > 4.0:

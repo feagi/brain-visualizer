@@ -38,8 +38,12 @@ static func twin_block_text(twin: AbstractCorticalArea, memory_area: AbstractCor
 	return "%s is a replay twin. FEAGI creates it for memory area %s. To remove it, delete the connection into %s." % [twin.friendly_name, memory_area.friendly_name, memory_area.friendly_name]
 
 ## Configure confirmation dialog text and targets.
-func _is_question() -> bool:
+func is_question() -> bool:
 	return true
+
+
+func answer_button() -> Control:
+	return _window_internals.get_node("HBoxContainer/Yes")
 
 
 func setup(selection: Array[GenomeObject], region_deleting_internals: bool = false) -> void:
@@ -195,7 +199,9 @@ func _is_undoable() -> bool:
 func _update_region_label() -> void:
 	var region: BrainRegion = _deletion_targets[0] as BrainRegion
 	var count: int = region.get_all_included_genome_objects().size()
-	if _is_deleting_internals:
+	if count == 0:
+		_label.text = "Are you sure you wish to delete the empty circuit %s?" % region.friendly_name
+	elif _is_deleting_internals:
 		_label.text = "Are you sure you wish to delete circuit %s and the %d item%s in it?" % [region.friendly_name, count, "" if count == 1 else "s"]
 	else:
 		# raising internals instead

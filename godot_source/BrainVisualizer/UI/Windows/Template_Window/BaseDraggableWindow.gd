@@ -27,6 +27,8 @@ var _condensed_dismissed: bool = false
 var _saved_input: Array = []
 var _unsaved_input_root: Node = null
 var _discard_prompt: WindowConfigurablePopup = null
+## The window that this one stands in for until it closes, for an editor of something in that window.
+var stands_in_for: BaseDraggableWindow = null
 
 func _ready() -> void:
 	# Set References
@@ -97,7 +99,7 @@ func _cancel_typing() -> bool:
 
 ## Escape is about the window in front. The windows get the key in another order than they are drawn in.
 func _is_in_front() -> bool:
-	if get_parent() == null or _is_question():
+	if get_parent() == null or is_question():
 		return true
 	var siblings := get_parent().get_children()
 	siblings.reverse()
@@ -112,10 +114,15 @@ func _is_in_front() -> bool:
 
 ## An open question is answered first, whatever window gets the key first.
 func _leaves_escape_to_question() -> bool:
-	return not _is_question() and BV != null and BV.WM != null and BV.WM.has_open_popup()
+	return not is_question() and BV != null and BV.WM != null and BV.WM.has_open_popup()
 
 
-func _is_question() -> bool:
+## The button of a question that the pointer should be next to when it opens.
+func answer_button() -> Control:
+	return null
+
+
+func is_question() -> bool:
 	return false
 
 

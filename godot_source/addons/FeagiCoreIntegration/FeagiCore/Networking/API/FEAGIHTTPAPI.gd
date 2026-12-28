@@ -20,6 +20,7 @@ var http_health: HTTP_HEALTH:
 		return _http_health
 
 var _API_request_worker_prefab: PackedScene = preload("res://addons/FeagiCoreIntegration/FeagiCore/Networking/API/APIRequestWorker.tscn")
+var root_address: String = "" ## of the FEAGI in use, for example http://127.0.0.1:8000
 var _headers_to_use: PackedStringArray
 var _http_health: HTTP_HEALTH  = HTTP_HEALTH.NO_CONNECTION
 var _retrying_workers: Array[APIRequestWorker] = []
@@ -27,6 +28,7 @@ var _retrying_workers: Array[APIRequestWorker] = []
 ## Used to setup (or reset) the HTTP API for a specific FEAGI instance
 func setup(feagi_root_web_address: StringName, headers: PackedStringArray) -> void:
 	_headers_to_use = headers
+	root_address = feagi_root_web_address
 	# Avoid type-resolution at parse-time: construct by class_name via load
 	var addr_class = load("res://addons/FeagiCoreIntegration/FeagiCore/Networking/API/FEAGIHTTPAddressList.gd")
 	address_list = addr_class.new(feagi_root_web_address)

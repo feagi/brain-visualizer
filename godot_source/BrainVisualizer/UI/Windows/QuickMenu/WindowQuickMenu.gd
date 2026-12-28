@@ -101,6 +101,13 @@ func _on_unlock_io_plate_pressed(spec: Dictionary, on_unlock: Callable) -> void:
 	BV.WM.spawn_popup(popup)
 
 
+## A circuit that is clicked in the Circuit Builder is dragged there, so its toolbar would be empty.
+static func has_buttons_for(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT) -> bool:
+	return GenomeObject.get_makeup_of_array(selection) != GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION \
+		or context not in [SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK, SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_DRAG] \
+		or not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT) or GenomeClassifier.of_circuit(selection[0]) is GenomeClassifier
+
+
 func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT = SelectionSystem.SOURCE_CONTEXT.UNKNOWN) -> void:
 	_mode = GenomeObject.get_makeup_of_array(selection)
 	_selection = selection
@@ -230,22 +237,16 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 			if _btn_resize_3d != null:
 				_btn_resize_3d.visible = false
 			quick_connect_button.visible = false
-			clone_button.visible = true
 			quick_connect_CA_N_button.visible = false
 			quick_connect_N_CA_button.visible = false
 			quick_connect_N_N_button.visible = false
+			# Double-click opens a circuit. The menus and keys copy, delete and move it into another one.
+			clone_button.visible = false
+			move_to_region_button.visible = false
+			delete_button.visible = false
+			open_3d_tab_button.visible = false
+			details_button.visible = not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT)
 			details_button.tooltip_text = "View Circuit Details"
-			open_3d_tab_button.visible = true
-			if region_blocks_interior(_selection):
-				open_3d_tab_button.disabled = true
-				open_3d_tab_button.mouse_filter = Control.MOUSE_FILTER_STOP
-				open_3d_tab_button.tooltip_text = GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP
-			else:
-				open_3d_tab_button.disabled = false
-				open_3d_tab_button.tooltip_text = "Open Circuit in 3D Tab"
-			move_to_region_button.tooltip_text = "Add to a circuit..."
-			clone_button.tooltip_text = "Clone this circuit..."
-			delete_button.tooltip_text = "Delete this Circuit..."
 			
 			# 🚨 SAFETY CHECK: This should never happen due to earlier check, but be defensive
 			if _selection.size() == 0:
@@ -374,7 +375,6 @@ func setup(selection: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTE
 				delete_button.tooltip_text = mix_lock
 			
 	_sync_reset_weights_button(reset_button)
-	_add_open_2d_button(open_3d_tab_button)
 	# Position after mode-specific visibility/layout changes so vertical distance is consistent.
 	_fit_toolbar()
 	_apply_icon_tooltips()
@@ -566,31 +566,6 @@ static func multi_delete_lock_tooltip(areas: Array) -> String:
 		if not owner_label.is_empty():
 			return IOPlatesLib.delete_blocked_tooltip(owner_label)
 	return ""
-
-
-func region_blocks_interior(selection: Array[GenomeObject]) -> bool:
-	if selection.is_empty():
-		return false
-	return GenomeClassifier.region_hides_interior(selection[0] as BrainRegion)
-
-
-## Beside "open in 3D", and shown for the same selections: the 2D Circuit Builder opens only when asked for.
-func _add_open_2d_button(open_3d: TextureButton) -> void:
-	if not open_3d.visible:
-		return
-	var button := open_3d.duplicate(0) as TextureButton
-	button.name = "Open2D"
-	button.texture_normal = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_S.png")
-	button.texture_hover = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_H.png")
-	button.texture_pressed = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_C.png")
-	button.texture_disabled = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Circuit_Builder_D.png")
-	if not button.disabled:
-		button.tooltip_text = "Open Circuit in 2D (Circuit Builder)"
-	open_3d.add_sibling(button)
-	button.pressed.connect(func() -> void:
-		var region := _selection[0] as BrainRegion
-		close_window()
-		BV.UI.views.open_circuit_in_2d(region))
 
 
 func _button_open_3d_tab() -> void:

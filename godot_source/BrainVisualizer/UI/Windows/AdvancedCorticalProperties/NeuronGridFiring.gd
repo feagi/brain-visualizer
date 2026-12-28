@@ -10,6 +10,10 @@ var _placed: Array = []
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
 var _voxels := MultiMeshInstance3D.new()
+var _box := BoxMesh.new()
+var _next: MultiMesh ## What fires now is written here, and then takes the place of what was shown
+var _fade: UI_BrainMonitor_FiringFade ## What was shown before many neurons stopped at once
+var _shown: int = 0
 
 
 func _init() -> void:
@@ -30,12 +34,22 @@ func _init() -> void:
 	material.albedo_color = Color(1.0, 0.16, 0.10) # hot_color of NeuronFiring.gdshader
 	_voxels.material_override = material
 	_voxels.custom_aabb = AABB(Vector3.ONE * -1e6, Vector3.ONE * 2e6) # never culled, and spares Godot measuring every voxel
-	_voxels.multimesh = MultiMesh.new()
-	_voxels.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	_voxels.multimesh.use_custom_data = true
-	_voxels.multimesh.mesh = BoxMesh.new()
+	_voxels.multimesh = _new_voxels()
+	_next = _new_voxels()
 	_viewport.add_child(_voxels)
+	var fading := material.duplicate() as StandardMaterial3D
+	fading.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fade = UI_BrainMonitor_FiringFade.new(_new_voxels(), fading, func(strength: float) -> void: fading.albedo_color.a = strength)
+	_viewport.add_child(_fade)
 	texture = _viewport.get_texture()
+
+
+func _new_voxels() -> MultiMesh:
+	var voxels := MultiMesh.new()
+	voxels.transform_format = MultiMesh.TRANSFORM_3D
+	voxels.use_custom_data = true
+	voxels.mesh = _box
+	return voxels
 
 
 ## [param offset] is the top left corner of the layer in the grid, [param cell] the size of a cell, both in pixels.
@@ -43,7 +57,7 @@ func follow(room: Vector2, offset: Vector2, cell: float) -> void:
 	size = room
 	_viewport.size = Vector2i(room.max(Vector2.ONE * 2.0))
 	_camera.size = _viewport.size.y / cell
-	(_voxels.multimesh.mesh as BoxMesh).size = Vector3.ONE * (1.0 if cell > 8.0 else 1.0 / PART_OF_CELL) # small ones fill their cell
+	_box.size = Vector3.ONE * (1.0 if cell > 8.0 else 1.0 / PART_OF_CELL) # small ones fill their cell
 	var middle := (Vector2(_viewport.size) * 0.5 - offset) / cell
 	_camera.position = Vector3(middle.x, -middle.y, 5.0)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -56,6 +70,8 @@ func show_layer(area: AbstractCorticalArea, along: int, at: int) -> void:
 	var store := UI_BrainMonitor_FiringField.get_store()
 	if store != null and store.place(get_instance_id(), 0, String(area.cortical_ID), area.dimensions_3D, cells_of(along, at, area.dimensions_3D), edges(along)):
 		_placed = wanted
+		_fade.stop() # it would show the other layer
+		_shown = 0
 
 
 ## Turns a neuron's coordinates into the middle of its cell, counted in cells. Up is positive, so rows are negative.
@@ -75,12 +91,23 @@ static func edges(along: int) -> Vector3:
 	return size
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _fade.is_running:
+		_fade.advance(delta)
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var store := UI_BrainMonitor_FiringField.get_store()
 	if store == null or _placed.is_empty() or not is_visible_in_tree():
 		return
-	if store.draw(get_instance_id(), _voxels.multimesh, Time.get_ticks_msec(), FeagiCore.delay_between_bursts * 1000.0) >= 0:
-		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var shown: int = FeagiCore.network.visualization_sink.draw_firing(get_instance_id(), _next)
+	if shown < 0:
+		return
+	var before := _voxels.multimesh
+	_voxels.multimesh = _next
+	_next = before
+	if UI_BrainMonitor_FiringFade.is_flash(_shown, shown):
+		_next = _fade.start(before)
+	_shown = shown
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _exit_tree() -> void:

@@ -332,11 +332,31 @@ static func is_camera_move_input(event: InputEvent) -> bool:
 	return false
 
 
+static var _walk_keys: Dictionary[Key, InputEventKey] = {} ## Held keys that were pressed by themselves
+
+
+## After Ctrl+S the S is often let go last. Without Ctrl it would then move the camera, so only keys pressed alone count.
+static func note_walk_key(event: InputEventKey) -> void:
+	if not event.pressed or event.ctrl_pressed or event.meta_pressed:
+		_walk_keys.erase(event.physical_keycode)
+	elif not event.echo:
+		_walk_keys[event.physical_keycode] = event
+
+
+static func _walks(action: StringName) -> bool:
+	return Input.is_action_pressed(action) and _walk_keys.values().any(func(event: InputEventKey) -> bool: return event.is_action(action))
+
+
+static func _walks_with(key: Key) -> bool:
+	return Input.is_physical_key_pressed(key) and key in _walk_keys
+
+
 ## Keyboard camera controls. The isolated inspect window forwards keys while the pointer is over that view.
 func apply_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
+	note_walk_key(key_event)
 	var bv: Node = get_node_or_null(^"/root/BV")
 	if bv != null and bv.WM != null and bv.WM.has_window_that_takes_keys():
 		return
@@ -359,17 +379,17 @@ func apply_key_input(event: InputEvent) -> void:
 				return
 			if key_event.shift_pressed and Input.is_physical_key_pressed(KEY_A) and not [KEY_W, KEY_S, KEY_D, KEY_Q, KEY_E].any(func(key: Key) -> bool: return Input.is_physical_key_pressed(key)):
 				return # Shift+A opens the Add window
-			if Input.is_action_pressed("forward"):
+			if _walks(&"forward"):
 				dir += Vector3(0, 0, -1)
-			if Input.is_action_pressed("backward"):
+			if _walks(&"backward"):
 				dir += Vector3(0, 0, 1)
-			if Input.is_action_pressed("left"):
+			if _walks(&"left"):
 				dir += Vector3(-1, 0, 0)
-			if Input.is_action_pressed("right"):
+			if _walks(&"right"):
 				dir += Vector3(1, 0, 0)
-			if Input.is_physical_key_pressed(KEY_E):
+			if _walks_with(KEY_E):
 				dir += Vector3(0, 1, 0)
-			if Input.is_physical_key_pressed(KEY_Q):
+			if _walks_with(KEY_Q):
 				dir += Vector3(0, -1, 0)
 			var speed: float = TANK_CAMERA_MOVEMENT_SPEED
 			if ModifierKeys.is_key_held(key_tank_fast_camera):
@@ -437,9 +457,9 @@ func _process(delta):
 			if bv != null and bv.UI != null and bv.UI.top_bar != null and bv.UI.top_bar.is_add_menu_open(): # Shift+A opened it
 				return
 			var direction = Vector3(
-				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-				float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)), 
-				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+				float(_walks_with(KEY_D)) - float(_walks_with(KEY_A)),
+				float(_walks_with(KEY_E)) - float(_walks_with(KEY_Q)), 
+				float(_walks_with(KEY_S)) - float(_walks_with(KEY_W))
 			).normalized()
 			
 			if ModifierKeys.shift_held(): # boost

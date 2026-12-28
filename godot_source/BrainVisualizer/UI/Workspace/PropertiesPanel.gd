@@ -48,6 +48,13 @@ func follow() -> void:
 	_timer.start()
 
 
+func ask(text: String) -> void:
+	_hint.text = text
+	if _window() != null:
+		_window().close_window()
+	_show_details(null)
+
+
 func _follow() -> void:
 	var selection: SelectionSystem = BV.UI.selection_system
 	if not visible or selection.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT) \

@@ -180,4 +180,5 @@ func _choose(row: int) -> void:
 
 
 func _create(kind: Dictionary) -> void:
+	TopBar.say_where_inputs_go()
 	BV.WM.spawn_create_input_or_output(IOTypes.make_template(kind), IOTypes.area_type(kind))

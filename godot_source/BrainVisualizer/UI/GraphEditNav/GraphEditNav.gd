@@ -12,6 +12,8 @@ class_name GraphEditNav
 ##   Wheel, two-finger drag        zoom around the cursor only; horizontal part ignored, nothing pans
 ##   Pinch, middle-drag, Ctrl+box  left to the engine (zoom, pan, additive box)
 
+signal empty_space_clicked
+
 ## Pixels the pointer must travel before a left press becomes a pan (a smaller move is still a click).
 const DRAG_THRESHOLD_PX: float = 4.0
 ## Zoom factor per unit of two-finger vertical delta; the engine uses the same 1.02 for its own
@@ -115,6 +117,7 @@ func _on_left_release(graph_edit: GraphEdit) -> bool:
 		for child in graph_edit.get_children():
 			if child is GraphElement and (child as GraphElement).selected:
 				(child as GraphElement).selected = false
+		empty_space_clicked.emit()
 	return true
 
 

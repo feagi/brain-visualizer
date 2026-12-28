@@ -5,7 +5,7 @@ const LINE_INPUT_X_OFFSET: int = 200 # Shapes the line curvature
 const LINE_OUTPUT_X_OFFSET: int = -200 # Shapes the line curvature
 const NUM_POINTS_PER_CURVE: int = 20
 var _last_zoom: float = -1.0
-# Must stay well above the line width (Line2D default 10 px) to read as a wave.
+# Must stay well above the line width (6 px, set in CBLineInterTerminal.tscn) to read as a wave.
 const WAVE_AMPLITUDE_PX: float = 8.0
 const WAVE_LENGTH_PX: float = 40.0
 const COLOR_CONSTANT_OFFSET_HIGHLIGHT: float = 0.4

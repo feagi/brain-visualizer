@@ -99,7 +99,8 @@ func _on_raw_edit_pressed() -> void:
 		func(parsed: Variant) -> void:
 			var pairs: Array[PatternVector3Pairs] = parsed
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_pattern_pair_array(pairs, can_edit)
+			_set_pattern_pair_array(pairs, can_edit),
+		self
 	)
 
 func _update_subheader_positions() -> void:

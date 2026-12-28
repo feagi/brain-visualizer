@@ -230,3 +230,12 @@ static func make_firing_material() -> ShaderMaterial:
 	material.shader = FIRING_SHADER
 	return material
 
+
+const GROUND_LAYER: int = 20 ## What others stand on. A camera below it does not draw it, or it would see nothing else
+
+
+static func put_on_ground_layer(part: GeometryInstance3D) -> void:
+	part.layers = 1 << (GROUND_LAYER - 1)
+	for child in part.get_children():
+		if child is GeometryInstance3D:
+			put_on_ground_layer(child)

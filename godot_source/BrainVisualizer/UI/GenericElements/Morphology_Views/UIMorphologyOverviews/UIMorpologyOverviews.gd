@@ -2,6 +2,7 @@ extends HBoxContainer
 class_name UIMorphologyOverviews
 
 signal request_close()
+signal rule_saved(names: Array[StringName]) ## Update went through. The name of the rule, and the one it had before
 signal rule_loaded() ## The view shows the values of a rule as stored, without edits
 
 @export var enable_add_morphology_button: bool = true
@@ -133,12 +134,18 @@ func _user_requested_update_morphology() -> void:
 ## Runs only after the user accepted the impacted mappings, so cancelling leaves both the name and the rule as they were.
 ## The edited values go first, because renaming reloads this view from the cache.
 func _update_parameters_then_rename(new_name: String) -> void:
-	if await _confirm_apply_morphology_update(_loaded_morphology.name):
-		await _rename_morphology_async(new_name)
+	var old_name := _loaded_morphology.name
+	if await _confirm_apply_morphology_update(old_name) and await _rename_morphology_async(new_name):
+		rule_saved.emit([old_name, StringName(new_name)] as Array[StringName])
+
+
+func _update_parameters(morphology_name: StringName) -> void:
+	if await _confirm_apply_morphology_update(morphology_name) and _loaded_morphology != null and _loaded_morphology.name == morphology_name:
+		rule_saved.emit([morphology_name] as Array[StringName])
 
 ## Checks which mappings share the rule and asks first when there are any. [param new_name] is empty when the rule keeps its name.
 func _request_morphology_update_with_warning(morphology_name: StringName, new_name: String = "") -> void:
-	var apply_action: Callable = _confirm_apply_morphology_update.bind(morphology_name)
+	var apply_action: Callable = _update_parameters.bind(morphology_name)
 	if !new_name.is_empty():
 		apply_action = _update_parameters_then_rename.bind(new_name)
 	var usage_result: FeagiRequestOutput = await FeagiCore.requests.morphologies.get_morphology_usage(morphology_name)
@@ -266,7 +273,8 @@ func _on_morphology_name_submitted(new_name: String) -> void:
 		return
 	_rename_morphology_async(trimmed)
 
-func _rename_morphology_async(new_name: String) -> void:
+## Returns true when FEAGI took the name.
+func _rename_morphology_async(new_name: String) -> bool:
 	var result: FeagiRequestOutput = await FeagiCore.requests.morphologies.rename_morphology(_loaded_morphology.name, new_name)
 	if !result.success:
 		var error_details: PackedStringArray = result.decode_response_as_generic_error_code()
@@ -275,7 +283,7 @@ func _rename_morphology_async(new_name: String) -> void:
 			fail_reason = "Another rule already has the name %s." % new_name if result.failed_requirement_key == &"NAME_EXISTS" else String(result.failed_requirement_key)
 		BV.NOTIF.add_notification("Failed to rename connectivity rule: %s" % fail_reason)
 		_morphology_name_edit.text = _loaded_morphology.name
-		return
+		return false
 	BV.NOTIF.add_notification("Renamed connectivity rule to %s" % new_name)
 	_pending_rule_display_name = ""
 	_loaded_morphology = FeagiCore.feagi_local_cache.morphologies.try_get_morphology_object(new_name)
@@ -283,3 +291,4 @@ func _rename_morphology_async(new_name: String) -> void:
 		load_morphology(_loaded_morphology, true)
 	else:
 		push_error("UI rename: cache lookup failed for new name '%s'" % new_name)
+	return true

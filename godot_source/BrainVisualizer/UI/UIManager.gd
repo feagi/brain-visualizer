@@ -41,6 +41,7 @@ var workspace: Workspace = Workspace.new()
 # Main brain monitor instance - public access
 var temp_root_bm: UI_BrainMonitor_3DScene = null
 var qc_guide_source_bm: UI_BrainMonitor_3DScene = null
+var connect_line: QuickConnectLine = QuickConnectLine.new()
 
 ## Where the last area was made in this session, and its size. The next one is suggested beside it.
 var last_created_cortical_location: Vector3i = Vector3i.ZERO
@@ -85,6 +86,7 @@ func _ready():
 	_version_label.text = Time.get_datetime_string_from_unix_time(BVVersion.brain_visualizer_timestamp)
 	_top_bar.resized.connect(_top_bar_resized)
 	_setup_workspace()
+	add_child(connect_line)
 	get_viewport().gui_focus_changed.connect(func(control: Control) -> void:
 		if control is LineEdit and Input.is_key_pressed(KEY_TAB): # tabbed into: typing replaces what is there
 			(control as LineEdit).select_all.call_deferred())
@@ -232,7 +234,7 @@ func _on_brain_replaced() -> void:
 	genome_saver.brain_is_ready()
 	if (get_node_or_null("CB_Holder") as TempSplit) != null and (get_node("CB_Holder") as TempSplit).current_state == TempSplit.STATES.CB_FULL:
 		top_bar._set_split(TempSplit.STATES.CB_CLOSED) # a brain is first seen in 3D
-	_open_empty_project()
+	_show_opened_project()
 
 
 ## Handle genome load state changes to show/hide loading screen
@@ -245,16 +247,16 @@ func start_project() -> void:
 	_close_empty_split() # not only after the question below is answered
 	if await genome_saver.offer_lost_project():
 		return
-	if not await genome_saver.replace_untouched_starter(): # when it is replaced, _on_brain_replaced opens the new one
-		_open_empty_project()
+	if not await genome_saver.replace_untouched_starter(): # when it is replaced, _on_brain_replaced shows the new one
+		_show_opened_project()
 
 
 var device_messages: DeviceMessages
 var _brains_opened: int = 0
 
 
-## A new project has one circuit with nothing in it. That is where the work starts, so it opens by itself.
-func _open_empty_project() -> void:
+## A project opens on the main 3D view alone, also when circuits stood open beside it the last time.
+func _show_opened_project() -> void:
 	_brains_opened += 1
 	FeagiCore.requests.areas.learn_memory_twins()
 	if _brains_opened > 1:
@@ -269,16 +271,7 @@ func _open_empty_project() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 	_close_empty_split()
-	var cache: FEAGILocalCache = FeagiCore.feagi_local_cache
-	var circuits: Array = cache.brain_regions.available_brain_regions.values().filter(func(region: BrainRegion) -> bool: return not region.is_root_region())
-	var only_core: bool = cache.cortical_areas.available_cortical_areas.values().all(func(area: AbstractCorticalArea) -> bool:
-		return AbstractCorticalArea.is_reserved_system_core_area(area.cortical_ID))
-	if circuits.size() == 1 and only_core and temp_root_bm != null and not views.is_split_view_open():
-		views.open_circuit_in_3d(circuits[0])
-		await get_tree().create_timer(0.5).timeout # the main view has become narrower
-		if temp_root_bm != null:
-			temp_root_bm.framing.refit_opening_view()
-	elif await SavedViews.restore(genome_saver.path):
+	if await SavedViews.restore(genome_saver.path):
 		pass
 	elif _brains_opened > 1 and temp_root_bm != null: # the camera still stands where the last brain was
 		temp_root_bm.framing.frame_all()
@@ -561,13 +554,11 @@ func _input(event):
 			if keyboard_event.keycode == KEY_SPACE:
 				_give_space_to_neurons()
 			if keyboard_event.keycode == KEY_C and (keyboard_event.ctrl_pressed or keyboard_event.meta_pressed):
-				if voxel_capture.can_copy_voxels_from_selection() and voxel_capture.copy_selected_voxels_to_clipboard():
+				if not keyboard_event.echo and SelectionActions.copy():
 					get_viewport().set_input_as_handled()
 					return
-				if not keyboard_event.echo and selection_system.has_highlighted_objects() and not KeybindCatalog.focus_blocks_keybinds(get_viewport().gui_get_focus_owner()):
-					_notification_system.add_notification("Ctrl+C copies selected neurons. Ctrl+D duplicates an area or circuit.")
 			if keyboard_event.keycode == KEY_V and (keyboard_event.ctrl_pressed or keyboard_event.meta_pressed):
-				if voxel_capture.try_paste_clipboard_voxels_to_hovered_area():
+				if not keyboard_event.echo and SelectionActions.paste():
 					get_viewport().set_input_as_handled()
 					return
 			var save_shortcut := GenomeSaver.file_shortcut(keyboard_event.keycode, keyboard_event.ctrl_pressed or keyboard_event.meta_pressed, keyboard_event.shift_pressed, keyboard_event.alt_pressed)

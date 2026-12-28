@@ -11,8 +11,12 @@ func _ready() -> void:
 	_message_box = _window_internals.get_node("Message")
 	_button_container = _window_internals.get_node("HBoxContainer")
 
-func _is_question() -> bool:
+func is_question() -> bool:
 	return true
+
+
+func answer_button() -> Control:
+	return _button_container.get_child(-1) if _button_container.get_child_count() > 0 else null
 
 
 var _shield: Control = null ## Behind the question, over everything else, so that a question is answered before anything else is clicked

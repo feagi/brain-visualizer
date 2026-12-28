@@ -38,6 +38,8 @@ const LINE_KEY_KIND: Dictionary = {
 static var _open: bool = UserLayout.read("view", "colour_key", false)
 
 var _button: Button = null
+var _asked_here: bool = false ## Opened in this view, so it shows however small the view is
+const MOST_OF_VIEW: float = 0.2 ## A key that was left open folds itself away where it would cover more than this
 var _classifier_color: Color = CBNodeClassifier.CLASSIFIER_BOX_COLOR
 
 
@@ -73,6 +75,7 @@ static func add_to(graph: GraphEdit, classifier_color: Color, for_schematic: boo
 
 func set_open(shown: bool) -> void:
 	_open = shown
+	_asked_here = shown
 	UserLayout.write("view", "colour_key", shown)
 	visible = shown
 	if not shown and not _hovered_key.is_empty():
@@ -191,6 +194,9 @@ func _place() -> void:
 	# A small pane shows the whole key smaller rather than cutting off its top.
 	pivot_offset = Vector2(0.0, legend_size.y)
 	scale = Vector2.ONE * clampf((host.size.y - 2.0 * MARGIN) / maxf(legend_size.y, 1.0), 0.5, 1.0)
+	if _button != null and host.size.x > 0.0 and host.size.y > 0.0:
+		visible = _open and (_asked_here or (legend_size * scale).x * (legend_size * scale).y <= host.size.x * host.size.y * MOST_OF_VIEW)
+		_button.set_pressed_no_signal(visible)
 
 
 func _place_after_scroll(_offset: Vector2) -> void:

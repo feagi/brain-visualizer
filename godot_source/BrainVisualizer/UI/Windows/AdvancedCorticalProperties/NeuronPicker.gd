@@ -8,6 +8,7 @@ const SECTION_NAME: StringName = &"Neurons"
 const AXES: Array[String] = ["X", "Y", "Z"]
 const MAX_AT_ONCE: int = 16384 ## More than this at once makes the 3D view stall
 
+static var open_the_next: bool = false ## Someone needs neurons picked, so the section is open even if the user keeps it shut
 static var _open: bool = true ## The section is rebuilt for every area, so it remembers this itself
 
 var axis: int = Vector3i.AXIS_Z ## Layers are counted along this axis
@@ -30,7 +31,8 @@ var _hover: Vector2i = NeuronLayerGrid.NOWHERE
 static func build(area: AbstractCorticalArea) -> VerticalCollapsibleHiding:
 	var section := SECTION.instantiate() as VerticalCollapsibleHiding
 	section.name = SECTION_NAME
-	section.start_open = _open
+	section.start_open = _open or open_the_next
+	open_the_next = false
 	section.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var title := section.get_node("VerticalCollapsible/HBoxContainer/Section_Title") as Label
 	title.text = "Neurons"
@@ -41,14 +43,19 @@ static func build(area: AbstractCorticalArea) -> VerticalCollapsibleHiding:
 	picker.axis = default_axis(area.dimensions_3D)
 	section.get_node("VerticalCollapsible/PanelContainer/PutThingsHere").add_child(picker)
 	section.toggled.connect(func(is_open: bool) -> void:
-		_open = is_open
+		if section.is_node_ready(): # the user did it
+			_open = is_open
 		picker._refresh())
 	return section
 
 
-## Z, as in the voxel coordinates of BV, unless a layer would then be a single neuron.
+## The side that shows the most neurons at once, so layers are counted along the shortest edge. Z where sides are equal, then Y.
 static func default_axis(dimensions: Vector3i) -> int:
-	return Vector3i.AXIS_Y if dimensions.x * dimensions.y == 1 and dimensions.z > 1 else Vector3i.AXIS_Z
+	var best := Vector3i.AXIS_Z
+	for along: int in [Vector3i.AXIS_Y, Vector3i.AXIS_X]:
+		if dimensions[along] < dimensions[best]:
+			best = along
+	return best
 
 
 ## Which axes run right and down in the grid. A single column is laid on its side.
@@ -150,7 +157,10 @@ func _ready() -> void:
 	_details = NeuronDetails.new(_area)
 	add_child(_details)
 	BV.UI.temp_root_bm.cortical_area_selected_neurons_changed.connect(_on_selection_changed)
-	_area.dimensions_3D_updated.connect(func(_new: Vector3i) -> void: _refresh())
+	_area.dimensions_3D_updated.connect(func(new: Vector3i) -> void:
+		if not _in_use:
+			axis = default_axis(new)
+		_refresh())
 	var follow := Timer.new() # the area may move, and another view may come to the front
 	follow.wait_time = 0.5
 	follow.autostart = true
@@ -233,7 +243,7 @@ func _on_picked(cells: Rect2i, add: bool) -> void:
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
 			chosen.append(to_neuron(Vector2i(x, y), axis, layer, _area.dimensions_3D))
-	if not add:
+	if not add and not _picks_for_connection(): # clicks add up there
 		if _view() != null:
 			_view().select_only_neurons(_area.cortical_ID, chosen)
 		_refresh()
@@ -249,6 +259,16 @@ func _on_picked(cells: Rect2i, add: bool) -> void:
 	var all: Array[Vector3i] = []
 	all.assign(now.keys())
 	_apply(all)
+
+
+static func _picks_for_connection() -> bool:
+	return BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON)
+
+
+## True while the neurons of this area are one end of the connection being made. A whole area needs no picks.
+func _is_asked_for() -> bool:
+	var window: Variant = BV.WM.loaded_windows.get(WindowQuickConnectNeuron.WINDOW_NAME)
+	return is_instance_valid(window) and (window as WindowQuickConnectNeuron).asks_for_neurons_of(_area)
 
 
 func _on_select_layer() -> void:
@@ -302,7 +322,10 @@ func _show_info(count: int = -1) -> void:
 		where = "X %d   Y %d   Z %d" % [neuron.x, neuron.y, neuron.z]
 	var elsewhere: int = _selected_elsewhere()
 	var others: String = "" if elsewhere == 0 else ", %s in other areas" % StatusBar.with_commas(elsewhere)
-	_info.text = "%s selected%s" % [StatusBar.with_commas(count), others] + ("" if where.is_empty() else "      " + where)
+	var picked: String = "%s selected%s" % [StatusBar.with_commas(count), others]
+	if count == 0 and _picks_for_connection() and _is_asked_for():
+		picked = "Click the neurons to connect"
+	_info.text = picked + ("" if where.is_empty() else "      " + where)
 
 
 ## The layer as a cross-section through the area in the 3D view, with its selected neurons in white. It appears when the

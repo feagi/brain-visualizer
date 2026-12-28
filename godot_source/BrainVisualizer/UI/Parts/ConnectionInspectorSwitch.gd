@@ -15,7 +15,7 @@ var stop_overlay_for_live_inspector: bool = false
 func setup_connection_inspector_stop_overlay() -> void:
 	connection_inspector_stop_layer = CanvasLayer.new()
 	connection_inspector_stop_layer.name = "ConnectionInspectorStopLayer"
-	connection_inspector_stop_layer.layer = 24
+	connection_inspector_stop_layer.layer = 1 # behind the windows
 	connection_inspector_stop_layer.visible = false
 	var host := Control.new()
 	host.name = "ConnectionInspectorStopHost"

@@ -31,7 +31,7 @@ const NESTED_AREA_LIFT: float = 4.0
 
 const FIRING_CHECK_SEC: float = 0.1
 ## An area's outline stays lit this long after it last fired, so it does not flicker.
-const FIRING_HOLD_MSEC: int = 250
+const FIRING_HOLD_MSEC: int = 350 ## Not less than 334: more than three flashes a second can cause seizures
 
 ## Space the areas take up, relative to the circuit's front left corner. No size when there is nothing inside.
 var bounds: AABB = AABB()
@@ -268,7 +268,7 @@ static func in_plate_order(areas: Array[AbstractCorticalArea]) -> Array[Abstract
 ## Listens to everything drawn here, and to the circuits that hold it.
 func _watch(found: Array) -> void:
 	for watched in _watched:
-		if watched.is_connected(_on_genome_changed):
+		if is_instance_valid(watched.get_object()) and watched.is_connected(_on_genome_changed): # it may have been deleted
 			watched.disconnect(_on_genome_changed)
 	_watched.clear()
 	for entry in found:
@@ -318,6 +318,7 @@ func _add_slab(box: AABB, color: Color) -> void:
 	slab.mesh = mesh
 	slab.material_override = SceneStyle.make_plate_material(color)
 	slab.add_child(SceneStyle.make_plate_edge(box.size, color, color == SceneStyle.INPUT_COLOR))
+	SceneStyle.put_on_ground_layer(slab)
 	slab.position = box.get_center()
 	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_slabs.add_child(slab)

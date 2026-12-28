@@ -22,9 +22,9 @@ It replaces the brain that is running in FEAGI. If that brain has unsaved change
 
 ## Your First Brain
 
-**1. Start a project.** Choose **File > New Project** (**Ctrl+N**). A new project has one empty circuit, which opens by itself.
+**1. Start a project.** Choose **File > New Project** (**Ctrl+N**). A new project has one empty circuit. Double-click it to open it.
 
-**2. Add two areas.** Choose **Add > Interconnect Area...**, type a name such as `first`, and click **Add**. Do it again for `second`. Give both the size 5 x 5 x 1.
+**2. Add two areas.** Choose **Add > Interconnect Area** twice. In the panel on the right, name them `first` and `second` and give both the size 5 x 5 x 1.
 
 **3. Connect them.** Right-click `first` and choose **Quick Connect**. Click `second`, pick the rule **block_to_block**, and click **Establish the Connection**. Each neuron of `first` now feeds the neuron at the same place in `second`.
 
@@ -58,4 +58,4 @@ In an empty project, **Connect a Robot or Sensor** in the middle of the view exp
 - **No areas to be seen**: put the pointer over the 3D view and press **Home**
 - **Disconnected**: FEAGI is not running or cannot be reached. **File > Settings...**, tab **Network**, shows the addresses BV uses
 - **A wrong change**: **Ctrl+Z** takes it back
-- **Interconnect Area...** or **Memory Area...** is gray: open a circuit first. These areas go inside one
+- **Interconnect Area** or **Memory Area** is gray: open a circuit first. These areas go inside one

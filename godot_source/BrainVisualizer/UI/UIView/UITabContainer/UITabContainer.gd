@@ -524,6 +524,7 @@ func _on_tab_bar_gui_input(event: InputEvent) -> void:
 			if _tooltip_manager and _tooltip_manager.has_method("hide_tooltip"):
 				_tooltip_manager.hide_tooltip()
 	elif event is InputEventMouseButton:
+		_tab_tooltip_timer.stop() # a tab that is being closed or dragged needs no name
 		var mouse_button = event as InputEventMouseButton
 		if not mouse_button.pressed:
 			_tab_bar.release_focus.call_deferred() # else the arrow keys go through the tabs instead of moving the camera

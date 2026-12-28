@@ -87,7 +87,10 @@ func show_new_areas(ids: Array) -> void:
 		if area == null or viz == null or view.framing.shows_area(viz):
 			continue
 		if view.is_inside_tree() and FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.size() > 1 and view == ui.temp_root_bm:
-			view.framing.focus_on_cortical_area(area)
+			if area.current_parent_region != null and not area.current_parent_region.is_root_region():
+				view.framing.focus_on_brain_region(area.current_parent_region) # one small area alone says nothing about where it is
+			else:
+				view.framing.focus_on_cortical_area(area)
 		else:
 			view.framing.frame_all()
 		return

@@ -31,6 +31,42 @@ static func free_place(size: Vector2, room: Rect2, taken: Array[Rect2], wanted: 
 	return best
 
 
+## Where a question of [param size] opens so that its answer, [param button] in it, is right below [param pointer]. Beside it
+## where the room ends. Never under it: a double-click must not answer a question that nobody has read.
+static func at_pointer(size: Vector2, button: Rect2, room: Rect2, pointer: Vector2, gap: float) -> Vector2:
+	var last := (room.end - size).max(room.position)
+	var middle := button.get_center()
+	for aim: Vector2 in [Vector2(middle.x, button.position.y - gap), Vector2(button.position.x - gap, middle.y), Vector2(button.end.x + gap, middle.y), Vector2(middle.x, button.end.y + gap)]:
+		var at := (pointer - aim).clamp(room.position, last)
+		if not Rect2(at + button.position, button.size).grow(gap * 0.5).has_point(pointer):
+			return at
+	return (pointer - middle).clamp(room.position, last)
+
+
+## The place in [param room] that touches no window in [param windows], then none of [param chosen], then the fewest of
+## [param others]. The nearest to [param wanted] of those.
+static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], chosen: Array[Rect2], others: Array[Rect2], wanted: Vector2) -> Vector2:
+	var last := (room.end - size).max(room.position)
+	var best := wanted.clamp(room.position, last)
+	var least := INF
+	for across in STEPS * 2 + 1:
+		for down in STEPS * 2 + 1:
+			var at := Vector2(lerpf(room.position.x, last.x, across / (STEPS * 2.0)), lerpf(room.position.y, last.y, down / (STEPS * 2.0)))
+			var here := Rect2(at, size)
+			var cost: float = at.distance_to(wanted) / maxf(room.size.length(), 1.0) # less than one area
+			for other in others:
+				if here.intersects(other):
+					cost += 1.0 + here.intersection(other).get_area() / maxf(other.get_area(), 1.0) # a half covered area can still be clicked
+			for other in chosen:
+				if here.intersects(other):
+					cost += 1.0e4
+			cost += covered(here, windows) * 1.0e4
+			if cost < least:
+				least = cost
+				best = at
+	return best
+
+
 ## How much of [param at] lies on [param taken].
 static func covered(at: Rect2, taken: Array[Rect2]) -> float:
 	var area := 0.0

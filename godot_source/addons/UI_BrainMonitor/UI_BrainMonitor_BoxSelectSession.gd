@@ -28,17 +28,13 @@ func _box_select_is_allowed() -> bool:
 		return false
 	if _scene.transforms._manipulation_active:
 		return false
-	if _scene.quick_connect._qc_guide_active:
+	if _scene.quick_connect.active:
 		return false
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		if BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT):
 			return false
 		if BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON):
 			return false
-	if _scene.scene_pointer.should_disable_unit_group_auto_selection_for_click():
-		return false
-	if _scene.scene_pointer.is_quick_connect_neuron_waiting_for_entire_area_selection():
-		return false
 	return true
 
 

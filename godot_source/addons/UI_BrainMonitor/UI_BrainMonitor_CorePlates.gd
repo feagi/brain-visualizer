@@ -227,6 +227,7 @@ func _create_row_plate(plate_name: String) -> MeshInstance3D:
 	plate.mesh = BoxMesh.new()
 	plate.material_override = SceneStyle.make_solid_material(SceneStyle.BASE_COLOR)
 	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	SceneStyle.put_on_ground_layer(plate)
 	_scene._node_3D_root.add_child(plate)
 	return plate
 

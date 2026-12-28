@@ -300,8 +300,9 @@ func suggest_feagi_position_for_new_circuit_visible_open_space() -> Vector3i:
 	const GRID_N: int = 11
 	const ROOM: float = 12.0 ## a small circuit fits in this
 	const NEAR: float = 40.0 ## how far outside of what is there it may stand
+	var circuit: BrainRegion = _scene._representing_region
 	var there: AABB = _scene.scene_bounds.compute_scene_aabb()
-	if there.size == Vector3.ZERO:
+	if there.size == Vector3.ZERO or (circuit != null and circuit.contained_cortical_areas.is_empty() and circuit.contained_regions.is_empty()):
 		return Vector3i.ZERO
 	var taken: Array[AABB] = _collect_individual_occupancy_aabbs_for_placement(0.0)
 	var level: float = floor_level(there)
@@ -311,6 +312,8 @@ func suggest_feagi_position_for_new_circuit_visible_open_space() -> Vector3i:
 	var on_screen: Rect2 = BV.WM.get_anchor_rect_for_placement(_scene) if BV.WM != null else Rect2()
 	var best: Vector3 = Vector3(there.end.x + ROOM, level, there.end.z)
 	var best_off_center: float = INF
+	if -_scene._pancake_cam.global_basis.z.y > -0.3: # seen nearly from the side: anything in front would hide what is there
+		return _feagi_vector3i_from_godot_world(best)
 	for ix in GRID_N:
 		for iy in GRID_N:
 			var at := Vector2((ix + 0.5) / GRID_N, (iy + 0.5) / GRID_N)

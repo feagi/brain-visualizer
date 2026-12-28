@@ -1212,6 +1212,7 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	var base := _base_part("CircuitBase", func() -> Mesh: return BoxMesh.new())
 	(base.mesh as BoxMesh).size = box.size
 	base.position = box.get_center()
+	SceneStyle.put_on_ground_layer(base)
 	if base.material_override == null:
 		base.material_override = SceneStyle.make_solid_material(PLATE_COLOR_BASE)
 
@@ -1228,6 +1229,7 @@ func _fit_circuit_base(input_plate_size: Vector3, output_plate_size: Vector3) ->
 	(shadow.mesh as PlaneMesh).size = Vector2(box.size.x, box.size.z) + Vector2.ONE * reach * 2.0
 	shadow.material_override = SceneStyle.make_circuit_shadow_material(Vector2(box.size.x, box.size.z), reach, lerpf(0.2, 0.5, share))
 	shadow.position = Vector3(box.get_center().x, box.position.y + 0.1, box.get_center().z)
+	SceneStyle.put_on_ground_layer(shadow)
 	shadow.set_meta("bv_exclude_from_scene_aabb", true)
 
 	var outline := _base_part("CircuitOutline", func() -> Mesh: return null)
@@ -1431,6 +1433,7 @@ func _create_single_plate(plate_size: Vector3, plate_name: String, plate_color: 
 	# The floor is gray. Its front edge and arrows say whether inputs or outputs stand on it.
 	plate_mesh_instance.material_override = SceneStyle.make_plate_material(plate_color)
 	plate_mesh_instance.add_child(SceneStyle.make_plate_edge(box_mesh.size, plate_color, plate_name == "InputPlate"))
+	SceneStyle.put_on_ground_layer(plate_mesh_instance)
 	
 	# Note: StaticBody3D will be added separately as direct child of BrainRegion3D for proper click detection
 	

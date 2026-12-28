@@ -85,8 +85,8 @@ var _auto_reconnect_enabled: bool = true
 var _ws_recovery_in_progress: bool = false
 var _ws_retry_watchdog_generation: int = 0
 const WS_RETRY_WATCHDOG_SECONDS: float = 6.0
-## More pictures of the firing than a screen can show are of no use.
-const ENOUGH_STREAM_HZ: float = 60.0
+## FEAGI does not send more than about this many bursts a second. [FiringHistory] reads the others.
+const ENOUGH_STREAM_HZ: float = 100.0
 ## So that a burst rate that is being typed or stepped renews the stream once.
 const STREAM_RENEWAL_SECONDS: float = 1.0
 ## FEAGI streams at most as many bursts a second as it ran when this BV registered.

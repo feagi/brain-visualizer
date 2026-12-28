@@ -20,6 +20,8 @@ const _TYPE11_ROOTCAUSE_LOG_INTERVAL_MS: int = 2000
 ## What is firing now, for every area: a FeagiFiringStore, or a [FiringStoreScript] when the Rust extension does not have it (web).
 ## Each 3D scene draws from it.
 var firing_store: RefCounted = null
+## Fills in the bursts the live stream leaves out.
+var history: FiringHistory = null
 ## Areas whose packets must also be decoded into arrays.
 var bulk_decode_registry: Type11BulkDecodeRegistry = Type11BulkDecodeRegistry.new()
 ## Name of the decoder in use, or "none" when BV cannot decode this FEAGI's stream.
@@ -61,6 +63,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_process(false) # only runs while frames wait for a loading decoder
+	history = FiringHistory.new(self)
+	add_child(history)
 	select_frame_decoder_for_protocol(FEAGINetworking.FEAGI_PROTOCOL.UNKNOWN)
 	if FeagiCore.feagi_local_cache:
 		FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_genome_reloaded)
@@ -270,7 +274,7 @@ func select_frame_decoder_for_protocol(protocol: FEAGINetworking.FEAGI_PROTOCOL)
 ## Apply already-decoded areas ({cortical_id: {x_array, y_array, z_array, p_array}}) to every consumer.
 ## Used by decoders that produce arrays for all areas (web WASM, legacy SHM JSON).
 func apply_decoded_areas(areas: Dictionary) -> void:
-	firing_store.begin_burst(Time.get_ticks_msec())
+	firing_store.begin_burst(store_time_ms())
 	_note_live_inspector_firing_frame(areas)
 	decoded_areas.emit(areas)
 	for cortical_id in areas.keys():
@@ -315,9 +319,45 @@ func _ingest_decoding_all_areas(frame: PackedByteArray) -> void:
 	apply_decoded_areas(decoded.areas)
 
 
+## How long a neuron stays lit after it fired, at every burst rate. Never less than 334: a neuron can then go dark at most
+## three times a second, the limit for flashing in the accessibility guidelines (WCAG 2.3.1). More often can cause seizures
+## when a large area does it. The store keeps a firing for 50 ms of its own clock, so that clock runs slower.
+const SHOWN_MS: float = 350.0
+const CLOCK_SPEED: float = FiringStoreScript.MIN_SHOWN_MS / SHOWN_MS
+var _clock_ms: float = 0.0
+var _clock_read_ms: int = 0
+
+
+## The time to give to [member firing_store]. Never give it another one: with the normal clock every firing is long over,
+## in every view. Use [method draw_firing] to draw.
+func store_time_ms() -> int:
+	var now := Time.get_ticks_msec()
+	_clock_ms += (now - _clock_read_ms) * CLOCK_SPEED
+	_clock_read_ms = now
+	return int(_clock_ms)
+
+
+## Brings [param mesh] up to date with what is firing in [param view].
+func draw_firing(view: int, mesh: MultiMesh) -> int:
+	return firing_store.draw(view, mesh, store_time_ms(), FeagiCore.delay_between_bursts * 1000.0 * CLOCK_SPEED)
+
+
+## Shows what fired in bursts the live stream left out. See [FiringHistory].
+func show_history(answers: Array[Dictionary]) -> void:
+	firing_store.begin_burst(store_time_ms())
+	for areas: Dictionary in answers:
+		for id: String in areas:
+			var fired: Dictionary = areas[id]
+			firing_store.push_arrays(id, fired["x"], fired["y"], fired["z"])
+			var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(id))
+			if area != null and area.BV_reacts_to_firing():
+				area.BV_notify_firing(fired["most"])
+
+
 func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 	var now_ms := Time.get_ticks_msec()
-	var error: String = _frame_decoder.push_to_firing_store(firing_store, frame, now_ms)
+	history.count_streamed()
+	var error: String = _frame_decoder.push_to_firing_store(firing_store, frame, store_time_ms())
 	if not error.is_empty():
 		if now_ms - _last_frame_error_log_ms >= _FRAME_ERROR_LOG_INTERVAL_MS:
 			_last_frame_error_log_ms = now_ms
@@ -330,17 +370,22 @@ func _ingest_into_firing_store(frame: PackedByteArray) -> void:
 		_type11_rootcause_log_frame(decoded.areas if decoded.get("success", false) == true else {})
 
 
-## Tell areas with an animation of their own that they fired in the burst just taken in.
-func _notify_reacting_areas() -> void:
-	if FeagiCore.feagi_local_cache == null:
-		return
+## Areas with an animation of their own: power, memory...
+func reacting_areas() -> Array[AbstractCorticalArea]:
 	if _reacting_generation != AbstractCorticalArea.bv_renderer_registration_generation:
 		_reacting_generation = AbstractCorticalArea.bv_renderer_registration_generation
 		_reacting_areas.clear()
 		for area: AbstractCorticalArea in FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values():
 			if area != null and area.BV_reacts_to_firing():
 				_reacting_areas.append(area)
-	for area in _reacting_areas:
+	return _reacting_areas
+
+
+## Tell those that they fired in the burst just taken in.
+func _notify_reacting_areas() -> void:
+	if FeagiCore.feagi_local_cache == null:
+		return
+	for area in reacting_areas():
 		var fired: int = firing_store.firing_now(String(area.cortical_ID))
 		if fired > 0:
 			area.BV_notify_firing(fired)

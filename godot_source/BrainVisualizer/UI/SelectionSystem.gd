@@ -60,6 +60,9 @@ func remove_override_usecase(usecase: OVERRIDE_USECASE) -> void:
 func has_override_usecase(usecase: OVERRIDE_USECASE) -> bool:
 	return usecase in _override_use_cases
 
+func is_picking_for_a_window() -> bool:
+	return OVERRIDE_USECASE.QUICK_CONNECT in _override_use_cases or OVERRIDE_USECASE.QUICK_CONNECT_NEURON in _override_use_cases
+
 func clear_all_highlighted() -> void:
 	var objects_to_clear: Array[GenomeObject] = _highlighted_genome_objects.duplicate()
 	_highlighted_genome_objects = []
@@ -167,7 +170,8 @@ func get_highlighted_cortical_areas() -> Array[AbstractCorticalArea]:
 
 ## Generic object selection function
 func select_objects(context: SOURCE_CONTEXT = SOURCE_CONTEXT.UNKNOWN, objects_to_select: Array[GenomeObject] = _highlighted_genome_objects) -> void:
-	objects_selection_event_called.emit(objects_to_select, context, _override_use_cases)
+	# Copies: whoever hears this may change the selection, and the next one still has to get what was selected
+	objects_selection_event_called.emit(objects_to_select.duplicate(), context, _override_use_cases.duplicate())
 
 func cortical_area_voxel_clicked(cortical_area_source: AbstractCorticalArea, voxel_local_coordinate: Vector3i) -> void:
 	cortical_area_voxel_selected.emit(cortical_area_source, voxel_local_coordinate)

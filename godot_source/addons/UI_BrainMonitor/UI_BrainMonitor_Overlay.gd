@@ -174,7 +174,7 @@ func _present_region_description_tooltip() -> void:
 	if window_rect.size == Vector2.ZERO:
 		return
 	_region_description_visible = true
-	manager.show_tooltip_side_caret_at_window_rect(_region_description_pending, window_rect)
+	manager.show_tooltip_side_caret_at_window_rect(_region_description_pending, window_rect, _get_owning_bm())
 
 
 func _update_region_description_tooltip_anchor() -> void:

@@ -125,6 +125,13 @@ func set_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: 
 	_saved_mapping_values = _mapping_values()
 
 
+## For two areas that are not connected yet: the usual mapping is filled in, so that Set Mapping is all there is left to do.
+func offer_first_mapping() -> void:
+	if _generic_mapping_settings.visible and not _set_mapping_button.disabled and _mapping_values().is_empty():
+		_generic_mapping_settings._add_mapping_row()
+		_saved_mapping_values = _mapping_values() # closing the window without it is no loss
+
+
 func _load_ends(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet) -> void:
 	_classifier_destination = null
 	# Learning needs a plain cortical-area pair; cleared here, set again below for that case only.
@@ -319,6 +326,10 @@ func _mapping_values() -> Array:
 	if _memory_mapping_setting.visible:
 		return SingleMappingDefinition.to_FEAGI_JSON_array(_memory_mapping_setting.export_mappings())
 	return []
+
+## True when this connection uses a rule of one of [param names] and holds no edits.
+func uses_only_as_saved(names: Array[StringName]) -> bool:
+	return not has_unsaved_changes() and _saved_mapping_values.any(func(rule: Dictionary) -> bool: return StringName(str(rule.get("morphology_id", ""))) in names)
 
 func has_unsaved_changes() -> bool:
 	return _generic_mapping_settings != null and _mapping_values() != _saved_mapping_values

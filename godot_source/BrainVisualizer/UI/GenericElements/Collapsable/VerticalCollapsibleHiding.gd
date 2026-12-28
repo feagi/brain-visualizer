@@ -40,8 +40,6 @@ func _ready():
 	var header_label := get_node_or_null("VerticalCollapsible/HBoxContainer/Section_Title") as Label
 	if header_row == null:
 		push_warning("VerticalCollapsibleHiding: missing header row at VerticalCollapsible/HBoxContainer.")
-	if header_label == null:
-		push_warning("VerticalCollapsibleHiding: missing header label at VerticalCollapsible/HBoxContainer/Section_Title.")
 	if header_row != null:
 		header_row.mouse_filter = Control.MOUSE_FILTER_STOP
 		header_row.gui_input.connect(_on_header_gui_input)

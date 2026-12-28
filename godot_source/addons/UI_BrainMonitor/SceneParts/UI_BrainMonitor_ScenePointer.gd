@@ -229,32 +229,6 @@ func swap_in_area_under(space: PhysicsDirectSpaceState3D, base_query: PhysicsRay
 		_scene.circuit_boxes.swap_in(inside, inside.area_of_shape(hit[&"shape"]))
 
 
-## Volume center of the classifier stamp under the ray.
-## Returns [constant Vector3.INF] when the ray is not on a stamp, so a stamp at the world origin still anchors.
-## Another cortical volume in front of the stamp keeps the original ray hit.
-func _quick_connect_classifier_stamp_anchor(space: PhysicsDirectSpaceState3D, ray_query: PhysicsRayQueryParameters3D, first_hit: Dictionary) -> Vector3:
-	var cortical_hit: Dictionary = raycast_first_cortical_renderer_hit(space, ray_query)
-	if cortical_hit.is_empty():
-		return Vector3.INF
-	var collider: Node = cortical_hit.get(&"collider") as Node
-	if collider == null:
-		return Vector3.INF
-	var renderer: UI_BrainMonitor_AbstractCorticalAreaRenderer = collider.get_parent() as UI_BrainMonitor_AbstractCorticalAreaRenderer
-	if renderer == null:
-		return Vector3.INF
-	var viz: UI_BrainMonitor_CorticalArea = renderer.get_parent_BM_abstraction()
-	if viz == null or viz.cortical_area == null:
-		return Vector3.INF
-	var other_cortical_in_front: bool = false
-	if not first_hit.is_empty():
-		var blocking_collider: Node = first_hit.get(&"collider") as Node
-		if blocking_collider != null and blocking_collider.get_parent() is UI_BrainMonitor_AbstractCorticalAreaRenderer:
-			other_cortical_in_front = blocking_collider.get_parent() != renderer
-	if not GenomeClassifier.quick_connect_should_anchor_on_stamp(viz.cortical_area.is_classifier_sample_memory(), other_cortical_in_front):
-		return Vector3.INF
-	return viz.get_volume_world_center()
-
-
 func emit_tab_hover_event() -> void:
 	if _scene._pancake_cam == null or BV == null or BV.UI == null:
 		return
@@ -304,9 +278,6 @@ func on_container_mouse_entered() -> void:
 	is_mouse_hovering_viewport = true
 	if BV != null and BV.UI != null:
 		BV.UI.views.set_active_hover_bm(_scene)
-	# Track the last entry position in this SubViewport in pixels
-	var sv: SubViewport = _scene.get_node("SubViewport")
-	_scene.quick_connect._qc_last_mouse_entry_pos = sv.get_mouse_position()
 
 
 func on_container_mouse_exited() -> void:
@@ -315,9 +286,7 @@ func on_container_mouse_exited() -> void:
 	is_mouse_hovering_viewport = false
 	if BV != null and BV.UI != null:
 		BV.UI.views.clear_active_hover_bm(_scene)
-	# Reset bridge and entry tracking when leaving this viewport
-	_scene.quick_connect._clear_bridge_segment()
-	_scene.quick_connect._qc_last_mouse_entry_pos = Vector2.ZERO
+	_scene.quick_connect.pointed_at = null
 	_scene.box_session._cancel_box_select()
 	process_user_input([]) # nothing is under the pointer now; the panels beside the view would leave the last area lit
 	# Root BM sits behind Circuit Builder; mouse_exited fires while the 3D view is still hovered.
@@ -397,9 +366,12 @@ func _handle_cortical_pick_click_event(
 	if (bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN or bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.SECONDARY) and _choose_area_in_open_cortical_explorer(hit_parent_parent.cortical_area):
 		return
 	var quick_connect_override_active: bool = BV != null and BV.UI != null and BV.UI.selection_system != null and BV.UI.selection_system.has_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
-	var quick_connect_neuron_click_voxel_mode: bool = should_disable_unit_group_auto_selection_for_click()
-	var selecting_quick_connect_neuron_voxel_with_click: bool = quick_connect_neuron_click_voxel_mode and bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN
-	if (not quick_connect_override_active and UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.HOLD_TO_SELECT_NEURONS in bm_input_event.all_buttons_being_held) or selecting_quick_connect_neuron_voxel_with_click:
+	var picks_neuron: bool = not quick_connect_override_active and UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.HOLD_TO_SELECT_NEURONS in bm_input_event.all_buttons_being_held
+	var connecting: WindowQuickConnectNeuron = _neuron_connection_waiting()
+	if connecting != null and not picks_neuron and bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN:
+		connecting.pick_area(hit_parent_parent.cortical_area)
+		return
+	if picks_neuron:
 		if not is_instance_valid(hit_parent_parent) or not hit_parent_parent.cortical_area:
 			return
 		var is_neuron_selected: bool = hit_parent_parent.toggle_neuron_selection_state(neuron_coordinate_clicked)
@@ -420,8 +392,6 @@ func _handle_cortical_pick_click_event(
 				qc_selection.clear_all_highlighted()
 				qc_selection.add_to_highlighted(qc_object)
 				qc_selection.select_objects(qc_ctx, [qc_object])
-				if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and is_quick_connect_neuron_waiting_for_entire_area_selection():
-					_scene.cortical_area_selected_neurons_changed_delta.emit(qc_clicked, neuron_coordinate_clicked, true)
 				return
 			if bm_input_event.ctrl_pressed:
 				var focus_plane: StringName = _scene.framing.focus_plane_from_held_number_keys()
@@ -471,8 +441,6 @@ func _handle_cortical_pick_click_event(
 				for obj in to_select:
 					BV.UI.selection_system.add_to_highlighted(obj)
 				BV.UI.selection_system.select_objects(ctx_select, to_select)
-				if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN and is_quick_connect_neuron_waiting_for_entire_area_selection():
-					_scene.cortical_area_selected_neurons_changed_delta.emit(hit_parent_parent.cortical_area, neuron_coordinate_clicked, true)
 				if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN:
 					BV.UI.selection_system.cortical_area_voxel_clicked(hit_parent_parent.cortical_area, neuron_coordinate_clicked)
 
@@ -590,110 +558,18 @@ func _hover_gizmo(event: UI_BrainMonitor_InputEvent_Hover, action_kind: StringNa
 	return false
 
 
-## While something is being connected, the line follows the mouse, also into a second view.
+## While something is being connected, the line needs to know the area under the mouse.
 func _guide_quick_connect(event: UI_BrainMonitor_InputEvent_Hover, space: PhysicsDirectSpaceState3D) -> void:
-	var source_bm = BV.UI.qc_guide_source_bm
-	# Compute end point and hover state if either we own the guide or we need to draw a bridge
-	var need_visual := _scene.quick_connect._qc_guide_active or (source_bm != null)
-	if need_visual:
-		var end_point: Vector3
-		var is_over_cortical: bool = false
-		var anchor_on_classifier: bool = false
-		# Default to thin guide when not over a cortical area.
-		# Region shells and plates sit in front of areas. The line follows the area, not that shell.
-		_scene.quick_connect._qc_guide_current_radius = _scene.quick_connect._qc_guide_radius_thin
-		var cortical_guide_hit: Dictionary = raycast_first_cortical_renderer_hit(space, event.get_ray_query())
-		var guide_hit: Dictionary = cortical_guide_hit if QuickConnectDestinationPickLib.guide_follows_cortical_hit(not cortical_guide_hit.is_empty()) else {}
-		if _scene.quick_connect._qc_guide_active and _scene.quick_connect._qc_guide_end_locked:
-			end_point = _scene.quick_connect._qc_guide_locked_end
-			is_over_cortical = true
-			anchor_on_classifier = true
-			_scene.quick_connect._qc_guide_current_radius = _scene.quick_connect._qc_guide_radius_thick
-		elif guide_hit.is_empty():
-			# Fallback: keep at the mouse tip but limit depth (Z) relative to camera
-			var rq: PhysicsRayQueryParameters3D = event.get_ray_query()
-			var ray_from: Vector3 = rq.from
-			var ray_to: Vector3 = rq.to
-			var cam: Camera3D = _scene._pancake_cam
-			var forward: Vector3 = (-cam.global_transform.basis.z).normalized()
-			var from_to: Vector3 = ray_to - ray_from
-			# project vector onto camera forward to get depth along view, clamp depth
-			var depth_along_view: float = from_to.dot(forward)
-			var clamped_depth: float = clamp(depth_along_view, 0.0, _scene.quick_connect._qc_guide_off_target_depth)
-			# recompute endpoint along the ray direction but with limited depth component
-			var ray_dir: Vector3 = from_to.normalized()
-			# Find scale such that ray_dir's projection on forward equals clamped_depth
-			var proj_on_fwd: float = max(0.0001, ray_dir.dot(forward))
-			var scale: float = clamped_depth / proj_on_fwd
-			end_point = ray_from + ray_dir * scale
-		else:
-			end_point = guide_hit[&"position"]
-			var collider_parent = (guide_hit[&"collider"] as Node).get_parent()
-			is_over_cortical = collider_parent is UI_BrainMonitor_AbstractCorticalAreaRenderer
-			if is_over_cortical:
-				_scene.quick_connect._qc_guide_current_radius = _scene.quick_connect._qc_guide_radius_thick
-			var stamp_anchor: Vector3 = _quick_connect_classifier_stamp_anchor(space, event.get_ray_query(), guide_hit)
-			if stamp_anchor != Vector3.INF:
-				end_point = stamp_anchor
-				is_over_cortical = true
-				anchor_on_classifier = true
-				_scene.quick_connect._qc_guide_current_radius = _scene.quick_connect._qc_guide_radius_thick
-			# Cap distance when over cortical as well (using a larger cap).
-			# A classifier anchor must stay on the stamp, so it is not shortened.
-			elif _scene.quick_connect._qc_guide_active:
-				var vec2: Vector3 = end_point - _scene.quick_connect._qc_guide_start
-				var d2: float = vec2.length()
-				if d2 > _scene.quick_connect._qc_guide_max_distance_on_target:
-					end_point = _scene.quick_connect._qc_guide_start + vec2.normalized() * _scene.quick_connect._qc_guide_max_distance_on_target
-		# Update visuals depending on which BM we are
-		if _scene.quick_connect._qc_guide_active:
-			# We are the source BM: update the main guide; clear any local bridge
-			_scene.quick_connect._clear_bridge_segment()
-			_scene.quick_connect._set_quick_connect_guide_color(is_over_cortical)
-			# Save source segment for combined logging
-			_scene.quick_connect.update_quick_connect_guide(end_point, anchor_on_classifier)
-		elif source_bm != null and source_bm != _scene and is_mouse_hovering_viewport and GenomeClassifier.quick_connect_should_draw_cross_scene_bridge(source_bm.quick_connect._qc_guide_end_locked):
-			# We are a non-source BM: draw/update the bridge segment using the SAME curve logic.
-			# Skip when this viewport is not under the cursor, and once the destination end is stuck,
-			# so moving into the root scene does not grow a second line.
-			var sv: SubViewport = _scene.get_node("SubViewport")
-			var cam2: Camera3D = _scene._pancake_cam
-			var mouse2: Vector2 = sv.get_mouse_position()
-			# On first entry, cache a static start on the left edge; reuse afterwards
-			if _scene.quick_connect._qc_last_mouse_entry_pos == Vector2.ZERO:
-				_scene.quick_connect._qc_last_mouse_entry_pos = Vector2(1.0, mouse2.y)
-			var edge_px: Vector2 = _scene.quick_connect._qc_last_mouse_entry_pos
-			var edge_origin: Vector3 = cam2.project_ray_origin(edge_px)
-			var edge_dir: Vector3 = cam2.project_ray_normal(edge_px)
-			var forward2: Vector3 = (-cam2.global_transform.basis.z).normalized()
-			# Compute front-face depth of this scene's AABB along camera forward
-			var front_depth: float = _scene.scene_bounds.compute_front_depth_along_forward(cam2)
-			# Solve for t so that dot((edge_origin + edge_dir * t) - cam_pos, forward) = front_depth
-			var cam_pos2: Vector3 = cam2.global_position
-			var num: float = front_depth - (edge_origin - cam_pos2).dot(forward2)
-			var denom2: float = max(0.0001, edge_dir.dot(forward2))
-			var t2: float = num / denom2
-			# Small epsilon forward to avoid clipping with near plane
-			var epsilon2: float = 0.05
-			var bridge_start: Vector3 = edge_origin + edge_dir * (t2 + epsilon2)
-			# End: mouse tip in this scene (hit or forward depth), same as native logic above.
-			# A chosen classifier keeps the bridge on the stamp.
-			var curr_origin: Vector3 = cam2.project_ray_origin(mouse2)
-			var curr_dir: Vector3 = cam2.project_ray_normal(mouse2)
-			var bridge_end: Vector3 = _scene.quick_connect._qc_bridge_locked_end if _scene.quick_connect._qc_bridge_end_locked else end_point
-			if _scene.quick_connect._qc_bridge_end_locked:
-				is_over_cortical = true
-			elif guide_hit.is_empty():
-				var depth2: float = _scene.quick_connect._qc_bridge_off_target_depth
-				var proj2: float = max(0.0001, curr_dir.dot(forward2))
-				var scale2: float = depth2 / proj2
-				bridge_end = curr_origin + curr_dir * scale2
-			_scene.quick_connect._set_quick_connect_guide_color(is_over_cortical)
-			# Save bridge segment for combined logging
-			_scene.quick_connect._update_or_create_bridge_segment(bridge_start, bridge_end)
-			# Emit combined log once both segments are available
-		elif source_bm != null and source_bm != _scene:
-			_scene.quick_connect._clear_bridge_segment()
+	_scene.quick_connect.pointed_at = null
+	if BV.UI.qc_guide_source_bm == null:
+		return
+	# Circuit boxes and plates stand in front of areas. The line goes to the area.
+	var hit: Dictionary = raycast_first_cortical_renderer_hit(space, event.get_ray_query())
+	if hit.is_empty():
+		return
+	var renderer := (hit[&"collider"] as Node).get_parent() as UI_BrainMonitor_AbstractCorticalAreaRenderer
+	if renderer != null:
+		_scene.quick_connect.pointed_at = renderer.get_parent_BM_abstraction()
 
 
 ## The mouse is over an area. True when the live voxel inspector shows the neuron under it.
@@ -959,7 +835,13 @@ func process_scene_pick_click(
 		_activate_region_frame_click(title_region, bm_input_event)
 		return
 	var hit: Dictionary = current_space.intersect_ray(bm_input_event.get_ray_query())
-	if hit.is_empty():
+	var on_nothing: bool = hit.is_empty()
+	if bm_input_event.button == UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON.MAIN:
+		if bm_input_event.button_pressed:
+			_pressed_on_nothing = on_nothing
+		elif on_nothing and _pressed_on_nothing and not bm_input_event.was_dragging:
+			_deselect(bm_input_event)
+	if on_nothing:
 		if _scene._UI_layer_for_BM:
 			_scene._UI_layer_for_BM.clear_plate_hover()
 		return
@@ -988,32 +870,19 @@ func process_scene_pick_click(
 			_scene._UI_layer_for_BM.clear_plate_hover()
 
 
-## Returns true when QuickConnectNeuron expects voxel selection via main click.
-func should_disable_unit_group_auto_selection_for_click() -> bool:
-	if BV == null or BV.WM == null:
-		return false
-	if WindowQuickConnectNeuron.WINDOW_NAME not in BV.WM.loaded_windows:
-		return false
-	var quick_connect_neuron_window: Variant = BV.WM.loaded_windows[WindowQuickConnectNeuron.WINDOW_NAME]
-	if quick_connect_neuron_window == null or not is_instance_valid(quick_connect_neuron_window):
-		return false
-	if quick_connect_neuron_window is WindowQuickConnectNeuron:
-		return (quick_connect_neuron_window as WindowQuickConnectNeuron).expects_voxel_selection_on_primary_click()
-	return false
+var _pressed_on_nothing: bool = false
 
 
-## Returns true when QuickConnectNeuron expects selecting a whole cortical area with primary click.
-func is_quick_connect_neuron_waiting_for_entire_area_selection() -> bool:
-	if BV == null or BV.WM == null:
-		return false
-	if WindowQuickConnectNeuron.WINDOW_NAME not in BV.WM.loaded_windows:
-		return false
-	var quick_connect_neuron_window: Variant = BV.WM.loaded_windows[WindowQuickConnectNeuron.WINDOW_NAME]
-	if quick_connect_neuron_window == null or not is_instance_valid(quick_connect_neuron_window):
-		return false
-	if quick_connect_neuron_window is WindowQuickConnectNeuron:
-		return (quick_connect_neuron_window as WindowQuickConnectNeuron).expects_entire_area_selection_on_primary_click()
-	return false
+## A click beside everything. Ctrl and Shift are for picking more, and a window that asks for an area keeps what it has.
+func _deselect(click: UI_BrainMonitor_InputEvent_Click) -> void:
+	if not click.ctrl_pressed and not click.shift_pressed and not BV.UI.selection_system.is_picking_for_a_window() and not _scene.is_isolated_cortical_inspect():
+		BV.UI.selection_system.clear_all_highlighted()
+
+
+## The window that waits for a click on an area, for a connection of single neurons. Null when none does.
+func _neuron_connection_waiting() -> WindowQuickConnectNeuron:
+	var window: Variant = BV.WM.loaded_windows.get(WindowQuickConnectNeuron.WINDOW_NAME) if BV != null and BV.WM != null else null
+	return window if is_instance_valid(window) and (window as WindowQuickConnectNeuron).is_waiting_for_a_side() else null
 
 
 ## TypedArray.erase / Dictionary.erase validate object arguments; a freed UI_BrainMonitor_CorticalArea

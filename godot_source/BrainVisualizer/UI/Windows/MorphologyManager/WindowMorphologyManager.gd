@@ -9,12 +9,20 @@ func _ready() -> void:
 	_UI_morphology_overviews = _window_internals.get_node("UIMorphologyOverviews")
 	_UI_morphology_overviews.confirm_leaving_rule = _on_other_rule_picked
 	_UI_morphology_overviews.rule_loaded.connect(_on_rule_loaded)
+	_UI_morphology_overviews.rule_saved.connect(_on_rule_saved)
 
 func setup(morphology: BaseMorphology = null) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_UI_morphology_overviews.repopulate_morphology_list()
 	if morphology != null:
 		load_morphology(morphology)
+
+## The change is made, so nothing is left to do here, nor in the connection the rule was opened from. One with edits stays.
+func _on_rule_saved(names: Array[StringName]) -> void:
+	var editor: Variant = BV.WM.loaded_windows.get(WindowMappingEditor.WINDOW_NAME)
+	if is_instance_valid(editor) and (editor as WindowMappingEditor).uses_only_as_saved(names):
+		(editor as WindowMappingEditor).close_window()
+	close_window()
 
 ## Only the rule's own fields count, not the list filter beside them.
 func _on_rule_loaded() -> void:

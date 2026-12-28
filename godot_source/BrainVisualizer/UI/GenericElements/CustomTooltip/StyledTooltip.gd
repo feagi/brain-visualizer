@@ -17,6 +17,8 @@ var _body: PanelContainer
 var _label: Label
 var _tween: Tween
 var _current_anchor: Control = null
+var _about: Control = null ## What must stay in sight and under the pointer. Mostly the anchor itself.
+var _shown: int = 0 ## Counts the calls, so that a late one does not bring back what was hidden meanwhile
 var _line_limit: int = MAX_VISIBLE_TEXT_LINES ## -1 shows every line
 var _wrap_width: float ## Unscaled, like the widths below
 
@@ -79,7 +81,8 @@ func _ready() -> void:
 
 
 ## [param max_lines] below zero keeps the shared cap of two lines, and zero shows every line.
-func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1, wrap_width: float = -1.0) -> void:
+## [param about] is the control in view when [param anchor_control] is only a stand-in for a place in it.
+func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1, wrap_width: float = -1.0, about: Control = null) -> void:
 	if text.is_empty():
 		hide_tooltip()
 		return
@@ -88,6 +91,12 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1, wr
 		hide_tooltip()
 		return
 	_current_anchor = anchor_control
+	_about = about if about != null else anchor_control
+	if not _is_still_about_something():
+		hide_tooltip()
+		return
+	_shown += 1
+	var call_number := _shown
 	_wrap_width = wrap_width if wrap_width > 0.0 else _default_wrap_width()
 	_line_limit = MAX_VISIBLE_TEXT_LINES if max_lines < 0 else (max_lines if max_lines > 0 else -1)
 	_fit_to_text(text)
@@ -95,6 +104,8 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1, wr
 	show()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if call_number != _shown:
+		return
 	reset_size()
 	update_position()
 	_fade(UIColors.MODULATE_NONE)
@@ -102,10 +113,31 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1, wr
 
 
 func hide_tooltip() -> void:
+	_shown += 1
 	_fade(UIColors.MODULATE_HIDDEN)
 	_tween.tween_callback(hide)
 	_tween.tween_callback(func() -> void: tooltip_hidden.emit())
 	_current_anchor = null
+	_about = null
+
+
+## What a tooltip is about can go without the pointer leaving it: a closed tab, a menu that shut, a row that was rebuilt.
+func _process(_delta: float) -> void:
+	if visible and _current_anchor != null and not _is_still_about_something():
+		hide_tooltip()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT and visible and _current_anchor != null:
+		hide_tooltip()
+
+
+func _is_still_about_something() -> bool:
+	if not is_instance_valid(_about) or _about.is_queued_for_deletion() or not _about.is_visible_in_tree():
+		return false
+	if CustomTopBarTooltipManager._find_ancestor_popup(_about) != null:
+		return true # a window of its own, with its own pointer
+	return CustomTopBarTooltipManager.anchor_control_global_rect_window(_about).grow(2.0).has_point(get_global_mouse_position())
 
 
 func update_position() -> void:

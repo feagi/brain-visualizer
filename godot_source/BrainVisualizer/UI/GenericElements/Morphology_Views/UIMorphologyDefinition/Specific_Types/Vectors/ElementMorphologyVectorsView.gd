@@ -99,7 +99,8 @@ func _on_raw_edit_pressed() -> void:
 		func(parsed: Variant) -> void:
 			var vectors: Array[Vector3i] = parsed
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_vector_array(vectors, can_edit)
+			_set_vector_array(vectors, can_edit),
+		self
 	)
 
 func _on_visual_edit_pressed() -> void:
@@ -107,5 +108,6 @@ func _on_visual_edit_pressed() -> void:
 		get_vector_array(),
 		func(vectors: Array[Vector3i]) -> void:
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_vector_array(vectors, can_edit)
+			_set_vector_array(vectors, can_edit),
+		self
 	)

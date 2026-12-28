@@ -111,6 +111,9 @@ func _ready():
 			_initial_fit_done = false
 		_attempt_initial_fit())
 	popup_request.connect(_show_empty_space_menu)
+	_nav.empty_space_clicked.connect(func() -> void:
+		if not BV.UI.selection_system.is_picking_for_a_window():
+			BV.UI.selection_system.clear_all_highlighted())
 	resized.connect(_update_minimap_size_from_ratio)
 	child_entered_tree.connect(_attempt_initial_fit)
 	child_entered_tree.connect(_stop_following_moves_of, CONNECT_DEFERRED) # GraphEdit connects after this signal
@@ -564,6 +567,36 @@ var _wire_from: StringName = &"" ## The box a wire is being dragged from
 func _watch_wires() -> void:
 	connection_drag_started.connect(func(from: StringName, _port: int, _is_output: bool) -> void: _wire_from = from)
 	connection_drag_ended.connect(func() -> void: _wire_from = &"")
+	connection_to_empty.connect(func(from: StringName, port: int, at: Vector2) -> void:
+		var box := _box_at(at)
+		if box != null:
+			_on_connection_request(from, port, box.name, 0))
+	connection_from_empty.connect(func(to: StringName, port: int, at: Vector2) -> void:
+		var box := _box_at(at)
+		if box != null:
+			_on_connection_request(box.name, 0, to, port))
+	connection_lines_thickness = QuickConnectLine.WIDTH * BV.UI.theming.loaded_theme_scale.x
+
+
+## A wire can be let go anywhere on a box, not only on its small circle.
+func _box_at(at: Vector2) -> CBNodeConnectableBase:
+	for node: Node in get_children():
+		if node is CBNodeConnectableBase and node.visible and (node as Control).get_rect().has_point(at):
+			return node
+	return null
+
+
+## Only the wire being dragged is drawn by GraphEdit. It ends in an arrow, as finished ones do.
+func _get_connection_line(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var reach := Vector2(clampf(absf(to.x - from.x) * 0.5, 24.0, 120.0), 0.0)
+	var out := PackedVector2Array()
+	for i in 25:
+		out.append(from.bezier_interpolate(from + reach, to - reach, to, i / 24.0))
+	var back: Vector2 = (out[-3] - to).normalized() * QuickConnectLine.ARROW * BV.UI.theming.loaded_theme_scale.x
+	for barb: float in [0.45, -0.45]:
+		out.append(to + back.rotated(barb))
+		out.append(to)
+	return out
 
 
 func _input(event: InputEvent) -> void:
@@ -624,7 +657,7 @@ func _show_empty_space_menu(at: Vector2) -> void:
 	menu.set_item_disabled(menu.get_item_index(1), _representing_region.is_display_only)
 	var actions: Array[Callable] = [
 		BV.WM.spawn_create_cortical_for_region.bind(_representing_region),
-		BV.WM.spawn_select_region_template.bind(_representing_region),
+		SelectionActions.add_circuit.bind(_representing_region),
 		_fit_circuit_to_viewport,
 		ask_to_arrange,
 	]
@@ -703,7 +736,9 @@ func _on_connection_request(from_node: StringName, _from_port: int, to_node: Str
 	if from_node in FeagiCore.feagi_local_cache.classifiers or to_node in FeagiCore.feagi_local_cache.classifiers:
 		return
 
-	BV.UI.window_manager.spawn_mapping_editor(source, destination)
+	var editor: WindowMappingEditor = BV.UI.window_manager.spawn_mapping_editor(source, destination)
+	if editor != null:
+		editor.offer_first_mapping()
 
 
 #endregion

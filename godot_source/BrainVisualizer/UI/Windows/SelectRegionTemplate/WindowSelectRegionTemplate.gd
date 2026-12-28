@@ -2,8 +2,6 @@ extends BaseDraggableWindow
 class_name WindowSelectRegionTemplate
 
 const WINDOW_NAME: StringName = "select_region_template"
-const CREATE_REGION_LABEL: StringName = "Create New Circuit"
-const CIRCUIT_ICON: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/architecture.png")
 const CLASSIFIER_TITLE: StringName = "Classifier"
 const INTEGRATED_CIRCUIT_MARK: String = "IC"
 const INTEGRATED_CIRCUIT_TOOLTIP: String = "Integrated Circuit. A custom circuit you configure. The others are genomes or connectomes."
@@ -73,7 +71,7 @@ func setup(parent_region: BrainRegion = null, force_main_scene_context: bool = f
 	_force_main_scene_context = force_main_scene_context
 	var title_bar = get_node("TitleBar")
 	if title_bar != null:
-		title_bar.set("title", "Add Circuit")
+		title_bar.set("title", "Ready-Made Circuits")
 	_populate()
 
 
@@ -85,7 +83,6 @@ func _on_cancel() -> void:
 func _populate() -> void:
 	for child in _rows.get_children():
 		child.queue_free()
-	_add_row(CREATE_REGION_LABEL, CIRCUIT_ICON).pressed.connect(_open_create_region)
 	_add_packaged_circuits()
 	# Created in the circuit in view. It is not a packaged genome like the logic gates.
 	var classifier := _add_row("%s   (%s)" % [CLASSIFIER_TITLE, INTEGRATED_CIRCUIT_MARK], CLASSIFIER_ICON)
@@ -114,18 +111,6 @@ func _add_row(title: String, icon: Texture2D) -> Button:
 	_rows.add_child(row)
 	return row
 
-
-## Open the existing Create Brain Region window.
-func _open_create_region() -> void:
-	var parent_region: BrainRegion = _parent_region
-	if parent_region == null:
-		parent_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	var empty_selection: Array[GenomeObject] = []
-	var anchor_rect: Rect2 = Rect2()
-	if BV != null and BV.WM != null:
-		anchor_rect = BV.WM.get_anchor_rect_for_placement(self)
-	BV.WM.spawn_create_region(parent_region, empty_selection, _force_main_scene_context, null, anchor_rect, true)
-	close_window()
 
 ## Open the published-circuit catalog in the system browser.
 func _on_hub_link_pressed() -> void:

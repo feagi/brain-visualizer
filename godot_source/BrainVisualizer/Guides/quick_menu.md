@@ -40,15 +40,18 @@ Settings of several areas are changed in the properties panel.
 
 ## A Circuit
 
-| Button | What it does |
+The one button is **Relocate this circuit**, which moves it with everything in it. It is there in the 3D view. In the Circuit Builder you drag the box instead. While the properties panel is hidden there is also **View Circuit Details**.
+
+Everything else is done without the quick menu:
+
+| To | Do this |
 |---|---|
-| View Circuit Details | Name, description, parent and position |
-| Open Circuit in 3D Tab | Its own 3D view |
-| Open Circuit in 2D (Circuit Builder) | Its own 2D view |
-| Add to a circuit... | Moves it into another circuit |
-| Clone this circuit... | Makes a copy with everything in it |
-| Relocate this circuit | Moves it with everything in it. Only in the 3D view |
-| Delete this Circuit... | Asks whether to delete what is inside too |
+| See its name, description, parent and position | Click it. They are in the properties panel |
+| Open it in its own 3D view | Double-click it |
+| Open it in the Circuit Builder | Select it, then **View > Show Circuit Builder** |
+| Make a copy with everything in it | **Ctrl+C**, then **Ctrl+V** |
+| Put it into another circuit | **Edit > Move to Circuit...**, or drag its row in the explorer |
+| Delete it | **Delete**. It asks whether to delete what is inside too |
 
 Several circuits, or areas and circuits together, can only be moved, put into a circuit, or deleted. Moving them together works in the Circuit Builder.
 

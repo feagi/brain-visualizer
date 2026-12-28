@@ -71,8 +71,8 @@ The pointer must be over the 3D view.
 | Fire once | **Space** |
 | Fire again and again / stop | **Shift+Space** / **Space** |
 | Drop all picked neurons | **Delete** or **Escape** |
-| Copy | **Ctrl+C** |
-| Paste into the area under the pointer | **Ctrl+V** |
+| Copy | **Ctrl+C**. With no neurons picked it copies the selected area or circuit |
+| Paste into the area under the pointer | **Ctrl+V**. After copying an area or circuit it adds another one |
 | Open Voxel Selection Capture panel | **Inspect > Voxel Selection Capture** |
 | Record which neurons fire | **Inspect > Area Firing Recorder** |
 

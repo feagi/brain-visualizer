@@ -26,12 +26,12 @@ A connected robot or program usually brings its own inputs and outputs, so you d
 **An interconnect or memory area**
 
 1. Open a circuit. These areas go inside one
-2. Choose **Add > Interconnect Area...** or **Add > Memory Area...**
-3. Type a name. Choose one that no other area has. Only a copy of a circuit keeps the names of its areas. For an interconnect area, set the size
-4. Set the place, or drag the arrows in the 3D view
-5. Click **Add**
+2. Choose **Add > Interconnect Area** or **Add > Memory Area**. The area is there at once, one neuron large, and selected
+3. Change its name, size and place in the panel on the right. Or press **F2** for the name, and drag the arrows in the 3D view
 
-**A copy**: select an area and press **Ctrl+D**. **Copy Connections** decides whether the copy gets the same connections. Only interconnect and memory areas can be copied.
+To set the name, size and place before it is made, right-click empty space in the Circuit Builder and choose **Create Cortical Area**.
+
+**A copy**: press **Ctrl+C** and **Ctrl+V**. For more choices, select the area and press **Ctrl+D**. **Copy Connections** decides whether the copy gets the same connections. Only interconnect and memory areas can be copied.
 
 To change an area later, select it. Its settings are in the panel on the right, see [Cortical Area Details](cortical_area_details.md).
 
@@ -179,6 +179,6 @@ To change one later, choose it under **Edit > Modulators** or in the explorer. I
 ## If Something Is Wrong
 
 - **"This name is already taken!"**: choose another name
-- **Interconnect Area... is gray**: open a circuit first
+- **Interconnect Area is gray**: open a circuit first
 - **The size cannot be changed**: the template fixes it
 - **The area never fires**: see [Brain Monitor](brain_monitor.md)

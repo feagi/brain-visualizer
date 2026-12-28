@@ -351,7 +351,7 @@ func selected_boxes() -> Array[AABB]:
 func box_of_area(id: StringName) -> AABB:
 	var viz := _scene.get_cortical_area_visualization(String(id))
 	if viz != null:
-		return viz.get_volume_world_aabb()
+		return viz.drawn_world_aabb()
 	var inside: UI_BrainMonitor_CircuitInside = _scene.circuit_boxes.inside_of(id)
 	return AABB(inside.world_center_of(id) - inside.world_size_of(id) * 0.5, inside.world_size_of(id)) if inside != null else AABB()
 
@@ -368,6 +368,38 @@ func boxes_of_members(region: BrainRegion) -> Array[AABB]:
 
 
 ## Boxes around everything in this view.
+## Where [param box] is drawn, in the main window. No size when it is not in the picture.
+func screen_rect_of(box: AABB) -> Rect2:
+	var cam: Camera3D = _scene._pancake_cam
+	if cam == null or box.size == Vector3.ZERO:
+		return Rect2()
+	var points := UI_BrainMonitor_BoxSelect.project_aabb_corners(box, cam.is_position_behind, cam.unproject_position)
+	if points.is_empty():
+		return Rect2()
+	var rect := Rect2(points[0], Vector2.ZERO)
+	for point in points:
+		rect = rect.expand(point)
+	var seen: Vector2 = cam.get_viewport().get_visible_rect().size
+	rect = rect.intersection(Rect2(Vector2.ZERO, seen))
+	var whole: Rect2 = _scene.get_global_rect()
+	var stretch: Vector2 = whole.size / seen.max(Vector2.ONE)
+	return Rect2(whole.position + rect.position * stretch, rect.size * stretch) if rect.has_area() else Rect2()
+
+
+## Where every area and circuit that can be clicked is drawn, in the main window.
+func screen_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for viz in _scene._all_cortical_visualizations():
+		if viz != null and is_instance_valid(viz):
+			rects.append(screen_rect_of(viz.drawn_world_aabb()))
+	for frame in _scene._brain_region_visualizations_by_ID.values():
+		if frame != null and is_instance_valid(frame):
+			var box: AABB = frame.circuit_box()
+			box.position += frame.global_position
+			rects.append(screen_rect_of(box))
+	return rects.filter(func(rect: Rect2) -> bool: return rect.has_area())
+
+
 func boxes_in_view() -> Array[AABB]:
 	var boxes: Array[AABB] = []
 	if _scene.circuit_boxes.arranged():

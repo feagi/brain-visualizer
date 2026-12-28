@@ -19,7 +19,8 @@ func setup(adding: Array[GenomeObject], current_parent: BrainRegion) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_objects_adding = adding
 	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_selecting_new_parent_region(current_parent, _objects_adding)
-	_region_label.text = "Not in a circuit now" if current_parent.is_root_region() else "Now in " + current_parent.friendly_name
+	_titlebar.title = "Move %s" % (adding[0].friendly_name if adding.size() == 1 else "%d Objects" % adding.size())
+	_region_label.text = "It is in %s now. Pick where it goes." % current_parent.shown_name if adding.size() == 1 else "They are in %s now. Pick where they go." % current_parent.shown_name
 	_explorer.setup_from_starting_region(config)
 	for field: LineEdit in find_children("*", "LineEdit", true, false): # the filter: what is typed belongs there
 		if field.is_visible_in_tree():
@@ -33,7 +34,7 @@ func _region_selected(object: GenomeObject) -> void:
 	
 	var region: BrainRegion = (object as BrainRegion)
 	_region_to_move_to = region
-	_region_label.text = "Selected " + region.shown_name +" as the move destination"
+	_region_label.text = "Goes into %s" % region.shown_name
 	_select.disabled = false
 
 func _add_region_pressed() -> void:
@@ -42,7 +43,7 @@ func _add_region_pressed() -> void:
 		top_region = _objects_adding[0].current_parent_region
 	else:
 		top_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	BV.WM.spawn_create_region(top_region , _objects_adding)
+	SelectionActions.add_circuit(top_region, _objects_adding)
 	close_window()
 
 func _move_pressed() -> void:

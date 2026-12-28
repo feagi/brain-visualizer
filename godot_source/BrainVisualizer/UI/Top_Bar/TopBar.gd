@@ -231,8 +231,8 @@ func _fill_edit(edit: PopupMenu) -> void:
 	_add(edit, "Undo", func() -> void: BV.UI.undo.undo_or_redo(false), COMMAND | KEY_Z)
 	_add(edit, "Redo", func() -> void: BV.UI.undo.undo_or_redo(true), COMMAND | KEY_Y)
 	_add_line(edit)
-	_add(edit, "Copy Neurons", func() -> void: BV.UI.voxel_capture.copy_selected_voxels_to_clipboard(), COMMAND | KEY_C)
-	_add(edit, "Paste Neurons", func() -> void: BV.UI.voxel_capture.try_paste_clipboard_voxels_to_hovered_area(), COMMAND | KEY_V)
+	_add(edit, "Copy", func() -> void: SelectionActions.copy(), COMMAND | KEY_C)
+	_add(edit, "Paste", func() -> void: SelectionActions.paste(), COMMAND | KEY_V)
 	_add_line(edit)
 	_add(edit, "Find", func() -> void: BV.UI.open_search(), COMMAND | KEY_F)
 	_add(edit, "Select All", SelectionActions.run.bind(&"select_all"), COMMAND | KEY_A)
@@ -241,6 +241,8 @@ func _fill_edit(edit: PopupMenu) -> void:
 		_add(edit, "Rename...", SelectionActions.run.bind(&"rename"), KEY_F2),
 		_add(edit, "Delete...", SelectionActions.run.bind(&"delete"), KEY_DELETE),
 	]
+	var move := _add(edit, "Move to Circuit...", SelectionActions.move_to_circuit)
+	edit.set_item_tooltip(move, "Put the selected areas and circuits inside another circuit")
 	_add_line(edit)
 	var organize := _add_submenu(edit, "Organize Selection")
 	var organize_row := edit.item_count - 1
@@ -264,6 +266,8 @@ func _fill_edit(edit: PopupMenu) -> void:
 		var selected := BV.UI.selection_system.get_highlighted().size()
 		for row in on_selection:
 			edit.set_item_disabled(row, selected == 0)
+		edit.set_item_disabled(3, selected == 0 and not BV.UI.voxel_capture.can_copy_voxels_from_selection())
+		edit.set_item_disabled(move, not SelectionActions.can_move_to_circuit(BV.UI.selection_system.get_highlighted()))
 		edit.set_item_disabled(organize_row, selected < SelectionArrange.ALIGN_MINIMUM_COUNT)
 		edit.set_item_disabled(arrange, SelectionActions.builder_in_view() == null)
 		edit.set_item_disabled(apply_compact, SelectionActions.compact_moves().is_empty())
@@ -297,24 +301,25 @@ func _list_modulators(into: PopupMenu) -> void:
 
 
 ## Into the circuit in view, like areas. The main view is the place when no circuit is open.
-func _add_circuit() -> void:
+func _add_ready_made_circuit() -> void:
 	var region: BrainRegion = SelectionActions.region_in_view()
 	var in_circuit: bool = SelectionActions.holds_areas(region)
 	BV.WM.spawn_select_region_template(region if in_circuit else null, not in_circuit)
 
 
 func _fill_add(add: PopupMenu) -> void:
-	_add(add, "Input Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
-	_add(add, "Output Area...", func() -> void: BV.WM.spawn_create_cortical_with_type(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
+	_add(add, "Input Area...", _add_input_or_output.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU))
+	_add(add, "Output Area...", _add_input_or_output.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU))
 	_add_line(add)
 	_only_in_circuit = [
-		_add(add, "Interconnect Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
-		_add(add, "Memory Area...", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
+		_add(add, "Interconnect Area", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM)),
+		_add(add, "Memory Area", _add_area.bind(AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)),
 	]
 	_core_menu = _add_submenu(add, "Core Area")
 	_core_menu.about_to_popup.connect(_list_core_areas.bind(_core_menu))
-	_add(add, "Circuit...", _add_circuit)
-	_add(add, "Classifier...", func() -> void: BV.WM.spawn_create_classifier_for_region(SelectionActions.region_in_view()))
+	_add(add, "Circuit", func() -> void: SelectionActions.add_circuit())
+	_add(add, "Ready-Made Circuit...", _add_ready_made_circuit)
+	_add(add, "Classifier", func() -> void: QuickAdd.classifier(SelectionActions.circuit_to_add_to()))
 	_add_line(add)
 	_add(add, "Connectivity Rule...", func() -> void: BV.WM.spawn_create_morphology(), COMMAND | SHIFT | KEY_R)
 	_add(add, "Modulator...", func() -> void: BV.WM.spawn_create_modulator())
@@ -329,20 +334,21 @@ func _grey_what_cannot_be_added() -> void:
 	for row in add.item_count:
 		add.set_item_icon_max_width(row, roundi(AddPanel.ICON_SIZE * BV.UI.theming.loaded_theme_scale.x))
 		add.set_item_disabled(row, not _has_brain)
-	var inside := SelectionActions.holds_areas(SelectionActions.region_in_view())
+	var inside := SelectionActions.holds_areas(SelectionActions.circuit_to_add_to())
 	for row in _only_in_circuit:
 		add.set_item_disabled(row, not _has_brain or not inside)
-		add.set_item_tooltip(row, "" if inside else "Open a circuit first. These areas go inside one.")
+		add.set_item_tooltip(row, "" if inside else "Select or open a circuit first. These areas go inside one.")
 
 
 const ADD_ICONS: Dictionary = {
 	"Input Area...": ICONS + "input.png",
 	"Output Area...": ICONS + "output.png",
-	"Interconnect Area...": ICONS + "interconnected.png",
-	"Memory Area...": ICONS + "memory-game.png",
+	"Interconnect Area": ICONS + "interconnected.png",
+	"Memory Area": ICONS + "memory-game.png",
 	"Core Area": "res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_power.png",
-	"Circuit...": ICONS + "architecture.png",
-	"Classifier...": ICONS + "classifier.png",
+	"Circuit": ICONS + "architecture.png",
+	"Ready-Made Circuit...": ICONS + "architecture.png",
+	"Classifier": ICONS + "classifier.png",
 	"Connectivity Rule...": ICONS + "top_bar_connectivity_rules.png",
 	"Modulator...": ICONS + "modulators.png",
 }
@@ -395,11 +401,20 @@ func add_core_area(area: AbstractCorticalArea) -> void:
 	BV.UI.views.focus_searched_object(area)
 
 
+## FEAGI keeps inputs and outputs at the top level, so that every circuit can use them.
+func _add_input_or_output(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
+	say_where_inputs_go()
+	BV.WM.spawn_create_cortical_with_type(type)
+
+
+static func say_where_inputs_go() -> void:
+	if SelectionActions.holds_areas(SelectionActions.region_in_view()):
+		BV.NOTIF.add_notification("Inputs and outputs go in the main view, where every circuit can use them. Connect them to areas in this circuit.")
+
+
 ## New areas go into the circuit the user is looking at.
 func _add_area(type: AbstractCorticalArea.CORTICAL_AREA_TYPE) -> void:
-	var region := SelectionActions.region_in_view()
-	if SelectionActions.check_holds_areas(region):
-		BV.WM.spawn_create_cortical_with_type_for_region(region, type)
+	QuickAdd.area(type, SelectionActions.circuit_to_add_to())
 
 
 func _fill_view(view: PopupMenu) -> void:
@@ -487,6 +502,9 @@ func _show_only_circuit_builder() -> void:
 
 func _open_builder(state: TempSplit.STATES) -> void:
 	var circuit: BrainRegion = SelectionActions.region_in_view()
+	var selected := BV.UI.selection_system.get_highlighted()
+	if circuit != null and circuit.is_root_region() and selected.size() == 1 and selected[0] is BrainRegion and not GenomeClassifier.region_hides_interior(selected[0]):
+		circuit = selected[0]
 	_set_split(state)
 	if circuit != null and not circuit.is_display_only:
 		BV.UI.views.open_circuit_in_2d(circuit)

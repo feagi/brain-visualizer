@@ -160,19 +160,20 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1) ->
 			_tooltip.show_tooltip(text, anchor_control, max_lines)
 
 
-func show_tooltip_side_caret(text: String, anchor_control: Control, max_lines: int = -1, wrap_width_px: float = -1.0) -> void:
+func show_tooltip_side_caret(text: String, anchor_control: Control, max_lines: int = -1, wrap_width_px: float = -1.0, about: Control = null) -> void:
 	if _tooltip and is_instance_valid(_tooltip):
 		_tooltip.hide_tooltip()
 	if _tooltip_side and is_instance_valid(_tooltip_side):
 		if anchor_control and is_instance_valid(anchor_control):
-			_tooltip_side.show_tooltip(text, anchor_control, max_lines if max_lines > 0 else -1, wrap_width_px)
+			_tooltip_side.show_tooltip(text, anchor_control, max_lines if max_lines > 0 else -1, wrap_width_px, about)
 
 
 ## Side-caret tooltip for a 3D hover: [param window_rect] is already in root-window space.
-func show_tooltip_side_caret_at_window_rect(text: String, window_rect: Rect2) -> void:
+## [param about] is the view it belongs to.
+func show_tooltip_side_caret_at_window_rect(text: String, window_rect: Rect2, about: Control) -> void:
 	if not _place_virtual_anchor_at_window_rect(window_rect):
 		return
-	show_tooltip_side_caret(text, _virtual_tab_anchor)
+	show_tooltip_side_caret(text, _virtual_tab_anchor, -1, -1.0, about)
 
 
 func update_tooltip_side_caret_window_rect(window_rect: Rect2) -> void:
@@ -221,7 +222,7 @@ func show_tooltip_at_tab(text: String, tab_bar: Control, tab_index: int) -> void
 	_virtual_tab_anchor.global_position = global_tab_rect.position
 	_virtual_tab_anchor.size = global_tab_rect.size
 	
-	_tooltip.show_tooltip(text, _virtual_tab_anchor)
+	_tooltip.show_tooltip(text, _virtual_tab_anchor, -1, -1.0, tab_bar)
 
 func hide_tooltip() -> void:
 	if _tooltip and is_instance_valid(_tooltip):
