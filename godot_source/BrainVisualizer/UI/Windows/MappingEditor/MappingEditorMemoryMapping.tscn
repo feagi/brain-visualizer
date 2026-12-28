@@ -203,7 +203,7 @@ theme_type_variation = &"HBoxContainer_adjacent"
 size_flags_horizontal = 0
 
 [node name="Morphology_List" type="OptionButton" parent="RowContainer/MappingDefinitionGroup"]
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(182, 0)
 layout_mode = 2
 size_flags_horizontal = 0
 clip_text = true

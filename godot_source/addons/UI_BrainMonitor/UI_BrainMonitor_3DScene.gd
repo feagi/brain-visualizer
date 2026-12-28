@@ -295,6 +295,8 @@ func setup(region: BrainRegion) -> void:
 			cache.mapping_data.mapping_created.connect(io_plates.queue_io_homes)
 			cache.mapping_data.mapping_updated.connect(io_plates.queue_io_homes)
 			cache.mapping_data.mapping_deleted.connect(io_plates.queue_io_homes)
+			for changed: Signal in [cache.mapping_data.mapping_created, cache.mapping_data.mapping_updated, cache.mapping_data.mapping_deleted]:
+				changed.connect(lines.refresh_connection_lines.unbind(1))
 			for changed: Signal in [cache.mappings_reloaded, cache.mapping_data.mapping_created, cache.mapping_data.mapping_updated, cache.mapping_data.mapping_deleted]:
 				changed.connect(core_plates.queue_show_or_hide)
 			if _monitor_is_root_scene():

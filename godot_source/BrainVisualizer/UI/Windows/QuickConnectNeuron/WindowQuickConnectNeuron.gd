@@ -71,6 +71,9 @@ func _ready() -> void:
 	
 	_source_panel.theme_type_variation = "PanelContainer_QC_incomplete"
 	_destination_panel.theme_type_variation = "PanelContainer_QC_incomplete"
+	_mapping_edit_button.visible = false # both sides are used as they are, there is nothing to set
+	for label: RichTextLabel in [_source_label, _destination_label, _mapping_label]:
+		label.fit_content = true
 	_last_clipboard_snapshot = DisplayServer.clipboard_get()
 	for part: Control in _source_label.get_parent().get_children() + _destination_label.get_parent().get_children():
 		if not part is BaseButton:
@@ -185,6 +188,7 @@ func _start_edit_source_config(optional_limit_to_cortical_area: AbstractCortical
 	_establish_button.disabled = true
 	_destination_edit_button.disabled = true
 	_update_label_of_source_or_destination(true)
+	_draw_the_line()
 	if _source != null and _mode == MODE.CORTICAL_AREA_TO_NEURONS:
 		_end_edit_source_config()
 		_go_on_to_destination()
@@ -307,6 +311,7 @@ func _start_edit_destination_config(optional_limit_to_cortical_area: AbstractCor
 		_end_edit_destination_config()
 		return
 	_update_label_of_source_or_destination(false)
+	_draw_the_line()
 	_listen_to(_on_destination_neurons_changed)
 	_refresh_clipboard_paste_buttons()
 	_ask_for_neurons_of(_destination)
@@ -336,8 +341,30 @@ func _end_edit_destination_config() -> void:
 	_refresh_clipboard_paste_buttons()
 
 
+## From the source to the pointer, or to the destination once that is chosen.
+func _draw_the_line() -> void:
+	_stop_the_line()
+	if _source == null or (_is_waiting(_source_panel) and _source_neuron_local_coords.is_empty()):
+		return
+	var view := _view_of(_source)
+	if view == null:
+		return
+	view.quick_connect.start_quick_connect_guide(_source)
+	BV.UI.qc_guide_source_bm = view
+	if _destination != null:
+		var ends: Array[AbstractCorticalArea] = [_destination]
+		view.quick_connect.hold(ends if _destination_areas.is_empty() else _destination_areas, false)
+
+
+static func _stop_the_line() -> void:
+	if is_instance_valid(BV.UI.qc_guide_source_bm):
+		BV.UI.qc_guide_source_bm.quick_connect.stop_quick_connect_guide()
+	BV.UI.qc_guide_source_bm = null
+
+
 ## With both ends picked, the connection can be made at once. The rule can still be changed first.
 func _offer_to_establish() -> void:
+	_draw_the_line()
 	var is_ready := _has_enough_information_for_mapping()
 	_mapping_edit_button.disabled = not is_ready
 	_establish_button.disabled = not is_ready
@@ -389,11 +416,9 @@ func _open_destination_explorer() -> void:
 		preselected = _destination_areas.duplicate()
 	elif _destination != null:
 		preselected = [_destination]
-	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_multiple_cortical_area_selection(
-		root_region,
-		preselected,
-		[]
-	)
+	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_multiple_cortical_area_selection(root_region, preselected, [])
+	if _mode != MODE.NEURONS_TO_CORTICAL_AREA: # neurons are chosen in one area
+		config = SelectGenomeObjectSettings.config_for_single_cortical_area_selection(root_region, _destination)
 	var window: WindowSelectGenomeObject = BV.WM.spawn_select_genome_object(config)
 	if window == null:
 		return
@@ -993,8 +1018,17 @@ func _confirm_establish_mapping_in_one_step() -> void:
 		if BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Created %d/%d quick-connect mappings." % [success_count, jobs.size()])
 
+func asks_for_areas() -> bool:
+	return true
+
+
+func area_to_connect() -> AbstractCorticalArea:
+	return _source
+
+
 func close_window():
 	_listen_to(Callable())
+	_stop_the_line()
 	super()
 	_clear_picks() # what was picked for the connection would fire with the next Space
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON)

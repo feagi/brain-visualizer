@@ -186,8 +186,8 @@ func create_preview(initial_FEAGI_position: Vector3i, initial_dimensions: Vector
 	preview.tree_exiting.connect(_preview_closing)
 	if not stays_as_drawn:
 		_scene.compact_view.show_true_positions_during(preview, existing_cortical_area)
-	# Defer indicator spawn to ensure preview children are initialized and transforms updated
-	_spawn_indicator_for_node_center(preview)
+	if existing_cortical_area == null: # what is only moved or resized needs no arrow
+		_spawn_indicator_for_node_center(preview)
 	preview.user_moved_preview.connect(_drop_indicators.unbind(1))
 	# Keep camera framing valid while preview is added or moved/resized by user
 	# Use weak reference to self to avoid capturing freed objects
@@ -364,8 +364,8 @@ func create_brain_region_preview(
 	if not stays_as_drawn:
 		_scene.compact_view.show_true_positions_during(preview, null)
 		_scene.circuit_boxes.show_true_positions_during(preview, _scene._brain_region_visualizations_by_ID.get(brain_region.region_ID) if brain_region != null else null)
-	# Defer indicator spawn to ensure preview children are initialized and transforms updated
-	_spawn_indicator_for_node_center(preview)
+	if brain_region == null:
+		_spawn_indicator_for_node_center(preview)
 	preview.user_moved_preview.connect(_drop_indicators.unbind(1))
 	# Use weak reference to self to avoid capturing freed objects
 	var weak_self = weakref(_scene)

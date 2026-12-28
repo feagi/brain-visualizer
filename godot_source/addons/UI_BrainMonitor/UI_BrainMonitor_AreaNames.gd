@@ -360,7 +360,11 @@ func _camera_pass_all(title_pixel_size: float, vp_size: Vector2) -> void:
 
 ## Everything drawn on a plate with a large title: circuits, and the input/output plates of the root scene.
 func _titled_plates() -> Array:
-	return _scene._brain_region_visualizations_by_ID.values() + _scene.io_plates.io_plate_pairs.filter(func(pair: Variant) -> bool: return is_instance_valid(pair) and not pair.is_circuit_io())
+	var plates: Array = _scene._brain_region_visualizations_by_ID.values() + _scene.io_plates.io_plate_pairs.filter(func(pair: Variant) -> bool: return is_instance_valid(pair) and not pair.is_circuit_io())
+	var external: Variant = _scene.io_plates.external_io_plates # in a circuit's own view
+	if is_instance_valid(external) and external.visible:
+		plates.append(external)
+	return plates
 
 
 ## Moves circuit titles down the screen just far enough that none covers another. The upper title stays put.

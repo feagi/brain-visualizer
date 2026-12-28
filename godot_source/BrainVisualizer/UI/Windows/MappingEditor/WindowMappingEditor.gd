@@ -56,6 +56,7 @@ func setup(source: GenomeObject, destination: GenomeObject, partial_mapping: Par
 	_source_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	_destination_button.setup(null, GenomeObject.SINGLE_MAKEUP.SINGLE_CORTICAL_AREA)
 	set_ends(source, destination)
+	_opened_at = Time.get_ticks_msec()
 	BV.UI.selection_system.objects_selection_event_called.connect(_on_selected_elsewhere)
 	BV.UI.selection_system.highlighted_object_added.connect(_on_highlighted_elsewhere)
 	var known := FeagiCore.feagi_local_cache.mapping_data
@@ -77,6 +78,8 @@ func _show_again() -> void:
 		set_ends(_loaded_source, _loaded_destination)
 
 
+const NOT_A_CLICK: int = 300 ## milliseconds
+var _opened_at: int = 0
 var _setting: bool = false ## Set Mapping was pressed and FEAGI has not answered yet
 
 
@@ -95,11 +98,21 @@ func misses_one_end() -> bool:
 	return (_loaded_source == null) != (_loaded_destination == null)
 
 
+func asks_for_areas() -> bool:
+	return _loaded_source == null or _loaded_destination == null
+
+
+func area_to_connect() -> AbstractCorticalArea:
+	return (_loaded_source if _loaded_source != null else _loaded_destination) as AbstractCorticalArea
+
+
 ## While one end is missing, the area that is clicked in a view or in the list becomes it.
 func _fill_missing_end(object: GenomeObject) -> void:
-	if not misses_one_end() or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
+	if not asks_for_areas() or BV.WM.loaded_windows.has(WindowSelectGenomeObject.WINDOW_NAME):
 		return
-	if _loaded_destination == null:
+	if Time.get_ticks_msec() - _opened_at < NOT_A_CLICK: # what was selected before is selected again when this window opens
+		return
+	if _loaded_source != null:
 		object = _input_of_classifier(object)
 	if not object is AbstractCorticalArea:
 		return

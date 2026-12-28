@@ -75,6 +75,7 @@ var held := UI_BrainMonitor_HeldPlaces.new("rows")
 
 
 var _scale: float = 1.0
+var _heights: Dictionary = {} # circuit id -> the height its place in the rows goes by
 
 
 ## Between two circuits that stand next to each other.
@@ -127,7 +128,10 @@ func _arrange() -> void:
 	var front: AABB = _scene.scene_bounds.root_io_world_aabb(true, not _scene.io_plates.unused_io_stands_beside_circuits())
 	var floor_y: float = roundf(front.position.y)
 	_scale = Arrangement.scale_for(boxes, front)
-	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, floor_y, _scale)
+	var ids: Array[StringName] = []
+	for circuit in circuits:
+		ids.append(circuit.representing_region.region_ID)
+	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, floor_y, _scale, Arrangement.lasting_heights(boxes, ids, _heights))
 	var in_row: Array[Vector3i] = []
 	var shifts: Array[Vector3i] = []
 	var drawn: Array[AABB] = []
@@ -139,8 +143,15 @@ func _arrange() -> void:
 		var at: Vector3i = home + shifts[index]
 		drawn.append(AABB(boxes[index].position + Vector3(at.x, at.y, -at.z), boxes[index].size))
 	for index in circuits.size():
-		if shifts[index] != in_row[index] and Arrangement.is_covered(drawn, index, Arrangement.NAME_ROOM * _scale): # the others have changed since it was put there
-			shifts[index] = in_row[index]
+		if shifts[index] != in_row[index] and Arrangement.is_covered(drawn, index, Arrangement.NAME_ROOM * _scale): # it was dropped on another one, or the others have changed since
+			var with_front: Array[AABB] = drawn.duplicate()
+			with_front.append(front)
+			var way := Arrangement.way_to_free_place(with_front, index, Arrangement.NAME_ROOM * _scale)
+			if way == Vector3.INF:
+				shifts[index] = in_row[index]
+			else:
+				shifts[index] += Vector3i(roundi(way.x), roundi(way.y), roundi(-way.z))
+				drawn[index].position += way
 		circuits[index].set_display_offset(shifts[index])
 	_place_swapped()
 	if _scene.io_plates.unused_io_stands_beside_circuits():

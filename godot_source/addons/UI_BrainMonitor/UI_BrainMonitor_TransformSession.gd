@@ -242,6 +242,22 @@ func slide_handles_into_view() -> void:
 	_update_manipulation_gizmo_transform()
 
 
+var _watched: GenomeObject = null
+
+## A position typed in the panel, or an undo, wins over the arrows: they would stay behind at the old place.
+## A move made here ends its session before it changes the position.
+func _end_when_moved_elsewhere(what: GenomeObject) -> void:
+	if is_instance_valid(_watched) and _watched.coordinates_3D_updated.is_connected(_on_moved_elsewhere):
+		_watched.coordinates_3D_updated.disconnect(_on_moved_elsewhere)
+	_watched = what
+	_watched.coordinates_3D_updated.connect(_on_moved_elsewhere)
+
+
+func _on_moved_elsewhere(_to: Vector3i) -> void:
+	if _manipulation_active and not _manipulation_external_preview_mode and _watched != null and _watched in [_manipulation_area, _manipulation_region]:
+		_end_manipulation_session(true)
+
+
 ## Starts a runtime manipulation session (move or resize) for a cortical area.
 ## Visuals: uses existing InteractivePreview + warning coloring.
 ## Persist: on mouse release, prompts confirmation and then calls FEAGI API update.
@@ -257,6 +273,7 @@ func start_cortical_area_manipulation(area: AbstractCorticalArea, mode: MANIPULA
 	_manipulation_active = true
 	_manipulation_mode = mode
 	_manipulation_area = area
+	_end_when_moved_elsewhere(area)
 	_manipulation_shift = _scene.compact_view.shift_of(area)
 	_manipulation_start_pos = area.coordinates_3D + _manipulation_shift
 	_manipulation_start_dims = area.dimensions_3D
@@ -453,6 +470,7 @@ func start_brain_region_manipulation(region: BrainRegion) -> void:
 	_manipulation_active = true
 	_manipulation_mode = MANIPULATION_MODE.MOVE
 	_manipulation_region = region
+	_end_when_moved_elsewhere(region)
 	_manipulation_area = null
 	_manipulation_preview = null
 	var circuit: UI_BrainMonitor_BrainRegion3D = _scene._brain_region_visualizations_by_ID.get(region.region_ID, null)

@@ -891,14 +891,9 @@ func _recalculate_plates_and_positioning_after_dimension_change() -> void:
 	# 1. Regenerate I/O coordinates with new dimensions (includes new plate size calculations)
 	_generated_io_coordinates = generate_io_coordinates_for_brain_region(_representing_region)
 	
-	# 2. Remove entire existing RegionAssembly containers to avoid duplicates lingering
-	if _frame_container:
-		_frame_container.queue_free()
-		_frame_container = null
-	# Also remove any stray 'RegionAssembly' children left behind
-	for direct_child in get_children():
-		if direct_child is Node3D and direct_child.name == "RegionAssembly":
-			direct_child.queue_free()
+	# 2. The old plates stay on screen until the new ones are built, or the circuit would blink.
+	var old_plates: Array = get_children().filter(func(child: Node) -> bool: return child == _frame_container or child.name == "RegionAssembly")
+	_frame_container = null
 	_plates_build += 1
 	var build: int = _plates_build
 	await get_tree().process_frame
@@ -908,6 +903,9 @@ func _recalculate_plates_and_positioning_after_dimension_change() -> void:
 		return
 
 	# 3. Recreate plates with new sizes
+	for old: Variant in old_plates:
+		if is_instance_valid(old):
+			old.free()
 	# Recreate the main frame container before adding plates
 	_frame_container = Node3D.new()
 	_frame_container.name = "RegionAssembly"

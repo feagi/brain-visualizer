@@ -3,6 +3,7 @@ class_name DeviceMessages
 ## Says when a robot, camera or other device connects or is gone, and when one of them changed the burst rate.
 
 const PATIENCE_SECONDS: float = 6.0 ## Many devices connect again by themselves
+const AREAS_SECONDS: float = 15.0 ## Until FEAGI has made the areas of a new robot
 const JUST_OPENED_MSEC: int = 20000
 const SETTLE_SECONDS: float = 4.0 ## An answer that was on its way can still hold the rate from before a change made here
 const LOADING_MSEC: int = 10000 ## A brain brings its own burst rate
@@ -16,7 +17,9 @@ var _rate_before: float = 0.0 ## The delay between bursts before others changed 
 
 
 func on_devices_read(names: Array) -> void:
+	var came: Array = names.filter(func(called: String) -> bool: return called not in _present) if _any_read else []
 	_present = names
+	came.map(_say_if_without_areas)
 	_say_what_does_not_fit()
 	if not _any_read: # they were there before this window
 		_any_read = true
@@ -45,6 +48,17 @@ func _say_what_does_not_fit() -> void:
 			misfit[0], pixels.x, pixels.y, area.friendly_name, area.dimensions_3D.x, area.dimensions_3D.y, area.friendly_name, pixels.x, pixels.y, misfit[0]],
 			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	_misfits_told = misfits.map(func(misfit: Array) -> String: return str(misfit))
+
+
+## FEAGI makes the areas of a robot by itself, but none of them when one that was added by hand is in the way.
+func _say_if_without_areas(called: String) -> void:
+	await get_tree().create_timer(AREAS_SECONDS).timeout
+	if called not in _present:
+		return
+	var missing := FeagiCore.feagi_local_cache.areas_missing_for(called)
+	if missing.x > 0:
+		BV.NOTIF.add_notification("%s misses %d of its %d areas. Stop it, delete the input or output area you added by hand, and start it again." % [
+			called, missing.x, missing.y], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 
 
 func _say_if_gone(called: String) -> void:

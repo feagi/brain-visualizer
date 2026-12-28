@@ -306,7 +306,7 @@ static func _anchor_from(value: Variant) -> Vector3i:
 ## Hover text for one side. [param side] is "INPUT" or "OUTPUT".
 static func hover_text(spec: Dictionary, side: String) -> String:
 	if spec.get("kind") == KIND_UNASSIGNED:
-		return "Unused %ss. They belong to no robot or program." % side.to_lower()
+		return "%ss that are not part of a circuit yet" % side.capitalize()
 	if bool(spec.get("connected", true)):
 		return "Agent - %s (%s)" % [spec.get("label", ""), side]
 	return "Agent - %s (%s, offline)" % [spec.get("label", ""), side]

@@ -561,10 +561,12 @@ signal user_request_viewing_subregion(region: BrainRegion)
 const GraphEditNavScript = preload("res://BrainVisualizer/UI/GraphEditNav/GraphEditNav.gd")
 var _nav: GraphEditNavScript = GraphEditNavScript.new()
 
+const GROUP: StringName = &"circuit_builders"
 var _wire_from: StringName = &"" ## The box a wire is being dragged from
 
 
 func _watch_wires() -> void:
+	add_to_group(GROUP)
 	connection_drag_started.connect(func(from: StringName, _port: int, _is_output: bool) -> void: _wire_from = from)
 	connection_drag_ended.connect(func() -> void: _wire_from = &"")
 	connection_to_empty.connect(func(from: StringName, port: int, at: Vector2) -> void:
@@ -599,15 +601,38 @@ func _get_connection_line(from: Vector2, to: Vector2) -> PackedVector2Array:
 	return out
 
 
-func _input(event: InputEvent) -> void:
-	if _wire_from != &"" and event.is_action_pressed(&"ui_cancel"):
-		_drop_wire()
-		get_viewport().set_input_as_handled()
-
-
-func _drop_wire() -> void:
+## Lets go of the wire that is being dragged, without a connection. False when there is none.
+func drop_wire() -> bool:
+	if _wire_from == &"":
+		return false
 	force_connection_drag_end()
 	_wire_from = &""
+	return true
+
+
+## Where the box of [param area] is on the screen. No size when it is not in view.
+func box_on_screen(area: AbstractCorticalArea) -> Rect2:
+	for node: Node in get_children():
+		if node is CBNodeCorticalArea and node.visible and (node as CBNodeCorticalArea).representing_cortical_area == area:
+			var box: Rect2 = (node as Control).get_global_rect()
+			return box if box.intersects(get_global_rect()) else Rect2()
+	return Rect2()
+
+
+## Where the boxes of areas are on the screen, as far as they are in view.
+func boxes_on_screen() -> Array[Rect2]:
+	var boxes: Array[Rect2] = []
+	for node: Node in get_children():
+		if node is CBNodeCorticalArea and node.visible:
+			var box: Rect2 = (node as Control).get_global_rect().intersection(get_global_rect())
+			if box.has_area():
+				boxes.append(box)
+	return boxes
+
+
+func area_under_pointer() -> AbstractCorticalArea:
+	var box := _box_at(get_local_mouse_position()) as CBNodeCorticalArea
+	return box.representing_cortical_area if box != null else null
 
 
 func _gui_input(event):
@@ -736,7 +761,8 @@ func _on_connection_request(from_node: StringName, _from_port: int, to_node: Str
 	if from_node in FeagiCore.feagi_local_cache.classifiers or to_node in FeagiCore.feagi_local_cache.classifiers:
 		return
 
-	var editor: WindowMappingEditor = BV.UI.window_manager.spawn_mapping_editor(source, destination)
+	# A circuit is not an end. Which area in it is meant is clicked next.
+	var editor: WindowMappingEditor = BV.UI.window_manager.spawn_mapping_editor(source as AbstractCorticalArea, destination as AbstractCorticalArea)
 	if editor != null:
 		editor.offer_first_mapping()
 
@@ -796,7 +822,7 @@ func _schedule_graph_node_removal(node: Node) -> void:
 		return
 	node.set_meta(META_CB_GRAPH_TEARDOWN_SCHEDULED, true)
 	if node.name == _wire_from:
-		_drop_wire()
+		drop_wire()
 	call_deferred("_deferred_remove_graph_child", node)
 
 

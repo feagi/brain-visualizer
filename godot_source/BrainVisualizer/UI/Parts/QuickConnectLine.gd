@@ -39,6 +39,9 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if not is_instance_valid(_scene) or _scene.quick_connect.source() == null: # it can end between two frames
 		return
+	var boxes := _boxes_under_pointer()
+	if boxes != null and _draw_between_boxes(boxes):
+		return
 	for area: AbstractCorticalArea in _scene.quick_connect.held:
 		for scene: UI_BrainMonitor_3DScene in [_scene] + BV.UI.views.get_all_visible_brain_monitors():
 			var drawn: UI_BrainMonitor_CorticalArea = scene.get_cortical_area_visualization(area.cortical_ID) if is_instance_valid(area) else null
@@ -51,6 +54,35 @@ func _draw() -> void:
 			_connect_to(under, under.quick_connect.pointed_at)
 		else:
 			_draw_line(arc(_on_screen(_scene, _scene.quick_connect.source()).get_center(), get_global_mouse_position()), LOOSE)
+
+
+## In the Circuit Builder the line goes from box to box. False when the source has none in view there.
+func _draw_between_boxes(boxes: CircuitBuilder) -> bool:
+	var source: AbstractCorticalArea = _scene.quick_connect.source().cortical_area
+	var from: Rect2 = boxes.box_on_screen(source)
+	if not from.has_area():
+		return false
+	var ends: Array[AbstractCorticalArea] = _scene.quick_connect.held.duplicate()
+	if _scene.quick_connect.follows_pointer:
+		var under: AbstractCorticalArea = boxes.area_under_pointer()
+		if under != null:
+			ends.append(under)
+		else:
+			_draw_line(wire(out_of(from), get_global_mouse_position()), LOOSE)
+	for area: AbstractCorticalArea in ends:
+		var onto: Rect2 = boxes.box_on_screen(area)
+		if area == source:
+			_draw_line(loop(from.grow(GAP)), 1.0)
+		elif onto.has_area():
+			_draw_line(wire(out_of(from), Vector2(onto.position.x, onto.get_center().y)), 1.0)
+	return true
+
+
+func _boxes_under_pointer() -> CircuitBuilder:
+	for builder: CircuitBuilder in get_tree().get_nodes_in_group(CircuitBuilder.GROUP):
+		if builder.is_visible_in_tree() and builder.get_global_rect().has_point(get_global_mouse_position()):
+			return builder
+	return null
 
 
 func _connect_to(scene: UI_BrainMonitor_3DScene, area: UI_BrainMonitor_CorticalArea) -> void:
@@ -86,6 +118,17 @@ func _draw_line(points: PackedVector2Array, strength: float) -> void:
 static func arc(from: Vector2, to: Vector2) -> PackedVector2Array:
 	var top: Vector2 = (from + to) * 0.5 - Vector2(0.0, minf(from.distance_to(to) * BEND, MOST_BEND) * 2.0)
 	return _curve(from, top, top, to)
+
+
+## Where the wires of a box in the Circuit Builder leave it.
+static func out_of(box: Rect2) -> Vector2:
+	return Vector2(box.end.x, box.get_center().y)
+
+
+## Leaves to the right and comes in from the left, as wires in the Circuit Builder do.
+static func wire(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var reach := Vector2(clampf(absf(to.x - from.x) * 0.5, 24.0, 120.0), 0.0)
+	return _curve(from, from + reach, to - reach, to)
 
 
 ## Out of the top of [param area] and back into its side, for an area that is connected to itself.

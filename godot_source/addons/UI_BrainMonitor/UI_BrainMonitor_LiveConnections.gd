@@ -85,10 +85,12 @@ func _read_entries(entries: Array, now: int) -> void:
 
 
 ## Keys of the mappings that carry firing. With [param through] not empty, only those on a way to or from these areas.
-## A mapping that only inhibits passes no firing on, and brain power reaches everything, so neither is part of a chain.
+## A mapping that only inhibits passes no firing on, and brain power that feeds more than [constant POWER_LINES] areas
+## would cover the rest, so neither is part of a chain.
 static func chain(entries: Array, firing: Dictionary, through: Dictionary) -> Dictionary:
+	var from_power: int = entries.filter(func(entry: Dictionary) -> bool: return AbstractCorticalArea.is_power_area(entry["src_id"])).size()
 	var carrying: Array = entries.filter(func(entry: Dictionary) -> bool:
-		return firing.has(entry["src_id"]) and firing.has(entry["dst_id"]) and not AbstractCorticalArea.is_power_area(entry["src_id"]) \
+		return firing.has(entry["src_id"]) and firing.has(entry["dst_id"]) and (from_power <= POWER_LINES or not AbstractCorticalArea.is_power_area(entry["src_id"])) \
 			and entry["polarities"].any(func(polarity: Dictionary) -> bool: return not polarity["inhibitory"]))
 	var keys: Dictionary = {}
 	if through.is_empty():

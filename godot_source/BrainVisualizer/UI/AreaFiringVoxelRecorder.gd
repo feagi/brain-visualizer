@@ -10,6 +10,7 @@ var _monitored_area_ids: Dictionary[StringName, StringName] = {}
 var _is_recording: bool = false
 var _accumulated_by_area: Dictionary[StringName, Dictionary] = {}
 var _burst_updates: int = 0
+var _updates_by_area: Dictionary = {}
 var _websocket_listener_connected: bool = false
 
 
@@ -187,6 +188,7 @@ func _sync_monitored_area_ids() -> void:
 func _reset_accumulation_state() -> void:
 	_accumulated_by_area.clear()
 	_burst_updates = 0
+	_updates_by_area.clear()
 	for area in _monitored_areas:
 		if area == null:
 			continue
@@ -251,7 +253,8 @@ func _on_websocket_bulk_firing(
 		y_array,
 		z_array,
 	)
-	if x_array.size() > 0:
-		_burst_updates += 1
+	if x_array.size() > 0: # each area reports by itself, so one burst can come several times
+		_updates_by_area[area_id] = int(_updates_by_area.get(area_id, 0)) + 1
+		_burst_updates = maxi(_burst_updates, _updates_by_area[area_id])
 	if added > 0 or x_array.size() > 0:
 		accumulation_updated.emit()

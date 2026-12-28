@@ -108,8 +108,8 @@ func _test_hover_strings() -> void:
 	_eq(IOPlatesLib.hover_text(pairs[0], "OUTPUT"), "Agent - Arm (OUTPUT)", "connected agent output hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "INPUT"), "Agent - Agent bbbbbbbb (INPUT, offline)", "offline agent input hover")
 	_eq(IOPlatesLib.hover_text(pairs[1], "OUTPUT"), "Agent - Agent bbbbbbbb (OUTPUT, offline)", "offline agent output hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Unused inputs. They belong to no robot or program.", "Unassigned input hover")
-	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Unused outputs. They belong to no robot or program.", "Unassigned output hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "INPUT"), "Inputs that are not part of a circuit yet", "Unassigned input hover")
+	_eq(IOPlatesLib.hover_text(pairs[2], "OUTPUT"), "Outputs that are not part of a circuit yet", "Unassigned output hover")
 	var region_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_BrainRegion3D.gd")
 	var frame: Node3D = region_script.new()
 	frame._io_pair_spec = pairs[1]

@@ -262,10 +262,10 @@ func spawn_developer_options() -> void:
 func spawn_mapping_editor(source: GenomeObject, destination: GenomeObject, partial_mapping: PartialMappingSet = null) -> WindowMappingEditor:
 	if _hold_for_unsaved_changes(WindowMappingEditor.WINDOW_NAME, spawn_mapping_editor.bind(source, destination, partial_mapping)):
 		return null
+	if source == null or destination == null: # the other one is still to be clicked, in the view or in the Explorer
+		_close_other_connect_windows(WindowMappingEditor.WINDOW_NAME)
 	var mapping_editor: WindowMappingEditor = _default_spawn_window(_PREFAB_MAPPING_EDITOR, WindowMappingEditor.WINDOW_NAME) as WindowMappingEditor
 	mapping_editor.setup(source, destination, partial_mapping)
-	if source == null or destination == null: # the other one is still to be clicked, in the view or in the Explorer
-		_keep_out_of_view_middle.call_deferred(mapping_editor, true)
 	return mapping_editor
 
 func spawn_create_cortical() -> void:
@@ -354,9 +354,19 @@ func spawn_clone_region(source_region: BrainRegion) -> void:
 	import_amalgamation.setup_for_clone(source_region, WindowCloneCorticalArea.free_name(source_region.friendly_name, FeagiCore.feagi_local_cache.brain_regions.available_brain_regions.values().map(func(region: BrainRegion) -> String: return region.friendly_name)), default_position)
 
 func spawn_quick_connect(initial_source_area: AbstractCorticalArea = null) -> WindowQuickConnect:
+	_close_other_connect_windows(WindowQuickConnect.WINDOW_NAME)
 	var quick_connect: WindowQuickConnect = _default_spawn_window(_PREFAB_QUICK_CONNECT, WindowQuickConnect.WINDOW_NAME) as WindowQuickConnect
 	quick_connect.setup(initial_source_area)
 	return quick_connect
+
+
+## Two windows that wait for an area would both take the next click. Called before the new one opens: a window that closes
+## selects its area again.
+func _close_other_connect_windows(opening: StringName) -> void:
+	for window_name: StringName in loaded_windows.keys():
+		var window: Variant = loaded_windows.get(window_name)
+		if window_name != opening and is_instance_valid(window) and window is BaseDraggableWindow and (window as BaseDraggableWindow).asks_for_areas():
+			(window as BaseDraggableWindow).close_window()
 
 
 ## The areas to click are in the middle of the view in use, so [param window] goes to its corner.
@@ -371,6 +381,7 @@ func _keep_out_of_view_middle(window: BaseDraggableWindow, always: bool = false)
 		window.global_position = room.position + Vector2(12.0, 48.0) * BV.UI.theming.loaded_theme_scale.x
 
 func spawn_quick_connect_neuron(mode: WindowQuickConnectNeuron.MODE, initial_source_area: AbstractCorticalArea = null) -> void:
+	_close_other_connect_windows(WindowQuickConnectNeuron.WINDOW_NAME)
 	var quick_connect_neuron: WindowQuickConnectNeuron = _default_spawn_window(_PREFAB_QUICK_CONNECT_NEURON, WindowQuickConnectNeuron.WINDOW_NAME) as WindowQuickConnectNeuron
 	quick_connect_neuron.setup(mode, initial_source_area)
 
@@ -894,7 +905,7 @@ func _keep_on_screen(window: BaseDraggableWindow) -> void:
 			else:
 				window.position = WindowPlacement.near_pointer(window.size * window.scale, opening_room(), pointer, TITLE_MIDDLE * BV.UI.theming.loaded_theme_scale.x)
 		_find_place(window)
-		if window is WindowQuickConnect or window is WindowQuickConnectNeuron:
+		if window.asks_for_areas():
 			_keep_off_areas(window)
 		if not places_itself:
 			window.modulate.a = 1.0
@@ -911,24 +922,40 @@ func _place_at_pointer(window: BaseDraggableWindow, pointer: Vector2) -> void:
 		button = Rect2(answer.global_position - window.global_position, answer.size * window.scale)
 	var gap: float = QUESTION_GAP * BV.UI.theming.loaded_theme_scale.x
 	var wanted := WindowPlacement.at_pointer(drawn, button, room, pointer, gap)
+	if BV.UI.last_user_action_msec < 0 or Time.get_ticks_msec() - BV.UI.last_user_action_msec > UNASKED_MSEC: # it came up by itself
+		wanted = room.get_center() - drawn * 0.5
 	var taken := rects_of_other_windows(window)
 	var at := WindowPlacement.free_place(drawn, room, taken, wanted, WINDOW_GAP * BV.UI.theming.loaded_theme_scale.x)
 	window.position = at if WindowPlacement.covered(Rect2(at, drawn), taken) <= 1.0 else wanted
 
 
-## [param window] asks for clicks on areas, so it goes where it covers the fewest of them, and never the selected ones if there
-## is another way.
+## [param window] asks for clicks on areas, so it goes where it covers the fewest of them and the least of the line to them, and
+## never the selected ones if there is another way.
 func _keep_off_areas(window: BaseDraggableWindow) -> void:
-	var view: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
-	if view == null or window.moved_by_user:
+	if window.moved_by_user or window.in_users_place:
 		return
 	var room := opening_room()
 	var drawn: Vector2 = window.size * window.scale
+	var known: Array = BV.UI.selection_system.get_highlighted_cortical_areas()
+	if window.area_to_connect() != null and window.area_to_connect() not in known:
+		known = [window.area_to_connect()] + known
 	var chosen: Array[Rect2] = []
-	for area in BV.UI.selection_system.get_highlighted_cortical_areas():
-		chosen.append(view.scene_bounds.screen_rect_of(view.scene_bounds.get_area_world_aabb(area)))
-	var shown: Array[Rect2] = view.scene_bounds.screen_rects()
-	window.position = WindowPlacement.clearest_place(drawn, room, rects_of_other_windows(window), chosen, shown, window.position)
+	var shown: Array[Rect2] = []
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.get_all_visible_brain_monitors():
+		shown.append_array(view.scene_bounds.screen_rects())
+		for area: AbstractCorticalArea in known:
+			var at: Rect2 = view.scene_bounds.screen_rect_of(view.scene_bounds.get_area_world_aabb(area))
+			if at.has_area():
+				chosen.append(at)
+	for builder: CircuitBuilder in get_tree().get_nodes_in_group(CircuitBuilder.GROUP):
+		if builder.is_visible_in_tree():
+			shown.append_array(builder.boxes_on_screen())
+			for area: AbstractCorticalArea in known:
+				var box: Rect2 = builder.box_on_screen(area)
+				if box.has_area():
+					chosen.append(box)
+	window.position = WindowPlacement.clearest_place(drawn, room, rects_of_other_windows(window), chosen, shown, window.position,
+		WindowPlacement.ways_between(chosen, shown))
 
 
 ## A window that opens beside a menu or another window finds its place first and then shows.
@@ -945,6 +972,7 @@ func _fit_when_shown(window: BaseDraggableWindow) -> void:
 
 const TITLE_MIDDLE: float = 18.0 ## From the top of a window to the middle of its title
 const WINDOW_GAP: float = 8.0
+const UNASKED_MSEC: int = 5000 ## A question this long after the last click or key is not an answer to it
 const QUESTION_GAP: float = 14.0 ## Between the pointer and the answer of a question
 
 ## Asks the side panels to give way while a window is open that would otherwise be drawn too small to read.

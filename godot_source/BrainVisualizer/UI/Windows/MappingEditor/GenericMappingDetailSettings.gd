@@ -194,6 +194,14 @@ func _add_mapping_row() -> void:
 	if _restrictions != null and _restrictions.has_max_number_mappings():
 		_add_button.disabled = _restrictions.max_number_mappings >= _scroll.get_item_count()
 	_queue_refit_established_scroll_viewport()
+	_show_row.call_deferred(item)
+
+
+func _show_row(item: Control) -> void:
+	await get_tree().process_frame # it has its place in the list by then
+	await get_tree().process_frame
+	if is_instance_valid(item) and item.is_inside_tree():
+		(_scroll as ScrollContainer).ensure_control_visible(item)
 
 func _on_scroll_item_about_to_be_deleted(_item: ScrollSectionGenericItem) -> void:
 	_queue_refit_established_scroll_viewport()
@@ -255,7 +263,8 @@ func _refit_established_scroll_viewport_async() -> void:
 		max_viewport_for_cap = content_h
 	# Size to content (no minimum) up to the cap, then the list scrolls; "+ Add mapping" sits right below the last row.
 	var viewport_h: float = minf(content_h, max_viewport_for_cap)
-	_established_scroll_viewport.custom_minimum_size = Vector2(_established_scroll_viewport.custom_minimum_size.x, viewport_h)
+	var bar_w: float = (_scroll as ScrollContainer).get_v_scroll_bar().get_combined_minimum_size().x if content_h > viewport_h else 0.0 # or it lies over the bins
+	_established_scroll_viewport.custom_minimum_size = Vector2(box.get_combined_minimum_size().x + bar_w, viewport_h)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_sync_header_to_scroll_row()

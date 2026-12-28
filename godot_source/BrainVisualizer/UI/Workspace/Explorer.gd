@@ -74,6 +74,7 @@ func _init() -> void:
 	_nothing.visible = false
 	column.add_child(_nothing)
 	tree = Tree.new()
+	tree.gui_input.connect(_leave_home_to_view)
 	tree.name = "Tree"
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree.hide_root = true
@@ -288,6 +289,17 @@ func _icon(kind: StringName) -> Texture2D:
 	return _icons[kind]
 
 
+## After a click on the list, Home still shows the whole brain instead of the first line of the list.
+func _leave_home_to_view(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.keycode != KEY_HOME or key.get_modifiers_mask() != 0:
+		return
+	var view: UI_BrainMonitor_3DScene = BV.UI.views.get_active_brain_monitor()
+	if view != null:
+		tree.accept_event()
+		view.framing.on_user_camera_reset_requested()
+
+
 static func _draw_io_icon(image: Image, is_input: bool) -> void:
 	var color := UI_BrainMonitor_SceneStyle.INPUT_TEXT_COLOR if is_input else UI_BrainMonitor_SceneStyle.OUTPUT_TEXT_COLOR
 	for x in image.get_width():
@@ -471,6 +483,10 @@ func _can_drop_rows(at: Vector2, data: Variant) -> bool:
 
 func _drop_rows(at: Vector2, data: Variant) -> void:
 	var circuit := _circuit_at(at)
+	for object: GenomeObject in data["genome_objects"]:
+		if object is AbstractCorticalArea and not object.can_exist_in_subregion:
+			BV.NOTIF.add_notification("%s can't be put in a circuit. It is shown with the circuit it is connected to." % object.friendly_name)
+			return
 	if can_move_into(circuit, data["genome_objects"]):
 		FeagiCore.requests.circuits.move_objects_to_region(circuit, data["genome_objects"])
 

@@ -433,6 +433,9 @@ func dismiss_scene_selection_on_escape() -> bool:
 func cancel_drag_on_escape() -> bool:
 	if _window_manager.has_open_popup():
 		return false
+	for builder: Node in get_tree().get_nodes_in_group(CircuitBuilder.GROUP):
+		if (builder as CircuitBuilder).drop_wire():
+			return true
 	for brain_monitor in views.find_all_brain_monitors_in_scene_tree():
 		if brain_monitor.transforms.is_placing_new():
 			continue
@@ -516,7 +519,8 @@ func _input(event):
 	if event is InputEventKey:
 		var keyboard_event: InputEventKey = event as InputEventKey
 		if keyboard_event.pressed and _window_manager.has_window_that_takes_keys() and keyboard_event.keycode not in QUESTION_KEYS:
-			if not (get_viewport().gui_get_focus_owner() is LineEdit):
+			var typing_in: Control = get_viewport().gui_get_focus_owner() # a question takes the keyboard, a message does not
+			if not (typing_in is LineEdit or typing_in is TextEdit):
 				get_viewport().set_input_as_handled()
 				if keyboard_event.keycode == KEY_DELETE and not keyboard_event.echo and not _window_manager.has_open_popup():
 					_notification_system.add_notification("Finish or close Duplicate Area first.")
@@ -703,7 +707,7 @@ func _selection_processing(objects: Array[GenomeObject], context: SelectionSyste
 			_window_manager.force_close_window(QuickCorticalMenu.WINDOW_NAME)
 			return
 		var editor: Variant = _window_manager.loaded_windows.get(WindowMappingEditor.WINDOW_NAME)
-		if not (is_instance_valid(editor) and (editor as WindowMappingEditor).misses_one_end()): # the click picked that end
+		if not (is_instance_valid(editor) and (editor as WindowMappingEditor).asks_for_areas()): # the click picked that end
 			_window_manager.spawn_quick_cortical_menu(objects, context)
 	if SelectionSystem.OVERRIDE_USECASE.CORTICAL_PROPERTIES in override_usecases:
 		var cortical_areas: Array[AbstractCorticalArea] = GenomeObject.filter_cortical_areas(objects)

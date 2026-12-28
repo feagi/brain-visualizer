@@ -473,7 +473,9 @@ func _connect_like(original: AbstractCorticalArea, copy: AbstractCorticalArea) -
 	if copy == null:
 		return
 	FeagiCore.requests.changes.pause()
+	FeagiCore.requests.mappings.say_if_copy_is_too_weak = true
 	var refused: int = await CircuitCopy.connect_missing({original: copy})
+	FeagiCore.requests.mappings.say_if_copy_is_too_weak = false
 	FeagiCore.requests.changes.resume()
 	if refused > 0:
 		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, original.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)

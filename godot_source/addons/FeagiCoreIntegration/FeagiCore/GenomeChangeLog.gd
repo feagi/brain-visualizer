@@ -62,6 +62,12 @@ func begin(label: String = "", opener: Object = null) -> void:
 	_open_groups.append(weakref(opener) if opener != null else null)
 
 
+## Names the step that is being recorded, when only later it is known what it holds.
+func name_step(label: String) -> void:
+	if not _open_groups.is_empty():
+		_group_label = label
+
+
 func end(opener: Object = null) -> void:
 	for i in range(_open_groups.size() - 1, -1, -1):
 		var group: WeakRef = _open_groups[i]

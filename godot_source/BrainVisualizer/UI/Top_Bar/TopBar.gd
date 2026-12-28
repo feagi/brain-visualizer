@@ -242,7 +242,7 @@ func _fill_edit(edit: PopupMenu) -> void:
 		_add(edit, "Delete...", SelectionActions.run.bind(&"delete"), KEY_DELETE),
 	]
 	var move := _add(edit, "Move to Circuit...", SelectionActions.move_to_circuit)
-	edit.set_item_tooltip(move, "Put the selected areas and circuits inside another circuit")
+	edit.set_item_tooltip(move, "Put the selected areas and circuits inside another circuit. An input or output goes to the circuit it is connected to by itself.")
 	_add_line(edit)
 	var organize := _add_submenu(edit, "Organize Selection")
 	var organize_row := edit.item_count - 1
@@ -468,7 +468,11 @@ func _in_view(action: Callable) -> Callable:
 
 ## Selected circuits are framed in the main view, areas in the view in front.
 func _frame_selected() -> void:
-	if BV.UI.selection_system.get_highlighted().size() > 1:
+	var selected := BV.UI.selection_system.get_highlighted()
+	if selected.size() == 1 and selected[0] is BrainRegion and BV.UI.temp_root_bm != null and BV.UI.temp_root_bm.is_visible_in_tree():
+		BV.UI.temp_root_bm.framing.apply_standard_view(BV.UI.temp_root_bm.framing.CameraStandardViewLib.VIEW.FRONT) # from where nothing stands before it
+		return
+	if not selected.is_empty():
 		for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm]:
 			if view != null and view.framing.frame_selected():
 				return

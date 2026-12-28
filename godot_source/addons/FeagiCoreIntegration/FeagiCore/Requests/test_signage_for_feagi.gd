@@ -5,13 +5,13 @@ extends SceneTree
 
 func _initialize() -> void:
 	await process_frame
-	var requests: GDScript = load("res://addons/FeagiCoreIntegration/FeagiCore/Requests/AreaRequests.gd")
+	var area_requests: GDScript = load("res://addons/FeagiCoreIntegration/FeagiCore/Requests/AreaRequests.gd")
 	var expected := {"Misc": "Not Applicable", "Cartesian Plane": "Not Applicable", "Pose Estimation": "Not Applicable", "Not Applicable": "Not Applicable",
 		"Boolean": "Boolean", "Percentage Signed": "Percentage Signed", "Percentage Unsigned": "Percentage Unsigned"}
 	var wrong := 0
 	for signage: String in expected:
 		var sent := {"coding_signage": signage, "coding_behavior": "Incremental"}
-		requests._use_feagis_names(sent)
+		area_requests._use_feagis_names(sent)
 		if sent != {"coding_signage": expected[signage], "coding_behavior": "Incremental"}:
 			push_error("%s is sent as %s" % [signage, sent])
 			wrong += 1

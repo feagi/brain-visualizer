@@ -128,6 +128,8 @@ static func weight_reset_result_message(output: FeagiRequestOutput, success_noun
 	if output.response_code == 404:
 		return "Weight reset failed: this FEAGI does not support weight reset (or the area/mapping was not found)"
 	var details: PackedStringArray = output.decode_response_as_generic_error_code()
+	if details[1].contains("different initial weights"): # FEAGI's own text names the areas by id
+		return "Weights not reset: the rules of a connection start with different PSP ×, and FEAGI can't tell which synapse belongs to which rule. Give the rules the same PSP × first."
 	return "Weight reset failed: %s" % details[1]
 	
 	

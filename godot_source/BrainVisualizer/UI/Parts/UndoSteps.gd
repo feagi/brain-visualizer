@@ -53,6 +53,8 @@ func _say_when_output_is_split(area: AbstractCorticalArea) -> void:
 	if area == null or area is MemoryCorticalArea:
 		return
 	await get_tree().create_timer(0.5).timeout # until the new connection is known here
+	if Time.get_ticks_msec() - int(FeagiCore.requests.mappings.said_too_weak_at.get(area.cortical_ID, -5000)) < 5000:
+		return
 	var targets: int = area.efferent_mappings.keys().filter(func(to: AbstractCorticalArea) -> bool: return not to is MemoryCorticalArea).size() + area.recursive_mappings.size()
 	if targets > 1 and not area.post_synaptic_potential_paramamters.neuron_psp_uniform_distribution:
 		ui._notification_system.add_notification("%s feeds %d areas now. Each of its neurons shares its output among all its synapses, so one that feeds several gives each less. (PSP Uniformity is off)" % [area.friendly_name, targets])

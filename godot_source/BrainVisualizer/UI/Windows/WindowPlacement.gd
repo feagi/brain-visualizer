@@ -51,8 +51,8 @@ static func near_pointer(size: Vector2, room: Rect2, pointer: Vector2, title_mid
 
 
 ## The place in [param room] that touches no window in [param windows], then none of [param chosen], then the fewest of
-## [param others]. The nearest to [param wanted] of those.
-static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], chosen: Array[Rect2], others: Array[Rect2], wanted: Vector2) -> Vector2:
+## [param others] and the least of [param ways]. The nearest to [param wanted] of those.
+static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], chosen: Array[Rect2], others: Array[Rect2], wanted: Vector2, ways: Array[PackedVector2Array] = []) -> Vector2:
 	var last := (room.end - size).max(room.position)
 	var best := wanted.clamp(room.position, last)
 	var least := INF
@@ -61,6 +61,10 @@ static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], ch
 			var at := Vector2(lerpf(room.position.x, last.x, across / (STEPS * 2.0)), lerpf(room.position.y, last.y, down / (STEPS * 2.0)))
 			var here := Rect2(at, size)
 			var cost: float = at.distance_to(wanted) / maxf(room.size.length(), 1.0) # less than one area
+			for way in ways:
+				for point in way:
+					if here.has_point(point):
+						cost += 2.0 / way.size()
 			for other in others:
 				if here.intersects(other):
 					cost += 1.0 + here.intersection(other).get_area() / maxf(other.get_area(), 1.0) # a half covered area can still be clicked
@@ -72,6 +76,23 @@ static func clearest_place(size: Vector2, room: Rect2, windows: Array[Rect2], ch
 				least = cost
 				best = at
 	return best
+
+
+const MOST_WAYS: int = 40 ## More would take long to check, and leave no free place anyway
+
+## Where the line of a new connection will be drawn: from each of [param from] to the areas near it.
+static func ways_between(from: Array[Rect2], to: Array[Rect2]) -> Array[PackedVector2Array]:
+	var ways: Array[PackedVector2Array] = []
+	for start in from:
+		var ends := to.filter(func(end: Rect2) -> bool: return not start.grow(2.0).intersects(end))
+		ends.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.get_center().distance_squared_to(start.get_center()) < b.get_center().distance_squared_to(start.get_center()))
+		for end: Rect2 in ends.slice(0, maxi(1, floori(float(MOST_WAYS) / from.size()))):
+			var line := QuickConnectLine.arc(start.get_center(), end.get_center())
+			var way := PackedVector2Array()
+			for i in range(0, line.size(), 4):
+				way.append(line[i])
+			ways.append(way)
+	return ways
 
 
 ## How much of [param at] lies on [param taken].

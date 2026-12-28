@@ -75,11 +75,17 @@ static func _subscribe(area_id: StringName, modulator_id: String) -> bool:
 	var output: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area_id, false)
 	if not _accepted(output):
 		return false
-	var ids: Variant = output.decode_response_as_dict().get("modulators")
-	var wanted: Array = ids if ids is Array else []
+	var wanted: Array = modulators_of(output.decode_response_as_dict())
 	if modulator_id in wanted:
 		return true
 	return _accepted(await FeagiCore.requests.areas.update_cortical_area(area_id, {"modulators": wanted + [modulator_id]}))
+
+
+## The modulators in FEAGI's record of an area. FEAGI lists them one level down.
+static func modulators_of(record: Dictionary) -> Array:
+	var settings: Variant = record.get("properties")
+	var ids: Variant = record.get("modulators", settings.get("modulators") if settings is Dictionary else null)
+	return ids if ids is Array else []
 
 
 static func _driver_of(id: String) -> String:

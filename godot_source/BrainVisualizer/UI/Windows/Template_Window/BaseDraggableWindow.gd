@@ -275,6 +275,16 @@ func _dock() -> bool:
 	return true
 
 
+## Whether the next click belongs on an area in the view, which this window must not cover.
+func asks_for_areas() -> bool:
+	return false
+
+
+## The end that is known of the connection this window makes.
+func area_to_connect() -> AbstractCorticalArea:
+	return null
+
+
 ## Whether this window is about [param object].
 func shows_object(_object: GenomeObject) -> bool:
 	return false

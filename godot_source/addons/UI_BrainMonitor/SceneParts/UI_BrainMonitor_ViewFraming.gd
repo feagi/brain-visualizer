@@ -376,6 +376,8 @@ func _frame_objects() -> void:
 	_scene._pancake_cam.look_at(Vector3(center.x, center.y, center.z), up)
 	_scene._pancake_cam.current = true
 	_scene._pancake_cam.near = 0.05
+	framed_as = _scene._pancake_cam.global_transform
+	_framed_too_early = _scene._monitor_is_root_scene() and not _scene.circuit_boxes.arranged()
 	has_auto_framed_once = true
 
 
@@ -594,6 +596,7 @@ func on_camera_standard_view_requested(view_id: int, exact: bool = false) -> voi
 	if boxes.is_empty():
 		return
 	_drop_quick_menu()
+	boxes = _with_surroundings(boxes)
 	var basis := Basis.looking_at(-(orient[&"view_dir"] as Vector3), orient[&"up"])
 	if view_id == CameraStandardViewLib.VIEW.FRONT and not exact:
 		var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
@@ -706,8 +709,18 @@ func frame_selected() -> bool:
 	var boxes := _scene.scene_bounds.selected_boxes()
 	if boxes.is_empty() or _scene._pancake_cam == null:
 		return false
-	_frame_boxes(boxes)
+	_frame_boxes(_with_surroundings(boxes))
 	return true
+
+
+## One small area would fill the view with a plain square. Some of what stands around it is shown too.
+func _with_surroundings(boxes: Array[AABB]) -> Array[AABB]:
+	var whole: AABB = boxes.reduce(func(all: AABB, box: AABB) -> AABB: return all.merge(box))
+	var side: float = whole.get_longest_axis_size()
+	if side >= SMALLEST_VIEW:
+		return boxes
+	var wider: Array[AABB] = [whole.grow((SMALLEST_VIEW - side) * 0.5)]
+	return wider
 
 
 func _frame_boxes(boxes: Array[AABB]) -> void:
@@ -814,12 +827,15 @@ func fit_clip_planes() -> void:
 	_scene._pancake_cam.far = maxf(4000.0, farthest * 3.0)
 
 
+var _framed_too_early: bool = false ## Everything was put in frame before the circuits had their places
+
 func on_circuits_arranged() -> void:
 	_scene.io_plates.place_circuit_io()
 	_scene.io_plates.queue_io_homes() # an area may have moved to another circuit
 	_scene.upkeep.drop_moved_out()
 	refit_opening_view()
-	if Time.get_ticks_msec() < _settles_until: # not after a drag: the view would jump under the user's hand
+	if _framed_too_early or Time.get_ticks_msec() < _settles_until: # not after a drag: the view would jump under the user's hand
+		_framed_too_early = false
 		keep_in_frame(false)
 	_scene.area_names._mark_name_geometry_membership_changed()
 	_scene.lines.refresh_connection_lines()

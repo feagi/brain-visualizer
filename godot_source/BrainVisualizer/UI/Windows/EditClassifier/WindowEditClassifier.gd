@@ -58,6 +58,11 @@ var _answers_ensured: bool = false
 func _ready() -> void:
 	super()
 	visible = true
+	var count_timer := Timer.new() # memories come and go while the brain runs
+	count_timer.wait_time = 2.0
+	count_timer.autostart = true
+	count_timer.timeout.connect(reload_live_memory_counts)
+	add_child(count_timer)
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
 		FeagiCore.feagi_local_cache.classifiers_reloaded.connect(_on_changed_elsewhere, CONNECT_DEFERRED)

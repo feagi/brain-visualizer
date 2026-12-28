@@ -93,5 +93,11 @@ func _run() -> void:
 	_check("every connection that carries firing", keys.call({}), ["a>b", "b>c", "c>a", "f>b", "x>y"])
 	_check("the chain through one area, loops included", keys.call({_id("c"): true}), ["a>b", "b>c", "c>a", "f>b"])
 	_check("a silent area has no chain", keys.call({_id("d"): true}), [])
+	firing[&"___power"] = true
+	entries.append({"key": "power>a", "src_id": &"___power", "dst_id": _id("a"), "polarities": [{"inhibitory": false}]})
+	_check("brain power that feeds one area starts its chain", keys.call({_id("a"): true}), ["a>b", "b>c", "c>a", "f>b", "power>a"])
+	for spare in live.POWER_LINES:
+		entries.append({"key": "power>%d" % spare, "src_id": &"___power", "dst_id": _id("a"), "polarities": [{"inhibitory": false}]})
+	_check("brain power that feeds many areas is left out", keys.call({_id("a"): true}), ["a>b", "b>c", "c>a", "f>b"])
 	print("Neuron explanation tests: %s" % ("PASS" if _failures == 0 else "FAIL (%d)" % _failures))
 	quit(1 if _failures > 0 else 0)

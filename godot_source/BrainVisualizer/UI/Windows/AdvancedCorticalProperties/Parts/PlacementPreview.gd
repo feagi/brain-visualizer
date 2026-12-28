@@ -29,14 +29,13 @@ func setup_bm_prevew() -> void:
 	var host_preview_position: Vector3i = _get_preview_position_for_bm(host_bm, existing_area)
 	if preview == null:
 		# For isvi segments, don't connect move/resize signals - we handle updates manually via _on_isvi_layout_changed
-		var moves: Array[Signal] = []
+		var moves: Array[Signal] = [] # a typed position comes through this function, as it may be drawn elsewhere
 		var resizes: Array[Signal] = []
 		if not panel.vision.is_isvi_segment:
-			moves.append(panel.summary.vector_position.user_updated_vector)
 			resizes.append(panel.summary.vector_dimensions_spin.user_updated_vector)
 		var closes: Array[Signal] = [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed]
 		# Don't auto-frame camera when opening properties of existing cortical area
-		preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
+		preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false, true, not panel.vision.is_isvi_segment)
 		preview.connect_UI_signals(moves, resizes, closes)
 		# Ensure main preview is cleared when window closes
 		preview.tree_exiting.connect(func(): preview = null)
@@ -58,10 +57,9 @@ func setup_bm_prevew() -> void:
 			var moves: Array[Signal] = []
 			var resizes: Array[Signal] = []
 			if not panel.vision.is_isvi_segment:
-				moves.append(panel.summary.vector_position.user_updated_vector)
-				resizes.append(panel.summary.vector_dimensions_spin.user_updated_vector)
+					resizes.append(panel.summary.vector_dimensions_spin.user_updated_vector)
 			# Don't auto-frame camera when reopening properties
-			preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false)
+			preview = host_bm.preview_placement.create_preview(host_preview_position, panel.summary.vector_dimensions_spin.current_vector, false, cortical_type, existing_area, false, true, not panel.vision.is_isvi_segment)
 			preview.connect_UI_signals(moves, resizes, [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed])
 			preview.tree_exiting.connect(func(): preview = null)
 			host_preview_bm = host_bm
@@ -134,7 +132,7 @@ func _sync_aux_plate_previews(existing_area: AbstractCorticalArea, cortical_type
 		if aux_preview == null or not is_instance_valid(aux_preview) or aux_preview.get_parent() != destination_bm._node_3D_root:
 			if aux_preview != null:
 				aux_preview.queue_free()
-			aux_preview = destination_bm.preview_placement.create_preview(plate_lff, desired_dims, false, cortical_type, existing_area, false)
+			aux_preview = destination_bm.preview_placement.create_preview(plate_lff, desired_dims, false, cortical_type, existing_area, false, true, not panel.vision.is_isvi_segment)
 			aux_preview.connect_UI_signals([], [], [panel.close_window_requesed_no_arg, panel.summary.button_summary_send.pressed])
 			_aux_preview_to_bm[destination_bm] = aux_preview
 		else:
@@ -150,14 +148,15 @@ func _sync_aux_plate_previews(existing_area: AbstractCorticalArea, cortical_type
 
 ## Returns preview position for a specific BM:
 ## - plate LFF when this area is shown as child-region I/O in that BM
-## - otherwise the area's FEAGI LFF coordinates.
+## - otherwise the area's FEAGI LFF coordinates, as far off as Compact draws the area.
 func _get_preview_position_for_bm(bm: UI_BrainMonitor_3DScene, area: AbstractCorticalArea) -> Vector3i:
 	if bm == null or area == null:
 		return panel.summary.vector_position.current_vector
 	var plate_result: Dictionary = _compute_plate_lff_for_bm(bm, area)
 	if bool(plate_result.get("found", false)):
 		return plate_result.get("lff", panel.summary.vector_position.current_vector)
-	return panel.summary.vector_position.current_vector
+	var drawn_off: Vector3i = Vector3i.ZERO if panel.vision.is_isvi_segment else bm.compact_view.shift_of(area)
+	return panel.summary.vector_position.current_vector + drawn_off
 
 
 # Helper: compute plate LFF coords for a given BM and area.

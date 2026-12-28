@@ -22,6 +22,25 @@ const MOST_COVERED: float = 0.05
 const MOST_HIDDEN: float = 0.5
 
 
+## A circuit changes places with others once its height changed by this share of the widest circuit.
+const NEW_HEIGHT_SHARE: float = 0.5
+
+
+## The heights that decide who stands at the back, by id. They stay as they were while a circuit only changes a little,
+## or circuits would trade places with every edit. [param known] is kept by the caller and brought up to date here.
+static func lasting_heights(boxes: Array[AABB], ids: Array[StringName], known: Dictionary) -> Array[float]:
+	var widest: float = 0.0
+	for box in boxes:
+		widest = maxf(widest, box.size.x)
+	var heights: Array[float] = []
+	for index in boxes.size():
+		var now: float = boxes[index].end.y
+		if absf(now - known.get(ids[index], INF)) > widest * NEW_HEIGHT_SHARE:
+			known[ids[index]] = now
+		heights.append(known[ids[index]])
+	return heights
+
+
 ## Whether box number [param index] shares its floor with another one, or stands mostly hidden right behind one, or on the
 ## [param name_room] before it.
 static func is_covered(boxes: Array[AABB], index: int, name_room: float = 0.0) -> bool:
@@ -40,6 +59,22 @@ static func is_covered(boxes: Array[AABB], index: int, name_room: float = 0.0) -
 	return false
 
 
+## How far to move box number [param index] so that it stands free, as near as possible to where it is, on the floor.
+## Nobody else may end up behind it either. Vector3.INF when there is no room nearby.
+static func way_to_free_place(boxes: Array[AABB], index: int, name_room: float = 0.0) -> Vector3:
+	var step: float = maxf(boxes[index].size.x, boxes[index].size.z) * 0.15
+	var moved: Array[AABB] = boxes.duplicate()
+	var covered_before: Array = range(boxes.size()).filter(func(other: int) -> bool: return is_covered(boxes, other, name_room))
+	for ring in range(1, 31):
+		for turn in 16:
+			var way := (Vector3(cos(turn * TAU / 16.0), 0.0, sin(turn * TAU / 16.0)) * ring * step).round()
+			moved[index].position = boxes[index].position + way
+			if not is_covered(moved, index, name_room) and not range(boxes.size()).any(func(other: int) -> bool:
+					return other != index and other not in covered_before and is_covered(moved, other, name_room)):
+				return way
+	return Vector3.INF
+
+
 static func scale_for(boxes: Array[AABB], front: AABB) -> float:
 	var widest: float = front.size.x
 	for box in boxes:
@@ -50,8 +85,9 @@ static func scale_for(boxes: Array[AABB], front: AABB) -> float:
 ## [param boxes]: per circuit, the space it takes up relative to its front left plate corner (Array[AABB]).
 ## [param genome_x]: per circuit, its left edge in the genome (Array[float]); it sets the order within a row.
 ## [param front]: the space of the brain's own inputs and outputs. [param floor_y]: height of the floor everything stands on.
+## [param heights]: per circuit, what sets the order from back to front, see [method lasting_heights]. Empty: how high it is.
 ## Returns one position per circuit, for its front left plate corner.
-static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, floor_y: float, scale: float = 1.0) -> Array[Vector3]:
+static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, floor_y: float, scale: float = 1.0, heights: Array[float] = []) -> Array[Vector3]:
 	var gap: float = GAP * scale
 	var name_room: float = NAME_ROOM * scale
 	var places: Array[Vector3] = []
@@ -63,9 +99,10 @@ static func arrange(boxes: Array[AABB], genome_x: Array[float], front: AABB, flo
 		row_width = maxf(row_width, box.size.x)
 	row_width *= ROW_STRETCH
 
+	var tall: Array = heights if heights.size() == boxes.size() else boxes.map(func(box: AABB) -> float: return box.end.y)
 	var tall_first: Array = range(boxes.size())
 	tall_first.sort_custom(func(a: int, b: int) -> bool:
-		return a < b if is_equal_approx(boxes[a].end.y, boxes[b].end.y) else boxes[a].end.y > boxes[b].end.y)
+		return a < b if is_equal_approx(tall[a], tall[b]) else tall[a] > tall[b])
 	var rows: Array = [] # back to front: {members, width}
 	for index: int in tall_first:
 		var row: Dictionary = {}

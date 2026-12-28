@@ -62,6 +62,14 @@ func _test_arrangement() -> void:
 	var front := AABB(Vector3(-120, -15, -170), Vector3(468, 15, 190))
 	var places: Array[Vector3] = Arrangement.arrange(boxes, genome_x, front, -15.0)
 	_check(places == Arrangement.arrange(boxes, genome_x, front, -15.0), "same input, same places")
+	var known: Dictionary = {}
+	var ids: Array[StringName] = [&"a", &"b"]
+	var two: Array[AABB] = [AABB(Vector3.ZERO, Vector3(30, 5, 10)), AABB(Vector3.ZERO, Vector3(30, 4, 10))]
+	Arrangement.lasting_heights(two, ids, known)
+	two[1].size.y = 9.0
+	_check(Arrangement.lasting_heights(two, ids, known) == ([5.0, 4.0] as Array[float]), "a small edit does not change the order")
+	two[1].size.y = 90.0
+	_check(Arrangement.lasting_heights(two, ids, known) == ([5.0, 90.0] as Array[float]), "a circuit that became much taller goes to the back")
 	var small: Array[AABB] = [AABB(Vector3.ZERO, Vector3(27, 14, 21))]
 	_check(is_equal_approx(Arrangement.scale_for(small, AABB()), Arrangement.LEAST_SCALE), "a small circuit stands close by")
 	var near: Vector3 = Arrangement.arrange(small, [0.0] as Array[float], AABB(), 0.0, Arrangement.scale_for(small, AABB()))[0]
@@ -82,6 +90,9 @@ func _test_arrangement() -> void:
 	var apart: Array[AABB] = [AABB(Vector3.ZERO, Vector3(100, 5, 50)), AABB(Vector3(98, 0, 0), Vector3(100, 5, 50)), AABB(Vector3(150, 0, 10), Vector3(20, 5, 20))]
 	_check(not Arrangement.is_covered(apart, 0), "a circuit that only touches its neighbour keeps the place it was moved to")
 	_check(Arrangement.is_covered(apart, 2) and Arrangement.is_covered(apart, 1), "one that stands on another does not")
+	var way: Vector3 = Arrangement.way_to_free_place(apart, 2)
+	apart[2].position += way
+	_check(way != Vector3.INF and way.y == 0.0 and way.length() < 150.0 and not Arrangement.is_covered(apart, 2) and not Arrangement.is_covered(apart, 1), "a circuit dropped on another stands beside it")
 	_check(places[0].z < places[3].z, "the tallest circuit stands behind lower ones")
 	_check(places[3].x < places[2].x, "a row keeps the genome's order from left to right")
 

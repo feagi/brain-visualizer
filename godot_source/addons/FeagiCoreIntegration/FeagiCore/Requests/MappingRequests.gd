@@ -483,9 +483,14 @@ func read_mapping_rules(source_id: StringName, destination_id: StringName, only_
 	return output.decode_response_as_array() if output.success else null
 
 
+## Set while an area is duplicated: its copy takes a share of what the original got, so both can go silent. Said once.
+var say_if_copy_is_too_weak: bool = false
+var said_too_weak_at: Dictionary = {} ## {source id: when}. Says more than that its output is split.
+
+
 ## Without PSP Uniformity a large area can get too little to fire even when all of [param source] fires.
 func _say_when_too_weak(source: AbstractCorticalArea, destination: AbstractCorticalArea, rules: Array[Dictionary], synapses: int) -> void:
-	if not FeagiCore.requests.changes.active: # copied or brought back, not connected by hand
+	if not FeagiCore.requests.changes.active and not say_if_copy_is_too_weak: # copied or brought back, not connected by hand
 		return
 	if BV.UI == null or source is MemoryCorticalArea or not destination.has_neuron_firing_parameters or destination is MemoryCorticalArea or synapses <= 0:
 		return
@@ -499,9 +504,16 @@ func _say_when_too_weak(source: AbstractCorticalArea, destination: AbstractCorti
 			return
 		strongest = maxf(strongest, float(rule.get("postSynapticCurrent_multiplier", 1.0)))
 	var each := MappingRuleMath.share(sent.neuron_post_synaptic_potential * strongest, MappingRuleMath.neurons_in_rules(source, rules, true), MappingRuleMath.neurons_in_rules(destination, rules, false), synapses)
+	await FeagiCore.requests.areas.get_cortical_area(source.cortical_ID, false) # its other targets take their share too
+	if not is_instance_valid(source) or not is_instance_valid(destination):
+		return
+	var feeds_others: bool = source.outgoing_synapse_count > synapses
+	each *= float(synapses) / maxi(source.outgoing_synapse_count, synapses)
 	if each > 0.0 and each < firing.neuron_fire_threshold:
+		say_if_copy_is_too_weak = false
+		said_too_weak_at[source.cortical_ID] = Time.get_ticks_msec()
 		var shared := each < sent.neuron_post_synaptic_potential * strongest * 0.99
-		var advice := "PSP Uniformity on %s gives every synapse the full amount." % source.friendly_name if shared else "Raise PSP × of the connection, or lower the threshold."
+		var advice := ("Its other targets get less now too. " if feeds_others else "") + "PSP Uniformity on %s gives every synapse the full amount." % source.friendly_name if shared else "Raise PSP × of the connection, or lower the threshold."
 		BV.NOTIF.add_notification("%s alone can't fire %s: each neuron gets about %s, and the threshold is %s. %s" % [
 			source.friendly_name, destination.friendly_name, NeuronExplanation.number(each), NeuronExplanation.number(firing.neuron_fire_threshold), advice],
 			NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)

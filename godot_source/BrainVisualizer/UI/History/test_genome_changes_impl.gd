@@ -53,6 +53,7 @@ func _test_numbers() -> void:
 
 
 func _test_settings_before() -> void:
+	_check(ModulatorSnapshot.modulators_of({"properties": {"modulators": ["a", "b"]}}) == ["a", "b"] and ModulatorSnapshot.modulators_of({}) == [], "Undo of a deleted modulator must keep the area's other modulators")
 	var record := {"cortical_id": "old", "visible": true, "neurons_per_voxel": 2.0, "neuron_refractory_period": 3.0, "properties": {"burst": 4.0, "neuron_refractory_period": 9.0}}
 	var before := AreaRequests.settings_before(record, {
 		"cortical_visibility": false, "cortical_neuron_per_vox_count": 1, "neuron_refractory_period": 5, "burst": 1,

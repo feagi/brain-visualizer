@@ -216,6 +216,7 @@ func _on_live_inspector_window_closing() -> void:
 		_live_synapse_inspector_toggle.set_toggle_no_signal(false)
 	if BV != null and BV.UI != null:
 		BV.UI.inspectors.clear_live_voxel_inspector()
+		BV.UI.inspectors.clear_voxel_synapse_visualization_all_brain_monitors()
 
 
 ## Whether hover should show the voxel summary above the cursor.

@@ -211,6 +211,8 @@ func _establish_connection_button_in_one_step() -> void:
 	# Await each mapping so designation-conflict popups and update_region_designated_io complete before
 	# the next call. Without await, the first await inside set_mappings_between_corticals would yield
 	# and this function would hit close_window() immediately — breaking confirm/cancel and causing 500s.
+	if _destinations.size() > 1:
+		FeagiCore.requests.changes.name_step("connections from %s to %d areas" % [_source.friendly_name, _destinations.size()])
 	var use_advanced: bool = _advanced_mapping != null and _advanced_mapping.visible and _advanced_mapping.is_advanced_enabled()
 	for destination_area in _destinations.duplicate():
 		if destination_area == null:
@@ -386,6 +388,7 @@ func _setting_morphology() -> void:
 	var destination_is_memory: bool = (_destination != null and _destination.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	var source_is_memory: bool = (_source != null and _source.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	var allow_memory_choice: bool = destination_is_memory and source_is_memory
+	var kept: BaseMorphology = _selected_morphology # chosen before another destination was added
 	_selected_morphology = null
 	_step3_label.text = " Please Select a Connectivity Rule..."
 	_step3_panel.theme_type_variation = "PanelContainer_QC_waiting"
@@ -427,7 +430,10 @@ func _setting_morphology() -> void:
 	else:
 		# Auto-select default morphology if available
 		var default_morphology: BaseMorphology = mapping_defaults.try_get_default_morphology() if mapping_defaults != null else null
-		if default_morphology != null:
+		if kept != null and (restrictions == null or not restrictions.has_restricted_morphologies() or kept in restrictions.get_morphologies_restricted_to()):
+			_step3_scroll.select_morphology(kept)
+			_set_morphology(kept) # the list only marks it
+		elif default_morphology != null:
 			_step3_scroll.select_morphology(default_morphology)
 
 ## Repopulate icons when cache updates, only if we're in morphology selection view
@@ -1089,6 +1095,14 @@ func _toggle_add_buttons(is_enabled: bool):
 func _exit_tree() -> void:
 	if BV.UI != null and is_instance_valid(BV.UI) and BV.UI.is_inside_tree():
 		_stop_quick_connect_guide()
+
+
+func asks_for_areas() -> bool:
+	return true
+
+
+func area_to_connect() -> AbstractCorticalArea:
+	return _source
 
 
 func close_window():

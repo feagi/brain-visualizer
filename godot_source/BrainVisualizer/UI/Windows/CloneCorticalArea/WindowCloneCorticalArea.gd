@@ -155,6 +155,10 @@ func _clone_pressed():
 	if target_parent_region == null:
 		push_error("WindowCloneCorticalArea: Cannot clone '%s' because its parent region is null" % _cloning_cortical_area.cortical_ID)
 		return
+	if _field_cortical_name.text.strip_edges().is_empty():
+		BV.NOTIF.add_notification("The copy needs a name.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+		_field_cortical_name.grab_focus()
+		return
 	_cloning = true
 	SelectionActions.say_if_name_is_taken(_field_cortical_name.text, SelectionActions.all_areas())
 	var result: FeagiRequestOutput = await FeagiCore.requests.new_areas.clone_cortical_area(

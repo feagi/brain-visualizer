@@ -70,6 +70,38 @@ func _on_selection_changed(_objects: Array[GenomeObject]) -> void:
 		focus_from_selection(BV.UI.selection_system.get_highlighted_cortical_areas())
 
 
+var _followed: Array[Signal] = []
+var _reads_soon: bool = false
+
+
+## An undo, or an edit in Properties, changes the values too.
+func _follow_values() -> void:
+	for changed in _followed:
+		if not changed.is_null() and is_instance_valid(changed.get_object()) and changed.is_connected(_on_values_changed):
+			changed.disconnect(_on_values_changed)
+	_followed.clear()
+	for values: Object in [_area.get("neuron_firing_parameters"), _area.post_synaptic_potential_paramamters]:
+		if values == null:
+			continue
+		for info: Dictionary in values.get_script().get_script_signal_list():
+			var changed := Signal(values, info["name"])
+			if info["args"].size() == 2 and not changed.is_connected(_on_values_changed):
+				changed.connect(_on_values_changed)
+				_followed.append(changed)
+
+
+func _on_values_changed(_value: Variant, _of: Variant) -> void:
+	if not _reads_soon:
+		_reads_soon = true
+		_read_values.call_deferred()
+
+
+func _read_values() -> void:
+	_reads_soon = false
+	if is_inside_tree() and is_instance_valid(_area):
+		_load_rows_from_area()
+
+
 func _on_renamed(_new_name: StringName) -> void:
 	if is_instance_valid(_area):
 		_area_button.text = _area_button_label(_area)
@@ -105,6 +137,7 @@ func focus_area(area: AbstractCorticalArea) -> void:
 		_area.friendly_name_updated.disconnect(_on_renamed)
 	_area = area
 	_area.friendly_name_updated.connect(_on_renamed)
+	_follow_values()
 	_area_button.text = _area_button_label(area)
 	_set_status("")
 	_apply_area_presentation()

@@ -846,6 +846,20 @@ func cameras_that_do_not_fit() -> Array:
 	return found
 
 
+## How many of the inputs and outputs that [param called] registered have no area, and how many it registered.
+func areas_missing_for(called: String) -> Vector2i:
+	var resolver := _bv_get_feagi_data_deserializer()
+	var out := Vector2i.ZERO
+	if resolver == null or not resolver.has_method("derive_io_cortical_ids_from_device_registrations_json"):
+		return out
+	for entry: Variant in _agent_capabilities_map.values():
+		if entry is Dictionary and str(entry.get("agent_name", "")) == called and entry.get("device_registrations") is Dictionary:
+			var ids: Dictionary = resolver.call("derive_io_cortical_ids_from_device_registrations_json", JSON.stringify(entry["device_registrations"]))
+			for id: String in ids.get("cortical_ids", PackedStringArray()):
+				out += Vector2i(0 if cortical_areas.available_cortical_areas.has(StringName(id)) else 1, 1)
+	return out
+
+
 ## Width and height that a camera registered, or zero for several cameras in one area.
 static func _picture_size(unit: Variant) -> Vector2i:
 	if not (unit is Array and unit.size() == 2 and unit[0] is Dictionary and unit[1] is Dictionary) or unit[0].get("device_grouping", []).size() != 1:
