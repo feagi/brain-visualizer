@@ -181,12 +181,13 @@ func _restore_window_state() -> void:
 		var main := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
 		place.size = place.size.min(main.size)
 		place.position = main.position + (main.size - place.size) / 2
-	window.position = place.position # before the mode: a full window fills the monitor it is on
-
 	var saved_mode: int = _state_data.get("mode", Window.MODE_WINDOWED)
 	if saved_mode not in [Window.MODE_MINIMIZED, Window.MODE_WINDOWED]:
+		window.position = place.position # before the mode: a full window fills the monitor it is on
 		window.mode = saved_mode
 		return
+	window.mode = Window.MODE_WINDOWED # BV starts maximized, and a maximized window keeps neither a place nor a size
+	window.position = place.position
 	await get_tree().process_frame # the size counts for the monitor it is on by now
 	window.size = place.size
 	print("[WindowStateManager] Restored window state: ", place)
