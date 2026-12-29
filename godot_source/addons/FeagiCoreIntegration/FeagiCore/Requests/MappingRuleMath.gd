@@ -3,8 +3,8 @@ class_name MappingRuleMath
 ## What connection rules amount to: how many synapses, how strong, and which can stay. Only calculates, asks FEAGI nothing.
 
 
-## Morphology id for dense cartesian connectivity (every source neuron to every destination neuron).
-const ALL_TO_ALL_MORPHOLOGY_ID: StringName = &"all_to_all"
+## Names of the rule for dense cartesian connectivity (every source neuron to every destination neuron): since FEAGI 3.0, and before.
+const ALL_TO_ALL_MORPHOLOGY_IDS: Array[StringName] = [&"All to All", &"all_to_all"]
 
 
 ## Count mapping rules that use the all_to_all morphology.
@@ -13,7 +13,7 @@ static func count_all_to_all_mapping_rules(mappings: Array[SingleMappingDefiniti
 	for mapping: SingleMappingDefinition in mappings:
 		if mapping == null or mapping.morphology_used == null:
 			continue
-		if mapping.morphology_used.name == ALL_TO_ALL_MORPHOLOGY_ID:
+		if mapping.morphology_used.name in ALL_TO_ALL_MORPHOLOGY_IDS:
 			count += 1
 	return count
 
