@@ -638,8 +638,7 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	if mode == FileDialog.FILE_MODE_OPEN_FILE:
 		dialog.filters = PackedStringArray(["*.genome, *.connectome ; Brains"])
 	if path == "" and not OS.has_feature("web"): # else it starts in BV's own folder
-		var last: String = UserLayout.read("files", "folder", "")
-		dialog.current_dir = last if DirAccess.dir_exists_absolute(last) else OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+		dialog.current_dir = first_folder(UserLayout.read("files", "folder", ""))
 	if path != "" and mode == FileDialog.FILE_MODE_OPEN_FILE:
 		dialog.current_dir = path.get_base_dir() # with the name already in File, a typed path would land behind it
 	elif path != "":
@@ -657,6 +656,11 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	else:
 		_type_a_path.bind(dialog).call_deferred()
 	return await _dialog_done
+
+
+## The folder used last, or Documents. Godot says that a folder named "" exists, and opens BV's own folder for it.
+static func first_folder(last: String) -> String:
+	return last if last != "" and DirAccess.dir_exists_absolute(last) else OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 
 
 ## A path can be typed at once, and a file that is not there is not met with silence.

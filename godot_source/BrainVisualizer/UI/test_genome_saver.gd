@@ -21,6 +21,9 @@ func _initialize() -> void:
 		and saver.kept_name({"copied": "9:00"}, "2026-12-27") == "Untitled, 9:00"
 	ok = ok and saver.file_shortcut(KEY_N, true, false, false) == &"new" and saver.file_shortcut(KEY_N, false, false, false) == &""
 	ok = ok and saver.saves_connectome("C:/a/b.connectome", "genome") and saver.saves_connectome("", "connectome") and not saver.saves_connectome("C:/a/b.genome", "connectome")
+	var documents := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	ok = ok and saver.first_folder("") == documents and saver.first_folder("/no/such/folder") == documents \
+		and saver.first_folder(OS.get_user_data_dir()) == OS.get_user_data_dir()
 	var loaded := {"operation": {"kind": "genome_loaded", "genome_title": "The Essential Genome"}}
 	ok = ok and saver.is_untouched_starter({"changes": [loaded], "latest_sequence": 1})
 	ok = ok and not saver.is_untouched_starter({"changes": [loaded, {"operation": {"kind": "update_cortical_area"}}], "latest_sequence": 2})
