@@ -12,8 +12,8 @@ const TYPE_COLORS: Dictionary = {
 	AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE: CBNodeCorticalArea.CORE_BOX_COLOR,
 	AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR: CBNodeCorticalArea.MODULATOR_BOX_COLOR,
 }
-const CLASSIFIER_COLOR: Color = Color(0.36, 0.25, 0.55)
-const OTHER_AREA_COLOR: Color = Color(0.3, 0.3, 0.3)
+const CLASSIFIER_COLOR: Color = UIColors.CLASSIFIER
+const OTHER_AREA_COLOR: Color = UIColors.CUSTOM
 
 
 ## Returns null when no genome is loaded.
@@ -49,7 +49,7 @@ static func build_from_cache() -> SchematicModel:
 ## Same order Circuit Builder adds nodes in: areas, then child regions, then classifiers.
 static func _add_region(model: SchematicModel, region: BrainRegion, parent: int, index_of: Dictionary) -> void:
 	var closed_only: bool = parent != -1 and GenomeClassifier.region_hides_interior(region)
-	var index: int = model.add_item(SchematicModel.KIND.REGION, String(region.friendly_name), parent, region,
+	var index: int = model.add_item(SchematicModel.KIND.REGION, String(region.shown_name), parent, region,
 		{"saved_position": Vector2(region.coordinates_2D), "closed_only": closed_only})
 	index_of[region] = index
 	if closed_only:
@@ -85,10 +85,12 @@ static func _item_for(object: GenomeObject, index_of: Dictionary, cache: FEAGILo
 	return -1
 
 
-## Matches Circuit Builder's line colours: episodic or associative memory first, then any negative weight, else excitatory.
+## Matches Circuit Builder's line colours: episodic or associative memory first, then both signs, then negative, else excitatory.
 static func _line_kind(mapping_set: InterCorticalMappingSet) -> SchematicModel.LINE_KIND:
 	if mapping_set.is_every_mapping_memory_kind():
 		return SchematicModel.LINE_KIND.EPISODIC
+	if mapping_set.is_PSP_multiplers_mixed_sign():
+		return SchematicModel.LINE_KIND.MIXED
 	if mapping_set.is_any_PSP_multiplier_negative():
 		return SchematicModel.LINE_KIND.INHIBITORY
 	return SchematicModel.LINE_KIND.EXCITATORY

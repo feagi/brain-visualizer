@@ -33,9 +33,14 @@ func setup_rest(brain_region: BrainRegion, view_config: SelectGenomeObjectSettin
 	_representing_region = brain_region
 	_view_config = view_config
 	_multiselect_enabled = _view_config.is_multiselect_allowed()
-	for region in brain_region.contained_regions:
+	var by_name := func(a: GenomeObject, b: GenomeObject) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0
+	var regions: Array = brain_region.contained_regions.duplicate()
+	var areas: Array = brain_region.contained_cortical_areas.duplicate()
+	regions.sort_custom(by_name)
+	areas.sort_custom(by_name)
+	for region: BrainRegion in regions:
 		_add_region(region, region in preselected_objects)
-	for area in brain_region.contained_cortical_areas:
+	for area: AbstractCorticalArea in areas:
 		_add_cortical_area(area, area in preselected_objects)
 	brain_region.cortical_area_added_to_region.connect(_add_cortical_area)
 	brain_region.cortical_area_removed_from_region.connect(_remove_cortical_area)
@@ -100,12 +105,6 @@ func filter_by_name(friendly_name: StringName) -> void:
 			item.visible = false
 			continue
 		item.visible = item.target.friendly_name.to_lower().contains(name_lower)
-
-func get_existing_internals() -> Array[GenomeObject]:
-	if _representing_region == null:
-		# This only occurs on the view holding a root region, as it has no parent
-		return [FeagiCore.feagi_local_cache.brain_regions.get_root_region()]
-	return _representing_region.get_all_included_genome_objects()
 
 func _add_region(region: BrainRegion, is_preselected: bool = false) -> void:
 	if region.region_ID in _internal_regions:

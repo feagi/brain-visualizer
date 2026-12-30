@@ -41,14 +41,6 @@ func _init(depth: int, representing_dimensions: Vector3i) -> void:
 	_image = Image.create_empty(1, 1, false,Image.FORMAT_RF)
 	reset_tree()
 
-## Gets the dimensions that this tree will accept values within
-func get_user_dimensions() -> Vector3i:
-	return _user_dimension_limit
-
-## Returns the number of nodes in the tree, including the root node
-func get_number_nonleaf_nodes() -> int:
-	return _total_number_nonleaf_nodes
-
 ## Resets tree back to a single root node
 func reset_tree() -> void:
 	_root_node = SVONode.new()
@@ -92,14 +84,6 @@ func export_as_shader_image() -> Image:
 	# (129|1,0,0)    (16|2,0,0)     (136|2,0,0)    (1|255|255|255)(8|255,255,255)(130|255,255,255)
 	_export_as_shader_image()
 	return _image
-
-
-## While the memory allocation on the GPU can scale up automatically, this function must be called if you intend to scale down memory usage. Intensive so it shouldnt be called often
-func shrink_memory_usage() -> void:
-	_recompute_texture_memory(_total_number_nonleaf_nodes)
-
-func get_tree_max_depth() -> int:
-	return _max_depth
 
 
 func _add_node(node_location: Vector3i) -> void:

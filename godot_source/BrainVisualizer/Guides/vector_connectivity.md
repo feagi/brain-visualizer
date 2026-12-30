@@ -1,60 +1,31 @@
 # Vector Connectivity
 
-A vector rule is a list of integer offsets `[dx, dy, dz]`. For every source
-neuron at `(x, y, z)`, FEAGI tries to create a synapse to the destination
-neuron at `(x+dx, y+dy, z+dz)` when that voxel exists.
+A vector rule is a list of steps `[dx, dy, dz]`. Every source neuron connects to the neuron that many steps away from its own place in the destination area.
 
-Click the guide icon in the vector editor to return here.
+| Step | Connects to |
+|---|---|
+| `0, 0, 0` | The same place |
+| `1, 0, 0` | One step along +X |
+| `-1, 0, 0` | One step along -X |
+| `0, 0, 1` | The next layer along Z |
 
-## Editor format
+Several rows add up: `1, 0, 0` and `-1, 0, 0` together connect to both neighbors. If a step leads out of the area, that connection is not made.
 
-Each row is one offset:
-
-- `0, 0, 0` — identity: dest voxel equals source voxel
-- `1, 0, 0` — one step in +X
-- `0, 0, 1` — one step in +Z (next layer)
-- `-1, 0, 0` — one step in -X
-
-Add multiple rows to union several regular offsets (for example both +X and -X).
-
-This is **not** a list of source-to-destination coordinate pairs. For filters
-such as "only X 1 through 98" use a [pattern rule](pattern_connectivity.md)
-with `N..M`, not a vector list.
+A row is a step, not a coordinate. For a rule such as "only X 1 to 98", use a [pattern](pattern_connectivity.md).
 
 ## Visual editor
 
-The visual editor shows the rule's offsets as cells on a grid, one Z slice at a time. The cross marks the center `(0, 0)`: a cell two to the right of it is the offset `2, 0`.
+The visual editor shows the steps as cells on a grid, one Z slice at a time. The cross marks the center `(0, 0)`: a cell two to the right of it is the step `2, 0`.
 
-- **Click a cell** to add or remove that offset on the current slice.
-- **Z < >** moves between slices. Each slice holds its own cells.
-- **Grid − / Grid +** shows fewer, larger cells or more, smaller cells. Cells outside the visible grid are kept, and a note counts them.
-- **Rotate** turns the current slice 90° around the center.
-- **Shrink / Enlarge** halves or doubles each cell's distance from the center. Cells next to the center stay in place when shrinking.
-- **Copy slice / Copy all / Paste** copy the current slice or every slice. Paste adds to what is there, so you can paste into another slice or another rule.
-- **Clear** empties the current slice.
-- **Undo / Redo** step through your changes since the editor opened.
+- **Click a cell** to add or remove that step
+- **Z < >** moves between slices. Each slice has its own cells
+- **Grid − / Grid +** shows fewer, larger cells or more, smaller ones. Cells outside the visible grid are kept, and a note counts them
+- **Rotate** turns the slice 90° around the center
+- **Shrink / Enlarge** halves or doubles each cell's distance from the center. Cells right beside the center stay where they are when you shrink
+- **Copy slice / Copy all / Paste** also work between rules. Paste adds to what is there
+- **Clear** empties the slice
+- **Undo / Redo** go through your changes since you opened the editor
 
-Shortcuts work after you click inside the editor: Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+C copy slice, Ctrl+V paste (Cmd on Mac).
+After a click inside the editor these keys work: **Ctrl+Z**, **Ctrl+Y**, **Ctrl+C** (slice) and **Ctrl+V**.
 
-**Save** writes every slice back to the rule. **Cancel** discards all changes.
-
-## When to use vectors
-
-- Uniform topographic shift
-- Identity (`[0,0,0]`, same as core `block_to_block`)
-- A small set of regular neighbor offsets
-
-Do not enumerate hundreds of unique channel offsets that are really one
-pattern. Prefer `["1..98", "*", "*"] -> ["?", "?", 0]` for a contiguous
-source-X block onto dest Z=0.
-
-## Bounds
-
-If `src + offset` leaves the destination area, that source neuron simply gets
-no synapse for that vector. No wrap-around.
-
-## Related Topics
-
-- [Pattern Connectivity](pattern_connectivity.md) - wildcards, `N..M`, `?+N`
-- [Connectivity Rules](connectivity_rules.md) - rule types and manager
-- [Mapping Connections](mapping_connections.md) - applying a rule to a mapping
+**Save** writes every slice back to the rule. **Cancel** drops all changes.

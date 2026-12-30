@@ -1,71 +1,63 @@
 # Pattern Connectivity
 
-Pattern rules select **which source neurons** participate and **where each one
-connects** in the destination area. Each row is one pair:
+A pattern rule says which source neurons take part and where each one connects. Each row is a pair:
 
 ```
 [src_x, src_y, src_z] -> [dst_x, dst_y, dst_z]
 ```
 
-Type tokens in the pattern editor, or use Raw edit for JSON. Click the guide
-icon in the pattern editor to return here.
+Coordinates count from 0. Several rows add up, and a connection that two rows ask for is made once.
 
-## Absolute tokens
+## What You Can Write
 
-These do not depend on the source neuron's position.
+**In the source or the destination**
 
-- `*` — all coordinates on this axis
-- `5` — only coordinate 5
-- `N..M` — coordinates N through M inclusive
+| Write | Means |
+|---|---|
+| `*` | Every place on this axis |
+| `5` | Only place 5 |
+| `2..8` | Places 2 to 8, both included |
 
-`N..M` is the compact form for a contiguous block. Example sit/motor subset:
+**In the destination**, counted from the source neuron
 
-```
-[["1..98", "*", "*"], ["?", "?", 0]]
-```
+| Write | Means |
+|---|---|
+| `?` | The same place as the source |
+| `!` | Every place except the source's |
+| `?+` or `?-` | Every place above, or below, the source |
+| `?+=` or `?-=` | The same, with the source's own place |
+| `?+2` or `?-2` | The one place two above, or two below |
+| `?-1:?+1` | From one below to one above |
 
-Source X 1 through 98, any Y/Z. Destination keeps X and Y, command bin Z=0.
+`1-98` and `1:98` do not work. Write `1..98`. BV puts the old value back when it does not understand a row, and says so.
 
-Do not write `1-98` or `1:98`. Those are not absolute ranges.
+## Examples
 
-Apply writes every row, not only the cell you edited. An unrecognized or
-empty token is **rejected** and the save is aborted. It is never coerced to
-`0`. That coercion is what wiped `N..M` sit ranges when a destination edit
-was applied.
+| Rule | What it does |
+|---|---|
+| `[*, *, *] -> [?, ?, ?]` | Each neuron to the one at the same place |
+| `[*, *, *] -> [0, 0, 0]` | All to one |
+| `[0, 0, 0] -> [*, *, *]` | One to all |
+| `[*, *, *] -> [?+1, ?, ?]` | Each to its right neighbor |
+| `[*, *, *] -> [?-1:?+1, ?-1:?+1, ?]` | Each to a 3 x 3 patch around it |
+| `[1..98, *, *] -> [?, ?, 0]` | X 1 to 98, any Y and Z, to layer Z 0 |
+| `[*, *, *] -> [!, ?, ?]` | Each to all others in its row |
+| `[*, *, *] -> [?+, ?, ?]` | Each to all neurons on its right |
+| `[*, *, *] -> [?, ?-, ?]` | Each to all neurons below it |
+| `[*, *, *] -> [?+1:?+5, ?, ?]` | Each to the next five on its right |
+| `[*, *, 0] -> [?, ?, 1]` | Layer Z 0 to layer Z 1, place for place |
+| `[0, *, *] -> [?+, *, *]` | Column X 0 to everything on its right |
 
-## Source-relative tokens
+## What to Watch Out For
 
-These resolve from the source neuron's coordinate on the same axis. On the
-**source** side they do not filter (`*` / exact / `N..M` do). On the
-**destination** side they expand targets.
+- **Each axis is worked out by itself.** `[!, !, !]` does not mean "all but me". It reaches only neurons that differ on X and on Y and on Z
+- **At the edge** there are fewer connections. A place outside the area is left out
+- `8..2` matches nothing. The smaller number comes first
 
-- `?` — same coordinate as the source neuron
-- `!` — all coordinates except the source's
-- `?+` / `?-` — strictly greater / less than source
-- `?+=` / `?-=` — inclusive greater / less than source
-- `?+N` / `?-N` — single offset from source
-- `?-A:?+B` — destination span from source-A to source+B
+## Visual Edit
 
-`?-A:?+B` is **not** an absolute source filter. Use `N..M` for that.
+The eye button, **Visual edit**, shows a grid for the source and one for the destination. **Z <** and **>** go through the layers. If the source has many neurons, rest the pointer on one of them to see where it connects. **Save** keeps the row, **Cancel** drops it.
 
-## Common rows
+In the text form (**Raw edit**), write the marks in quotes: `[["1..98", "*", "*"], ["?", "?", 0]]`.
 
-- Identity: `["*", "*", "*"] -> ["?", "?", "?"]`
-- All sources to dest origin: `["*", "*", "*"] -> [0, 0, 0]`
-- One voxel fans out: `[0, 0, 0] -> ["*", "*", "*"]`
-- Neighbor +X: `["*", "*", "*"] -> ["?+1", "?", "?"]`
-- Local 3x3 XY: `["*", "*", "*"] -> ["?-1:?+1", "?-1:?+1", "?"]`
-- Contiguous X to dest Z=0: `["1..98", "*", "*"] -> ["?", "?", 0]`
-
-Multiple rows are unioned. Combine two direction rules for left-and-right.
-
-## Boundary behavior
-
-Relative expansions clamp to `[0, dimension)`. Neurons at an edge produce fewer
-destinations. An inverted absolute range (`98..1`) matches nothing.
-
-## Related Topics
-
-- [Connectivity Rules](connectivity_rules.md) - rule types and manager
-- [Vector Connectivity](vector_connectivity.md) - offset lists, not patterns
-- [Mapping Connections](mapping_connections.md) - applying a rule to a mapping
+See also [Vector Connectivity](vector_connectivity.md) and [Connectivity Rules](connectivity_rules.md).

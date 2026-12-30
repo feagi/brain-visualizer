@@ -91,21 +91,19 @@ impl FeagiTypeValidator {
         }
 
         // Validate OPU types
-        if cortical_type_bind.is_output() {
-            if cortical_type_bind.is_percentage_encoding() {
-                // Motor outputs with percentage encoding
-                if !modality_str.contains("motor")
-                    && !modality_str.contains("servo")
-                    && !modality_str.contains("actuator")
-                {
-                    recommendations.push(&GString::from(
-                        "Percentage encoding typically used for motors/servos",
-                    ));
-                }
+        if cortical_type_bind.is_output() && cortical_type_bind.is_percentage_encoding() {
+            // Motor outputs with percentage encoding
+            if !modality_str.contains("motor")
+                && !modality_str.contains("servo")
+                && !modality_str.contains("actuator")
+            {
                 recommendations.push(&GString::from(
-                    "Output will be percentage values (0-100%) - ensure actuators are calibrated",
+                    "Percentage encoding typically used for motors/servos",
                 ));
             }
+            recommendations.push(&GString::from(
+                "Output will be percentage values (0-100%) - ensure actuators are calibrated",
+            ));
         }
 
         // Build result

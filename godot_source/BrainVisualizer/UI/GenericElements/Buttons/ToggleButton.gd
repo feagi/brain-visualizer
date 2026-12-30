@@ -41,7 +41,7 @@ func _ready():
 	if enable_autoscaling_with_theme:
 		_cached_size = custom_minimum_size
 		_theme_changed()
-		BV.UI.theme_changed.connect(_theme_changed)
+		BV.UI.theming.theme_changed.connect(_theme_changed)
 
 
 ## USE THIS INSTEAD OF SET_PRESSED_NO_SIGNAL! If only I could actually override this shit
@@ -66,4 +66,4 @@ func _set_enable_toggle(is_press: bool) -> void:
 		texture_pressed = TEX_ENABLED_OFF
 
 func _theme_changed(_theme: Theme = null) -> void:
-	custom_minimum_size = _cached_size * BV.UI.loaded_theme_scale.x
+	custom_minimum_size = _cached_size * BV.UI.theming.loaded_theme_scale.x

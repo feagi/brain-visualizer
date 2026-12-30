@@ -232,30 +232,24 @@ impl FeagiCorticalType {
     /// Check if this uses absolute frame handling
     #[func]
     pub fn uses_absolute_frames(&self) -> bool {
-        if let Some(ref cortical_type) = self.internal_type {
-            match cortical_type {
-                CorticalAreaType::BrainInput(io_type) | CorticalAreaType::BrainOutput(io_type) => {
-                    Self::check_frame_handling(io_type, FrameChangeHandling::Absolute)
-                }
-                _ => false,
-            }
-        } else {
-            false
+        match self.internal_type {
+            Some(
+                CorticalAreaType::BrainInput(ref io_type)
+                | CorticalAreaType::BrainOutput(ref io_type),
+            ) => Self::check_frame_handling(io_type, FrameChangeHandling::Absolute),
+            _ => false,
         }
     }
 
     /// Check if this uses incremental frame handling
     #[func]
     pub fn uses_incremental_frames(&self) -> bool {
-        if let Some(ref cortical_type) = self.internal_type {
-            match cortical_type {
-                CorticalAreaType::BrainInput(io_type) | CorticalAreaType::BrainOutput(io_type) => {
-                    Self::check_frame_handling(io_type, FrameChangeHandling::Incremental)
-                }
-                _ => false,
-            }
-        } else {
-            false
+        match self.internal_type {
+            Some(
+                CorticalAreaType::BrainInput(ref io_type)
+                | CorticalAreaType::BrainOutput(ref io_type),
+            ) => Self::check_frame_handling(io_type, FrameChangeHandling::Incremental),
+            _ => false,
         }
     }
 

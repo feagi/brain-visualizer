@@ -1,6 +1,6 @@
 extends SceneTree
 ## Guide sidebar outline: one file is a topic, each H2 is a section.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/Windows/GuideWindow/test_guide_outline.gd
+## Run: python3 tests/run_godot_tests.py -k test_guide_outline
 
 const MarkdownView = preload("res://BrainVisualizer/UI/Guide/GuideMarkdownView.gd")
 const _COLLAPSIBLE_PREFAB: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Collapsable/VerticalCollapsibleHiding.tscn")
@@ -13,6 +13,7 @@ func _initialize() -> void:
 func _run_tests() -> void:
 	var failures := 0
 	failures += _test_h2_sections_ignore_h3()
+	failures += _test_search_ranks_sections()
 	failures += _test_preamble_becomes_overview()
 	failures += _test_no_preamble_skips_overview()
 	failures += _test_classifier_heading_stays_addressable()
@@ -233,15 +234,15 @@ func _test_opening_size_is_a_wide_reader() -> int:
 func _test_resize_can_grow_and_shrink() -> int:
 	var viewport := Vector2(1920, 1080)
 	var start := WindowGuide.opening_window_size(viewport)
-	var grown := WindowGuide.resized_window_size(start, Vector2(200, 80), "corner", viewport)
+	var grown := ResizeEdges.size_after(start, Vector2(200, 80), "corner", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if grown.x <= start.x or grown.y <= start.y:
 		push_error("corner drag should grow the guide, got %s from %s" % [grown, start])
 		return 1
-	var shrunk := WindowGuide.resized_window_size(start, Vector2(-800, -800), "corner", viewport)
+	var shrunk := ResizeEdges.size_after(start, Vector2(-800, -800), "corner", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if shrunk.x != WindowGuide.MIN_WINDOW_SIZE.x or shrunk.y != WindowGuide.MIN_WINDOW_SIZE.y:
 		push_error("corner drag should shrink to the floor, got %s" % shrunk)
 		return 1
-	var wider := WindowGuide.resized_window_size(start, Vector2(100, 400), "right", viewport)
+	var wider := ResizeEdges.size_after(start, Vector2(100, 400), "right", WindowGuide.MIN_WINDOW_SIZE, viewport)
 	if wider.x != start.x + 100.0 or wider.y != start.y:
 		push_error("right edge should change width only, got %s" % wider)
 		return 1
@@ -266,3 +267,14 @@ func _test_visual_edit_guide_links() -> int:
 			return 0
 	push_error("vector guide must contain the heading the vector editor opens: " + heading)
 	return 1
+
+
+func _test_search_ranks_sections() -> int:
+	var words := WindowGuide.search_words("Connections  color")
+	var in_title := WindowGuide.match_rank(words, "Circuit Builder", "Colors and Lines", "a connection yet")
+	var in_text := WindowGuide.match_rank(words, "Glossary", "Mapping", "the color of a connection")
+	var half := WindowGuide.match_rank(words, "Glossary", "Burst", "no color here")
+	if in_title.x != 2 or in_text.x != 2 or half.x != 1 or not in_title > in_text:
+		push_error("Guide search: %s %s %s" % [in_title, in_text, half])
+		return 1
+	return 0

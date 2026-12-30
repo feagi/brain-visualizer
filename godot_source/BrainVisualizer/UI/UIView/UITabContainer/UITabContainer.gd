@@ -17,11 +17,8 @@ signal all_tabs_removed() ## Emitted when all tabs are removed, this container s
 signal requested_view_region_as_CB(region: BrainRegion, request_origin: UITabContainer)
 signal requested_view_region_as_BM(region: BrainRegion, request_origin: UITabContainer)
 
-var parent_UI_view: UIView:
-	get: return _parent_UI_view
 
 var _tab_bar: TabBar
-var _parent_UI_view: UIView
 var _tooltip_manager: Node
 var _tab_tooltip_timer: Timer
 var _pending_tab_idx_for_tooltip: int = -1
@@ -36,8 +33,8 @@ func _ready():
 	_setup_custom_tooltip_manager()
 	
 	# Ensure TabContainer + TabBar participate in BV's theme-driven UI scaling.
-	BV.UI.theme_changed.connect(_theme_updated)
-	_theme_updated(BV.UI.loaded_theme)
+	BV.UI.theming.theme_changed.connect(_theme_updated)
+	_theme_updated(BV.UI.theming.loaded_theme)
 
 func _theme_updated(new_theme: Theme) -> void:
 	# TabContainer does not automatically participate in the theme_changed flow unless we opt-in.
@@ -46,9 +43,9 @@ func _theme_updated(new_theme: Theme) -> void:
 	if _tab_bar != null:
 		_tab_bar.theme = new_theme
 		_apply_tab_icon_max_width()
-		var scaled_sep: int = int(round(float(TAB_H_SEPARATION_BASE_PX) * BV.UI.loaded_theme_scale.x))
+		var scaled_sep: int = int(round(float(TAB_H_SEPARATION_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 		_tab_bar.add_theme_constant_override("h_separation", scaled_sep)
-		var scaled_padding: int = int(round(float(TAB_LEFT_PADDING_BASE_PX) * BV.UI.loaded_theme_scale.x))
+		var scaled_padding: int = int(round(float(TAB_LEFT_PADDING_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 		var selected_tab = _tab_bar.get_theme_stylebox("tab_selected")
 		if selected_tab != null:
 			var selected_override = selected_tab.duplicate()
@@ -63,20 +60,13 @@ func _theme_updated(new_theme: Theme) -> void:
 func _apply_tab_icon_max_width() -> void:
 	if _tab_bar == null:
 		return
-	var scaled_width: int = int(round(float(TAB_ICON_MAX_WIDTH_BASE_PX) * BV.UI.loaded_theme_scale.x))
+	var scaled_width: int = int(round(float(TAB_ICON_MAX_WIDTH_BASE_PX) * BV.UI.theming.loaded_theme_scale.x))
 	for i in range(get_tab_count()):
 		_tab_bar.set_tab_icon_max_width(i, scaled_width)
 
 func setup(inital_tabs: Array[Control]) -> void:
 	for tab in inital_tabs:
 		_add_control_view_as_tab(tab)
-
-## If CB of given region exists, brings it to the top. Otherwise, instantiates it and brings it to the top
-func show_CB_of_region(region: BrainRegion) -> void:
-	if does_contain_CB_of_region(region):
-		bring_existing_region_CB_to_top(region)
-		return
-	spawn_CB_of_region(region)
 
 ## SPECIFCIALLY creates a CB of a region, and then adds it to this UITabContainer
 func spawn_CB_of_region(region: BrainRegion) -> void:
@@ -128,15 +118,15 @@ func spawn_BM_of_region(region: BrainRegion) -> void:
 	
 	var new_bm: UI_BrainMonitor_3DScene = UI_BrainMonitor_3DScene.create_uninitialized_brain_monitor()
 	_add_control_view_as_tab_with_region_info(new_bm, region)
-	new_bm.call_deferred("setup", region)
+	new_bm.call_deferred("setup", region) # nothing can be added to a display-only set
 	
 	# CRITICAL: Connect neuron firing signal to FEAGI handler (same as main brain monitor)
-	new_bm.requesting_to_fire_selected_neurons.connect(BV.UI._send_activations_to_FEAGI)
-	new_bm.requesting_to_clear_all_selected_neurons.connect(BV.UI._handle_voxel_selection_cleared)
+	new_bm.repeated_firing.requesting_to_fire_selected_neurons.connect(BV.UI.manual_firing.send_activations_to_FEAGI)
+	new_bm.requesting_to_clear_all_selected_neurons.connect(BV.UI.voxel_capture.handle_voxel_selection_cleared)
 	
 	# CRITICAL: Connect voxel selection signals for QuickConnect functionality (same as main brain monitor)
-	new_bm.cortical_area_selected_neurons_changed.connect(BV.UI._handle_voxel_selection_changed)
-	new_bm.cortical_area_selected_neurons_changed_delta.connect(BV.UI._handle_voxel_selection_changed_delta)
+	new_bm.cortical_area_selected_neurons_changed.connect(BV.UI.voxel_capture.handle_voxel_selection_changed)
+	new_bm.cortical_area_selected_neurons_changed_delta.connect(BV.UI.voxel_capture.handle_voxel_selection_changed_delta)
 	
 	# Set tab title after setup is complete
 	new_bm.call_deferred("_update_tab_title_after_setup")
@@ -187,6 +177,26 @@ func close_views_absent_from_region_ids(available_regions: Dictionary) -> int:
 	return to_close.size()
 
 
+## A brain loaded again has the same region IDs but new objects. Opens every 2D view anew that still shows an old one.
+func renew_outdated_CBs(available_regions: Dictionary) -> void:
+	var shown: Control = get_tab_control(current_tab) if current_tab >= 0 else null
+	for child in get_children():
+		if not child is CircuitBuilder or (child as CircuitBuilder).representing_region == null:
+			continue
+		var region: BrainRegion = available_regions.get((child as CircuitBuilder).representing_region.region_ID)
+		if region == null or region == (child as CircuitBuilder).representing_region:
+			continue
+		var new_cb: CircuitBuilder = PREFAB_CIRCUITBUILDER.instantiate()
+		_add_control_view_as_tab(new_cb)
+		new_cb.setup(region)
+		new_cb.request_initial_fit()
+		if shown == child:
+			shown = new_cb
+		_remove_control_view_as_tab(child) # last, so that the pane is never empty and stays open
+	if shown != null:
+		current_tab = get_tab_idx_from_control(shown)
+
+
 func _tab_child_region(child: Node) -> BrainRegion:
 	if child is CircuitBuilder:
 		return (child as CircuitBuilder).representing_region
@@ -212,22 +222,7 @@ func close_all_nonroot_views() -> void:
 	if len(get_children()) == 0:
 		all_tabs_removed.emit()
 
-## Closes all views, will emit all_tabs_removed
-func close_all_views() -> void:
-	for child in get_children():
-		child.queue_free()
-	all_tabs_removed.emit()
-
-
 #region Queries
-
-## Returns an array of all CB tabs
-func get_CB_tabs() -> Array[CircuitBuilder]:
-	var output: Array[CircuitBuilder] = []
-	for child in get_children():
-		if child is CircuitBuilder:
-			output.append(child as CircuitBuilder)
-	return output
 
 ## Returns true if the open tab is representing the Main circuit
 func is_current_top_view_root_region() -> bool:
@@ -258,10 +253,6 @@ func does_contain_CB_of_region(searching_region: BrainRegion) -> bool:
 			if (child as CircuitBuilder).representing_region.region_ID == searching_region.region_ID:
 				return true
 	return false
-
-## Returns true if there is a CB of the Main circuit as a tab here
-func does_contain_root_region_CB() -> bool:
-	return does_contain_CB_of_region(FeagiCore.feagi_local_cache.brain_regions.get_root_region())
 
 ## Returns the CB of the given region. Returns null if it doesn't exist
 func return_CB_of_region(searching_region: BrainRegion) -> CircuitBuilder:
@@ -344,7 +335,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 			if get_tab_count() <= 1:
 				var temp_split := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split != null:
-					temp_split.close_split_view()
+					BV.UI.views.close_split_view() # also tells the View menu
 					print(
 						"[UITabContainer] tab close success: split view closed via root BrainMonitor tab (last tab), TempSplit=%s"
 						% temp_split.get_path()
@@ -356,9 +347,12 @@ func _on_user_close_tab(tab_idx: int) -> void:
 		var cb := target as CircuitBuilder
 		if cb.representing_region != null and cb.representing_region.is_root_region():
 			if get_tab_count() <= 1:
+				if BV.UI.root_UI_view.has_3d_tabs(): # only the 2D pane goes, the 3D tabs stay
+					BV.UI.root_UI_view.show_2d_pane(false)
+					return
 				var temp_split_cb := BV.UI.get_node("CB_Holder") as TempSplit
 				if temp_split_cb != null:
-					temp_split_cb.close_split_view()
+					BV.UI.views.close_split_view()
 					print(
 						"[UITabContainer] tab close success: split view closed via root CircuitBuilder tab (last tab), TempSplit=%s"
 						% temp_split_cb.get_path()
@@ -370,6 +364,7 @@ func _on_user_close_tab(tab_idx: int) -> void:
 
 func _on_top_tab_change(_tab_index: int) -> void:
 	var top_control = get_tab_IDX_as_control(_tab_index)
+	SelectionActions.use_view(top_control)
 	if top_control is UI_BrainMonitor_3DScene:
 		var bm := top_control as UI_BrainMonitor_3DScene
 		if bm.representing_region != null and bm.representing_region.is_root_region():
@@ -444,7 +439,10 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 	elif region_view is UI_BrainMonitor_3DScene:
 		var bm: UI_BrainMonitor_3DScene = region_view as UI_BrainMonitor_3DScene
 		# Clean up any open previews before removing
-		bm.clear_all_open_previews()
+		bm.preview_placement.clear_all_open_previews()
+		if bm.transforms.is_transform_manipulation_active():
+			bm.transforms.cancel_transform_manipulation() # else Ctrl+Z would undo the step before a move that was never finished
+			BV.WM.force_close_window.call_deferred(QuickCorticalMenu.WINDOW_NAME) # it comes back after a move, over a view that is gone
 		remove_child(bm)
 		bm.queue_free()
 	else:
@@ -461,9 +459,6 @@ func _remove_control_view_as_tab(region_view: Control) -> void:
 
 func _internal_CB_requesting_CB_view_of_region(region: BrainRegion) -> void:
 	requested_view_region_as_CB.emit(region, self)
-
-func _internal_BM_requesting_BM_view_of_region(region: BrainRegion) -> void:
-	requested_view_region_as_BM.emit(region, self)
 
 func _check_tab_visibility(region: BrainRegion, bm: UI_BrainMonitor_3DScene) -> void:
 	var tab_idx = get_tab_idx_from_control(bm)
@@ -529,8 +524,10 @@ func _on_tab_bar_gui_input(event: InputEvent) -> void:
 			if _tooltip_manager and _tooltip_manager.has_method("hide_tooltip"):
 				_tooltip_manager.hide_tooltip()
 	elif event is InputEventMouseButton:
+		_tab_tooltip_timer.stop() # a tab that is being closed or dragged needs no name
 		var mouse_button = event as InputEventMouseButton
 		if not mouse_button.pressed:
+			_tab_bar.release_focus.call_deferred() # else the arrow keys go through the tabs instead of moving the camera
 			if _tooltip_manager and _tooltip_manager.has_method("hide_tooltip"):
 				_tooltip_manager.hide_tooltip()
 
@@ -552,14 +549,14 @@ func _get_tooltip_for_tab(control: Control) -> String:
 	if control is CircuitBuilder:
 		var cb = control as CircuitBuilder
 		if cb.representing_region:
-			return "Circuit Builder: " + cb.representing_region.friendly_name
+			return "Circuit Builder: " + cb.representing_region.shown_name
 		return "Circuit Builder"
 	elif control is UI_BrainMonitor_3DScene:
 		var bm = control as UI_BrainMonitor_3DScene
 		if bm.representing_region:
-			return "Brain Monitor: " + bm.representing_region.friendly_name
-		return "Brain Monitor"
-	return "Tab"
+			return bm.representing_region.shown_name
+		return "Main View"
+	return get_tab_title(get_tab_idx_from_control(control))
 
 func get_custom_tooltip_manager() -> Node:
 	return _tooltip_manager

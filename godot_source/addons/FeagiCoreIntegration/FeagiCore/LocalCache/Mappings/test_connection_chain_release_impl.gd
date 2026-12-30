@@ -88,10 +88,9 @@ func _test_partial_mapping_set_is_released() -> int:
 	set = null
 	chain = null
 	var failures: int = 0
-	for pair: Array in [["partial mapping set", set_ref], ["rule (PatternMorphology)", rule_ref]]:
+	for pair: Array in [["partial mapping set", set_ref], ["rule (PatternMorphology)", rule_ref], ["chain", chain_ref]]:
 		if (pair[1] as WeakRef).get_ref() != null:
 			push_error("partial mapping: %s is still alive after the region let go of it (leak)" % pair[0])
 			failures += 1
-	# The region's open links may still hold the chain (nothing calls FEAGI_prepare_to_delete on a partial set), so only report it.
-	print("partial mapping: set and rule freed = %s; chain freed = %s (region open links may keep it)" % [failures == 0, chain_ref.get_ref() == null])
+	print("partial mapping: set, rule and chain freed = %s" % [failures == 0])
 	return failures

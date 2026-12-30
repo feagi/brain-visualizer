@@ -68,9 +68,11 @@ impl TestServer {
                 },
             );
             let started = (|| -> Result<(), String> {
-                let router =
-                    FeagiWebSocketServerRouterProperties::new_with_remote(&registration_bind, &url_t)
-                        .map_err(|e| e.to_string())?;
+                let router = FeagiWebSocketServerRouterProperties::new_with_remote(
+                    &registration_bind,
+                    &url_t,
+                )
+                .map_err(|e| e.to_string())?;
                 handler
                     .add_and_start_command_control_server(Box::new(router))
                     .map_err(|e| e.to_string())?;
@@ -115,7 +117,11 @@ impl TestServer {
     }
 
     fn registered(&self) -> Vec<String> {
-        self.probe.registered.lock().map(|v| v.clone()).unwrap_or_default()
+        self.probe
+            .registered
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -178,7 +184,11 @@ impl Shuttle {
                     self.session.link_opened();
                 }
                 while matches!(self.socket.poll(), FeagiEndpointState::ActiveHasData) {
-                    let data = self.socket.consume_retrieved_response().expect("data").to_vec();
+                    let data = self
+                        .socket
+                        .consume_retrieved_response()
+                        .expect("data")
+                        .to_vec();
                     self.session.push_inbound(data);
                 }
             }
@@ -246,8 +256,15 @@ fn bridged_registration_registers_and_heartbeats_past_three_server_timeouts() {
         .registered()
         .contains(&agent_id)));
     shuttle.run_until(SERVER_HEARTBEAT_TIMEOUT * 4, |_, _| false);
-    assert!(server.registered().contains(&agent_id), "same id after 4x timeout");
-    assert!(shuttle.session.is_alive(), "error: {}", shuttle.session.error());
+    assert!(
+        server.registered().contains(&agent_id),
+        "same id after 4x timeout"
+    );
+    assert!(
+        shuttle.session.is_alive(),
+        "error: {}",
+        shuttle.session.error()
+    );
 }
 
 #[test]
@@ -257,7 +274,10 @@ fn bridged_session_dies_after_missed_acks_when_server_deregisters() {
     assert!(wait_until(SERVER_HEARTBEAT_TIMEOUT, || server
         .registered()
         .contains(&agent_id)));
-    server.probe.force_deregister_all.store(true, Ordering::SeqCst);
+    server
+        .probe
+        .force_deregister_all
+        .store(true, Ordering::SeqCst);
     let allowed = SERVER_HEARTBEAT_TIMEOUT / 6 * 8;
     assert!(
         shuttle.run_until(allowed, |s, _| !s.session.is_alive()),
@@ -274,7 +294,10 @@ fn synchronous_stop_flushes_the_deregistration_frame_before_the_stale_timeout() 
         .registered()
         .contains(&agent_id)));
     // stop_heartbeat path: queue the frame, flush it on the still-open socket, then close.
-    assert!(shuttle.session.stop(), "a deregistration frame must be queued");
+    assert!(
+        shuttle.session.stop(),
+        "a deregistration frame must be queued"
+    );
     shuttle.flush();
     // Removed well before the 600 ms stale prune could have done it.
     assert!(

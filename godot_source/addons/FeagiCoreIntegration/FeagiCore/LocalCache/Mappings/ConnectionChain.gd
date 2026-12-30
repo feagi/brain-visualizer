@@ -9,12 +9,8 @@ var source: GenomeObject:
 	get: return _source
 var destination: GenomeObject:
 	get: return _destination
-var chain_links: Array[ConnectionChainLink]:
-	get: return _chain_links
 var total_chain_path: Array:
 	get: return _total_chain_path
-var is_both_ends_cortical_areas: bool: ## If this happens, this is an established connectome mapping
-	get: return _is_both_ends_cortical_areas
 var mapping_set: InterCorticalMappingSet:
 	get: return _mapping_set_ref.get_ref() as InterCorticalMappingSet if _mapping_set_ref != null else null
 var partial_mapping_set: PartialMappingSet:
@@ -56,12 +52,22 @@ func _init(starting_point: GenomeObject, stoppping_point: GenomeObject, is_start
 	_destination = stoppping_point
 	_is_both_ends_cortical_areas = (starting_point is AbstractCorticalArea) and (stoppping_point is AbstractCorticalArea)
 	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(starting_point, stoppping_point)
-	if is_starting_open:
-		_total_chain_path.push_front(null)
-	if is_ending_open:
-		_total_chain_path.push_back(null)
+	_is_starting_open = is_starting_open
+	_is_ending_open = is_ending_open
+	_mark_open_ends()
 	_rebuild_connection_chain_links(_total_chain_path)
 	
+var _is_starting_open: bool = false
+var _is_ending_open: bool = false
+
+
+func _mark_open_ends() -> void:
+	if _is_starting_open:
+		_total_chain_path.push_front(null)
+	if _is_ending_open:
+		_total_chain_path.push_back(null)
+
+
 func FEAGI_set_mapping(mapping: InterCorticalMappingSet) -> void:
 	_mapping_set_ref = weakref(mapping)
 	FEAGI_updated_associated_mapping_set()
@@ -142,12 +148,29 @@ func _rebuild_connection_chain_links(complete_chain_path: Array[GenomeObject]) -
 		involved_object.parent_region_updated.connect(_involved_object_changed_parent)
 		_connected_parent_watchers.append(involved_object)
 
-func _involved_object_changed_parent(_irrelevant1, _irrelevant2) -> void:
-	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_source, _destination)
-	_rebuild_connection_chain_links(_total_chain_path)
+## While many objects move at once, each chain is rebuilt a single time, by [method release].
+static var _holding: bool = false
+static var _held: Dictionary = {}
 
-func _mappings_changed(_irrelevant) -> void:
-	FEAGI_prepare_to_delete()
+static func hold() -> void:
+	_holding = true
+
+
+static func release() -> void:
+	_holding = false
+	var chains := _held.keys()
+	_held = {}
+	for chain: ConnectionChain in chains:
+		chain._involved_object_changed_parent(null, null)
+
+
+func _involved_object_changed_parent(_irrelevant1, _irrelevant2) -> void:
+	if _holding:
+		_held[self] = true
+		return
+	_total_chain_path = FeagiCore.feagi_local_cache.brain_regions.get_total_path_between_objects(_source, _destination)
+	_mark_open_ends()
+	_rebuild_connection_chain_links(_total_chain_path)
 
 func _disconnect_parent_watchers() -> void:
 	for watched_object in _connected_parent_watchers:

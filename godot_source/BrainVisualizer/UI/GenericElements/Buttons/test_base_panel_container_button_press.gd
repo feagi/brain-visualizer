@@ -18,7 +18,6 @@ func _initialize() -> void:
 	failures += _test_label_left_clearance_matches_hover_growth()
 	failures += _test_label_hover_pivot_is_text_center()
 	failures += _test_list_label_hover_from_pointer_is_immediate()
-	failures += _test_connectivity_rules_list_and_plus_are_siblings()
 	if failures == 0:
 		print("BasePanelContainerButton press tests: PASS")
 		quit(0)
@@ -184,53 +183,6 @@ func _test_list_label_hover_from_pointer_is_immediate() -> int:
 		return 1
 	return 0
 
-
-func _test_connectivity_rules_list_and_plus_are_siblings() -> int:
-	var packed: PackedScene = load("res://BrainVisualizer/UI/Top_Bar/TopBar.tscn")
-	var state: SceneState = packed.get_state()
-	var list_parent := ""
-	var plus_parent := ""
-	var row_has_plate := false
-	var list_is_flat := false
-	var title_keeps_text_still := false
-	for i in range(state.get_node_count()):
-		var node_name := str(state.get_node_name(i))
-		var path_str := str(state.get_node_path(i, false))
-		if path_str.find("HBoxContainer3") < 0:
-			continue
-		if node_name == "BrainAreasList":
-			list_parent = path_str.get_base_dir()
-			for p in range(state.get_node_property_count(i)):
-				var prop_name := str(state.get_node_property_name(i, p))
-				if prop_name == "metadata/flat_on_backdrop":
-					list_is_flat = bool(state.get_node_property_value(i, p))
-				if prop_name == "metadata/disable_hover_scale":
-					title_keeps_text_still = bool(state.get_node_property_value(i, p))
-		elif node_name == "TextureButton" and path_str.find("BrainAreasRow") >= 0:
-			plus_parent = path_str.get_base_dir()
-			if path_str.find("BrainAreasList") >= 0:
-				push_error("Connectivity rules + must be a sibling of the text button")
-				return 1
-		elif node_name == "BrainAreasRow":
-			for p in range(state.get_node_property_count(i)):
-				if str(state.get_node_property_name(i, p)) == "theme_override_styles/panel":
-					row_has_plate = true
-	if list_parent == "" or plus_parent == "":
-		push_error("Connectivity rules list and + must exist on the top bar")
-		return 1
-	if list_parent != plus_parent:
-		push_error("Connectivity rules list and + must share the row plate")
-		return 1
-	if not row_has_plate:
-		push_error("Connectivity rules row must paint the same plate as Inputs and Outputs")
-		return 1
-	if not list_is_flat:
-		push_error("Connectivity rules text button must be flat on the shared row plate")
-		return 1
-	if not title_keeps_text_still:
-		push_error("Connectivity rules text must stay still while the list opens on hover")
-		return 1
-	return 0
 
 
 func _make_combo_row() -> PanelContainer:

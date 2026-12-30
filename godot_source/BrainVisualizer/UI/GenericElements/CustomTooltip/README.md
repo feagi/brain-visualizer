@@ -94,7 +94,6 @@ The tooltip uses inline StyleBoxFlat styling with these properties:
 - Outputs list/add buttons
 - Brain Areas list
 - Split view dropdown
-- Activity visualization dropdown
 - Camera animations button
 - Guide button
 - Settings button

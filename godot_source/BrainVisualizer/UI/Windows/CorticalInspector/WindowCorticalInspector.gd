@@ -40,12 +40,14 @@ func _assert_type_ordinals() -> void:
 ## Open the window and follow 3D selection while it stays open.
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
+	make_resizable(Vector2(480, 560), Vector2(400, 280))
 	_assert_type_ordinals()
 	_build_ui()
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CORTICAL_INSPECTOR)
 		var highlighted: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
 		_previous_selection_ids = _ids_of(highlighted)
+		BV.UI.selection_system.highlighted_objects_changed.connect(_on_selection_changed, CONNECT_DEFERRED)
 		if not highlighted.is_empty():
 			var focus_id := CorticalInspectorModel.pick_focus_id("", [], _previous_selection_ids)
 			var focused := _area_by_id(focus_id)
@@ -60,6 +62,49 @@ func close_window() -> void:
 
 func _exit_tree() -> void:
 	_release_selection_override()
+
+
+## Also what is picked in the Explorer.
+func _on_selection_changed(_objects: Array[GenomeObject]) -> void:
+	if is_inside_tree() and not is_queued_for_deletion():
+		focus_from_selection(BV.UI.selection_system.get_highlighted_cortical_areas())
+
+
+var _followed: Array[Signal] = []
+var _reads_soon: bool = false
+
+
+## An undo, or an edit in Properties, changes the values too.
+func _follow_values() -> void:
+	for changed in _followed:
+		if not changed.is_null() and is_instance_valid(changed.get_object()) and changed.is_connected(_on_values_changed):
+			changed.disconnect(_on_values_changed)
+	_followed.clear()
+	for values: Object in [_area.get("neuron_firing_parameters"), _area.post_synaptic_potential_paramamters]:
+		if values == null:
+			continue
+		for info: Dictionary in values.get_script().get_script_signal_list():
+			var changed := Signal(values, info["name"])
+			if info["args"].size() == 2 and not changed.is_connected(_on_values_changed):
+				changed.connect(_on_values_changed)
+				_followed.append(changed)
+
+
+func _on_values_changed(_value: Variant, _of: Variant) -> void:
+	if not _reads_soon:
+		_reads_soon = true
+		_read_values.call_deferred()
+
+
+func _read_values() -> void:
+	_reads_soon = false
+	if is_inside_tree() and is_instance_valid(_area):
+		_load_rows_from_area()
+
+
+func _on_renamed(_new_name: StringName) -> void:
+	if is_instance_valid(_area):
+		_area_button.text = _area_button_label(_area)
 
 
 ## Retarget from a 3D selection without rebuilding the window, so slider min/max stay put.
@@ -88,7 +133,11 @@ func focus_area(area: AbstractCorticalArea) -> void:
 	_send_states.clear()
 	_active_drags.clear()
 	_refresh_when_idle = false
+	if is_instance_valid(_area) and _area.friendly_name_updated.is_connected(_on_renamed):
+		_area.friendly_name_updated.disconnect(_on_renamed)
 	_area = area
+	_area.friendly_name_updated.connect(_on_renamed)
+	_follow_values()
 	_area_button.text = _area_button_label(area)
 	_set_status("")
 	_apply_area_presentation()
@@ -127,7 +176,7 @@ func _build_ui() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.custom_minimum_size = Vector2(0, 120)
 	_window_internals.add_child(scroll)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -251,7 +300,7 @@ func _reload_from_feagi() -> void:
 		return
 	var generation := _focus_generation
 	var area_id: StringName = _area.cortical_ID
-	var result: FeagiRequestOutput = await FeagiCore.requests.get_cortical_area(area_id)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.get_cortical_area(area_id, false)
 	if generation != _focus_generation or _area == null:
 		return
 	if result == null or not result.success:
@@ -312,7 +361,7 @@ func _dispatch(key: StringName, ui_value: Variant) -> void:
 	var wire: Variant = CorticalInspectorModel.ui_to_wire(str(key), ui_value)
 	var body := {}
 	body[str(key)] = wire
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(area_id, body, false)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(area_id, body, false)
 	if generation != _focus_generation:
 		return
 	var state := _send_state(key)

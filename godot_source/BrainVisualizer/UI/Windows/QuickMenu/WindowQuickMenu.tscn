@@ -128,7 +128,7 @@ stretch_mode = 5
 [node name="QuickConnect_CA_N" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/ToolbarGrid"]
 custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
-tooltip_text = "Map entire cortical area to a specific neuron block."
+tooltip_text = "Quick Connect: this whole area to neurons you pick"
 focus_mode = 0
 theme_type_variation = &"TextureButton_Big"
 texture_normal = ExtResource("11_yhdx7")
@@ -141,7 +141,7 @@ stretch_mode = 5
 [node name="QuickConnect_N_CA" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/ToolbarGrid"]
 custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
-tooltip_text = "Map specific neuron block to an entire cortical area."
+tooltip_text = "Quick Connect: neurons you pick to a whole area"
 focus_mode = 0
 theme_type_variation = &"TextureButton_Big"
 texture_normal = ExtResource("15_4liqj")
@@ -154,7 +154,7 @@ stretch_mode = 5
 [node name="QuickConnect_N_N" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/ToolbarGrid"]
 custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
-tooltip_text = "Map a specific neuron block to another."
+tooltip_text = "Quick Connect: one neuron to other neurons"
 focus_mode = 0
 theme_type_variation = &"TextureButton_Big"
 texture_normal = ExtResource("19_hi26y")

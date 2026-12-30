@@ -10,8 +10,8 @@ var _fdp_deserializer: Object = null
 var _box_select_rect: Rect2 = Rect2()
 var _box_select_visible: bool = false
 
-const BOX_SELECT_FILL: Color = Color(0.12, 0.85, 0.95, 0.12)
-const BOX_SELECT_BORDER: Color = Color(0.12, 0.85, 0.95, 0.9)
+const BOX_SELECT_FILL: Color = Color(1.0, 1.0, 1.0, 0.08)
+const BOX_SELECT_BORDER: Color = Color(1.0, 1.0, 1.0, 0.9)
 
 ## Gap between the cursor and the bottom of the live voxel inspector box, in overlay pixels.
 const LIVE_INSPECTOR_CURSOR_GAP_PX: float = 14.0
@@ -111,16 +111,14 @@ func _setup_live_inspector_panel() -> void:
 	_live_inspector_panel.visible = false
 	_live_inspector_panel.z_index = 20
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.1, 0.14, 0.94)
-	style.border_color = Color(0.75, 0.82, 0.9, 0.9)
+	style.bg_color = UIColors.FLOATING
+	style.border_color = UIColors.BORDER_STRONG
 	style.set_border_width_all(1)
-	style.set_content_margin_all(8)
-	style.set_corner_radius_all(4)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(10)
 	_live_inspector_panel.add_theme_stylebox_override(&"panel", style)
 	_live_inspector_label = Label.new()
 	_live_inspector_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_live_inspector_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_live_inspector_label.custom_minimum_size = Vector2(240, 0)
 	_live_inspector_label.add_theme_color_override(&"font_color", Color.WHITE)
 	_live_inspector_panel.add_child(_live_inspector_label)
 	add_child(_live_inspector_panel)
@@ -138,9 +136,14 @@ func show_live_inspector(text: String, mouse_pos: Vector2) -> void:
 		mouse_pos.x - panel_size.x * 0.5,
 		mouse_pos.y - panel_size.y - LIVE_INSPECTOR_CURSOR_GAP_PX
 	)
-	pos.x = clampf(pos.x, 0.0, maxf(0.0, size.x - panel_size.x))
-	pos.y = clampf(pos.y, 0.0, maxf(0.0, size.y - panel_size.y))
-	_live_inspector_panel.position = pos
+	var view: Vector2 = get_viewport_rect().size # this layer itself is only as tall as the line at the bottom
+	if pos.y < 0.0: # no room above: beside the pointer, so that it never covers the neuron
+		pos.x = mouse_pos.x + LIVE_INSPECTOR_CURSOR_GAP_PX
+		if pos.x + panel_size.x > view.x:
+			pos.x = mouse_pos.x - panel_size.x - LIVE_INSPECTOR_CURSOR_GAP_PX
+	pos.x = clampf(pos.x, 0.0, maxf(0.0, view.x - panel_size.x))
+	pos.y = clampf(pos.y, 0.0, maxf(0.0, view.y - panel_size.y))
+	_live_inspector_panel.global_position = pos
 
 
 func hide_live_inspector() -> void:
@@ -171,7 +174,7 @@ func _present_region_description_tooltip() -> void:
 	if window_rect.size == Vector2.ZERO:
 		return
 	_region_description_visible = true
-	manager.show_tooltip_side_caret_at_window_rect(_region_description_pending, window_rect)
+	manager.show_tooltip_side_caret_at_window_rect(_region_description_pending, window_rect, _get_owning_bm())
 
 
 func _update_region_description_tooltip_anchor() -> void:
@@ -269,6 +272,11 @@ func sync_mapping_count_buttons(specs: Array[Dictionary], camera: Camera3D) -> v
 		var on_screen := screen.x >= -button.size.x and screen.y >= -button.size.y and screen.x <= viewport_size.x + button.size.x and screen.y <= viewport_size.y + button.size.y
 		button.visible = on_screen
 		button.position = screen - button.size * 0.5
+		if spec.has("stay_above"):
+			var box: AABB = spec["stay_above"]
+			for corner in 8:
+				if not camera.is_position_behind(box.get_endpoint(corner)):
+					button.position.y = minf(button.position.y, camera.unproject_position(box.get_endpoint(corner)).y - button.size.y)
 	var stale: Array[String] = []
 	for existing_key in _mapping_count_buttons.keys():
 		if not seen.has(existing_key):
@@ -311,11 +319,11 @@ func _clear_mapping_count_buttons() -> void:
 func clear() -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	_clear_global_context()
 	hide_region_description_tooltip()
 	if BV != null and BV.UI != null:
-		BV.UI.end_live_voxel_inspector_hover(self)
+		BV.UI.inspectors.end_live_voxel_inspector_hover(self)
 	else:
 		hide_live_inspector()
 
@@ -499,6 +507,8 @@ func _get_decoded_value_suffix(cortical_area: AbstractCorticalArea, neuron_coord
 	if not fdp_result.get("success", false):
 		return ""
 	var value: float = fdp_result.get("value", 0.0)
+	if not is_finite(value): # one layer deep: there is no scale to read a percentage from
+		return ""
 	var data_type: String = fdp_result.get("data_type", "")
 	var suffix: String = " | value: %.1f%%" % value
 	if data_type != "":
@@ -624,7 +634,7 @@ func _set_global_context(text: String) -> void:
 	var bm := _get_owning_bm()
 	if bm == null:
 		return
-	BV.UI.update_mouse_context(text, bm)
+	BV.UI.views.update_mouse_context(text, bm)
 
 ## Clears the global hover label for this overlay.
 func _clear_global_context() -> void:
@@ -633,7 +643,7 @@ func _clear_global_context() -> void:
 	var bm := _get_owning_bm()
 	if bm == null:
 		return
-	BV.UI.clear_mouse_context(bm)
+	BV.UI.views.clear_mouse_context(bm)
 
 func _get_area_action_mode_text(cortical_area: AbstractCorticalArea) -> String:
 	var behavior := str(cortical_area.coding_behavior).strip_edges().to_lower()
@@ -646,24 +656,6 @@ func _get_area_action_mode_text(cortical_area: AbstractCorticalArea) -> String:
 		return "absolute positioning"
 	if encoding_type == "incremental":
 		return "incremental"
-	# Fallback: derive frame mode from cortical ID bytes.
-	# ID layout: [unit_ref(4), cfg_lo, cfg_hi, sub_unit, unit_index]
-	# cfg bit 8 encodes frame handling (0=absolute, 1=incremental).
-	var cid := str(cortical_area.cortical_ID).strip_edges()
-	if cid != "":
-		var raw: PackedByteArray = Marshalls.base64_to_raw(cid)
-		if raw.size() >= 7:
-			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
-			var frame_flag: int = (cfg >> 8) & 0x01
-			if frame_flag == 1:
-				return "incremental"
-			if frame_flag == 0:
-				return "absolute positioning"
-			var sub_unit: int = int(raw[6])
-			if sub_unit == 1:
-				return "incremental"
-			if sub_unit == 0:
-				return "absolute positioning"
 	return ""
 
 func _get_area_frame_mode_token(cortical_area: AbstractCorticalArea) -> String:
@@ -680,17 +672,6 @@ func _get_area_percentage_token(cortical_area: AbstractCorticalArea) -> String:
 		if signage.find("unsigned") >= 0:
 			return "percentage unsigned"
 		return "percentage"
-	# Fallback: derive from cortical ID variant when signage metadata is absent.
-	var cid := str(cortical_area.cortical_ID).strip_edges()
-	if cid != "":
-		var raw: PackedByteArray = Marshalls.base64_to_raw(cid)
-		if raw.size() >= 6:
-			var cfg: int = int(raw[4]) | (int(raw[5]) << 8)
-			var variant: int = cfg & 0xFF
-			if variant == 5:
-				return "percentage signed"
-			if variant == 1:
-				return "percentage unsigned"
 	return ""
 
 func _get_area_encoding_summary_text(cortical_area: AbstractCorticalArea) -> String:
@@ -713,7 +694,7 @@ func _get_area_encoding_summary_text(cortical_area: AbstractCorticalArea) -> Str
 func mouse_over_single_cortical_area(cortical_area: AbstractCorticalArea, neuron_coordinate: Vector3i) -> void:
 	var bm_sync := _get_owning_bm()
 	if bm_sync != null:
-		bm_sync.brain_monitor_sync_mouse_context_cortical_id(cortical_area.cortical_ID)
+		bm_sync.scene_pointer.brain_monitor_sync_mouse_context_cortical_id(cortical_area.cortical_ID)
 	if DEBUG_DEVICE_INDEX:
 		print("[BV mouse_over ENTRY] %s type=%s coord=%s" % [cortical_area.cortical_ID, cortical_area.cortical_type, neuron_coordinate])
 	if _mouse_context_label == null:
@@ -847,7 +828,7 @@ func mouse_over_single_cortical_area(cortical_area: AbstractCorticalArea, neuron
 func show_plate_hover(region_name: String, plate_kind: String) -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	var kind := plate_kind.strip_edges()
 	if kind != "":
 		hide_region_description_tooltip()
@@ -860,7 +841,7 @@ func show_plate_hover(region_name: String, plate_kind: String) -> void:
 func show_io_plate_hover(text: String) -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	hide_region_description_tooltip()
 	_set_global_context(text)
 
@@ -868,7 +849,7 @@ func show_io_plate_hover(text: String) -> void:
 func clear_plate_hover() -> void:
 	var bm := _get_owning_bm()
 	if bm != null:
-		bm.brain_monitor_clear_mouse_context_cortical_id()
+		bm.scene_pointer.brain_monitor_clear_mouse_context_cortical_id()
 	# Optional: do not clear if cortical context is showing
 	# For now, we clear unconditionally when plate hover ends
 	_clear_global_context()
@@ -901,8 +882,8 @@ func show_gizmo_axis_hover(axis: int, is_move: bool) -> void:
 
 ## Show gizmo cancel button hover
 func show_gizmo_cancel_hover() -> void:
-	_set_global_context("Cancel relocation (X)")
+	_set_global_context("Cancel")
 
 ## Show gizmo accept button hover
 func show_gizmo_accept_hover() -> void:
-	_set_global_context("Apply relocation (checkmark)")
+	_set_global_context("Confirm")

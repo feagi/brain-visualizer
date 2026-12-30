@@ -55,6 +55,7 @@ static func config_for_selecting_new_parent_region(current_parent: BrainRegion, 
 	for region in regions_to_disallow_picking:
 		if !(region in output.regions_to_disable):
 			output.regions_to_disable.append(region)
+			output.regions_to_hide.append(region) # nothing goes into itself
 	return output
 
 ## Starts at a given region, allows for picking a single cortical area, bar the defined unpickables

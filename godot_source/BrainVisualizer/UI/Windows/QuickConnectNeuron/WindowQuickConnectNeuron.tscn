@@ -40,14 +40,14 @@ theme_type_variation = &"MarginContainer_WindowBorder"
 layout_mode = 2
 
 [node name="source" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(512, 192)
+custom_minimum_size = Vector2(350, 84)
 layout_mode = 2
 
 [node name="step1" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/source"]
 layout_mode = 2
 
 [node name="Label" type="RichTextLabel" parent="WindowPanel/WindowMargin/WindowInternals/source/step1"]
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Source"
@@ -84,14 +84,14 @@ custom_minimum_size = Vector2(5, 0)
 layout_mode = 2
 
 [node name="destination" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(512, 192)
+custom_minimum_size = Vector2(350, 84)
 layout_mode = 2
 
 [node name="step2" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/destination"]
 layout_mode = 2
 
 [node name="Label" type="RichTextLabel" parent="WindowPanel/WindowMargin/WindowInternals/destination/step2"]
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Destination"
@@ -129,17 +129,18 @@ custom_minimum_size = Vector2(5, 0)
 layout_mode = 2
 
 [node name="confirm" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
-custom_minimum_size = Vector2(512, 192)
+custom_minimum_size = Vector2(350, 84)
 layout_mode = 2
+theme_type_variation = &"PanelContainer_QC_incomplete"
 
 [node name="step3" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/confirm"]
 layout_mode = 2
 
 [node name="Label" type="RichTextLabel" parent="WindowPanel/WindowMargin/WindowInternals/confirm/step3"]
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Waiting..."
+text = "Mapping"
 
 [node name="TextureButton" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/confirm/step3"]
 custom_minimum_size = Vector2(54, 54)

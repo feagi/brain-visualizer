@@ -1,8 +1,7 @@
 extends SceneTree
 ## Unit tests for the BV classifier object model.
-## Avoids instantiating BrainRegion / AbstractCorticalArea (those scripts need the
-## FeagiCore autoload and do not compile under `godot -s`).
-## Run: godot --headless --path godot_source -s res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Classifiers/test_genome_classifier.gd
+## Avoids instantiating BrainRegion / AbstractCorticalArea.
+## Run: python3 tests/run_godot_tests.py -k test_genome_classifier
 
 
 func _initialize() -> void:
@@ -457,7 +456,7 @@ func _test_classifier_circuit_interior_stays_closed() -> int:
 	if not GenomeClassifier.circuit_interior_button_enabled(false):
 		push_error("other circuits must keep the open-interior button enabled")
 		return 1
-	if GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP != "this is an integrated circuit and internals are not visible":
+	if GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP != "A classifier is one closed unit. Its inside is not shown.":
 		push_error("classifier circuit tooltip must say the interior is not visible")
 		return 1
 	if GenomeClassifier.region_hides_interior(null):

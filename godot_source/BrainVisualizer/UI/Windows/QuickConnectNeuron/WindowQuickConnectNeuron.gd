@@ -2,9 +2,9 @@ extends BaseDraggableWindow
 class_name WindowQuickConnectNeuron
 
 const WINDOW_NAME: StringName = "quick_connect_neuron"
+const MOST_LISTED: int = 2 ## More neurons than this are counted, not listed: a card has three lines
 const ScenePick = preload("res://BrainVisualizer/UI/Windows/SelectGenomeObject/CorticalExplorerScenePick.gd")
 
-const INVALID_COORD: Vector3i = Vector3i(-1,-1,-1)
 
 enum MODE {
 	CORTICAL_AREA_TO_NEURONS,
@@ -51,6 +51,7 @@ var _destination_batch_neurons_by_area: Dictionary[StringName, Array] = {}
 
 var _mode: MODE
 var _establishing: bool = false
+var _picks_before: Dictionary[StringName, Array] = {} ## What was picked in a destination before the user clicked another one
 var _last_clipboard_snapshot: String = ""
 
 func _ready() -> void:
@@ -70,7 +71,22 @@ func _ready() -> void:
 	
 	_source_panel.theme_type_variation = "PanelContainer_QC_incomplete"
 	_destination_panel.theme_type_variation = "PanelContainer_QC_incomplete"
+	_mapping_edit_button.visible = false # both sides are used as they are, there is nothing to set
+	for label: RichTextLabel in [_source_label, _destination_label, _mapping_label]:
+		label.fit_content = true
 	_last_clipboard_snapshot = DisplayServer.clipboard_get()
+	for part: Control in _source_label.get_parent().get_children() + _destination_label.get_parent().get_children():
+		if not part is BaseButton:
+			part.mouse_filter = Control.MOUSE_FILTER_PASS # a click on the text is a click on its card
+	_source_panel.gui_input.connect(_on_card_input.bind(_source_edit_button, _start_edit_source_config))
+	_destination_panel.gui_input.connect(_on_card_input.bind(_destination_edit_button, _start_edit_destination_config))
+
+
+## A click on a card goes on with that side. Its pen opens the list of areas.
+func _on_card_input(event: InputEvent, pen: TextureButton, start: Callable) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not pen.disabled \
+			and pen.get_parent().get_parent().theme_type_variation != "PanelContainer_QC_waiting":
+		start.call()
 
 
 func _process(_delta: float) -> void:
@@ -85,157 +101,283 @@ func _process(_delta: float) -> void:
 func setup(mode: MODE, optional_initial_cortical_area: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_mode = mode
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
+	var picked := _picked_in(optional_initial_cortical_area)
+	_clear_picks()
 	BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON)
+	BV.UI.selection_system.objects_selection_event_called.connect(_on_area_picked_in_list)
 	_start_edit_source_config(optional_initial_cortical_area)
+	if mode != MODE.CORTICAL_AREA_TO_NEURONS and _source_neuron_local_coords.is_empty() and not picked.is_empty() and (mode == MODE.NEURONS_TO_CORTICAL_AREA or picked["neurons"].size() == 1):
+		picked["view"].set_selected_neurons(optional_initial_cortical_area.cortical_ID, picked["neurons"])
 	_refresh_clipboard_paste_buttons()
+
+
+## {"view", "neurons"}: what was picked in [param area] before this window opened. Empty when nothing was.
+static func _picked_in(area: AbstractCorticalArea) -> Dictionary:
+	if area == null:
+		return {}
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		var neurons := view.get_selected_neurons(area.cortical_ID)
+		if not neurons.is_empty():
+			return {"view": view, "neurons": neurons}
+	return {}
+
+
+static func _clear_picks() -> void:
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		view.clear_all_selected_cortical_area_neurons()
+
+
+## The side that is done hands over to the one that is still empty.
+func _go_on_to_destination() -> void:
+	if not is_inside_tree():
+		return
+	if _destination != null and (_mode == MODE.NEURONS_TO_CORTICAL_AREA or not _destination_neuron_local_coords.is_empty() or not _destination_batch_neurons_by_area.is_empty()):
+		return
+	_start_edit_destination_config(_destination)
+	_source_edit_button.disabled = false
+
+
+## A click in the explorer on the left or on a box in the Circuit Builder is as good as one in the 3D view.
+func _on_area_picked_in_list(objects: Array[GenomeObject], context: SelectionSystem.SOURCE_CONTEXT, _overrides: Array[SelectionSystem.OVERRIDE_USECASE]) -> void:
+	if context not in [SelectionSystem.SOURCE_CONTEXT.FROM_OBJECT_SELECTION_WINDOW, SelectionSystem.SOURCE_CONTEXT.FROM_CIRCUIT_BUILDER_CLICK] \
+			or _cortical_explorer_owns_mouse_pick() or objects.size() != 1 or not objects[0] is AbstractCorticalArea:
+		return
+	pick_area(objects[0])
+
+
+static func _is_waiting(card: PanelContainer) -> bool:
+	return card != null and card.theme_type_variation == "PanelContainer_QC_waiting"
+
+
+## True while a click on an area says where the connection starts or ends.
+func is_waiting_for_a_side() -> bool:
+	return _is_waiting(_source_panel) or _is_waiting(_destination_panel)
+
+
+## True while neurons of [param area] are being chosen.
+func asks_for_neurons_of(area: AbstractCorticalArea) -> bool:
+	return (_is_waiting(_source_panel) and area == _source) or (_is_waiting(_destination_panel) and area == _destination and _mode != MODE.NEURONS_TO_CORTICAL_AREA)
+
+
+## The user clicked [param area]: it is the side that is asked for. Its neurons are picked in the properties panel, or with Shift+click.
+func pick_area(area: AbstractCorticalArea) -> void:
+	if _is_waiting(_source_panel):
+		if area == _source:
+			return
+		if _mode == MODE.NEURONS_TO_CORTICAL_AREA and not _source_neuron_local_coords.is_empty():
+			_start_edit_destination_config(area) # the neurons are picked, and this is where they go
+		else:
+			_start_edit_source_config(area)
+	elif _is_waiting(_destination_panel) and area != _destination:
+		if _destination != null:
+			_picks_before[_destination.cortical_ID] = _destination_neuron_local_coords.duplicate()
+		_start_edit_destination_config(area)
 
 
 func _start_edit_source_config(optional_limit_to_cortical_area: AbstractCorticalArea = null) -> void:
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
-	if _destination_panel.theme_type_variation == "PanelContainer_QC_waiting":
+	_listen_to(Callable())
+	_clear_picks()
+	if _is_waiting(_destination_panel):
 		_end_edit_destination_config()
 	_source_panel.theme_type_variation = "PanelContainer_QC_waiting"
-	_source = null
+	_source = optional_limit_to_cortical_area
 	_source_neuron_local_coords = []
 	_source_batch_neurons_by_area.clear()
 	_mapping_edit_button.disabled = true
-	_mapping_label.text = "Waiting..."
+	_mapping_label.text = "Mapping"
 	_establish_button.disabled = true
 	_destination_edit_button.disabled = true
-	
-	if optional_limit_to_cortical_area != null:
-		_source = optional_limit_to_cortical_area
-		BV.UI.temp_root_bm.set_further_neuron_selection_restriction_to_cortical_area(optional_limit_to_cortical_area)
-		if _mode == MODE.CORTICAL_AREA_TO_NEURONS:
-			_update_label_of_source_or_destination(true)
-			_end_edit_source_config()
-			_start_edit_destination_config()
-			_refresh_clipboard_paste_buttons()
-			return
-	BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.connect(_retrieved_source_neuron_list_change)
 	_update_label_of_source_or_destination(true)
-	_refresh_clipboard_paste_buttons()
-
-
-func _retrieved_source_neuron_list_change(area: AbstractCorticalArea, local_coord: Vector3i, added: bool) -> void:
-	if not _source_batch_neurons_by_area.is_empty():
-		_source_batch_neurons_by_area.clear()
-	if _source == null:
-		_source = area
-		BV.UI.temp_root_bm.set_further_neuron_selection_restriction_to_cortical_area(area)
-	if _source != area:
-		push_error("FEAGI Quick Neuron Connect: Source area does not match expected!")
+	_draw_the_line()
+	if _source != null and _mode == MODE.CORTICAL_AREA_TO_NEURONS:
+		_end_edit_source_config()
+		_go_on_to_destination()
 		return
-	_destination_edit_button.disabled = false
-	if _mode == MODE.CORTICAL_AREA_TO_NEURONS:
+	_listen_to(_on_source_neurons_changed)
+	_refresh_clipboard_paste_buttons()
+	_ask_for_neurons_of(_source)
+
+
+## Follows the picks of the side that is asked for, and of no other.
+func _listen_to(side: Callable) -> void:
+	var picks: Signal = BV.UI.temp_root_bm.cortical_area_selected_neurons_changed
+	for other: Callable in [_on_source_neurons_changed, _on_destination_neurons_changed]:
+		if picks.is_connected(other):
+			picks.disconnect(other)
+	if side.is_valid():
+		picks.connect(side)
+
+
+## Shows [param area] in the properties panel, with its layers of neurons on top. Without an area the panel asks for one.
+func _ask_for_neurons_of(area: AbstractCorticalArea) -> void:
+	_mark.call_deferred(area) # after the toolbar that opened this window has gone
+	if area == null:
+		BV.UI.workspace.ask_for_selection("Click the %s area" % ("source" if _is_waiting(_source_panel) else "destination"))
+		return
+	var drawn := _view_of(area)
+	if drawn == null or (not drawn.is_visible_in_tree() and area.dimensions_3D != Vector3i.ONE): # it is inside a circuit that is not open
+		var view := BV.UI.views.open_circuit_in_3d(area.current_parent_region)
+		if view != null and not view.is_scene_setup_complete():
+			view.framing.enable_startup_camera_intro = false
+			await view.scene_setup_finished
+		if not is_inside_tree() or not is_waiting_for_a_side() or area != (_source if _is_waiting(_source_panel) else _destination):
+			return
+	if not BV.UI.workspace.is_shown(Workspace.SIDE.RIGHT):
+		BV.UI.workspace.set_shown(Workspace.SIDE.RIGHT, true)
+	NeuronPicker.open_the_next = true
+	BV.WM.spawn_adv_cortical_properties([area] as Array[AbstractCorticalArea])
+	var picks: Array[Vector3i] = []
+	picks.assign(_picks_before.get(area.cortical_ID, []) if _is_waiting(_destination_panel) else [])
+	if area.dimensions_3D == Vector3i.ONE: # nothing to choose from
+		picks = [Vector3i.ZERO]
+	if not picks.is_empty() and _view_of(area) != null:
+		_view_of(area).set_selected_neurons(area.cortical_ID, picks)
+
+
+static func _mark(area: AbstractCorticalArea) -> void:
+	BV.UI.selection_system.clear_all_highlighted()
+	if area != null:
+		BV.UI.selection_system.add_to_highlighted(area)
+
+
+## The view in front if it draws [param area], else any other that does.
+static func _view_of(area: AbstractCorticalArea) -> UI_BrainMonitor_3DScene:
+	for view: UI_BrainMonitor_3DScene in [BV.UI.views.get_active_brain_monitor(), BV.UI.temp_root_bm] + BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		if view != null and view.get_cortical_area_visualization(String(area.cortical_ID)) != null:
+			return view
+	return null
+
+
+## An area can be drawn in several views. What is picked in one is picked in all of them.
+static func _show_picks_everywhere(area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		var viz := view.get_cortical_area_visualization(String(area.cortical_ID))
+		if viz != null and view.get_selected_neurons(area.cortical_ID) != neurons:
+			viz.set_neuron_selection_states(neurons)
+
+
+func _on_source_neurons_changed(area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+	if area != _source:
+		if not neurons.is_empty():
+			_pick_with_neurons(area, neurons.duplicate())
+		return
+	_source_batch_neurons_by_area.clear()
+	_source_neuron_local_coords = neurons.duplicate()
+	if _mode == MODE.NEURON_TO_NEURONS and not neurons.is_empty():
+		_source_neuron_local_coords = [neurons[-1]] # only one is needed
 		_update_label_of_source_or_destination(true)
 		_end_edit_source_config()
-		_refresh_clipboard_paste_buttons()
-		return # we dont care about neurons
-	
-	if added:
-		if local_coord in _source_neuron_local_coords:
-			pass
-		else:
-			_source_neuron_local_coords.append(local_coord)
-			if _mode == MODE.NEURON_TO_NEURONS:
-				_update_label_of_source_or_destination(true)
-				_end_edit_source_config() # only need 1 neuron
-				_refresh_clipboard_paste_buttons()
-				return
-	else:
-		var search: int = _source_neuron_local_coords.find(local_coord)
-		if search != -1:
-			_source_neuron_local_coords.remove_at(search)
+		_go_on_to_destination.call_deferred()
 		return
+	_show_picks_everywhere(area, neurons)
 	_update_label_of_source_or_destination(true)
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	_refresh_clipboard_paste_buttons()
 
+
+## Shift+click in an area that was not chosen yet chooses the area and the neuron at once.
+func _pick_with_neurons(area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+	pick_area(area)
+	if is_waiting_for_a_side() and _view_of(area) != null and area == (_source if _is_waiting(_source_panel) else _destination):
+		_view_of(area).set_selected_neurons(area.cortical_ID, neurons)
+
+
 func _end_edit_source_config() -> void:
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
-	BV.UI.temp_root_bm.remove_neuron_cortical_are_selection_restrictions()
+	_listen_to(Callable())
+	_clear_picks()
 	_source_panel.theme_type_variation = "PanelContainer_QC_Complete"
 	_destination_edit_button.disabled = false
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
-	if BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.is_connected(_retrieved_source_neuron_list_change):
-		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.disconnect(_retrieved_source_neuron_list_change)
+	_offer_to_establish()
 	_refresh_clipboard_paste_buttons()
 
 
 func _start_edit_destination_config(optional_limit_to_cortical_area: AbstractCorticalArea = null) -> void:
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
-	if _source_panel.theme_type_variation == "PanelContainer_QC_waiting":
+	_listen_to(Callable())
+	_clear_picks()
+	if _is_waiting(_source_panel):
 		_end_edit_source_config()
 	_destination_panel.theme_type_variation = "PanelContainer_QC_waiting"
-	_destination = null
+	_destination = optional_limit_to_cortical_area
 	_destination_areas.clear()
 	_destination_neuron_local_coords = []
 	_destination_batch_neurons_by_area.clear()
 	_mapping_edit_button.disabled = true
-	_mapping_label.text = "Waiting..."
+	_mapping_label.text = "Mapping"
 	_establish_button.disabled = true
-	_source_edit_button.disabled = true
-	
-	if optional_limit_to_cortical_area != null:
-		_destination = optional_limit_to_cortical_area
-		BV.UI.temp_root_bm.set_further_neuron_selection_restriction_to_cortical_area(optional_limit_to_cortical_area)
-		if _mode == MODE.NEURONS_TO_CORTICAL_AREA:
-			_destination_areas = [_destination] if _destination != null else []
-			_update_label_of_source_or_destination(false)
-			_end_edit_destination_config()
-			_refresh_clipboard_paste_buttons()
-			return
-	BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.connect(_retrieved_destination_neuron_list_change)
-	_update_label_of_source_or_destination(false)
-	_refresh_clipboard_paste_buttons()
-
-
-func _retrieved_destination_neuron_list_change(area: AbstractCorticalArea, local_coord: Vector3i, added: bool) -> void:
-	# The open explorer records the clicked area. This step must not commit it yet.
-	if _cortical_explorer_owns_mouse_pick():
-		return
-	if not _destination_batch_neurons_by_area.is_empty():
-		_destination_batch_neurons_by_area.clear()
-	if _destination == null:
-		_destination = area
-		BV.UI.temp_root_bm.set_further_neuron_selection_restriction_to_cortical_area(area)
-	if _destination != area:
-		push_error("FEAGI Quick Neuron Connect: Destination area does not match expected!")
-		return
 	_source_edit_button.disabled = false
-	if _mode == MODE.NEURONS_TO_CORTICAL_AREA:
-		_destination_areas = [_destination] if _destination != null else []
+	if _destination != null and _mode == MODE.NEURONS_TO_CORTICAL_AREA:
+		_destination_areas.assign([_destination])
 		_update_label_of_source_or_destination(false)
 		_end_edit_destination_config()
-		_refresh_clipboard_paste_buttons()
-		return # we dont care about neurons
-	
-	if added:
-		if local_coord in _destination_neuron_local_coords:
-			pass
-		else:
-			_destination_neuron_local_coords.append(local_coord)
-	else:
-		var search: int = _destination_neuron_local_coords.find(local_coord)
-		if search != -1:
-			_destination_neuron_local_coords.remove_at(search)
 		return
 	_update_label_of_source_or_destination(false)
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_draw_the_line()
+	_listen_to(_on_destination_neurons_changed)
 	_refresh_clipboard_paste_buttons()
+	_ask_for_neurons_of(_destination)
+
+
+func _on_destination_neurons_changed(area: AbstractCorticalArea, neurons: Array[Vector3i]) -> void:
+	if _cortical_explorer_owns_mouse_pick(): # it takes the click
+		return
+	if area != _destination:
+		if not neurons.is_empty():
+			_pick_with_neurons(area, neurons.duplicate())
+		return
+	_destination_batch_neurons_by_area.clear()
+	_destination_neuron_local_coords = neurons.duplicate()
+	_show_picks_everywhere(area, neurons)
+	_update_label_of_source_or_destination(false)
+	_offer_to_establish()
+	_refresh_clipboard_paste_buttons()
+
 
 func _end_edit_destination_config() -> void:
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
-	BV.UI.temp_root_bm.remove_neuron_cortical_are_selection_restrictions()
+	_listen_to(Callable())
+	_clear_picks()
 	_destination_panel.theme_type_variation = "PanelContainer_QC_Complete"
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
-	if BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.is_connected(_retrieved_destination_neuron_list_change):
-		BV.UI.temp_root_bm.cortical_area_selected_neurons_changed_delta.disconnect(_retrieved_destination_neuron_list_change)
+	_source_edit_button.disabled = false
+	_offer_to_establish()
 	_refresh_clipboard_paste_buttons()
 
 
+## From the source to the pointer, or to the destination once that is chosen.
+func _draw_the_line() -> void:
+	_stop_the_line()
+	if _source == null or (_is_waiting(_source_panel) and _source_neuron_local_coords.is_empty()):
+		return
+	var view := _view_of(_source)
+	if view == null:
+		return
+	view.quick_connect.start_quick_connect_guide(_source)
+	BV.UI.qc_guide_source_bm = view
+	if _destination != null:
+		var ends: Array[AbstractCorticalArea] = [_destination]
+		view.quick_connect.hold(ends if _destination_areas.is_empty() else _destination_areas, false)
+
+
+static func _stop_the_line() -> void:
+	if is_instance_valid(BV.UI.qc_guide_source_bm):
+		BV.UI.qc_guide_source_bm.quick_connect.stop_quick_connect_guide()
+	BV.UI.qc_guide_source_bm = null
+
+
+## With both ends picked, the connection can be made at once. The rule can still be changed first.
+func _offer_to_establish() -> void:
+	_draw_the_line()
+	var is_ready := _has_enough_information_for_mapping()
+	_mapping_edit_button.disabled = not is_ready
+	_establish_button.disabled = not is_ready
+	if is_ready:
+		_define_pattern_morphology_label()
+	else:
+		_mapping_label.text = "Mapping"
+
+
+## The first neurons, and how many more there are.
+static func _listed(neurons: Array[Vector3i], most: int = MOST_LISTED) -> String:
+	var names: Array = neurons.slice(0, most).map(func(neuron: Vector3i) -> String: return "[%d, %d, %d]" % [neuron.x, neuron.y, neuron.z])
+	return ", ".join(names) + ("" if neurons.size() <= most else " and %d more" % (neurons.size() - most))
 
 
 func _mapping_establish_check_pressed() -> void:
@@ -274,11 +416,9 @@ func _open_destination_explorer() -> void:
 		preselected = _destination_areas.duplicate()
 	elif _destination != null:
 		preselected = [_destination]
-	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_multiple_cortical_area_selection(
-		root_region,
-		preselected,
-		[]
-	)
+	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_multiple_cortical_area_selection(root_region, preselected, [])
+	if _mode != MODE.NEURONS_TO_CORTICAL_AREA: # neurons are chosen in one area
+		config = SelectGenomeObjectSettings.config_for_single_cortical_area_selection(root_region, _destination)
 	var window: WindowSelectGenomeObject = BV.WM.spawn_select_genome_object(config)
 	if window == null:
 		return
@@ -312,20 +452,30 @@ func _apply_explorer_destination_areas(areas: Array[AbstractCorticalArea]) -> vo
 	_update_label_of_source_or_destination(false)
 	_end_edit_destination_config()
 	_source_edit_button.disabled = false
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if _mapping_edit_button.disabled:
-		_mapping_label.text = "Waiting..."
+		_mapping_label.text = "Mapping"
 	else:
 		_define_pattern_morphology_label()
 		_establish_button.disabled = false
 	_refresh_clipboard_paste_buttons()
 
 
+func _on_area_renamed(_new_name: StringName) -> void:
+	if _source != null:
+		_update_label_of_source_or_destination(true)
+	if _destination != null:
+		_update_label_of_source_or_destination(false)
+
+
 func _update_label_of_source_or_destination(is_source: bool) -> void:
+	for area: AbstractCorticalArea in [_source] if is_source else [_destination] + _destination_areas:
+		if area != null and not area.friendly_name_updated.is_connected(_on_area_renamed):
+			area.friendly_name_updated.connect(_on_area_renamed)
 	var text: String
 	if is_source:
 		if !_source:
-			text = "Select a source cortical area"
+			text = "Click the source area."
 		elif _mode == MODE.CORTICAL_AREA_TO_NEURONS:
 			text = "Cortical area: %s\nMapping to all neurons!" % _source.friendly_name
 		elif not _source_batch_neurons_by_area.is_empty():
@@ -333,23 +483,21 @@ func _update_label_of_source_or_destination(is_source: bool) -> void:
 			var voxel_count: int = 0
 			for vox in _source_batch_neurons_by_area.values():
 				voxel_count += (vox as Array).size()
-			text = "Source areas from clipboard: %d\nTotal source voxels: %d\nPrimary area: %s\nAreas:\n%s" % [
+			text = "Source areas: %d\nNeurons: %d\nFirst area: %s\nAreas:\n%s" % [
 				area_count,
 				voxel_count,
 				_source.friendly_name,
 				_build_batch_area_summary(_source_batch_neurons_by_area),
 			]
 		elif len(_source_neuron_local_coords) == 0:
-			text = "Cortical area: %s\nPlease select neurons!"  % _source.friendly_name
+			text = ("Cortical area: %s\nClick a neuron on the right\nor Shift+click it in 3D" if _mode == MODE.NEURON_TO_NEURONS else "Cortical area: %s\nClick its neurons on the right\nor Shift+click them in 3D") % _source.friendly_name
 		else:
-			text = "Cortical area: %s\nNeurons:\n"  % _source.friendly_name
-			for vector in _source_neuron_local_coords:
-				text += "[%d,%d,%d]\n" % [vector.x, vector.y, vector.z]
+			text = "Cortical area: %s\nNeurons: %s" % [_source.friendly_name, _listed(_source_neuron_local_coords)]
 		_source_label.text = text
 		return
 	else:
 		if !_destination:
-			text = "Select a destination cortical area"
+			text = "Click the destination area."
 		elif _mode == MODE.NEURONS_TO_CORTICAL_AREA:
 			if _destination_areas.size() > 1:
 				var dest_names: PackedStringArray = []
@@ -364,18 +512,16 @@ func _update_label_of_source_or_destination(is_source: bool) -> void:
 			var voxel_count_dest: int = 0
 			for vox in _destination_batch_neurons_by_area.values():
 				voxel_count_dest += (vox as Array).size()
-			text = "Destination areas from clipboard: %d\nTotal destination voxels: %d\nPrimary area: %s\nAreas:\n%s" % [
+			text = "Destination areas: %d\nNeurons: %d\nFirst area: %s\nAreas:\n%s" % [
 				area_count_dest,
 				voxel_count_dest,
 				_destination.friendly_name,
 				_build_batch_area_summary(_destination_batch_neurons_by_area),
 			]
 		elif len(_destination_neuron_local_coords) == 0:
-			text = "Cortical area: %s\nPlease select neurons!"  % _destination.friendly_name
+			text = "Cortical area: %s\nClick its neurons on the right\nor Shift+click them in 3D" % _destination.friendly_name
 		else:
-			text = "Cortical area: %s\nNeurons:\n" % _destination.friendly_name
-			for vector in _destination_neuron_local_coords:
-				text += "[%d,%d,%d]\n" % [vector.x, vector.y, vector.z]
+			text = "Cortical area: %s\nNeurons: %s" % [_destination.friendly_name, _listed(_destination_neuron_local_coords)]
 		_destination_label.text = text
 		return
 
@@ -432,7 +578,8 @@ func _choose_clipboard_area_for_target(clipboard_payload: Dictionary, is_source:
 		for area_id in clipboard_payload.keys():
 			if String(area_id) != String(other_side_area.cortical_ID):
 				return area_id
-	var ids: Array[StringName] = clipboard_payload.keys()
+	var ids: Array[StringName] = []
+	ids.assign(clipboard_payload.keys())
 	ids.sort()
 	if ids.is_empty():
 		return &""
@@ -446,9 +593,22 @@ func _resolve_clipboard_area_entries(clipboard_payload: Dictionary) -> Dictionar
 		var area: AbstractCorticalArea = _find_cortical_area_by_id(area_name)
 		if area == null:
 			continue
-		var voxels: Array[Vector3i] = clipboard_payload[area_id]
-		resolved[area_name] = {"area": area, "voxels": voxels}
+		resolved[area_name] = {"area": area, "voxels": VoxelClipboardPayload.fitting(clipboard_payload[area_id], area.dimensions_3D)}
 	return resolved
+
+
+## A side that has its area already takes the positions into that one, wherever they were copied.
+static func into_chosen_area(payload: Dictionary, chosen: AbstractCorticalArea) -> Dictionary:
+	if chosen == null or payload.is_empty() or payload.has(chosen.cortical_ID):
+		return payload
+	return {chosen.cortical_ID: VoxelClipboardPayload.union_all_voxels(payload)}
+
+
+static func _voxel_total(payload: Dictionary) -> int:
+	var total := 0
+	for voxels: Array in payload.values():
+		total += voxels.size()
+	return total
 
 
 func _first_area_id_from_entries(entries: Dictionary[StringName, Dictionary], preferred_id: StringName = &"") -> StringName:
@@ -472,8 +632,8 @@ func _build_batch_area_summary(batch_map: Dictionary[StringName, Array]) -> Stri
 		var area_obj: AbstractCorticalArea = _find_cortical_area_by_id(area_id)
 		var area_name: String = String(area_id)
 		if area_obj != null:
-			area_name = "%s [%s]" % [String(area_obj.friendly_name), String(area_id)]
-		lines.append("- %s: %d voxel(s)" % [area_name, voxel_count])
+			area_name = String(area_obj.friendly_name)
+		lines.append("- %s: %s" % [area_name, _amount(voxel_count, "neuron")])
 	return "\n".join(lines)
 
 
@@ -481,15 +641,25 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 	var clipboard_payload: Dictionary = _parse_clipboard_voxel_payload()
 	if clipboard_payload.is_empty():
 		if BV != null and BV.NOTIF != null:
-			BV.NOTIF.add_notification("Clipboard does not contain voxel selection data.")
+			BV.NOTIF.add_notification("There are no copied neurons to paste. Copy some with Ctrl+C first.")
 		_refresh_clipboard_paste_buttons()
 		return
+	clipboard_payload = into_chosen_area(clipboard_payload, _source if is_source else _destination)
 	var resolved_entries: Dictionary[StringName, Dictionary] = _resolve_clipboard_area_entries(clipboard_payload)
 	if resolved_entries.is_empty():
 		if BV != null and BV.NOTIF != null:
-			BV.NOTIF.add_notification("Clipboard cortical areas are not available in current genome.")
+			BV.NOTIF.add_notification("The copied neurons are of areas that this brain does not have. Choose an area first, then paste into it.")
 		_refresh_clipboard_paste_buttons()
 		return
+	var fitting := 0
+	for entry: Dictionary in resolved_entries.values():
+		fitting += entry["voxels"].size()
+	if fitting == 0:
+		BV.NOTIF.add_notification("None of the copied neurons fit into this area.")
+		_refresh_clipboard_paste_buttons()
+		return
+	if fitting < _voxel_total(clipboard_payload):
+		BV.NOTIF.add_notification("%d of %d copied neurons fit. The others are outside the area." % [fitting, _voxel_total(clipboard_payload)])
 	var preferred_area_id: StringName = _choose_clipboard_area_for_target(clipboard_payload, is_source)
 	var selected_area_id: StringName = _first_area_id_from_entries(resolved_entries, preferred_area_id)
 	if selected_area_id == &"":
@@ -517,7 +687,7 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 					_source_batch_neurons_by_area[area_id] = area_voxels.duplicate()
 				if _source_batch_neurons_by_area.is_empty():
 					if BV != null and BV.NOTIF != null:
-						BV.NOTIF.add_notification("Clipboard has no source voxels for this mode.")
+						BV.NOTIF.add_notification("There are no copied neurons for the source.")
 					_refresh_clipboard_paste_buttons()
 					return
 				var first_source_id: StringName = _first_area_id_from_entries(resolved_entries, selected_area_id)
@@ -532,10 +702,10 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 				if _source_neuron_local_coords.size() > 1:
 					_source_neuron_local_coords = [_source_neuron_local_coords[0]]
 					if BV != null and BV.NOTIF != null:
-						BV.NOTIF.add_notification("Source accepts one voxel in this mode; using the first pasted voxel.")
+						BV.NOTIF.add_notification("The source is a single neuron here, so only the first one was pasted.")
 				if _source_neuron_local_coords.is_empty():
 					if BV != null and BV.NOTIF != null:
-						BV.NOTIF.add_notification("Clipboard has no source voxels for this mode.")
+						BV.NOTIF.add_notification("There are no copied neurons for the source.")
 					_refresh_clipboard_paste_buttons()
 					return
 				_update_label_of_source_or_destination(true)
@@ -553,7 +723,7 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 					_destination_batch_neurons_by_area[area_id] = area_voxels.duplicate()
 				if _destination_batch_neurons_by_area.is_empty():
 					if BV != null and BV.NOTIF != null:
-						BV.NOTIF.add_notification("Clipboard has no destination voxels for this mode.")
+						BV.NOTIF.add_notification("There are no copied neurons for the destination.")
 					_refresh_clipboard_paste_buttons()
 					return
 				var first_dest_id: StringName = _first_area_id_from_entries(resolved_entries, selected_area_id)
@@ -565,7 +735,7 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 			MODE.NEURONS_TO_CORTICAL_AREA:
 				_destination_batch_neurons_by_area.clear()
 				_destination_neuron_local_coords.clear()
-				_destination_areas = [_destination] if _destination != null else []
+				_destination_areas.assign([_destination] if _destination != null else [])
 				_update_label_of_source_or_destination(false)
 				_end_edit_destination_config()
 			MODE.NEURON_TO_NEURONS:
@@ -578,7 +748,7 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 					_destination_batch_neurons_by_area[area_id] = area_voxels.duplicate()
 				if _destination_batch_neurons_by_area.is_empty():
 					if BV != null and BV.NOTIF != null:
-						BV.NOTIF.add_notification("Clipboard has no destination voxels for this mode.")
+						BV.NOTIF.add_notification("There are no copied neurons for the destination.")
 					_refresh_clipboard_paste_buttons()
 					return
 				var first_dest_n2n_id: StringName = _first_area_id_from_entries(resolved_entries, selected_area_id)
@@ -587,18 +757,24 @@ func _apply_clipboard_voxel_selection(is_source: bool) -> void:
 				_destination_neuron_local_coords = (_destination_batch_neurons_by_area[first_dest_n2n_id] as Array).duplicate()
 				_update_label_of_source_or_destination(false)
 				_end_edit_destination_config()
-	_mapping_edit_button.disabled = !_has_enough_information_for_mapping()
+	_offer_to_establish()
 	if _mapping_edit_button.disabled:
-		_mapping_label.text = "Waiting..."
+		_mapping_label.text = "Mapping"
 	else:
 		_define_pattern_morphology_label()
 		_establish_button.disabled = false
 	if BV != null and BV.NOTIF != null:
 		if is_source and not _source_batch_neurons_by_area.is_empty():
-			BV.NOTIF.add_notification("Pasted source voxels from %d areas." % _source_batch_neurons_by_area.size())
+			BV.NOTIF.add_notification("Pasted %s of %s." % [_amount(_voxel_total(_source_batch_neurons_by_area), "neuron"), _amount(_source_batch_neurons_by_area.size(), "area")])
 		elif (not is_source) and not _destination_batch_neurons_by_area.is_empty():
-			BV.NOTIF.add_notification("Pasted destination voxels from %d areas." % _destination_batch_neurons_by_area.size())
+			BV.NOTIF.add_notification("Pasted %s of %s." % [_amount(_voxel_total(_destination_batch_neurons_by_area), "neuron"), _amount(_destination_batch_neurons_by_area.size(), "area")])
 	_refresh_clipboard_paste_buttons()
+	if is_source:
+		_go_on_to_destination()
+
+
+static func _amount(count: int, what: String) -> String:
+	return "%d %s%s" % [count, what, "" if count == 1 else "s"]
 
 
 func _refresh_clipboard_paste_buttons() -> void:
@@ -607,11 +783,11 @@ func _refresh_clipboard_paste_buttons() -> void:
 	if _source_paste_button != null:
 		var source_waiting: bool = _source_panel != null and _source_panel.theme_type_variation == "PanelContainer_QC_waiting"
 		_source_paste_button.disabled = not has_clipboard_voxels or not source_waiting
-		_source_paste_button.tooltip_text = "Paste voxel selection from clipboard" if has_clipboard_voxels else "Clipboard has no voxel selection payload"
+		_source_paste_button.tooltip_text = "Paste the copied neurons" if has_clipboard_voxels else "Copy neurons with Ctrl+C first"
 	if _destination_paste_button != null:
 		var destination_waiting: bool = _destination_panel != null and _destination_panel.theme_type_variation == "PanelContainer_QC_waiting"
 		_destination_paste_button.disabled = not has_clipboard_voxels or not destination_waiting
-		_destination_paste_button.tooltip_text = "Paste voxel selection from clipboard" if has_clipboard_voxels else "Clipboard has no voxel selection payload"
+		_destination_paste_button.tooltip_text = "Paste the copied neurons" if has_clipboard_voxels else "Copy neurons with Ctrl+C first"
 
 func _define_pattern_morphology_label() -> void:
 	var destination_summary: String = _destination.friendly_name
@@ -629,32 +805,29 @@ func _define_pattern_morphology_label() -> void:
 		if not _source_batch_neurons_by_area.is_empty() or not _destination_batch_neurons_by_area.is_empty():
 			var src_area_count: int = _source_batch_neurons_by_area.size() if not _source_batch_neurons_by_area.is_empty() else 1
 			var dst_area_count: int = _destination_batch_neurons_by_area.size() if not _destination_batch_neurons_by_area.is_empty() else 1
-			text += "Batch mode: %d source area(s) -> %d destination area(s)\n" % [src_area_count, dst_area_count]
+			text += "%s to %s\n" % [_amount(src_area_count, "source area"), _amount(dst_area_count, "destination area")]
 		match _mode:
 			MODE.CORTICAL_AREA_TO_NEURONS:
 				if not _destination_batch_neurons_by_area.is_empty():
 					for area_id in _destination_batch_neurons_by_area.keys():
 						var vox: Array = _destination_batch_neurons_by_area[area_id]
-						text += "%s: %d destination voxel(s)\n" % [String(area_id), vox.size()]
+						text += "%s: %s\n" % [_find_cortical_area_by_id(area_id).friendly_name, _amount(vox.size(), "destination neuron")]
 				else:
-					for vec in _destination_neuron_local_coords:
-						text += "[*, *, *] -> [%d, %d, %d]\n" % [vec.x, vec.y, vec.z]
+					text += "[*, *, *] -> " + _listed(_destination_neuron_local_coords, 1)
 			MODE.NEURONS_TO_CORTICAL_AREA:
 				if not _source_batch_neurons_by_area.is_empty():
 					for area_id in _source_batch_neurons_by_area.keys():
 						var vox: Array = _source_batch_neurons_by_area[area_id]
-						text += "%s: %d source voxel(s)\n" % [String(area_id), vox.size()]
+						text += "%s: %s\n" % [_find_cortical_area_by_id(area_id).friendly_name, _amount(vox.size(), "source neuron")]
 				else:
-					for vec in _source_neuron_local_coords:
-						text += "[%d, %d, %d] -> [*, *, *]\n" % [vec.x, vec.y, vec.z]
+					text += _listed(_source_neuron_local_coords, 1) + " -> [*, *, *]"
 			MODE.NEURON_TO_NEURONS:
 				if not _destination_batch_neurons_by_area.is_empty():
 					for area_id in _destination_batch_neurons_by_area.keys():
 						var vox: Array = _destination_batch_neurons_by_area[area_id]
-						text += "%s: %d destination voxel(s)\n" % [String(area_id), vox.size()]
+						text += "%s: %s\n" % [_find_cortical_area_by_id(area_id).friendly_name, _amount(vox.size(), "destination neuron")]
 				else:
-					for vec in _destination_neuron_local_coords:
-						text += "[%d, %d, %d] -> [%d, %d, %d]\n" % [_source_neuron_local_coords[0].x, _source_neuron_local_coords[0].y, _source_neuron_local_coords[0].z, vec.x, vec.y, vec.z]
+					text += _listed(_source_neuron_local_coords, 1) + " -> " + _listed(_destination_neuron_local_coords, 1)
 			_:
 			# HOW
 				return
@@ -662,14 +835,16 @@ func _define_pattern_morphology_label() -> void:
 
 
 func _build_unique_morphology_name(base_name: StringName) -> StringName:
-	var output_name: StringName = base_name.left(16)
+	var output_name: StringName = base_name
+	var number := 2
 	while output_name in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
-		output_name += "2"
+		output_name = "%s %d" % [base_name, number]
+		number += 1
 	return output_name
 
 
-func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, source_voxels: Array[Vector3i], destination_voxels: Array[Vector3i]) -> FeagiRequestOutput:
-	var morphology_name: StringName = _build_unique_morphology_name(source_area.cortical_ID + "_" + destination_area.cortical_ID)
+func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destination_area: AbstractCorticalArea, source_voxels: Array[Vector3i], destination_voxels: Array[Vector3i], say_if_refused: bool) -> FeagiRequestOutput:
+	var morphology_name: StringName = _build_unique_morphology_name("%s to %s" % [source_area.friendly_name, destination_area.friendly_name])
 	var pairs: Array[PatternVector3Pairs] = []
 	match(_mode):
 		MODE.CORTICAL_AREA_TO_NEURONS:
@@ -694,15 +869,25 @@ func _append_pattern_mapping_for_job(source_area: AbstractCorticalArea, destinat
 			return FeagiRequestOutput.requirement_fail(&"UNKNOWN_MODE")
 	if pairs.is_empty():
 		return FeagiRequestOutput.requirement_fail(&"NO_PATTERN_PAIRS")
-	var create_out: FeagiRequestOutput = await FeagiCore.requests.add_pattern_morphology(morphology_name, pairs)
+	FeagiCore.requests.changes.begin("connection from %s to %s" % [source_area.friendly_name, destination_area.friendly_name], self)
+	var create_out: FeagiRequestOutput = await FeagiCore.requests.morphologies.add_pattern_morphology(morphology_name, pairs)
 	if not create_out.success:
+		if say_if_refused: # the connection that uses the rule isn't made
+			BV.NOTIF.add_notification(MappingRequests.describe_refused_change(source_area.friendly_name, destination_area.friendly_name, false,
+				not source_area.get_mapping_array_toward_cortical_area(destination_area).is_empty()), NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
+		FeagiCore.requests.changes.end(self)
 		return create_out
 	var new_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies[morphology_name]
-	return await FeagiCore.requests.append_default_mapping_between_corticals(
+	var mapped: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 		source_area,
 		destination_area,
 		new_morphology,
+		say_if_refused
 	)
+	if not mapped.success: # nothing uses the rule that was made for this connection
+		await FeagiCore.requests.morphologies.delete_morphology(new_morphology)
+	FeagiCore.requests.changes.end(self)
+	return mapped
 
 
 func _establish() -> void:
@@ -714,12 +899,19 @@ func _establish() -> void:
 	_confirm_establish_mapping()
 
 func _confirm_establish_mapping() -> void:
+	var ends := maxi(_destination_areas.size(), _destination_batch_neurons_by_area.size())
+	FeagiCore.requests.changes.begin("%d connections" % ends if ends > 1 else "", self) # one step of undo, however many requests it takes
+	await _confirm_establish_mapping_in_one_step()
+	FeagiCore.requests.changes.end(self)
+
+
+func _confirm_establish_mapping_in_one_step() -> void:
 	if _establishing:
 		return
 	_establishing = true
 	if _source is MemoryCorticalArea:
 		var associative_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies["associative_memory"]
-		var out_mem: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
+		var out_mem: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 			_source,
 			_destination,
 			associative_morphology,
@@ -734,7 +926,7 @@ func _confirm_establish_mapping() -> void:
 		return
 	elif _destination is MemoryCorticalArea:
 		var memory_morphology: BaseMorphology = FeagiCore.feagi_local_cache.morphologies.available_morphologies["episodic_memory"]
-		var out_ep: FeagiRequestOutput = await FeagiCore.requests.append_default_mapping_between_corticals(
+		var out_ep: FeagiRequestOutput = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 			_source,
 			_destination,
 			memory_morphology,
@@ -825,6 +1017,7 @@ func _confirm_establish_mapping() -> void:
 				destination_area_job,
 				source_voxels_job,
 				destination_voxels_job,
+				jobs.size() == 1 # of several, the count below says it
 			)
 			if out_pat.failed_requirement and out_pat.failed_requirement_key in [
 				&"USER_CANCELLED_ALL_TO_ALL",
@@ -837,55 +1030,27 @@ func _confirm_establish_mapping() -> void:
 		if success_count == jobs.size():
 			close_window()
 			return
-		if BV != null and BV.NOTIF != null:
+		if jobs.size() > 1 and BV != null and BV.NOTIF != null:
 			BV.NOTIF.add_notification("Created %d/%d quick-connect mappings." % [success_count, jobs.size()])
 
-## True only while "area -> specific neuron block" is actively waiting for destination voxel picking.
-func is_waiting_for_single_destination_voxel_selection() -> bool:
-	if _mode != MODE.CORTICAL_AREA_TO_NEURONS:
-		return false
-	if _destination_panel == null:
-		return false
-	return _destination_panel.theme_type_variation == "PanelContainer_QC_waiting"
+func asks_for_areas() -> bool:
+	return true
 
-## Returns true when this window is waiting for any voxel selection step and main-click should pick voxels.
-func expects_voxel_selection_on_primary_click() -> bool:
-	if _source_panel == null or _destination_panel == null:
-		return false
 
-	var source_waiting: bool = _source_panel.theme_type_variation == "PanelContainer_QC_waiting"
-	var destination_waiting: bool = _destination_panel.theme_type_variation == "PanelContainer_QC_waiting"
-	match _mode:
-		MODE.CORTICAL_AREA_TO_NEURONS:
-			return destination_waiting
-		MODE.NEURONS_TO_CORTICAL_AREA:
-			return source_waiting
-		MODE.NEURON_TO_NEURONS:
-			return source_waiting or destination_waiting
-		_:
-			return false
-
-## Returns true when the active step expects selecting only a cortical area (not specific voxels).
-func expects_entire_area_selection_on_primary_click() -> bool:
-	if _source_panel == null or _destination_panel == null:
-		return false
-
-	var source_waiting: bool = _source_panel.theme_type_variation == "PanelContainer_QC_waiting"
-	var destination_waiting: bool = _destination_panel.theme_type_variation == "PanelContainer_QC_waiting"
-	match _mode:
-		MODE.CORTICAL_AREA_TO_NEURONS:
-			return source_waiting
-		MODE.NEURONS_TO_CORTICAL_AREA:
-			return destination_waiting
-		MODE.NEURON_TO_NEURONS:
-			return false
-		_:
-			return false
+func area_to_connect() -> AbstractCorticalArea:
+	return _source
 
 
 func close_window():
+	_listen_to(Callable())
+	_stop_the_line()
 	super()
-	BV.UI.temp_root_bm.clear_all_selected_cortical_area_neurons()
+	_clear_picks() # what was picked for the connection would fire with the next Space
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT_NEURON)
 	# Backward-safe cleanup in case a stale QUICK_CONNECT override was previously added.
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
+	BV.UI.workspace.follow_selection() # the properties showed the areas of this window
+
+
+func _footer() -> Control:
+	return _establish_button

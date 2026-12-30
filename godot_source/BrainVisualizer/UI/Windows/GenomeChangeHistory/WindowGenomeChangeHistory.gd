@@ -1,4 +1,4 @@
-extends BaseDraggableWindow
+extends ReadingWindow
 class_name WindowGenomeChangeHistory
 ## Session table of genome changes from this member and teammates.
 ##
@@ -8,31 +8,22 @@ class_name WindowGenomeChangeHistory
 
 const WINDOW_NAME: StringName = "genome_change_history"
 ## Smallest size the user can drag to. Four columns still fit.
-const MIN_WINDOW_SIZE: Vector2 = Vector2(720, 400)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(560, 300)
 ## Size used on a normal display.
-const OPENING_PREFERRED: Vector2 = Vector2(920, 560)
+const OPENING_PREFERRED: Vector2 = Vector2(760, 460)
 ## Cap so a very large display does not open the list across the whole screen.
-const OPENING_MAX: Vector2 = Vector2(1200, 760)
-const OPENING_WIDTH_RATIO: float = 0.55
-const OPENING_HEIGHT_RATIO: float = 0.62
-const OPENING_EDGE_MARGIN: float = 48.0
-const _RESIZE_EDGE: float = 14.0
+const OPENING_MAX: Vector2 = Vector2(1000, 700)
+const OPENING_SHARE: Vector2 = Vector2(0.55, 0.62) ## Of the view
 const _TIME_SAMPLE: String = "0000-00-00 00:00:00"
 const _ACTION_WIDTH: float = 240.0
 const _TARGET_WIDTH: float = 180.0
-const _WHO_COLOR: Color = Color("8ab4f8")
-const _TARGET_COLOR: Color = Color("f5bd6b")
+const _WHO_COLOR: Color = UIColors.LINK
+const _TARGET_COLOR: Color = UIColors.WARNING
 
 var _rows: VBoxContainer
 var _header_time: Label
 var _header_who: Label
 var _scroll: ScrollContainer
-var _resizing: bool = false
-var _resize_start_mouse: Vector2 = Vector2.ZERO
-var _resize_start_size: Vector2 = Vector2.ZERO
-var _resize_edge: String = ""
-var _chosen_size: Vector2 = Vector2.ZERO
-var _opening_applied: bool = false
 
 
 func setup() -> void:
@@ -40,10 +31,10 @@ func setup() -> void:
 	_titlebar.title = "Change history"
 	_apply_opening_size()
 	call_deferred("_apply_opening_size")
-	_setup_resize_handle()
+	_add_resize_edges()
 	_window_internals.add_child(_header_row())
 	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.14)
+	rule.color = UIColors.BORDER_FAINT
 	rule.custom_minimum_size = Vector2(0, 1)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_window_internals.add_child(rule)
@@ -63,150 +54,22 @@ func setup() -> void:
 	_refresh()
 
 
+func _least_reading_size() -> Vector2:
+	return MIN_WINDOW_SIZE
+
+
+func _opening_size_in(room: Vector2) -> Vector2:
+	return opening_window_size(room)
+
+
+static func opening_window_size(room: Vector2) -> Vector2:
+	return opening_size(room, OPENING_PREFERRED, OPENING_MAX, OPENING_SHARE)
+
+
 func _exit_tree() -> void:
 	var events: Node = get_node_or_null("/root/DesktopTeamEvents")
 	if events != null and events.has_method("mark_history_window_closed"):
 		events.mark_history_window_closed()
-
-
-## Keep the size the user chose. The base window would otherwise collapse this control.
-func _delay_shrink_window() -> void:
-	if _chosen_size.x <= 0.0 or _chosen_size.y <= 0.0:
-		_apply_opening_size()
-		return
-	_apply_window_size(_chosen_size)
-
-
-func _input(event: InputEvent) -> void:
-	if _resizing:
-		if event is InputEventMouseMotion:
-			_apply_resize_drag()
-			accept_event()
-			return
-		if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
-			_resizing = false
-			_resize_edge = ""
-			accept_event()
-			return
-	super._input(event)
-
-
-func _apply_opening_size() -> void:
-	if _resizing or _opening_applied:
-		return
-	var viewport_size := _viewport_size()
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return
-	var target := opening_window_size(viewport_size)
-	_apply_window_size(target)
-	_opening_applied = true
-	var pos := Vector2(position)
-	pos.x = clampf(pos.x, 0.0, maxf(viewport_size.x - target.x, 0.0))
-	pos.y = clampf(pos.y, 0.0, maxf(viewport_size.y - target.y, 0.0))
-	position = Vector2i(roundi(pos.x), roundi(pos.y))
-
-
-func _apply_window_size(new_size: Vector2) -> void:
-	_chosen_size = new_size
-	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
-	)
-	size = new_size
-
-
-func _viewport_size() -> Vector2:
-	var viewport := get_viewport()
-	if viewport == null:
-		return Vector2.ZERO
-	return viewport.get_visible_rect().size
-
-
-## Preferred history size for a viewport. Stays inside the screen.
-static func opening_window_size(viewport_size: Vector2) -> Vector2:
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return OPENING_PREFERRED
-	var max_width := minf(viewport_size.x, maxf(viewport_size.x - OPENING_EDGE_MARGIN, 1.0))
-	var max_height := minf(viewport_size.y, maxf(viewport_size.y - OPENING_EDGE_MARGIN, 1.0))
-	var width := minf(maxf(OPENING_PREFERRED.x, viewport_size.x * OPENING_WIDTH_RATIO), OPENING_MAX.x)
-	var height := minf(maxf(OPENING_PREFERRED.y, viewport_size.y * OPENING_HEIGHT_RATIO), OPENING_MAX.y)
-	return Vector2(minf(width, max_width), minf(height, max_height))
-
-
-## Size after a drag. `edge` is "right", "bottom", or "corner".
-static func resized_window_size(start: Vector2, delta: Vector2, edge: String, viewport_size: Vector2) -> Vector2:
-	var new_size := start
-	if edge == "right" or edge == "corner":
-		new_size.x += delta.x
-	if edge == "bottom" or edge == "corner":
-		new_size.y += delta.y
-	var max_width := viewport_size.x if viewport_size.x > 0.0 else new_size.x
-	var max_height := viewport_size.y if viewport_size.y > 0.0 else new_size.y
-	new_size.x = clampf(new_size.x, minf(MIN_WINDOW_SIZE.x, max_width), max_width)
-	new_size.y = clampf(new_size.y, minf(MIN_WINDOW_SIZE.y, max_height), max_height)
-	return new_size
-
-
-func _setup_resize_handle() -> void:
-	var overlay := Control.new()
-	overlay.name = "ResizeOverlay"
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
-	_window_panel.add_child(overlay)
-	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
-	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
-	var corner := _add_resize_edge(overlay, "ResizeHandleCorner", "corner", Control.CURSOR_FDIAGSIZE, Control.PRESET_BOTTOM_RIGHT, Vector2(-_RESIZE_EDGE, -_RESIZE_EDGE), Vector2.ZERO)
-	var grip := Control.new()
-	grip.name = "GripIconCorner"
-	grip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grip.set_anchors_preset(Control.PRESET_FULL_RECT)
-	grip.draw.connect(_draw_resize_grip_corner.bind(grip))
-	corner.add_child(grip)
-
-
-func _add_resize_edge(overlay: Control, edge_name: String, edge: String, cursor: Control.CursorShape, preset: Control.LayoutPreset, offset_min: Vector2, offset_max: Vector2) -> Control:
-	var handle := Control.new()
-	handle.name = edge_name
-	handle.mouse_filter = Control.MOUSE_FILTER_STOP
-	handle.mouse_default_cursor_shape = cursor
-	overlay.add_child(handle)
-	handle.set_anchors_preset(preset)
-	handle.offset_left = offset_min.x
-	handle.offset_top = offset_min.y
-	handle.offset_right = offset_max.x
-	handle.offset_bottom = offset_max.y
-	handle.gui_input.connect(_on_resize_edge_gui_input.bind(edge))
-	return handle
-
-
-func _on_resize_edge_gui_input(event: InputEvent, edge: String) -> void:
-	if not (event is InputEventMouseButton):
-		return
-	var mouse_event := event as InputEventMouseButton
-	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if mouse_event.pressed:
-		_resizing = true
-		_resize_edge = edge
-		_resize_start_mouse = get_global_mouse_position()
-		_resize_start_size = size
-		accept_event()
-		return
-	_resizing = false
-	_resize_edge = ""
-	accept_event()
-
-
-func _apply_resize_drag() -> void:
-	var delta := get_global_mouse_position() - _resize_start_mouse
-	_apply_window_size(resized_window_size(_resize_start_size, delta, _resize_edge, _viewport_size()))
-
-
-func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
-	var inset := 3.0
-	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
-	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)
 
 
 func _refresh() -> void:
@@ -244,22 +107,22 @@ func _refresh() -> void:
 
 func _header_row() -> HBoxContainer:
 	var row := _column_row()
-	var header_color := Color(0.62, 0.66, 0.72)
+	var header_color := UIColors.TEXT_FAINT
 	_header_time = _plain_cell("Time", _time_column_width(), false, false, header_color)
 	row.add_child(_header_time)
 	_header_who = _plain_cell("Who", _measure_text("Who", true), false, false, header_color)
 	row.add_child(_header_who)
-	row.add_child(_plain_cell("Target", _TARGET_WIDTH, true, false, header_color))
-	row.add_child(_plain_cell("Action", _ACTION_WIDTH, true, false, header_color))
+	row.add_child(_plain_cell("Target", _TARGET_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, header_color))
+	row.add_child(_plain_cell("Action", _ACTION_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, header_color))
 	return row
 
 
 func _data_row(columns: Dictionary, time_width: float, who_width: float, tips: Dictionary = {}) -> HBoxContainer:
 	var row := _column_row()
-	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, Color(0.82, 0.84, 0.88)))
+	row.add_child(_plain_cell(str(columns.get("time", "")), time_width, false, false, UIColors.TEXT_DIM))
 	row.add_child(_with_tooltip(_plain_cell(str(columns.get("who", "")), who_width, false, true, _WHO_COLOR), str(tips.get("who", ""))))
-	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
-	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH, true, false, Color(0.9, 0.91, 0.93)))
+	row.add_child(_with_tooltip(_plain_cell(str(columns.get("target", "")), _TARGET_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, _TARGET_COLOR), str(tips.get("target", ""))))
+	row.add_child(_plain_cell(str(columns.get("action", "")), _ACTION_WIDTH * BV.UI.theming.loaded_theme_scale.x, true, false, UIColors.TEXT))
 	return row
 
 
@@ -397,5 +260,5 @@ func _cached_name(element_id: String) -> String:
 			var region_name := str(region_table[element_id].get("friendly_name")).strip_edges()
 			if region_name != "" and region_name != "<null>":
 				return region_name
-	return ""
+	return TeamBranchText.past_name(element_id)
 

@@ -23,17 +23,18 @@ const CLASS_MEMORY_EXTRA_FIELD_SPECS: Array[Dictionary] = [
 	{"key": "neuron_fire_threshold", "label": "Firing Threshold", "kind": "float", "min": 0.0, "default": 0, "allow_zero": true, "source": "firing", "property": "neuron_fire_threshold", "tooltip": "Membrane potential a class memory neuron must reach before it fires from learned associative input. Raise it so a class fires only after the sample-to-class synapse weight has built up, not on the first weak association."},
 ]
 
-const WINDOW_CONTENT_WIDTH: int = 640
+const WINDOW_CONTENT_WIDTH: int = 560
 const AREA_EXPLORER_BUTTON_TOOLTIP: String = "Open Cortical Area Explorer and pick an area from any circuit."
 const CLASSIFIER_GUIDE_FILE: String = "integrated_circuits.md"
 const CLASSIFIER_GUIDE_HEADING: String = "Edit a Classifier"
 const BOTTOM_HUD_CLEARANCE_PX: int = 8
 
+## FEAGI takes whole numbers only. The limits are those of SingleMappingDefinition, which this file can't load.
 const ASSOCIATIVE_FIELD_SPECS: Array[Dictionary] = [
-	{"key": "plasticity_window", "label": "Plasticity Window", "kind": "int", "min": 1, "default": 1, "tooltip": "Bursts of co-activity used when reward learning is off and the associative mapping learns by spike timing. Whole number, minimum 1. With reward learning on, FEAGI sets the eligibility window from the classifier's answer delay instead."},
-	{"key": "plasticity_constant", "label": "Plasticity Constant", "kind": "float", "default": 1, "tooltip": "Base size of one weight step on the associative mapping. With reward learning on, a Reward modulator commits LTP steps and a Punishment modulator LTD steps."},
-	{"key": "ltp_multiplier", "label": "LTP Multiplier", "kind": "float", "default": 1, "tooltip": "Scale of one strengthening step. With reward learning on, links active while a Reward modulator fires are strengthened by this step. With it off, it scales co-activation potentiation."},
-	{"key": "ltd_multiplier", "label": "LTD Multiplier", "kind": "float", "default": 1, "tooltip": "Scale of one weakening step. With reward learning on, links active while a Punishment modulator fires are weakened by this step."},
+	{"key": "plasticity_window", "label": "Plasticity Window", "kind": "int", "min": 1, "max": 32767, "default": 1, "tooltip": "Bursts of co-activity used when reward learning is off and the associative mapping learns by spike timing. Whole number, minimum 1. With reward learning on, FEAGI sets the eligibility window from the classifier's answer delay instead."},
+	{"key": "plasticity_constant", "label": "Plasticity Constant", "kind": "float", "decimals": 0, "default": 1, "tooltip": "Base size of one weight step on the associative mapping. With reward learning on, a Reward modulator commits LTP steps and a Punishment modulator LTD steps."},
+	{"key": "ltp_multiplier", "label": "LTP Multiplier", "kind": "float", "decimals": 0, "min": -128, "max": 127, "default": 1, "tooltip": "Scale of one strengthening step. With reward learning on, links active while a Reward modulator fires are strengthened by this step. With it off, it scales co-activation potentiation."},
+	{"key": "ltd_multiplier", "label": "LTD Multiplier", "kind": "float", "decimals": 0, "min": -128, "max": 127, "default": 1, "tooltip": "Scale of one weakening step. With reward learning on, links active while a Punishment modulator fires are weakened by this step."},
 	{"key": "synaptic_delay_bursts", "label": "Synaptic Delay", "kind": "int", "min": 1, "default": 1, "tooltip": "Bursts a spike waits on the sample-memory to class-memory mapping before it arrives. Minimum is 1. This does not choose which earlier decision an answer grades."},
 ]
 
@@ -261,6 +262,21 @@ static func configure_theme_toggle(toggle: TextureButton) -> void:
 	toggle.custom_minimum_size = Vector2(60, 0)
 	toggle.size_flags_horizontal = Control.SIZE_SHRINK_END
 	toggle.size_flags_vertical = Control.SIZE_FILL
+
+
+## How many bursts in a row an example has to be shown to be remembered for good. 0: it never is.
+static func bursts_to_remember(init_lifespan: int, growth: float, longterm_threshold: int, temporal_depth: int) -> int:
+	if init_lifespan >= longterm_threshold:
+		return maxi(temporal_depth, 1)
+	if growth <= 0.0:
+		return 0
+	return ceili((longterm_threshold - init_lifespan) / growth) + maxi(temporal_depth, 1)
+
+
+static func training_hint(bursts: int, seconds_per_burst: float) -> String:
+	if bursts <= 0:
+		return "With these settings nothing is remembered for good."
+	return "Show each example for %d bursts in a row (%.1f s) to have it remembered for good." % [bursts, bursts * seconds_per_burst]
 
 
 ## Active memory neurons are partitioned into short-term and long-term; total is ST + LT.

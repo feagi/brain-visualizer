@@ -180,7 +180,7 @@ class SegOverlay:
 		var x_right: float = clamp(cx + (w * 0.5), draw_rect.position.x, draw_rect.position.x + draw_rect.size.x)
 		var y_top: float = clamp(cy - (h * 0.5), draw_rect.position.y, draw_rect.position.y + draw_rect.size.y)
 		var y_bottom: float = clamp(cy + (h * 0.5), draw_rect.position.y, draw_rect.position.y + draw_rect.size.y)
-		var color: Color = Color(1.0, 0.0, 0.0, 0.95)
+		var color: Color = UIColors.ERROR
 		var thickness: float = max(2.0, min(draw_rect.size.x, draw_rect.size.y) * 0.003)
 		# Draw full-length grid lines for 3x3 segmentation
 		draw_line(Vector2(x_left, draw_rect.position.y), Vector2(x_left, draw_rect.position.y + draw_rect.size.y), color, thickness)
@@ -385,7 +385,6 @@ func _ready():
 	_resize_handle.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_resize_handle.offset_left = -_resize_margin
 	_resize_handle.offset_top = -_resize_margin
-	_resize_handle.z_index = 1000
 	
 	# Populate agents with video streams
 	_try_fetch_video_shm_from_api()
@@ -948,7 +947,7 @@ func _on_resize_handle_gui_input(event: InputEvent) -> void:
 
 # Draw resize grip indicator (simple square on the right edge)
 func _draw_resize_grip(control: Control) -> void:
-	var grip_color := Color(0.6, 0.6, 0.6, 0.9)  # Medium gray
+	var grip_color := UIColors.GRIP
 	var square_size := 8
 	
 	# Draw square at the RIGHT side of the 16x16 control

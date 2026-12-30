@@ -33,5 +33,5 @@ opt-level = 1  # Faster dev builds
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+panic = "unwind" # a panic is caught at the edge and reported instead of closing BV. The web build overrides this.
 strip = true

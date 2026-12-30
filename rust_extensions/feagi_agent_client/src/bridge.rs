@@ -193,8 +193,9 @@ impl FeagiClient for BridgeRequester {
             FeagiEndpointState::Pending => match &q.link {
                 LinkState::Open => Some(true),
                 LinkState::Failed(reason) => {
-                    self.state =
-                        FeagiEndpointState::Errored(FeagiNetworkError::CannotConnect(reason.clone()));
+                    self.state = FeagiEndpointState::Errored(FeagiNetworkError::CannotConnect(
+                        reason.clone(),
+                    ));
                     None
                 }
                 _ => None,
@@ -342,7 +343,10 @@ mod tests {
         assert!(matches!(r.poll(), FeagiEndpointState::Errored(_)));
         r.confirm_error_and_close().expect("close");
         assert!(handle.take_close_request());
-        assert!(!handle.take_close_request(), "close request is delivered once");
+        assert!(
+            !handle.take_close_request(),
+            "close request is delivered once"
+        );
         assert_eq!(*r.poll(), FeagiEndpointState::Inactive);
 
         let (handle, mut r) = requester();

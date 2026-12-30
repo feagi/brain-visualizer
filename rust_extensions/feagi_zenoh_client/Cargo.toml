@@ -1,0 +1,49 @@
+[package]
+name = "feagi_zenoh_client"
+version = "0.1.0"
+edition = "2021"
+description = "FEAGI zenoh websocket client GDExtension - connects to a feagi-core server over zenoh, as a fallback to the legacy websocket agent"
+
+# Standalone, so the new core's `feagi` crate never meets the older feagi-* crates the other
+# extensions use
+[workspace]
+
+# Zenoh's own message code, pinned to the version the core's zenoh uses. No default features: all
+# no_std, so the web build links them. Used on every target by the session engine (src/link.rs)
+[dependencies]
+zenoh-protocol = { version = "=1.10.1", default-features = false }
+zenoh-codec = { version = "=1.10.1", default-features = false }
+zenoh-buffers = { version = "=1.10.1", default-features = false }
+
+# Off the web: Zenoh's full library, the threads and sockets of the desktop client
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+godot = { version = "0.5.5", features = ["experimental-wasm", "lazy-function-tables", "api-4-7"] }
+# The only link to the core: its inner crates are reached through it
+feagi = { version = "0.1.2", default-features = false, features = ["zenoh"] }
+# Same version and features feagi-interop uses, for the observer session. With shared memory, large data from a
+# FEAGI on the same computer stays off the network. Named here because the observer session
+# uses Zenoh directly
+zenoh = { version = "1.10.1", default-features = false, features = ["default", "unstable", "internal", "transport_ws", "shared-memory"] }
+
+# On the web: no sockets, no threads. Godot's WebSocketPeer carries the bytes. The core without
+# `std`, so only the key names, node IDs and roles are used
+[target.'cfg(target_os = "emscripten")'.dependencies]
+godot = { version = "0.5.5", features = ["experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables", "api-4-7"] }
+feagi = { version = "0.1.2", default-features = false, features = ["alloc"] }
+
+# The conformance test carries the engine's bytes over a real WebSocket to a real Zenoh router
+[target.'cfg(not(target_os = "emscripten"))'.dev-dependencies]
+tungstenite = "0.24"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+opt-level = 0
+debug = true

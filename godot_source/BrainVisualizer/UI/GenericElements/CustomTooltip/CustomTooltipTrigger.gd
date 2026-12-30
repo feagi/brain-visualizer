@@ -48,10 +48,6 @@ func _ready() -> void:
 func _suppress_tooltip_while_dropdown_open() -> bool:
 	if _parent_control == null or not is_instance_valid(_parent_control):
 		return false
-	if _parent_control is ToggleImageDropDown:
-		return (_parent_control as ToggleImageDropDown).is_menu_open()
-	if _parent_control is ActivityVisualizationDropDown:
-		return (_parent_control as ActivityVisualizationDropDown).is_inspector_dropdown_menu_open()
 	if _parent_control is ArrangeDropDown:
 		return (_parent_control as ArrangeDropDown).is_menu_open()
 	return false

@@ -31,7 +31,6 @@ var _shm_no_new_reported: bool = false
 var _shm_missed_cycles: int = 0
 var _shm_reopen_threshold: int = 12
 var _shm_last_error: String = ""
-var _shm_attempting: bool = false
 var _shm_debug_logs: bool = false
 
 # SHM update rate tracking
@@ -94,7 +93,6 @@ func _init_shm_visualization() -> void:
 	_pending_shm_path = p
 	_shm_init_attempts = 0
 	_shm_last_error = ""
-	_shm_attempting = true
 	print("[FEAGI] [SHM] Awaiting SHM neuron visualization path: ", p)
 	_try_open_shm_path()
 
@@ -112,7 +110,6 @@ func _try_open_shm_path() -> void:
 			return
 		else:
 			print("[FEAGI] [SHM] SHM activation failed: file never appeared: ", p)
-			_shm_attempting = false
 			_pending_shm_path = ""
 			return
 	var f := FileAccess.open(p, FileAccess.READ)
@@ -127,7 +124,6 @@ func _try_open_shm_path() -> void:
 		else:
 			var err2 := FileAccess.get_open_error()
 			print("[FEAGI] [SHM] SHM activation failed after ", _shm_init_attempts, " attempts; last_error=open failed error=", err2)
-			_shm_attempting = false
 			_pending_shm_path = ""
 			return
 	# Read header once to initialize
@@ -142,7 +138,6 @@ func _try_open_shm_path() -> void:
 			return
 		else:
 			print("[FEAGI] [SHM] SHM activation failed after ", _shm_init_attempts, " attempts; last_error=header too small size=", h.size())
-			_shm_attempting = false
 			_pending_shm_path = ""
 			return
 	var magic := ""
@@ -157,7 +152,6 @@ func _try_open_shm_path() -> void:
 			return
 		else:
 			print("[FEAGI] [SHM] SHM activation failed after ", _shm_init_attempts, " attempts; last_error=invalid magic '", magic, "'")
-			_shm_attempting = false
 			_pending_shm_path = ""
 			return
 	var num_slots := h.decode_u32(12)
@@ -172,7 +166,6 @@ func _try_open_shm_path() -> void:
 			return
 		else:
 			print("[FEAGI] [SHM] SHM activation failed after ", _shm_init_attempts, " attempts; last_error=invalid header values slots=", num_slots, " slot_size=", slot_size)
-			_shm_attempting = false
 			_pending_shm_path = ""
 			return
 	_shm_num_slots = num_slots
@@ -183,7 +176,6 @@ func _try_open_shm_path() -> void:
 	_use_shared_mem = true
 	set_process(true)
 	_pending_shm_path = ""
-	_shm_attempting = false
 	
 	# Initialize rate tracking
 	_shm_updates_received = 0
@@ -320,7 +312,6 @@ func enable_shared_memory_visualization(p: String) -> void:
 	_pending_shm_path = p
 	_shm_init_attempts = 0
 	_shm_last_error = ""
-	_shm_attempting = true
 	# Reset polling throttle to recalculate from negotiated rate
 	_shm_poll_interval = 0.0
 	_shm_last_poll_time = 0.0

@@ -16,7 +16,7 @@ This feature introduces 3D visualization of FEAGI Brain Regions as composite 3D 
 ### 🧠 **Region-Based Scene Management**  
 - **Modification**: Updated `UI_BrainMonitor_3DScene.gd`
 - **Root Region Areas**: Shows cortical areas directly in root region at normal 3D positions
-- **Child Region Areas**: Hidden from main 3D space (no duplicate display)
+- **Child Region Areas**: Drawn inside their circuit (see "Circuits with their insides" below)
 - **Child Regions**: Displayed as interactive semi-transparent red plates
 - **I/O Areas**: Child region input/output areas positioned on top of plates
 
@@ -45,6 +45,17 @@ UI_BrainMonitor_3DScene
             └── Output Cortical Areas (scaled down)
 ```
 
+## Circuits with their insides
+
+On the root view every circuit stands on a base with its input and output plates in front, all its other areas behind them, and a back wall. `UI_BrainMonitor_CircuitBoxes` runs this; `circuit_boxes.enabled` turns it off.
+
+- **Display only.** At genome positions full-size circuits can run through each other, so `CircuitArrangement.gd` sets them out in rows. While a circuit is placed or moved, all circuits show their genome positions. Nothing here is saved.
+- **Drawing.** `UI_BrainMonitor_CircuitInside` draws all areas of a circuit in at most two draw calls. An area that is hovered, selected or otherwise in use is swapped for a real `UI_BrainMonitor_CorticalArea`, so all tools work on it.
+- **Tidy.** With `circuit_boxes.tidy`, `CircuitTidyLayout.gd` lays the insides out by signal flow in place of the genome's layout: columns from left to right, equal areas of one stage in a grid, long flows in several rows. Also display only.
+- **Live connections.** `UI_BrainMonitor_LiveConnections` draws connections between circuits while both ends fire. Hovering or selecting an area shows that area's own connections instead.
+
+Tests: `test_circuit_layouts.gd`.
+
 ## External plates inside a region view
 
 Each non-root brain-monitor view also shows a fixed input plate and output plate for cortical areas that live outside that region and connect to areas inside it, including nested regions. The root region does not show these plates. An outside area that both feeds the region and is fed by it appears on both plates. These plates have no base plate and no region popup. A fixed label reads "External Connections". Their front-left corner stays at FEAGI (-100, 50, 0) and they are not relocated with the region.
@@ -61,7 +72,7 @@ Each non-root brain-monitor view also shows a fixed input plate and output plate
 2. **Child Region Areas**:
    - Hidden from main 3D space to avoid duplication
    - Only I/O areas are shown (inside wireframe cubes)
-   - Non-I/O areas are completely hidden
+   - Non-I/O areas are drawn behind the plates, in the space of their circuit
 
 3. **Wireframe Cube Contents**:
    - Only input/output cortical areas of the child region
@@ -225,7 +236,6 @@ region_frame.region_hover_changed.connect(_on_region_hover_changed)
 
 ### New Files
 - `UI_BrainMonitor_BrainRegion3D.gd` - Main 3D frame component
-- `test_brain_region_3d.gd` - Test and demonstration script
 - `README_BrainRegion3D.md` - This documentation
 
 ### Modified Files  

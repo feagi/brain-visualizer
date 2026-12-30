@@ -26,3 +26,8 @@ func _deletability_updated(deletable: BaseMorphology.DELETABILITY) -> void:
 			disabled = true
 			tooltip_text = "Connectivity rule is in an unknown state and cannot be deleted at this time."
 			
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAW:
+		self_modulate.a = 0.35 if disabled else 1.0

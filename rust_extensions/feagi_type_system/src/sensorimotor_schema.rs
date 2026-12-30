@@ -10,7 +10,6 @@ use godot::builtin::{Array, GString, VarDictionary, Variant};
 use godot::prelude::*;
 use serde_json::Deserializer;
 use serde_json::Value;
-use serde_path_to_error;
 
 #[derive(GodotClass)]
 #[class(base=Object)]
@@ -72,29 +71,27 @@ impl FeagiSensorimotorSchema {
         if let Value::Object(map) = parsed {
             for (agent_id, agent_entry) in map {
                 let mut errors = Array::<Variant>::new();
-                if let Value::Object(agent_obj) = agent_entry {
-                    if let Some(registrations) = agent_obj.get("device_registrations") {
-                        if let Ok(serialized) = serde_json::to_string(registrations) {
-                            let mut deserializer = Deserializer::from_str(&serialized);
-                            let result = serde_path_to_error::deserialize::<
-                                _,
-                                JSONInputOutputDefinition,
-                            >(&mut deserializer);
-                            if let Err(err) = result {
-                                let path = err.path().to_string();
-                                let location = if path.is_empty() {
-                                    "device_registrations".to_string()
-                                } else {
-                                    format!("device_registrations.{}", path)
-                                };
-                                let message = format!("{}: {}", location, err.inner());
-                                let message_variant = Variant::from(message.as_str());
-                                errors.push(&message_variant);
-                            }
-                        }
+                if let Value::Object(agent_obj) = agent_entry
+                    && let Some(registrations) = agent_obj.get("device_registrations")
+                    && let Ok(serialized) = serde_json::to_string(registrations)
+                {
+                    let mut deserializer = Deserializer::from_str(&serialized);
+                    let result = serde_path_to_error::deserialize::<_, JSONInputOutputDefinition>(
+                        &mut deserializer,
+                    );
+                    if let Err(err) = result {
+                        let path = err.path().to_string();
+                        let location = if path.is_empty() {
+                            "device_registrations".to_string()
+                        } else {
+                            format!("device_registrations.{}", path)
+                        };
+                        let message = format!("{}: {}", location, err.inner());
+                        let message_variant = Variant::from(message.as_str());
+                        errors.push(&message_variant);
                     }
                 }
-                if errors.len() > 0 {
+                if !errors.is_empty() {
                     output.set(&GString::from(agent_id.as_str()), &Variant::from(errors));
                 }
             }
@@ -139,12 +136,11 @@ impl FeagiSensorimotorSchema {
     fn validate_device_registrations(&self, root: &Value) {
         if let Value::Object(map) = root {
             for (_agent_id, agent_entry) in map {
-                if let Value::Object(agent_obj) = agent_entry {
-                    if let Some(registrations) = agent_obj.get("device_registrations") {
-                        let _ = serde_json::from_value::<JSONInputOutputDefinition>(
-                            registrations.clone(),
-                        );
-                    }
+                if let Value::Object(agent_obj) = agent_entry
+                    && let Some(registrations) = agent_obj.get("device_registrations")
+                {
+                    let _ =
+                        serde_json::from_value::<JSONInputOutputDefinition>(registrations.clone());
                 }
             }
         }

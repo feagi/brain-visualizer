@@ -3,18 +3,6 @@ class_name FEAGIUtils
 ## A set of functions that are useful around the program. Treat this class as static
 #TODO split up to better utils
 
-## Converts untyped array to int array
-static func arr_to_int_arr(arr: Array) -> Array[int]:
-	var out: Array[int] = []
-	out.assign(arr)
-	return out
-
-## Converts untyped array to flloat array
-static func arr_to_float_arr(arr: Array) -> Array[float]:
-	var out: Array[float] = []
-	out.assign(arr)
-	return out
-
 static func untyped_array_to_quaternion(input: Array) -> Quaternion:
 	# Ensure array has at least 4 elements
 	if input.size() < 4:
@@ -38,10 +26,6 @@ static func untyped_array_to_quaternion(input: Array) -> Quaternion:
 		
 	return Quaternion(x, y, z, w)
 
-## Converts a 3 long int array to a Vector3i
-static func int_array_to_vector3i(input: Array[int]) -> Vector3i:
-	return Vector3i(int(input[0]), int(input[1]), int(input[2]))
-
 static func untyped_array_to_vector3(input: Array) -> Vector3:
 	# Ensure array has at least 3 elements
 	if input.size() < 3:
@@ -62,10 +46,6 @@ static func untyped_array_to_vector3(input: Array) -> Vector3:
 		
 	return Vector3(x, y, z)
 	
-## Converts a 2 long int array to a Vector2i
-static func int_array_to_vector2i(input: Array[int]) -> Vector2i:
-	return Vector2i(int(input[0]), int(input[1]))
-
 ## Converts a 3 long untyped array to a Vector3i
 static func array_to_vector3i(input: Array[Variant]) -> Vector3i:
 	# Ensure array has at least 3 elements
@@ -104,6 +84,33 @@ static func array_to_vector2i(input: Array) -> Vector2i:
 		y = int(input[1])
 		
 	return Vector2i(x, y)
+
+## What FEAGI sends as a size or a place: [x, y, z], {x, y, z} or {width, height, depth}. Anything else is reported and gives [fallback].
+static func to_vector3i(data: Variant, field_name: String, fallback: Vector3i = Vector3i.ONE) -> Vector3i:
+	# An area passes its own size where an update holds none
+	if data is Vector3i:
+		return data
+	if data is Array:
+		return array_to_vector3i(data)
+	if data is Dictionary:
+		if data.has("x") and data.has("y") and data.has("z"):
+			return Vector3i(int(data["x"]), int(data["y"]), int(data["z"]))
+		if data.has("width") and data.has("height") and data.has("depth"):
+			return Vector3i(int(data["width"]), int(data["height"]), int(data["depth"]))
+	push_error("FEAGIUtils: can't read %s as three numbers: %s" % [field_name, data])
+	return fallback
+
+## Same as [to_vector3i] for [x, y], {x, y} or {width, height}.
+static func to_vector2i(data: Variant, field_name: String, fallback: Vector2i = Vector2i.ZERO) -> Vector2i:
+	if data is Array:
+		return array_to_vector2i(data)
+	if data is Dictionary:
+		if data.has("x") and data.has("y"):
+			return Vector2i(int(data["x"]), int(data["y"]))
+		if data.has("width") and data.has("height"):
+			return Vector2i(int(data["width"]), int(data["height"]))
+	push_error("FEAGIUtils: can't read %s as two numbers: %s" % [field_name, data])
+	return fallback
 
 ## Converts an array of 3 long int arrays to an array of Vector3i
 static func array_of_arrays_to_vector3i_array(input: Array) -> Array[Vector3i]:
@@ -151,14 +158,6 @@ static func vector2i_array_to_array_of_arrays(input: Array[Vector2i]) -> Array[A
 	return output
 
 
-## JSON library of godot does funny things, use this instead
-static func vector3i_to_string(input: Vector3i) -> String:
-	return "[%d,%d,%d]" % vector3i_to_array(input)
-
-## JSON library of godot does funny things, use this instead
-static func vector2i_to_string(input: Vector2i) -> String:
-	return "[%d,%d,%d]" % vector2i_to_array(input)
-
 ## Format array as JSON with each top-level element on one line. Used for raw connectivity rule display.
 static func array_to_json_one_element_per_line(arr: Array) -> String:
 	if arr.is_empty():
@@ -187,71 +186,10 @@ static func bounds(input: float, lower: float, upper: float) -> float:
 		return upper
 	return input
 
-## Keeps input within defined bounds (for ints)
-static func bounds_int(input: int, lower: int, upper: int) -> int:
-	if input < lower:
-		return lower
-	if input > upper:
-		return upper
-	return input
-
-## Limits text length to a certain length, if too long, cuts off end and replaces with '...'
-static func limit_text_length(input: String, limit: int) -> String:
-	if input.length() > (limit - 3):
-		input = input.left(limit - 3) + "..."
-	return input
-
-## returns an array of elements that are in both input arrays
-static func find_union(array_1: Array, array_2: Array) -> Array:
-	var output: Array = []
-	for e1 in array_1:
-		if e1 in array_2:
-			output.append(e1)
-	return output
-
-## returns an array of elements within "is_missing" that is missing from "is_missing_from"
-static func find_missing_elements(is_missing: Array, is_missing_from: Array) -> Array:
-	var output: Array = []
-	for e in is_missing:
-		if e not in is_missing_from:
-			output.append(e)
-	return output
-
-## Combines 2 arrays without repeating elements
-static func find_total_non_repeating(array_1: Array, array_2: Array) -> Array:
-	var output: Array = array_1.duplicate()
-	for e2 in array_2:
-		if !(e2 in output):
-			output.append(e2)
-	return output
-
-## why is this so dumb
-static func untyped_array_to_int_array(input: Array) -> Array[int]:
-	var output: Array[int] = []
-	for i in input:
-		output.append(int(i))
-	return output
-
-## bool type to 'true" or 'false'
-static func bool_2_string(input: bool) -> StringName:
-	if input:
-		return &"true"
-	else:
-		return &"false"
-
-## string type to bool
-static func string_2_bool(input: String) -> bool:
-	if input == "true":
-		return true
-	return false
-
-## check if substring is in any element of a PackedStringArray
-static func is_substring_in_array(arr: PackedStringArray, searching: String) -> bool:
-	for element in arr:
-		if element.contains(searching):
-			return true
-	return false
-
+## The bytes of a cortical or agent ID. FEAGI writes IDs in standard base64 (+ /) or in the URL safe
+## form (- _), and Godot reads only the first
+static func id_to_bytes(id: String) -> PackedByteArray:
+	return Marshalls.base64_to_raw(id.strip_edges().replace("-", "+").replace("_", "/"))
 ## Decode agent_name from base64 agent_id (48-byte AgentDescriptor format).
 ## Format: instance_id(4) + manufacturer(20) + agent_name(20) + version(4).
 ## Returns empty string if decode fails or agent_name is invalid.
@@ -260,7 +198,7 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 	if id_str.is_empty():
 		return ""
 	var raw: PackedByteArray
-	raw = Marshalls.base64_to_raw(id_str)
+	raw = id_to_bytes(id_str)
 	const AGENT_DESC_SIZE: int = 48
 	if raw.size() == 0:
 		return ""
@@ -278,7 +216,10 @@ static func decode_agent_name_from_id(agent_id: String) -> String:
 			return ""
 	return name
 
-## Resolve display name for an agent. Never returns base64 - uses decoded name or "Agent" fallback.
+## What a robot that connected without a name is shown as
+const UNNAMED_ROBOT: String = "Unnamed robot"
+
+## Resolve display name for an agent. Never returns base64 - uses the decoded name, or "Unnamed robot".
 static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -> String:
 	var name_str := str(agent_name).strip_edges()
 	var id_str := str(agent_id).strip_edges()
@@ -287,7 +228,7 @@ static func resolve_agent_display_name(agent_name: Variant, agent_id: Variant) -
 	var decoded := decode_agent_name_from_id(id_str)
 	if decoded != "":
 		return decoded
-	return "Agent"
+	return UNNAMED_ROBOT
 
 static func _looks_like_base64(s: String) -> bool:
 	if s.length() < 20:
@@ -295,13 +236,11 @@ static func _looks_like_base64(s: String) -> bool:
 	for c in s:
 		var code := ord(c)
 		var is_alnum := (code >= 48 and code <= 57) or (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
-		if not (is_alnum or c == "+" or c == "/" or c == "="):
+		# "-" and "_" count only at the length of an agent ID, as long names hold them too
+		var is_url_safe := s.length() == 64 and (c == "-" or c == "_")
+		if not (is_alnum or is_url_safe or c == "+" or c == "/" or c == "="):
 			return false
 	return true
-
-## Returns the joint/limb name as-is. Full display text must come from backend (display_name or custom_name).
-static func expand_joint_to_limb_description(joint_name: String) -> String:
-	return str(joint_name).strip_edges()
 
 ## Reads genome / regions_members `description` as plain text. Null or missing is empty.
 static func brain_region_description_from_json(dict: Dictionary) -> StringName:
@@ -440,17 +379,6 @@ static func subviewport_rect_to_window_rect(
 	return scale_rect_into_container(local_rect, Vector2(subviewport.size), container.get_global_rect())
 
 
-## Turn StringName Array into CSV string
-static func string_name_array_to_CSV(arr: Array[StringName]) -> StringName:
-	var output: String = ""
-	var length: int = len(arr)
-	if length == 0:
-		return output
-	for i in (length - 1):
-		output = output + arr[i] + ", "
-	output = output + arr[length - 1]
-	return output
-
 ## True when an open region tab still belongs to the genome now in cache.
 ## Empty IDs are stale. Missing IDs are leftover from a previous genome load.
 static func region_tab_matches_loaded_genome(region_id: StringName, available_region_ids: Dictionary) -> bool:
@@ -471,17 +399,3 @@ static func region_ids_missing_from_genome(open_region_ids: Array[StringName], a
 ## Close the split pane when a genome replace left no Brain Monitor region tabs.
 static func should_close_split_after_stale_region_tabs(remaining_secondary_tab_count: int) -> bool:
 	return remaining_secondary_tab_count <= 0
-
-
-## Cortical unit (group) index packed as little-endian u16 in bytes 6-7 of an 8-byte IO cortical ID.
-static func io_cortical_unit_index_from_id_bytes(raw_id: PackedByteArray) -> int:
-	if raw_id.size() != 8:
-		return -1
-	return int(raw_id[6]) | (int(raw_id[7]) << 8)
-
-## Cortical sub-unit index packed in flag bits 4-7 of bytes 4-5 of an 8-byte IO cortical ID.
-static func io_cortical_sub_unit_index_from_id_bytes(raw_id: PackedByteArray) -> int:
-	if raw_id.size() != 8:
-		return -1
-	var flags: int = int(raw_id[4]) | (int(raw_id[5]) << 8)
-	return (flags >> 4) & 0xF

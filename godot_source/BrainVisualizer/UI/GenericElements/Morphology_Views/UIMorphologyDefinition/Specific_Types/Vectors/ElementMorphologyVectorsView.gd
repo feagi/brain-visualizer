@@ -19,19 +19,16 @@ func _ready() -> void:
 func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 
-## Return current UI view as a [VectorMorphology] object
-func get_as_vector_morphology(morphology_name: StringName, is_placeholder: bool = false) -> VectorMorphology:
-	if _loaded_morphology != null:
-		return VectorMorphology.new(morphology_name, is_placeholder, _loaded_morphology.internal_class, get_vector_array())
-	# In the case of creating new morphologies, we would have not loaded in one, spo we cannot use the class from a loaded one
-	# we can assume however, that any created morphology will always be of class Custom
-	return VectorMorphology.new(morphology_name, is_placeholder, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM, get_vector_array())
-
-func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.update_vector_morphology(morphology_name, get_vector_array())
+## The values shown now: "send" updates the rule of a given name with them, "show" puts them back on screen.
+func capture_edit() -> Dictionary:
+	var vectors: Array[Vector3i] = get_vector_array()
+	return {
+		"send": FeagiCore.requests.morphologies.update_vector_morphology.bind(vectors),
+		"show": _set_vector_array.bind(vectors, true),
+	}
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
-	FeagiCore.requests.add_vector_morphology(morphology_name, get_vector_array())
+	FeagiCore.requests.morphologies.add_vector_morphology(morphology_name, get_vector_array())
 	
 ## Overwrite the current UI view with a [VectorMorphology] object
 func set_from_vector_morphology(vector_morphology: VectorMorphology) -> void:
@@ -107,7 +104,8 @@ func _on_raw_edit_pressed() -> void:
 		func(parsed: Variant) -> void:
 			var vectors: Array[Vector3i] = parsed
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_vector_array(vectors, can_edit)
+			_set_vector_array(vectors, can_edit),
+		self
 	)
 
 func _on_visual_edit_pressed() -> void:
@@ -115,5 +113,6 @@ func _on_visual_edit_pressed() -> void:
 		get_vector_array(),
 		func(vectors: Array[Vector3i]) -> void:
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_vector_array(vectors, can_edit)
+			_set_vector_array(vectors, can_edit),
+		self
 	)

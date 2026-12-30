@@ -23,9 +23,6 @@ const TRIANGLE_RIGHT_DISABLED: CompressedTexture2D = preload("res://BrainVisuali
 @export var section_top_gap: int = 5
 
 
-## The actual node that is being toggled on and off
-var collapsing_node: Variant:
-	get: return _collapsing_node
 
 var section_title: StringName:
 	get: return $VerticalCollapsible/HBoxContainer/Section_Title.text

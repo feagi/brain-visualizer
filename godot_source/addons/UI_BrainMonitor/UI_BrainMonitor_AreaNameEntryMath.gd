@@ -75,18 +75,84 @@ static func is_on_screen(anchor_rect_px: Rect2, viewport_rect: Rect2) -> bool:
 	return anchor_rect_px.size != Vector2.ZERO and anchor_rect_px.intersects(viewport_rect)
 
 
+## What projecting many boxes with one camera has in common.
+class View:
+	var _to_camera: Transform3D
+	var _near_z: float
+	var _ortho: bool
+	var _half: Vector2
+	var _focal: float
+
+	func _init(cam: Camera3D, vp_size: Vector2, focal: float) -> void:
+		_to_camera = cam.global_transform.affine_inverse()
+		_near_z = cam.near + NEAR_EPSILON
+		_ortho = cam.projection == Camera3D.PROJECTION_ORTHOGONAL
+		_half = vp_size * 0.5
+		_focal = focal
+
+	## [left, top, right, bottom, smallest depth] in pixels, or empty when the box is empty or not wholly in front of the camera.
+	func project(box: AABB) -> PackedFloat32Array:
+		if box.size == Vector3.ZERO:
+			return PackedFloat32Array()
+		var at: Vector3 = _to_camera * box.position
+		var x: Vector3 = _to_camera.basis.x * box.size.x
+		var y: Vector3 = _to_camera.basis.y * box.size.y
+		var z: Vector3 = _to_camera.basis.z * box.size.z
+		var from := Vector2(INF, INF)
+		var to := Vector2(-INF, -INF)
+		var min_depth: float = INF
+		for corner: Vector3 in [at, at + x, at + y, at + z, at + x + y, at + x + z, at + y + z, at + x + y + z]:
+			var depth: float = -corner.z
+			if depth < _near_z:
+				return PackedFloat32Array()
+			min_depth = minf(min_depth, depth)
+			var px: float = _focal if _ortho else _focal / depth
+			var point := Vector2(_half.x + corner.x * px, _half.y - corner.y * px)
+			from = from.min(point)
+			to = to.max(point)
+		return PackedFloat32Array([from.x, from.y, to.x, to.y, min_depth])
+
+
+static func view_of(cam: Camera3D, vp_size: Vector2) -> View:
+	return View.new(cam, vp_size, view_focal_px(cam.projection == Camera3D.PROJECTION_ORTHOGONAL, cam.fov, cam.size, cam.keep_aspect == Camera3D.KEEP_HEIGHT, vp_size))
+
+
+const TEXT_SIZES_KEPT: int = 4000
+static var _text_sizes: Dictionary = {} # text -> [font, font size, alignment, size]
+
+## Shaping a text is slow and names rarely change, so the size of each is kept.
+static func _text_size(label: Label3D) -> Vector2:
+	var kept: Variant = _text_sizes.get(label.text)
+	if kept != null and is_same(kept[0], label.font) and kept[1] == label.font_size and kept[2] == label.horizontal_alignment:
+		return kept[3]
+	var size: Vector2 = label.font.get_multiline_string_size(label.text, label.horizontal_alignment, -1.0, label.font_size)
+	if _text_sizes.size() >= TEXT_SIZES_KEPT:
+		_text_sizes.clear()
+	_text_sizes[label.text] = [label.font, label.font_size, label.horizontal_alignment, size]
+	return size
+
+
 ## Measures one label from its area box alone (screen-first: no renderer target). Returns {"unplaced": true} when it cannot
 ## be placed (box wholly behind the camera, no scale), else {"unplaced": false, "on_screen", "default_center_px" (centered on the
 ## visible part of the box, just below its bottom edge), "anchor_rect_px" (the box clipped at the near plane, then to the viewport),
 ## "label_size_px", "px_per_label_unit", "depth"} where depth is the camera-space z every slot of this name is placed at.
-static func measure(cam: Camera3D, vp_size: Vector2, unit_px: float, label: Label3D, anchor_box: AABB) -> Dictionary:
+## With a [param view], a box wholly in front of the camera is projected directly, which is much faster for many areas.
+static func measure(cam: Camera3D, vp_size: Vector2, unit_px: float, label: Label3D, anchor_box: AABB, view: View = null) -> Dictionary:
 	if unit_px <= 0.0 or label.pixel_size <= 0.0:
 		return {"unplaced": true}
-	var clipped := clip_box_near_plane(cam, anchor_box)
-	var full_rect := FEAGIUtils.axis_aligned_rect_from_points(clipped["points"])
+	var full_rect: Rect2
+	var depth: float
+	var direct := view.project(anchor_box) if view != null else PackedFloat32Array()
+	if direct.is_empty():
+		var clipped := clip_box_near_plane(cam, anchor_box)
+		full_rect = FEAGIUtils.axis_aligned_rect_from_points(clipped["points"])
+		depth = clipped["min_depth"]
+	else:
+		full_rect = Rect2(direct[0], direct[1], direct[2] - direct[0], direct[3] - direct[1])
+		depth = direct[4]
 	if full_rect.size == Vector2.ZERO:
 		return {"unplaced": true}
-	var text_px: Vector2 = label.font.get_multiline_string_size(label.text, label.horizontal_alignment, -1.0, label.font_size)
+	var text_px: Vector2 = _text_size(label)
 	# Label3D scale grows a fixed-size title on screen too (measured in the render harness), as plates scale their titles.
 	var label_scale := label.global_transform.basis.get_scale()
 	var size_px: Vector2 = FEAGIUtils.fixed_size_label_glyph_mesh_xy(text_px, label.pixel_size, float(label.outline_size)) * unit_px * Vector2(label_scale.x, label_scale.y)
@@ -104,7 +170,7 @@ static func measure(cam: Camera3D, vp_size: Vector2, unit_px: float, label: Labe
 		"default_center_px": center,
 		"anchor_rect_px": vis,
 		"label_size_px": size_px,
-		"depth": clipped["min_depth"],
+		"depth": depth,
 		"px_per_label_unit": Vector2(label.pixel_size * unit_px * label_scale.x, label.pixel_size * unit_px * label_scale.y),
 	}
 

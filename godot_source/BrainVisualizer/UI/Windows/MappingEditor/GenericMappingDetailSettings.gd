@@ -3,22 +3,17 @@ class_name GenericMappingDetailSettings
 
 const PREFAB_ROW: PackedScene = preload("res://BrainVisualizer/UI/Windows/MappingEditor/MappingEditorRowGeneric.tscn")
 
-## Matches [ScrollSectionGeneric] min height in [member GenericMappingDetailSettings._scroll] scene (default list footprint).
-const ESTABLISHED_SCROLL_MIN_HEIGHT_PX: float = 200.0
 ## Beyond this many rows, the list keeps a fixed viewport height and scrolls.
 const ESTABLISHED_SCROLL_MAX_VISIBLE_ITEMS: int = 10
-## Approximate rows that fit in [constant ESTABLISHED_SCROLL_MIN_HEIGHT_PX] before dynamic refit; used only if layout has not produced a row height yet.
-const ESTABLISHED_SCROLL_APPROX_ROWS_AT_MIN_HEIGHT: float = 3.0
 
 ## Operate-mode table: single source of truth for column geometry. Used for the header label cells here and for
 ## the MainRow cells in [MappingEditorRowGeneric], so header and fields line up by construction.
 ## Order: mapping (dropdown 240 + 4 + edit 32), scalar (3 x 56 + 2 x 4), PSP, delay, inhibitory, modulators (min, expands), plasticity, actions.
-const COLUMN_WIDTHS: Array[int] = [276, 176, 96, 64, 80, 280, 128, 32]
+const COLUMN_WIDTHS: Array[int] = [276, 176, 96, 64, 80, 200, 128, 32]
 const COLUMN_GAP_PX: int = 16
 const COLUMN_EXPANDING_INDEX: int = 5
 const FIELD_HEIGHT_PX: float = 32.0
 const ROW_GAP_PX: int = 8
-const WINDOW_SIDE_MARGIN_PX: int = 16
 
 signal user_changed_something()
 
@@ -49,8 +44,8 @@ func _ready() -> void:
 	_add_row.get_node("Gap").custom_minimum_size.y = scaled_px(ROW_GAP_PX)
 	_established_scroll_viewport.custom_minimum_size.y = 0.0
 	_scroll.item_about_to_be_deleted.connect(_on_scroll_item_about_to_be_deleted)
-	if BV and BV.UI and not BV.UI.theme_changed.is_connected(_on_theme_changed):
-		BV.UI.theme_changed.connect(_on_theme_changed)
+	if BV and BV.UI and not BV.UI.theming.theme_changed.is_connected(_on_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_theme_changed)
 	if not _scroll.resized.is_connected(_on_scroll_or_viewport_resized):
 		_scroll.resized.connect(_on_scroll_or_viewport_resized)
 	if not _established_scroll_viewport.resized.is_connected(_on_scroll_or_viewport_resized):
@@ -61,18 +56,11 @@ func _ready() -> void:
 ## resize their children by this factor, so unscaled header cells drifted away from the row cells.
 static func ui_scale() -> float:
 	if BV != null and BV.UI != null:
-		return maxf(BV.UI.loaded_theme_scale.x, 0.01)
+		return maxf(BV.UI.theming.loaded_theme_scale.x, 0.01)
 	return 1.0
 
 static func scaled_px(px: float) -> float:
 	return roundf(px * ui_scale())
-
-## Total width of all columns plus gaps at the current UI scale (excludes the window side margins).
-static func get_table_min_width() -> float:
-	var total: int = COLUMN_GAP_PX * (COLUMN_WIDTHS.size() - 1)
-	for w in COLUMN_WIDTHS:
-		total += w
-	return scaled_px(float(total))
 
 ## Sizes the header label cells from [constant COLUMN_WIDTHS]. Labels are single-line, left-aligned and bottom-aligned.
 func _apply_header_column_layout() -> void:
@@ -81,6 +69,7 @@ func _apply_header_column_layout() -> void:
 	var cells: Array[Node] = header_root.get_children()
 	for i in mini(cells.size(), COLUMN_WIDTHS.size()):
 		var cell: Control = cells[i] as Control
+		cell.set_meta(&"skip_scale_applier", true) # already scaled here, like the row cells
 		cell.custom_minimum_size = Vector2(scaled_px(COLUMN_WIDTHS[i]), 0)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL if i == COLUMN_EXPANDING_INDEX else Control.SIZE_SHRINK_BEGIN
 		var lab := cell as Label
@@ -103,7 +92,7 @@ func set_learning_pair(source: AbstractCorticalArea, destination: AbstractCortic
 		return
 	if not FeagiCore.feagi_local_cache.learning_frozen_changed.is_connected(_sync_learning_rows):
 		FeagiCore.feagi_local_cache.learning_frozen_changed.connect(_sync_learning_rows)
-	await FeagiCore.requests.refresh_learning_frozen()
+	await FeagiCore.requests.learning.refresh_learning_frozen()
 	_sync_learning_rows()
 
 func _all_rows() -> Array[MappingEditorRowGeneric]:
@@ -135,7 +124,7 @@ func _on_row_learning_toggled(learning_on: bool) -> void:
 		return
 	_learning_request_in_flight = true
 	_sync_learning_rows() # pushes the busy flag to every row
-	var out: FeagiRequestOutput = await FeagiCore.requests.set_mapping_plasticity_frozen(_learning_source, _learning_destination, not learning_on)
+	var out: FeagiRequestOutput = await FeagiCore.requests.learning.set_mapping_plasticity_frozen(_learning_source, _learning_destination, not learning_on)
 	_learning_request_in_flight = false
 	if out == null or not out.success:
 		BV.NOTIF.add_notification("Could not change learning for this connection. Try again.")
@@ -205,6 +194,14 @@ func _add_mapping_row() -> void:
 	if _restrictions != null and _restrictions.has_max_number_mappings():
 		_add_button.disabled = _restrictions.max_number_mappings >= _scroll.get_item_count()
 	_queue_refit_established_scroll_viewport()
+	_show_row.call_deferred(item)
+
+
+func _show_row(item: Control) -> void:
+	await get_tree().process_frame # it has its place in the list by then
+	await get_tree().process_frame
+	if is_instance_valid(item) and item.is_inside_tree():
+		(_scroll as ScrollContainer).ensure_control_visible(item)
 
 func _on_scroll_item_about_to_be_deleted(_item: ScrollSectionGenericItem) -> void:
 	_queue_refit_established_scroll_viewport()
@@ -266,7 +263,8 @@ func _refit_established_scroll_viewport_async() -> void:
 		max_viewport_for_cap = content_h
 	# Size to content (no minimum) up to the cap, then the list scrolls; "+ Add mapping" sits right below the last row.
 	var viewport_h: float = minf(content_h, max_viewport_for_cap)
-	_established_scroll_viewport.custom_minimum_size = Vector2(_established_scroll_viewport.custom_minimum_size.x, viewport_h)
+	var bar_w: float = (_scroll as ScrollContainer).get_v_scroll_bar().get_combined_minimum_size().x if content_h > viewport_h else 0.0 # or it lies over the bins
+	_established_scroll_viewport.custom_minimum_size = Vector2(box.get_combined_minimum_size().x + bar_w, viewport_h)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_sync_header_to_scroll_row()

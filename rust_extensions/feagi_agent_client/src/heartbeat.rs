@@ -193,7 +193,9 @@ enum DeregPhase {
     /// Requested by the owner; the request frame is not sent yet.
     Requested,
     /// Request sent; waiting for the answer until the deadline.
-    Sent { deadline: Instant },
+    Sent {
+        deadline: Instant,
+    },
 }
 
 /// Heartbeat and deregistration state machine. No sleeping, no threads: the caller supplies `now`.
@@ -740,7 +742,10 @@ mod tests {
             TickStatus::Dead(reason) => assert!(reason.contains("no heartbeat ack for 3")),
             other => panic!("expected death, got {other:?}"),
         }
-        assert_eq!(link.sent, 1, "no second heartbeat while the first is unacked");
+        assert_eq!(
+            link.sent, 1,
+            "no second heartbeat while the first is unacked"
+        );
     }
 
     #[test]

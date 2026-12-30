@@ -15,7 +15,7 @@ class_name CircuitSchematic
 ## and the view fits the matches; clearing it restores the earlier open state and the whole-genome fit.
 ## While Show all is on (label Hide all) it also covers regions created later, and closing a region by its header
 ## turns it off (label back to Show all). It is not saved between sessions. Shift-clicking an area, region or classifier shows it in the Brain
-## Monitor, as global search does when it is selected (UIManager.focus_searched_object), and the Export menu saves the whole view as PNG, JPG or PDF. Mappings are merged
+## Monitor, as global search does when it is selected (UIManager.views.focus_searched_object), and the Export menu saves the whole view as PNG, JPG or PDF. Mappings are merged
 ## into one line per pair of visible ends, with a count when more than one mapping is merged. Editing
 ## stays in Circuit Builder.
 ## See docs/CIRCUIT_SCHEMATIC_VIEW_DESIGN.md.
@@ -26,16 +26,16 @@ const FIT_MARGIN: float = 0.9
 const MAX_ZOOM: float = 2.0
 const COMBO_STYLER = preload("res://BrainVisualizer/UI/GenericElements/Buttons/ComboButtonStripStyler.gd")
 const ICON_EXPORT_MENU: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/Triangle_Down_S.png")
-## Plate colors match the tab strips (BrainObjectsCombo ICON_BUTTON_PLATE_COLOR).
+## Plate colors match the tab strips.
 const MENU_PLATE_COLORS: Dictionary = {
-	"normal": Color8(67, 67, 67),
-	"hover": Color8(84, 84, 84),
-	"pressed": Color8(48, 48, 48),
-	"hover_pressed": Color8(48, 48, 48),
-	"disabled": Color8(52, 52, 52),
+	"normal": UIColors.BUTTON,
+	"hover": UIColors.BUTTON_HOVER,
+	"pressed": UIColors.FIELD,
+	"hover_pressed": UIColors.FIELD,
+	"disabled": UIColors.BUTTON_DISABLED,
 }
-const MENU_TEXT_COLOR: Color = Color8(220, 220, 220)
-const MENU_TEXT_COLOR_DISABLED: Color = Color8(130, 130, 130)
+const MENU_TEXT_COLOR: Color = UIColors.TEXT
+const MENU_TEXT_COLOR_DISABLED: Color = UIColors.TEXT_DISABLED
 const MENU_INSET: float = 8.0
 ## Menu order: Show all / Hide all (action button), Filter box, Export (menu). A wider gap separates neighbouring groups.
 const MENU_GROUP_GAP: float = 8.0
@@ -44,11 +44,14 @@ const MENU_FALLBACK_HEIGHT: float = 28.0
 const FILTER_MIN_WIDTH: float = 220.0  ## Floor; the real width is measured from the placeholder in _style_menu.
 const FILTER_WIDTH_SCALE: float = 1.5  ## The filter box is 50% wider than the measured width (floor included).
 const FILTER_WIDTH_PAD: float = 8.0
+const FILTER_LEAST_WIDTH: float = 40.0 ## In a narrow pane.
+const NARROW_PANE: float = 480.0
+const MINIMAP_SHARE: float = 2.6 ## A pane less than this many minimaps wide or high shows none.
 const FILTER_DEBOUNCE_S: float = 0.15
 const FILTER_FIT_PAD: float = 64.0
-const FILTER_FOCUS_COLOR: Color = Color8(120, 160, 220)
-const FILTER_ERROR_COLOR: Color = Color8(235, 95, 95)
-const FILTER_PLACEHOLDER_COLOR: Color = Color8(140, 140, 140)
+const FILTER_FOCUS_COLOR: Color = UIColors.BORDER_STRONG
+const FILTER_ERROR_COLOR: Color = UIColors.ERROR
+const FILTER_PLACEHOLDER_COLOR: Color = UIColors.TEXT_FAINT
 const FILTER_TOOLTIP: String = "Type part of a cortical area or circuit name: matches stay lit, the rest dims, and regions holding a match open. Clear to restore."
 const MENU_GAP_META: StringName = &"schematic_menu_gap"
 ## Triangle icons have built-in padding, so they need more than the plus-icon share of the height.
@@ -112,6 +115,14 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+## Home shows everything again, as in the 3D views.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_HOME and is_visible_in_tree() \
+			and get_global_rect().has_point(get_global_mouse_position()):
+		request_initial_fit()
+		get_viewport().set_input_as_handled()
+
+
 func _ready() -> void:
 	name = TAB_TITLE
 	_nav.pan_from_anywhere = true
@@ -139,14 +150,15 @@ func _ready() -> void:
 	legend.entry_hovered.connect(_on_legend_entry_hovered)
 	legend.entry_unhovered.connect(_on_legend_entry_unhovered)
 	if BV.UI != null:
-		BV.UI.theme_changed.connect(_style_menu.unbind(1))
+		BV.UI.theming.theme_changed.connect(_style_menu.unbind(1))
 	_rebuild_timer = Timer.new()
 	_rebuild_timer.one_shot = true
 	_rebuild_timer.wait_time = REBUILD_DELAY_S
 	_rebuild_timer.timeout.connect(rebuild)
 	add_child(_rebuild_timer)
 	# The tab can be created inside a hidden panel; fit once it is shown at its real size.
-	resized.connect(_try_fit)
+	resized.connect(_fit_again_if_untouched)
+	resized.connect(_fit_to_pane)
 	visibility_changed.connect(_on_schematic_visibility)
 	_connect_cache_signals()
 	rebuild()
@@ -206,6 +218,13 @@ func set_open_region_ids(ids: Dictionary) -> void:
 
 
 ## Fits the whole genome once this view has a size.
+func _fit_again_if_untouched() -> void:
+	if _nav.was_used:
+		_try_fit()
+	else:
+		request_initial_fit()
+
+
 func request_initial_fit() -> void:
 	_fit_pending = true
 	_fit_target = Rect2()
@@ -466,7 +485,7 @@ func _on_box_shift_clicked(item_index: int) -> void:
 		return
 	var object: Object = _model.items[item_index]["object"]
 	if object is AbstractCorticalArea or object is BrainRegion or object is GenomeClassifier:
-		BV.UI.focus_searched_object(object)
+		BV.UI.views.focus_searched_object(object)
 
 
 func _add_export_menu() -> void:
@@ -605,12 +624,12 @@ func _add_menu_button(button: Button) -> void:
 		button.add_theme_stylebox_override(state, plate)
 	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	button.add_theme_color_override("font_color", MENU_TEXT_COLOR)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", UIColors.TEXT_STRONG)
+	button.add_theme_color_override("font_pressed_color", UIColors.TEXT_STRONG)
 	button.add_theme_color_override("font_disabled_color", MENU_TEXT_COLOR_DISABLED)
 	button.add_theme_color_override("icon_normal_color", MENU_TEXT_COLOR)
-	button.add_theme_color_override("icon_hover_color", Color.WHITE)
-	button.add_theme_color_override("icon_pressed_color", Color.WHITE)
+	button.add_theme_color_override("icon_hover_color", UIColors.TEXT_STRONG)
+	button.add_theme_color_override("icon_pressed_color", UIColors.TEXT_STRONG)
 	button.add_theme_constant_override("h_separation", COMBO_STYLER.INNER_CONTENT_SEPARATION)
 	get_menu_hbox().add_child(button)
 
@@ -636,7 +655,21 @@ func _style_menu() -> void:
 			(child as Control).custom_minimum_size.x = MENU_GROUP_GAP
 		elif child == _filter_edit:
 			_filter_edit.custom_minimum_size.y = height
-	_filter_edit.custom_minimum_size.x = ceilf(_filter_width_for_placeholder() * FILTER_WIDTH_SCALE)
+	_fit_to_pane()
+
+
+## In a narrow pane the filter gives up width, so that Export stays inside. A small pane has no room for the minimap.
+func _fit_to_pane() -> void:
+	var hbox: HBoxContainer = get_menu_hbox()
+	var others: float = MENU_INSET * 2.0
+	for child: Node in hbox.get_children():
+		if child.has_meta(MENU_GAP_META):
+			(child as Control).visible = size.x >= NARROW_PANE
+		if child is Control and child != _filter_edit and (child as Control).visible:
+			others += (child as Control).get_combined_minimum_size().x + hbox.get_theme_constant("separation")
+	_filter_edit.custom_minimum_size.x = clampf(size.x - others, FILTER_LEAST_WIDTH, ceilf(_filter_width_for_placeholder() * FILTER_WIDTH_SCALE))
+	hbox.reset_size()
+	minimap_enabled = size.x >= minimap_size.x * MINIMAP_SHARE and size.y >= minimap_size.y * MINIMAP_SHARE
 
 
 ## Width that fits the placeholder in the font the menu theme gives the LineEdit (never below the floor).
@@ -659,11 +692,11 @@ func _filter_width_for_placeholder() -> float:
 func _tab_strip_theme() -> Theme:
 	if BV.UI == null:
 		return null
-	var target_scale: float = BrainObjectsCombo.scale_steps_below(BV.UI.possible_UI_scales, BV.UI.loaded_theme_scale.x, BrainObjectsCombo.TAB_STRIP_SCALE_STEPS_SMALLER)
-	if is_equal_approx(target_scale, BV.UI.loaded_theme_scale.x):
-		return BV.UI.loaded_theme
-	var smaller: Theme = BV.UI.load_theme_resource(target_scale, UIManager.THEME_COLORS.DARK)
-	return smaller if smaller != null else BV.UI.loaded_theme
+	var target_scale: float = ComboButtonStripStyler.scale_steps_below(BV.UI.theming.possible_UI_scales, BV.UI.theming.loaded_theme_scale.x)
+	if is_equal_approx(target_scale, BV.UI.theming.loaded_theme_scale.x):
+		return BV.UI.theming.loaded_theme
+	var smaller: Theme = BV.UI.theming.load_theme_resource(target_scale, InterfaceTheming.THEME_COLORS.DARK)
+	return smaller if smaller != null else BV.UI.theming.loaded_theme
 
 
 func _tab_strip_button_height(strip_theme: Theme) -> float:
@@ -807,11 +840,19 @@ func _on_schematic_visibility() -> void:
 
 
 ## The line layer calls this every frame. GraphEdit does not reliably run this view's own _process.
+var _drawn_zoom: float = 0.0 # the names on closed circuits are drawn for this zoom
+
+
 func tick_creation_blink() -> void:
 	_advance_creation_blink()
 
 
 func _process(_delta: float) -> void:
+	if zoom != _drawn_zoom:
+		_drawn_zoom = zoom
+		for box: SchematicBox in _boxes.values():
+			if box.look == SchematicBox.LOOK.BLOCK:
+				box.queue_redraw()
 	_advance_creation_blink()
 
 

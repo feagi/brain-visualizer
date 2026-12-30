@@ -70,6 +70,9 @@ func _ready() -> void:
 	var ui_node := Node.new()
 	ui_node.set_script(ui_script)
 	ui_node.name = "UIManager"
+	var version_label := Label.new() # UIManager sets its theme
+	version_label.name = "VersionLabel"
+	ui_node.add_child(version_label)
 	bv_node.add_child(ui_node)
 	get_tree().root.add_child.call_deferred(bv_node)
 	await get_tree().process_frame
@@ -129,12 +132,12 @@ func make_bm(region: BrainRegion, parent: Node, pos: Vector2, size: Vector2i) ->
 	wrap.size = Vector2(size)
 	parent.add_child(wrap)
 	var bm = scene.instantiate()
-	bm.enable_startup_camera_intro = false
+	bm.framing.enable_startup_camera_intro = false
 	wrap.add_child(bm)
 	await get_tree().process_frame
-	await bm.setup(region, false)
+	await bm.setup(region)
 	await _wait(20)
-	await bm._auto_frame_camera_to_objects()
+	await bm.framing.auto_frame_camera_to_objects()
 	await _wait(10)
 	return {"bm": bm, "wrap": wrap, "cam": bm.get_pancake_camera(), "region": region}
 
@@ -287,10 +290,10 @@ func _test_replace() -> void:
 
 func _test_intro() -> void:
 	var view: UI_BrainMonitor_3DScene = views["sub1"].bm
-	view._startup_intro_animating = true
+	view.framing.startup_intro_animating = true
 	var r: Dictionary = shot.play(_frames(0.0, 10.0, 1.0), Animation.INTERPOLATION_LINEAR, &"assistant", {"view": view})
 	var f: Dictionary = shot.frame(&"top", {"view": view})
-	view._startup_intro_animating = false
+	view.framing.startup_intro_animating = false
 	check("play and frame are refused during the startup intro", not r.ok and not f.ok and r.reason == CameraShotLib.INTRO_MESSAGE and not shot.is_playing(), str(r.reason))
 
 
@@ -322,7 +325,7 @@ func _test_window_controller() -> void:
 	]
 	part._enter_presentation_mode(frames)
 	part.presentation_toggle_play_pause()
-	var svc: CameraShotLib = BV.UI.get_camera_shot()
+	var svc: CameraShotLib = BV.UI.camera_bar.get_camera_shot()
 	check("window plays through the service", svc.is_playing() and part._presentation_is_playing_timed)
 	svc._player.advance(1.5)
 	part.presentation_toggle_play_pause()
@@ -374,7 +377,7 @@ func _test_real_tabs() -> void:
 	var a2: Dictionary = await real.resolve_view(&"tabA")
 	var size: Vector2 = a2.view.get_pancake_camera().get_viewport().get_visible_rect().size if a2.ok else Vector2.ZERO
 	check("real tabs: background tab is brought to the front", a2.ok and a2.brought_to_front and not a2.opened and a2.view == a.view and a2.view.is_visible_in_tree() and not b.view.is_visible_in_tree(), str(a2.get("reason")))
-	check("real tabs: it has a real size and content bounds", size.x >= 16 and size.y >= 16 and a2.view.get_content_world_aabb().size != Vector3.ZERO, "size=%s" % size)
+	check("real tabs: it has a real size and content bounds", size.x >= 16 and size.y >= 16 and a2.view.scene_bounds.get_content_world_aabb().size != Vector3.ZERO, "size=%s" % size)
 	check("real tabs: tab count and layout unchanged", container.get_tab_count() == 2 and root_view.mode == UIView.MODE.TAB and root_view.get_recursive_UITabContainer_children().size() == 1)
 	var empty_region := BrainRegion.new(&"empty", &"empty", Vector2i(0, 0), Vector3i(0, 0, 0))
 	empty_region.FEAGI_init_parent_relation(data.root)

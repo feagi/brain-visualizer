@@ -51,9 +51,8 @@ func base_setup(parameter: AbstractParameter) -> void:
 ## Highlight this editor with a schema error.
 func set_schema_error(message: String) -> void:
 	var label_text: Label = $Label
-	label_text.add_theme_color_override("font_color", Color(1, 0.4, 0.4))
+	label_text.add_theme_color_override("font_color", UIColors.ERROR)
 	label_text.tooltip_text = message
-	modulate = Color(1, 0.9, 0.9)
 
 func export() -> AbstractParameter:
 	# NOTE: Be sure to extend this in child classes to update values!

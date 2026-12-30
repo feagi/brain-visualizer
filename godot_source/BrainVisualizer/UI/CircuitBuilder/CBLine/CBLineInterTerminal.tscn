@@ -21,6 +21,7 @@ script = ExtResource("1_ettob")
 [node name="Line2D" type="Line2D" parent="."]
 material = SubResource("ShaderMaterial_o341r")
 points = PackedVector2Array(1128, 304)
+width = 6.0
 texture_mode = 2
 joint_mode = 2
 begin_cap_mode = 2

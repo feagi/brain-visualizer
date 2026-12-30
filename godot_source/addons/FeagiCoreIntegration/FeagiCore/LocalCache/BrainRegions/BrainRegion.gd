@@ -5,7 +5,6 @@ class_name BrainRegion
 ## @deprecated Use is_root_region() to check if a region is root. Root regions have no parent.
 const ROOT_REGION_ID: StringName = "root" ## DEPRECATED: Legacy constant for old FEAGI versions with hardcoded "root" ID
 
-signal name_updated(new_name: StringName)
 signal cortical_area_added_to_region(area: AbstractCorticalArea)
 signal cortical_area_removed_from_region(area: AbstractCorticalArea)
 signal classifier_added_to_region(classifier: GenomeClassifier)
@@ -47,6 +46,8 @@ var designated_inputs: Array[StringName] = []
 var designated_outputs: Array[StringName] = []
 ## True when this region is a classifier circuit. Its interior is not opened.
 var is_classifier_circuit: bool = false
+## A set of areas shown together in a view of its own. FEAGI does not know it and the areas keep their real parent.
+var is_display_only: bool = false
 
 var _contained_cortical_areas: Array[AbstractCorticalArea]
 var _contained_regions: Array[BrainRegion]
@@ -70,19 +71,28 @@ static func from_FEAGI_JSON_ignore_children(dict: Dictionary, ID: StringName) ->
 	return region
 	
 
-## Gets the parent region of the object (if it is capable of having one)
-static func get_parent_region_of_object(A: GenomeObject) -> BrainRegion:
-	if A is AbstractCorticalArea:
-		return (A as AbstractCorticalArea).current_parent_region
-	if A is BrainRegion:
-		if (A as BrainRegion).is_root_region():
-			push_error("CORE CACHE: Unable to get parent region of the root region!")
-			return null
-		return (A as BrainRegion).current_parent_region
-	if A is GenomeClassifier:
-		return (A as GenomeClassifier).current_parent_region
-	push_error("CORE CACHE: Unable to get parent region of an object of unknown type!")
-	return null
+static func make_display_only(ID: StringName, title: StringName, parent: BrainRegion) -> BrainRegion:
+	var region := BrainRegion.new(ID, title, Vector2i.ZERO, Vector3i.ZERO)
+	region.is_display_only = true
+	region._parent_region = parent # not registered with the parent
+	return region
+
+
+func set_display_only_areas(areas: Array[AbstractCorticalArea]) -> void:
+	var before := _contained_cortical_areas
+	_contained_cortical_areas = areas
+	for area in before:
+		if area not in areas:
+			cortical_area_removed_from_region.emit(area)
+	for area in areas:
+		if area not in before:
+			cortical_area_added_to_region.emit(area)
+
+
+## What people read. FEAGI calls the outermost one "Root Brain Region", which says nothing to a user.
+var shown_name: StringName:
+	get: return &"Main View" if is_root_region() else friendly_name
+
 
 static func object_array_to_ID_array(regions: Array[BrainRegion]) -> Array[StringName]:
 	var output: Array[StringName] = []
@@ -154,6 +164,7 @@ func FEAGI_genome_object_deregister_as_child(genome_object: GenomeObject) -> voi
 			push_error("CORE CACHE: Cannot remove cortical area %s from region %s that doesn't contains it! Skipping!" % [cortical_area.cortical_ID, _genome_ID])
 			return
 		_contained_cortical_areas.remove_at(index)
+		forget_ports_of(cortical_area)
 		cortical_area_removed_from_region.emit(cortical_area)
 		return
 	if genome_object is BrainRegion:
@@ -219,6 +230,15 @@ func FEAGI_establish_partial_mappings_from_JSONs(JSON_arr: Array, is_input: bool
 	for mapping in new_mappings:
 		partial_mappings_inputted.emit(mapping)
 		mapping.mappings_about_to_be_deleted.connect(_FEAGI_partical_mapping_removed)
+
+## An area that is deleted or moved out is no input or output here any more.
+func forget_ports_of(area: AbstractCorticalArea) -> void:
+	for entry in _partial_mappings.duplicate():
+		if entry.internal_target_cortical_area == area:
+			partial_mappings_about_to_be_removed.emit(entry)
+			_partial_mappings.erase(entry)
+			entry.let_go_of_chain()
+
 
 func _FEAGI_partical_mapping_removed(mapping: PartialMappingSet) -> void:
 	var index: int = _partial_mappings.find(mapping)
@@ -331,17 +351,15 @@ func is_cortical_area_in_region_directly(cortical_area: AbstractCorticalArea) ->
 			return true
 	return false
 
+## If [param area] is one of the inputs or outputs of this circuit: through a connection, or because FEAGI lists it as one.
+func has_input_or_output(area: AbstractCorticalArea) -> bool:
+	return _input_open_chain_links.any(func(link: ConnectionChainLink) -> bool: return link.destination == area) \
+		or _output_open_chain_links.any(func(link: ConnectionChainLink) -> bool: return link.source == area) \
+		or partial_mappings.any(func(mapping: PartialMappingSet) -> bool: return mapping.internal_target_cortical_area == area)
+
+
 func is_subregion_directly(region: BrainRegion) -> bool:
 	return region in _contained_regions
-
-func is_genome_object_in_region_directly(object: GenomeObject) -> bool:
-	if object is AbstractCorticalArea:
-		return is_cortical_area_in_region_directly(object as AbstractCorticalArea)
-	if object is BrainRegion:
-		return is_subregion_directly(object as BrainRegion)
-	if object is GenomeClassifier:
-		return object in _contained_classifiers
-	return false
 
 ## Returns if a cortical area is within this region (including within another region inside here)
 func is_cortical_area_in_region_recursive(cortical_area: AbstractCorticalArea) -> bool:
@@ -349,14 +367,6 @@ func is_cortical_area_in_region_recursive(cortical_area: AbstractCorticalArea) -
 		return true
 	for region: BrainRegion in _contained_regions:
 		if region.is_cortical_area_in_region_recursive(cortical_area):
-			return true
-	return false
-
-func is_subregion_recursive(region: BrainRegion) -> bool:
-	for search_region in _contained_regions:
-		if search_region == region:
-			return true
-		if search_region.is_subregion_recursive(region):
 			return true
 	return false
 
@@ -372,9 +382,6 @@ func get_path() -> Array[BrainRegion]:
 	path.reverse()
 	return path
 
-func is_safe_to_add_child_region(possible_child: BrainRegion) -> bool:
-	return !(possible_child in get_path())
-
 ## Returns an array of all directly contained GenomeObjects (non-recursive)
 func get_all_included_genome_objects() -> Array[GenomeObject]:
 	var contained_objects: Array[GenomeObject] = []
@@ -385,25 +392,6 @@ func get_all_included_genome_objects() -> Array[GenomeObject]:
 	for classifier in _contained_classifiers:
 		contained_objects.append(classifier)
 	return contained_objects
-
-## Returns an vec2i of the number of objects inside this region, where the first number is the total  number of regions and the second the number of cortical areas
-func get_number_of_internals_recursive() -> Vector2i:
-	var current: Vector2i = Vector2i(0,0)
-	for region in _contained_regions:
-		current.x += 1
-		current += region.get_number_of_internals_recursive()
-	current.y = len(_contained_cortical_areas)
-	return current
-
-func has_partial_mappings() -> bool:
-	return len(_partial_mappings) > 0
-
-## Returns the PartialMappingSet that involved the target area if it exists. Otherwise returns null
-func return_partial_mapping_set_of_target_area(internal_target: AbstractCorticalArea) -> PartialMappingSet:
-	for partial_mapping in _partial_mappings:
-		if partial_mapping.internal_target_cortical_area == internal_target:
-			return partial_mapping
-	return null
 
 ## Returns true if any immediate children areas / regions have a name containing the given substring. Case Insensitive
 func contains_any_object_with_friendly_name_containing_substring(substring: StringName) -> bool:
@@ -425,7 +413,7 @@ func contains_any_object_with_friendly_name_containing_substring_recursive(subst
 
 ## Returns all regions, recursively, under this region
 func get_all_subregions_recursive() -> Array[BrainRegion]:
-	var output: Array[BrainRegion] = _contained_regions
+	var output: Array[BrainRegion] = _contained_regions.duplicate()
 	for subregion in _contained_regions:
 		output.append_array(subregion.get_all_subregions_recursive())
 	return output

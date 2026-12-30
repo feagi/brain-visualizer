@@ -151,43 +151,6 @@ static func _anchor_rect_global_transform_aabb(anchor: Control) -> Rect2:
 	return _anchor_rect_from_transform(anchor.get_global_transform_with_canvas(), local)
 
 
-## Replaces native tooltips on [ToggleImageDropDown] popup row [TextureButton]s with [CustomTooltipTrigger].
-## Call this **before** [method strip_native_tooltips_recursive] on the same subtree so scene tooltip strings are preserved.
-## [param use_side_caret_for_menu_items]: inspector-style rows use [CustomSideCaretTooltip] (caret left, text right).
-static func wire_toggle_dropdown_menu_tooltips(
-	toggle: ToggleImageDropDown,
-	use_side_caret_for_menu_items: bool = false
-) -> void:
-	if toggle == null or not is_instance_valid(toggle):
-		return
-	var holder: Node = toggle.get_node_or_null("PanelContainer/BoxContainer")
-	if holder == null:
-		return
-	for child in holder.get_children():
-		if not (child is TextureButton):
-			continue
-		var ctl: Control = child as Control
-		var txt: String = ctl.tooltip_text
-		ctl.tooltip_text = ""
-		if txt.is_empty():
-			continue
-		if ctl.get_node_or_null("TooltipTrigger") != null:
-			continue
-		var trigger := Node.new()
-		trigger.set_script(CUSTOM_TOOLTIP_TRIGGER_SCRIPT)
-		trigger.name = "TooltipTrigger"
-		ctl.add_child(trigger)
-		trigger.set("tooltip_text", txt)
-		trigger.set("use_side_caret_tooltip", use_side_caret_for_menu_items)
-
-
-## Remove Godot built-in tooltips from a control and every descendant (composite dropdowns, etc.).
-static func strip_native_tooltips_recursive(node: Node) -> void:
-	if node is Control:
-		(node as Control).tooltip_text = ""
-	for child in node.get_children():
-		strip_native_tooltips_recursive(child)
-
 ## max_lines: negative keeps the shared two-line cap. Zero shows every line.
 func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1) -> void:
 	if _tooltip_side and is_instance_valid(_tooltip_side):
@@ -197,19 +160,20 @@ func show_tooltip(text: String, anchor_control: Control, max_lines: int = -1) ->
 			_tooltip.show_tooltip(text, anchor_control, max_lines)
 
 
-func show_tooltip_side_caret(text: String, anchor_control: Control, max_lines: int = -1, wrap_width_px: float = -1.0) -> void:
+func show_tooltip_side_caret(text: String, anchor_control: Control, max_lines: int = -1, wrap_width_px: float = -1.0, about: Control = null) -> void:
 	if _tooltip and is_instance_valid(_tooltip):
 		_tooltip.hide_tooltip()
 	if _tooltip_side and is_instance_valid(_tooltip_side):
 		if anchor_control and is_instance_valid(anchor_control):
-			_tooltip_side.show_tooltip(text, anchor_control, max_lines, wrap_width_px)
+			_tooltip_side.show_tooltip(text, anchor_control, max_lines if max_lines > 0 else -1, wrap_width_px, about)
 
 
 ## Side-caret tooltip for a 3D hover: [param window_rect] is already in root-window space.
-func show_tooltip_side_caret_at_window_rect(text: String, window_rect: Rect2) -> void:
+## [param about] is the view it belongs to.
+func show_tooltip_side_caret_at_window_rect(text: String, window_rect: Rect2, about: Control) -> void:
 	if not _place_virtual_anchor_at_window_rect(window_rect):
 		return
-	show_tooltip_side_caret(text, _virtual_tab_anchor)
+	show_tooltip_side_caret(text, _virtual_tab_anchor, -1, -1.0, about)
 
 
 func update_tooltip_side_caret_window_rect(window_rect: Rect2) -> void:
@@ -258,7 +222,7 @@ func show_tooltip_at_tab(text: String, tab_bar: Control, tab_index: int) -> void
 	_virtual_tab_anchor.global_position = global_tab_rect.position
 	_virtual_tab_anchor.size = global_tab_rect.size
 	
-	_tooltip.show_tooltip(text, _virtual_tab_anchor)
+	_tooltip.show_tooltip(text, _virtual_tab_anchor, -1, -1.0, tab_bar)
 
 func hide_tooltip() -> void:
 	if _tooltip and is_instance_valid(_tooltip):

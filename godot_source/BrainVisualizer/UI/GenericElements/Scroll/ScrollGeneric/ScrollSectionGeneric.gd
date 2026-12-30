@@ -8,7 +8,6 @@ const DEFAULT_BUTTON_THEME_VARIANT: StringName = "Button_List"
 const PREFAB_ITEM: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Scroll/ScrollGeneric/ScrollSectionGenericItem.tscn")
 const PREFAB_BUTTON: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Scroll/ScrollGeneric/Prefab_Items/ScrollSectionTextButton.tscn")
 const PREFAB_BUTTON_WITH_DELETE: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Scroll/ScrollGeneric/Prefab_Items/ScrollSectionTextButtonWithDelete.tscn")
-const PREFAB_BUTTON_WITH_EDIT: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Scroll/ScrollGeneric/Prefab_Items/ScrollSectionTextButtonWithEdit.tscn")
 
 var _container: BoxContainer
 var _lookup: Dictionary = {} # Key'd by user definable keys, data is the relevant [ScrollSectionGenericItem]
@@ -18,7 +17,7 @@ func _ready():
 	_container = $BoxContainer
 	_scale_theme_applier = ScaleThemeApplier.new()
 	var not_search: Array[Node] = []
-	_scale_theme_applier.setup(self, not_search, BV.UI.loaded_theme)
+	_scale_theme_applier.setup(self, not_search, BV.UI.theming.loaded_theme)
 
 ## Allows the addition of any control as a list item
 func add_generic_item(control: Control, lookup_key: Variant, friendly_name: StringName) -> ScrollSectionGenericItem:
@@ -32,7 +31,7 @@ func add_generic_item(control: Control, lookup_key: Variant, friendly_name: Stri
 		_lookup[lookup_key] = item
 	item.about_to_be_deleted.connect(_proxy_report_deletion)
 	_scale_theme_applier.search_for_matching_children(item)
-	_scale_theme_applier.update_theme_customs(BV.UI.loaded_theme) #TODO VERY BAD
+	_scale_theme_applier.update_theme_customs(BV.UI.theming.loaded_theme) #TODO VERY BAD
 	return item
 
 ## Allows the addition text button with a label
@@ -61,26 +60,7 @@ func add_text_button_with_delete(lookup_key: Variant, text: StringName, button_a
 			delete.pressed.connect(attempt_remove_item.bind(lookup_key))
 	return add_generic_item(prefab, lookup_key, text)
 
-## Allows the addition text button with a label with a seperate edit button
-func add_text_button_with_edit(lookup_key: Variant, text: StringName, button_action: Callable, edit_button_action: Callable, theme_variant: StringName = DEFAULT_BUTTON_THEME_VARIANT) -> ScrollSectionGenericItem:
-	var prefab: HBoxContainer = PREFAB_BUTTON_WITH_EDIT.instantiate()
-	var button: Button = prefab.get_node("Text")
-	var edit: TextureButton = prefab.get_node("Edit")
-	button.text = text
-	if !button_action.is_null():
-		button.pressed.connect(button_action)
-	button.theme_type_variation = theme_variant
-	edit.pressed.connect(edit_button_action)
-	return add_generic_item(prefab, lookup_key, text)
-
 #TODO
-func define_empty_notice_control(empty_control: Control) -> void:
-	pass
-
-## Returns if a certain lookup key is stored in ehre
-func is_containing_key(lookup_key: Variant) -> bool:
-	return lookup_key in _lookup.keys()
-
 ## Attempts to return the root [ScrollSectionGenericItem] by lookup key, if not found returns null
 func attempt_retrieve_item(lookup_key: Variant) -> ScrollSectionGenericItem:
 	if !(lookup_key in _lookup.keys()):
@@ -135,7 +115,7 @@ func toggle_all_visiblity(show: bool) -> void:
 func get_all_spawned_children_of_container() -> Array[ScrollSectionGenericItem]:
 	var output: Array[ScrollSectionGenericItem]
 	for child in _container.get_children():
-		if child is ScrollSectionGenericItem:
+		if child is ScrollSectionGenericItem and not child.is_queued_for_deletion():
 			output.append(child)
 	return output
 

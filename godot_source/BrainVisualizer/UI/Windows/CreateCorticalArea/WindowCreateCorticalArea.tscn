@@ -37,16 +37,17 @@ layout_mode = 2
 [node name="header" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
 
-[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/header"]
-layout_mode = 2
-size_flags_horizontal = 3
-
 [node name="icon" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/header"]
-custom_minimum_size = Vector2(64, 64)
+custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
+texture_filter = 4
 expand_mode = 1
+
+[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/header"]
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="Selection" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
@@ -68,7 +69,7 @@ alignment = 1
 vertical = true
 
 [node name="TextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/Selection/options/Input/MarginContainer/BoxContainer"]
-custom_minimum_size = Vector2(128, 128)
+custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
@@ -98,7 +99,7 @@ alignment = 1
 vertical = true
 
 [node name="TextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/Selection/options/Output/MarginContainer/BoxContainer"]
-custom_minimum_size = Vector2(128, 128)
+custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
@@ -128,7 +129,7 @@ alignment = 1
 vertical = true
 
 [node name="TextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/Selection/options/Custom/MarginContainer/BoxContainer"]
-custom_minimum_size = Vector2(128, 128)
+custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
@@ -158,7 +159,7 @@ alignment = 1
 vertical = true
 
 [node name="TextureRect" type="TextureRect" parent="WindowPanel/WindowMargin/WindowInternals/Selection/options/Memory/MarginContainer/BoxContainer"]
-custom_minimum_size = Vector2(128, 128)
+custom_minimum_size = Vector2(32, 32)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4

@@ -17,19 +17,6 @@ func update_position_with_new_FEAGI_coordinate(new_FEAGI_coordinate_position: Ve
 	new_FEAGI_coordinate_position.z = -new_FEAGI_coordinate_position.z
 	_position_godot_space = Vector3(new_FEAGI_coordinate_position) + lower_left_front_corner_offset
 
-func update_position_with_new_godot_coordinate(new_godot_coordinate_position: Vector3) -> void:
-	_position_godot_space = new_godot_coordinate_position
-	
-	var lower_left_front_corner_offset: Vector3 = Vector3(_dimensions) / 2.0
-	lower_left_front_corner_offset.z = -lower_left_front_corner_offset.z # flip Z direction
-	new_godot_coordinate_position.z = -new_godot_coordinate_position.z
-	new_godot_coordinate_position = new_godot_coordinate_position - lower_left_front_corner_offset
-	_position_FEAGI_space = Vector3i(
-		clampi(new_godot_coordinate_position.x, 0, _dimensions.x),
-		clampi(new_godot_coordinate_position.y, 0, _dimensions.y),
-		clampi(new_godot_coordinate_position.z, 0, _dimensions.z)
-	)
-
 func update_dimensions(new_dimensions: Vector3i) -> void:
 	_dimensions = new_dimensions
 

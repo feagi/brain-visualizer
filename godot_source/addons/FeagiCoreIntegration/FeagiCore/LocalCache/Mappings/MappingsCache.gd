@@ -3,6 +3,7 @@ class_name MappingsCache
 
 signal mapping_created(mapping: InterCorticalMappingSet)
 signal mapping_updated(mapping: InterCorticalMappingSet)
+signal mapping_deleted(mapping: InterCorticalMappingSet) ## After it is gone
 
 ## Ways to describe the set of [MappingProperty]s
 enum SIGNAL_TYPE{
@@ -225,6 +226,7 @@ func FEAGI_delete_mappings(source: AbstractCorticalArea, destination: AbstractCo
 	_established_mappings[source.cortical_ID].erase(destination.cortical_ID)
 	if len(_established_mappings[source.cortical_ID]) == 0:
 		_established_mappings.erase(source.cortical_ID)
+	mapping_deleted.emit(existing_mappings)
 
 ## Remap a cortical ID across cached mapping keys.
 func FEAGI_remap_cortical_id(old_id: StringName, new_id: StringName) -> void:
@@ -248,9 +250,3 @@ func does_mappings_exist_between_areas(source: AbstractCorticalArea, destination
 	if not _established_mappings[source.cortical_ID].has(destination.cortical_ID):
 		return false
 	return true
-
-func get_mappings_from_source_cortical_area(source: AbstractCorticalArea):
-	pass
-
-func get_mappings_toward_destination_cortical_area(destination: AbstractCorticalArea):
-	pass

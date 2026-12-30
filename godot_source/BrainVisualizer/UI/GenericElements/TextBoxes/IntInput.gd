@@ -11,8 +11,8 @@ class_name IntInput
 signal int_confirmed(new_int: int)
 
 @export var initial_int: int = 0  ## The integer to start with
-@export var max_value: int = 9999999999
-@export var min_value: int = -9999999999
+@export var max_value: int = 2147483647 ## FEAGI keeps 32 bits: a larger one comes back as a different number
+@export var min_value: int = -2147483648
 
 var current_int: int:
 	get: return previous_text.to_int()
@@ -24,6 +24,7 @@ var current_int: int:
 func _ready():
 	super()
 	set_value_from_text(str(initial_int))
+	gui_input.connect(_select_all_on_double_click)
 
 func set_int(val: int) -> void: # used for signals
 	current_int = val
@@ -35,6 +36,14 @@ func _set_input_text_valid(input_text: String) -> String:
 		full_int = clamp(full_int, min_value, max_value)
 		return str(full_int)
 	return ""
+
+func _note_for(typed: String, used: String) -> String:
+	if used == "":
+		return "\"%s\" is not a whole number. The old value stays." % typed.left(20)
+	if typed.to_int() != used.to_int():
+		return "%s is the nearest value allowed here." % used
+	return ""
+
 
 func _proxy_emit_confirmed_value(value_as_string: String) -> void:
 	int_confirmed.emit(value_as_string.to_int())

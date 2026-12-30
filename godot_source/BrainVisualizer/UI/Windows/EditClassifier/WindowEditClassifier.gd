@@ -37,9 +37,12 @@ var _learn_row: HBoxContainer
 var _confidence_row: HBoxContainer
 var _kernel_memory_count: IntInput
 var _class_memory_count: IntInput
+var _training_hint: Label
 var _memory_count_generation: int = 0
 ## Sections the user changed since opening; Update applies each of them before closing.
 var _dirty_sections: Dictionary = {}
+var _loaded_identity: Array = [] ## Name, place and circuit when the form was filled
+var _applying: bool = false
 var _reward_row: HBoxContainer
 var _punishment_row: HBoxContainer
 ## Positive Reward modulators the classifier learns from, including its correct-answer one.
@@ -50,19 +53,76 @@ var _punishment_sources: MappingEditorModulatorChips
 var _applied_sources: Array[String] = []
 ## False until the rows are filled from the classifier, so early listing refreshes are not edits.
 var _sources_loaded: bool = false
+var _answers_ensured: bool = false
 
 
 func _ready() -> void:
 	super()
 	visible = true
+	var count_timer := Timer.new() # memories come and go while the brain runs
+	count_timer.wait_time = 2.0
+	count_timer.autostart = true
+	count_timer.timeout.connect(reload_live_memory_counts)
+	add_child(count_timer)
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
+		FeagiCore.feagi_local_cache.classifiers_reloaded.connect(_on_changed_elsewhere, CONNECT_DEFERRED)
+		FeagiCore.feagi_local_cache.genome_cache_replaced.connect(_on_changed_elsewhere, CONNECT_DEFERRED) # another project
+		BV.UI.undo.stepped.connect(_on_changed_elsewhere, CONNECT_DEFERRED)
+
+
+## Undo, or a new connection, changed the classifier, or it is gone. Edits that are not applied yet stay.
+func _on_changed_elsewhere() -> void:
+	if _editing_classifier == null or _applying or is_queued_for_deletion() or not is_inside_tree():
+		return
+	var now: GenomeClassifier = FeagiCore.feagi_local_cache.classifiers.get(_editing_classifier.classifier_id)
+	if now == null:
+		close_window()
+		return
+	if not has_unsaved_changes():
+		setup(now)
+
+
+## Renamed with F2 or moved in a view.
+func _follow_changes_of(object: GenomeObject) -> void:
+	if object == null:
+		return
+	for change: Signal in [object.friendly_name_updated, object.coordinates_3D_updated]:
+		if not change.is_connected(_on_object_edited):
+			change.connect(_on_object_edited, CONNECT_DEFERRED)
+
+
+func _on_object_edited(_new_value: Variant) -> void:
+	_on_changed_elsewhere()
+
+
+func _init() -> void:
+	docks = true
+
+
+func shows_object(object: GenomeObject) -> bool:
+	return object == _editing_classifier or (object is BrainRegion and _editing_classifier != null and _editing_classifier.own_circuit() == object)
+
+
+## The panel shows what is selected, so what is still being edited is selected again.
+func _on_keep_editing() -> void:
+	if docked and _editing_classifier != null:
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_to_highlighted(_editing_classifier)
+
+
+func _escape_clears_selection() -> bool:
+	return docked
 
 
 func close_window() -> void:
 	super()
 	if BV != null and BV.UI != null and BV.UI.selection_system != null:
 		BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.CLASSIFIER_PROPERTIES)
+
+
+func has_unsaved_changes() -> bool:
+	return not _dirty_sections.is_empty() or _identity_changed()
 
 
 ## Selection changed while this editor is open.
@@ -75,6 +135,9 @@ func apply_selection(classifier: GenomeClassifier) -> void:
 		_editing_classifier = classifier
 		_refresh_memory_counts()
 		return
+	if has_unsaved_changes():
+		ask_to_discard_changes(BV.WM.reopen_classifier_editor.bind(classifier))
+		return
 	setup(classifier)
 
 
@@ -85,8 +148,15 @@ func setup(editing_classifier: GenomeClassifier) -> void:
 		close_window()
 		return
 	_editing_classifier = editing_classifier
+	_follow_changes_of(_editing_classifier)
+	_follow_changes_of(_editing_classifier.own_circuit())
+	for part_id in _editing_classifier.owned_area_ids(): # the form names them
+		var part: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(part_id, null)
+		if part != null and not part.friendly_name_updated.is_connected(_on_object_edited):
+			part.friendly_name_updated.connect(_on_object_edited, CONNECT_DEFERRED)
 	_build_classifier_fields()
 	_fit_window_to_content()
+	_loaded_identity = _identity()
 	_refresh_memory_tunables_from_server()
 
 
@@ -103,7 +173,7 @@ func _build_classifier_fields() -> void:
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH, 0)
+	form.custom_minimum_size = Vector2(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.theming.loaded_theme_scale.x, 0)
 	form.add_theme_constant_override("separation", 8)
 	internals.add_child(form)
 
@@ -140,6 +210,10 @@ func _build_classifier_fields() -> void:
 	_class_memory_count = _make_memory_count_field()
 	form.add_child(_labeled("Sample Memory Neurons", _kernel_memory_count))
 	form.add_child(_labeled("Class Memory Neurons", _class_memory_count))
+	_training_hint = Label.new()
+	_training_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(_training_hint)
+	_show_training_hint()
 	_show_cached_memory_count(_kernel_memory_count, _editing_classifier.sample_memory_id)
 	_show_cached_memory_count(_class_memory_count, _editing_classifier.class_memory_id)
 	_refresh_memory_counts()
@@ -173,13 +247,17 @@ func _build_classifier_fields() -> void:
 	cancel.pressed.connect(_on_press_cancel)
 	_update_button = Button.new()
 	_update_button.text = "Update"
-	_update_button.tooltip_text = "Apply every changed section to this classifier in FEAGI, then close the window."
+	_update_button.tooltip_text = "Apply every changed section to this classifier in FEAGI."
 	_update_button.pressed.connect(_on_press_update)
 	buttons.add_child(help)
 	buttons.add_child(button_spacer)
 	buttons.add_child(cancel)
 	buttons.add_child(_update_button)
 	internals.add_child(buttons)
+
+
+func _footer() -> Control:
+	return _update_button.get_parent() as Control if _update_button != null else null
 
 
 func _on_help_pressed() -> void:
@@ -232,7 +310,7 @@ func _make_area_explorer_button() -> TextureButton:
 	edit.size_flags_horizontal = Control.SIZE_SHRINK_END
 	edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if BV != null and BV.UI != null:
-		edit.custom_minimum_size = BV.UI.get_minimum_size_from_loaded_theme_variant_given_control(edit, &"TextureButton_icon")
+		edit.custom_minimum_size = BV.UI.theming.get_minimum_size_from_loaded_theme_variant_given_control(edit, &"TextureButton_icon")
 	return edit
 
 
@@ -310,13 +388,16 @@ func _close_section(section_pack: Dictionary) -> void:
 func _fit_window_to_content() -> void:
 	if not is_inside_tree():
 		return
+	if docked:
+		_dock.call_deferred()
+		return
 	if _window_internals != null:
 		_window_internals.queue_sort()
 	call_deferred("_apply_fitted_size")
 
 
 func _apply_fitted_size() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or docked:
 		return
 	var content_size: Vector2 = get_combined_minimum_size()
 	var band_top: int = 0
@@ -326,14 +407,30 @@ func _apply_fitted_size() -> void:
 	var available_height: int = _Tunables.available_window_height(
 		viewport_height,
 		band_top,
-		UIManager.MOUSE_CONTEXT_HEIGHT_PX,
-		UIManager.MOUSE_CONTEXT_MARGIN_PX
+		OpenViews.MOUSE_CONTEXT_HEIGHT_PX,
+		OpenViews.MOUSE_CONTEXT_MARGIN_PX
 	)
 	var height: int = _Tunables.fitted_window_height(int(ceil(content_size.y)), available_height)
-	var width: int = maxi(_Tunables.WINDOW_CONTENT_WIDTH, int(ceil(content_size.x)))
+	var width: int = maxi(int(_Tunables.WINDOW_CONTENT_WIDTH * BV.UI.theming.loaded_theme_scale.x), int(ceil(content_size.x)))
 	position.y = _Tunables.fitted_window_top(int(position.y), height, band_top, band_top + available_height)
 	custom_minimum_size = Vector2(width, 0)
 	size = Vector2i(width, height)
+
+
+func _show_training_hint() -> void:
+	var bursts := 0
+	for area_id: StringName in [_editing_classifier.sample_memory_id, _editing_classifier.class_memory_id]:
+		var params: CorticalPropertyMemoryParameters = _memory_parameters(_cached_area(area_id))
+		if params == null:
+			_training_hint.visible = false
+			return
+		var needed: int = _Tunables.bursts_to_remember(params.initial_neuron_lifespan, params.lifespan_growth_rate, params.longterm_memory_threshold, params.temporal_depth)
+		if needed == 0:
+			bursts = 0
+			break
+		bursts = maxi(bursts, needed)
+	_training_hint.visible = true
+	_training_hint.text = _Tunables.training_hint(bursts, FeagiCore.delay_between_bursts)
 
 
 func _make_memory_count_field() -> IntInput:
@@ -358,6 +455,8 @@ func _show_cached_memory_count(field: IntInput, area_id: StringName) -> void:
 func reload_live_memory_counts() -> void:
 	if _editing_classifier == null:
 		return
+	if is_instance_valid(_training_hint): # the burst rate and the settings can change
+		_show_training_hint()
 	_refresh_memory_counts()
 
 
@@ -373,7 +472,7 @@ func _refresh_one_memory_count(area_id: StringName, field: IntInput, generation:
 		return
 	if FeagiCore == null or FeagiCore.requests == null or not FeagiCore.can_interact_with_feagi():
 		return
-	var out: FeagiRequestOutput = await FeagiCore.requests.get_memory_cortical_area(str(area_id), 0, 1)
+	var out: FeagiRequestOutput = await FeagiCore.requests.neurons.get_memory_cortical_area(str(area_id), 0, 1)
 	if generation != _memory_count_generation or not is_instance_valid(field):
 		return
 	if out == null or not out.success:
@@ -489,10 +588,12 @@ func _add_reward_section(parent: Control) -> void:
 	holder.add_child(_reward_row)
 	holder.add_child(_punishment_row)
 	_applied_sources = _classifier_reward_sources()
-	_split_sources_into_rows()
+	_split_sources_into_rows(_editing_classifier != null and _editing_classifier.reward_training)
 	_apply_reward_visibility()
 	var mark_dirty := func() -> void: _dirty_sections[_Tunables.SECTION_REWARD] = true
-	_reward_toggle.toggled.connect(func(_pressed: bool) -> void:
+	_reward_toggle.toggled.connect(func(pressed: bool) -> void:
+		if pressed and not _answers_ensured:
+			_split_sources_into_rows(true)
 		mark_dirty.call()
 		_apply_reward_visibility()
 	)
@@ -520,13 +621,16 @@ func _make_sources_chips(magnitude_sign: int) -> MappingEditorModulatorChips:
 
 
 ## Puts each applied source in the Reward or Punishment row by its magnitude sign.
-## First makes sure the classifier's own correct-answer and error modulators exist, so both
-## rows can offer them before the first Apply.
-func _split_sources_into_rows() -> void:
+## With [param may_make] it first makes sure the classifier's own correct-answer and error modulators exist, so both
+## rows can offer them before the first Apply. Only for reward training: showing a classifier must not change the genome.
+func _split_sources_into_rows(may_make: bool) -> void:
 	_sources_loaded = false
+	_answers_ensured = may_make
 	var magnitudes: Dictionary = {}
 	if FeagiCore != null and FeagiCore.requests != null and FeagiCore.can_interact_with_feagi():
-		var ensured: FeagiRequestOutput = await FeagiCore.requests.ensure_classifier_answer_modulators(_editing_classifier)
+		var ensured: FeagiRequestOutput = null
+		if may_make:
+			ensured = await FeagiCore.requests.classifiers.ensure_classifier_answer_modulators(_editing_classifier)
 		if not is_instance_valid(self):
 			return
 		if ensured != null and ensured.success:
@@ -534,7 +638,7 @@ func _split_sources_into_rows() -> void:
 			_correct_area_value.text = _details_value(_editing_classifier.details_rows(), "correct_area")
 		_reward_sources.refresh_known_modulators()
 		_punishment_sources.refresh_known_modulators()
-		var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+		var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 		if not is_instance_valid(self):
 			return
 		if response != null and not response.has_errored and not response.failed_requirement:
@@ -581,12 +685,18 @@ func _make_spec_control(spec: Dictionary) -> Control:
 		float_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		if spec.has("min"):
 			float_field.min_value = float(spec["min"])
+		if spec.has("max"):
+			float_field.max_value = float(spec["max"])
+		float_field.number_decimal_places = int(spec.get("decimals", 3))
 		return float_field
 	var int_field := IntInput.new()
 	int_field.custom_minimum_size = Vector2(120, 0)
 	int_field.size_flags_horizontal = Control.SIZE_SHRINK_END
 	int_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	int_field.min_value = int(spec.get("min", 1))
+	if spec.has("min"):
+		int_field.min_value = int(spec["min"])
+	if spec.has("max"):
+		int_field.max_value = int(spec["max"])
 	return int_field
 
 
@@ -704,6 +814,7 @@ func _mapping_with_associative_overrides(mapping: SingleMappingDefinition, overr
 		mapping.eligibility_decay_bursts,
 	)
 	overridden.set_modulator_ids(mapping.modulator_ids)
+	overridden.unshown_learning_settings = mapping.unshown_learning_settings
 	return overridden
 
 
@@ -730,8 +841,8 @@ func _refresh_memory_tunables_from_server() -> void:
 		return
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.sample_memory_id)
-	await FeagiCore.requests.get_cortical_area(_editing_classifier.class_memory_id)
+	await FeagiCore.requests.areas.get_cortical_area(_editing_classifier.sample_memory_id, false)
+	await FeagiCore.requests.areas.get_cortical_area(_editing_classifier.class_memory_id, false)
 	if not is_instance_valid(self) or _editing_classifier == null:
 		return
 	_fill_memory_fields(_editing_classifier.sample_memory_id, _kernel_memory_fields, _Tunables.SECTION_KERNEL_MEMORY)
@@ -753,7 +864,7 @@ func _apply_memory_section(area_id: StringName, fields: Dictionary, section: Str
 	var payload: Dictionary = _Tunables.memory_update_payload(_values_from_fields(fields, specs), specs)
 	if payload.is_empty():
 		return true
-	var result: FeagiRequestOutput = await FeagiCore.requests.update_cortical_area(area_id, payload)
+	var result: FeagiRequestOutput = await FeagiCore.requests.areas.update_cortical_area(area_id, payload)
 	if result == null or result.has_errored or result.failed_requirement:
 		_notify_failure("Failed to update classifier memory tunables.")
 		return false
@@ -780,12 +891,15 @@ func _apply_associative_section() -> bool:
 	if not patched_any:
 		_notify_failure("No associative mapping to update.")
 		return false
-	var result: FeagiRequestOutput = await FeagiCore.requests.set_mappings_between_corticals(
+	var result: FeagiRequestOutput = await FeagiCore.requests.mappings.set_mappings_between_corticals(
 		kernel_memory,
 		class_memory,
-		next_mappings
+		next_mappings,
+		false # the window says it below
 	)
-	if result == null or result.has_errored or result.failed_requirement:
+	if result != null and result.user_declined:
+		return false # not applied, and they know why
+	if result == null or not result.success:
 		_notify_failure("Failed to update associative memory parameters.")
 		return false
 	return true
@@ -799,7 +913,7 @@ func _apply_reward_section() -> bool:
 	var learn_id := _selected_named_area(_learn_option)
 	var confidence_id := _selected_named_area(_confidence_option)
 	var latency: int = _latency_field.current_int if _latency_field != null else 0
-	var reward_result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier_reward(
+	var reward_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.edit_classifier_reward(
 		_editing_classifier,
 		reward_on,
 		feedback_id,
@@ -847,13 +961,13 @@ func _populate_parent_options() -> void:
 	regions.sort_custom(func(a: BrainRegion, b: BrainRegion) -> bool:
 		return String(a.friendly_name).to_lower() < String(b.friendly_name).to_lower()
 	)
-	var selected := 0
+	var selected := -1 # no circuit is better than a wrong one
 	for region in regions:
-		if region == null:
+		if region == null or region.is_classifier_circuit:
 			continue
-		_parent_option.add_item(String(region.friendly_name))
+		_parent_option.add_item(String(region.shown_name))
 		_region_ids.append(region.region_ID)
-		if _editing_classifier.current_parent_region != null and region.region_ID == _editing_classifier.current_parent_region.region_ID:
+		if region == _editing_classifier.outer_circuit():
 			selected = _region_ids.size() - 1
 	if _parent_option.item_count > 0:
 		_parent_option.select(selected)
@@ -973,7 +1087,25 @@ func _on_press_cancel() -> void:
 	close_window()
 
 
+## True when the name, position or parent circuit in the form differs from the classifier.
+func _identity_changed() -> bool:
+	if _editing_classifier == null or _name_input == null or _vector == null:
+		return false
+	return _identity() != _loaded_identity
+
+
+func _identity() -> Array:
+	return [_name_input.text.strip_edges(), _vector.current_vector, _selected_region_id()]
+
+
 func _on_press_update() -> void:
+	_applying = true
+	await _update()
+	if is_instance_valid(self):
+		_applying = false
+
+
+func _update() -> void:
 	if _editing_classifier == null or FeagiCore == null or FeagiCore.requests == null:
 		close_window()
 		return
@@ -981,28 +1113,36 @@ func _on_press_update() -> void:
 	var next_name: String = _name_input.text if _name_input != null else String(_editing_classifier.friendly_name)
 	var coords: Vector3i = _vector.current_vector if _vector != null else _editing_classifier.coordinates_3D
 	var next_parent: StringName = _selected_region_id()
-	var identity_changed: bool = (
-		next_name.strip_edges() != String(_editing_classifier.friendly_name)
-		or coords != _editing_classifier.coordinates_3D
-		or _editing_classifier.current_parent_region == null
-		or next_parent != _editing_classifier.current_parent_region.region_ID
-	)
+	if next_name.strip_edges() == "":
+		_notify_failure("A classifier needs a name.")
+		_name_input.grab_focus()
+		return
+	var identity_changed: bool = _identity_changed()
 	var sections_dirty: bool = not _dirty_sections.is_empty()
 	_update_button.disabled = true
-	if not await _apply_dirty_sections():
+	FeagiCore.requests.changes.begin("change of classifier %s" % _editing_classifier.friendly_name, self)
+	var sections_applied: bool = await _apply_dirty_sections()
+	if not sections_applied or not is_instance_valid(self) or not identity_changed:
+		FeagiCore.requests.changes.end(self)
+	if not sections_applied:
 		if is_instance_valid(self):
 			_update_button.disabled = false
 		return
 	if not is_instance_valid(self):
 		return
 	if identity_changed:
-		var result: FeagiRequestOutput = await FeagiCore.requests.edit_classifier(
+		var circuit: BrainRegion = _editing_classifier.own_circuit()
+		if circuit != null and coords != circuit.coordinates_3D: # it moves by as much as was typed, also in views that set circuits out themselves
+			for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+				view.preview_placement.hold_circuit(circuit, coords)
+		var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.edit_classifier(
 			_editing_classifier,
 			next_name,
 			coords,
 			next_parent,
 			false # refreshed once below
 		)
+		FeagiCore.requests.changes.end(self)
 		if not is_instance_valid(self):
 			return
 		if result == null or result.has_errored or result.failed_requirement:
@@ -1010,8 +1150,11 @@ func _on_press_update() -> void:
 			_notify_failure("Failed to update classifier.")
 			return
 	if identity_changed or sections_dirty:
-		await FeagiCore.requests.refresh_after_classifier_edit(_editing_classifier)
+		await FeagiCore.requests.classifiers.refresh_after_classifier_edit(_editing_classifier)
 		if not is_instance_valid(self):
 			return
 	_editing_classifier.sync_layout_from_stamp()
-	close_window()
+	if docked: # the classifier is still selected
+		setup(_editing_classifier)
+	else:
+		close_window()

@@ -1,11 +1,12 @@
 extends SceneTree
-## Episodic mappings are yellow in Circuit Builder and the 3D brain view.
+## Episodic mappings are gold in Circuit Builder and dotted in the 3D brain view.
 ## Run: godot --headless -s res://BrainVisualizer/UI/CircuitBuilder/CBLine/test_episodic_connection_color.gd
 
 const CB_LINE := "res://BrainVisualizer/UI/CircuitBuilder/CBLine/CBLineInterTerminal.gd"
 const MAPPING := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/SingleMappingDefinition.gd"
 const MAPPING_SET := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/InterCorticalMappingSet.gd"
 const PARTIAL_SET := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/PartialMappingSet.gd"
+const RULE_SET := "res://addons/FeagiCoreIntegration/FeagiCore/LocalCache/Mappings/MappingRuleSet.gd"
 const MONITOR := "res://addons/UI_BrainMonitor/UI_BrainMonitor_CorticalArea.gd"
 ## Mapping line colours and polarity rules live in the mapping curve renderer.
 const RENDERER := "res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingCurveRenderer.gd"
@@ -13,18 +14,18 @@ const RENDERER := "res://addons/UI_BrainMonitor/UI_BrainMonitor_MappingCurveRend
 
 func _initialize() -> void:
 	var failures := 0
-	failures += _require(CB_LINE, "const LINE_COLOR_EPISODIC: Color = Color(0.95, 0.82, 0.08, 1)")
+	failures += _require(CB_LINE, "const LINE_COLOR_EPISODIC: Color = UIColors.WIRE_EPISODIC")
 	failures += _require(CB_LINE, "is_every_mapping_memory_kind()")
 	failures += _require(MAPPING, "func is_episodic_mapping()")
 	failures += _require(MAPPING, "&\"episodic_memory\"")
 	failures += _require(MAPPING, "&\"episodic_scan\"")
-	failures += _require(MAPPING_SET, "func is_every_mapping_episodic()")
-	failures += _require(PARTIAL_SET, "func is_every_mapping_episodic()")
-	failures += _require(MAPPING_SET, "func is_every_mapping_memory_kind()")
-	failures += _require(PARTIAL_SET, "func is_every_mapping_memory_kind()")
+	failures += _require(MAPPING_SET, "extends MappingRuleSet")
+	failures += _require(PARTIAL_SET, "extends MappingRuleSet")
+	failures += _require(RULE_SET, "func is_every_mapping_episodic()")
+	failures += _require(RULE_SET, "func is_every_mapping_memory_kind()")
 	failures += _require(RENDERER, "mapping.is_episodic_mapping()")
-	failures += _require(RENDERER, "EPISODIC_COLOR: Color = Color(1.0, 0.92, 0.2, 1.0)")
-	for script_path in [CB_LINE, MAPPING, MAPPING_SET, PARTIAL_SET, MONITOR]:
+	failures += _require(RENDERER, "PATTERN_DOTTED if episodic")
+	for script_path in [CB_LINE, MAPPING, MAPPING_SET, PARTIAL_SET, RULE_SET, MONITOR]:
 		if load(script_path) == null:
 			push_error("failed to parse %s" % script_path)
 			failures += 1

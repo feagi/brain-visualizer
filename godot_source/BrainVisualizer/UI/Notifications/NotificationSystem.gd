@@ -4,19 +4,25 @@ class_name NotificationSystem
 var _notification_prefab: PackedScene = preload("res://BrainVisualizer/UI/Notifications/NotificationSystemNotification.tscn")
 var _last_notification_emit_ms: Dictionary = {}
 var _top_bar_bottom: float = 0.0
+var _right_panel: float = 0.0
+var _bottom_bar: float = 0.0
+const TAB_STRIP_HEIGHT: float = 40.0 ## The tabs of the open circuits stay free
 const MAX_VISIBLE_NOTIFICATIONS: int = 8
+const CONNECTION_PROBLEMS: Array[String] = ["Disconnected from FEAGI!", "Waiting for FEAGI API!", "Waiting for the FEAGI data stream!", "Waiting for FEAGI!"]
 const _COLUMN_THEME := &"NotificationSystem"
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	FeagiCore.network.connection_state_changed.connect(_connection_state_change)
 	FeagiCore.genome_load_state_changed.connect(_genome_state_change)
-	BV.UI.theme_changed.connect(update_theme)
+	BV.UI.theming.theme_changed.connect(update_theme)
 	_apply_column_metrics()
 
-## Place the column under the top bar. Width and inset come from the theme.
-func place_below_top_bar(top_bar_bottom: float) -> void:
-	_top_bar_bottom = top_bar_bottom
+## Place the column in the top right corner of [param area]. Width and inset come from the theme.
+func place_in(area: Rect2, window: Vector2) -> void:
+	_top_bar_bottom = area.position.y + TAB_STRIP_HEIGHT * BV.UI.theming.loaded_theme_scale.x
+	_right_panel = window.x - area.end.x
+	_bottom_bar = window.y - area.end.y
 	_apply_column_metrics()
 
 ## Right-column offsets. x = left, y = top, z = right, w = bottom.
@@ -40,6 +46,7 @@ func add_notification(message: StringName, notification_type: NotificationSystem
 	new_message.set_notification(message, notification_type)
 	_enforce_notification_capacity()
 	_sync_card_widths_deferred()
+	_apply_column_metrics()
 
 func _get_notification_duration_ms(notification_type: NotificationSystemNotification.NOTIFICATION_TYPE) -> int:
 	if FeagiCore.feagi_settings == null:
@@ -109,14 +116,31 @@ func _apply_column_metrics() -> void:
 	if theme.has_constant("separation", _COLUMN_THEME):
 		add_theme_constant_override("separation", theme.get_constant("separation", _COLUMN_THEME))
 	var offsets := column_offsets(_top_bar_bottom, width, inset)
-	offset_left = offsets.x
-	offset_top = offsets.y
-	offset_right = offsets.z
-	offset_bottom = offsets.w
+	offset_left = offsets.x - _right_panel
+	offset_top = _below_title_bars(offsets.y, float(width))
+	offset_right = offsets.z - _right_panel
+	offset_bottom = offsets.w - _bottom_bar
+
+## Messages stand on the windows, but leave their title bars and close buttons free.
+func _below_title_bars(top: float, width: float) -> float:
+	if BV.UI == null or BV.WM == null or not is_inside_tree():
+		return top
+	var right: float = get_viewport_rect().size.x - _right_panel
+	for window: Variant in BV.WM.loaded_windows.values():
+		if not window is BaseDraggableWindow or not (window as Control).is_visible_in_tree():
+			continue
+		var bar: Rect2 = ((window as Control).get_node("TitleBar") as Control).get_global_rect()
+		if bar.end.x > right - width and bar.position.x < right and bar.position.y < top + bar.size.y and bar.end.y > top:
+			top = bar.end.y + 4.0
+	return top
+
 
 func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new_state: FEAGINetworking.CONNECTION_STATE):
+	if FeagiCore.network.is_renewing_stream():
+		return
 	match(new_state):
 		FEAGINetworking.CONNECTION_STATE.HEALTHY:
+			_drop_connection_problems()
 			add_notification("Connected to FEAGI!")
 		FEAGINetworking.CONNECTION_STATE.DISCONNECTED:
 			add_notification("Disconnected from FEAGI!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
@@ -126,6 +150,15 @@ func _connection_state_change(_prev_state: FEAGINetworking.CONNECTION_STATE, new
 			add_notification("Waiting for the FEAGI data stream!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 		FEAGINetworking.CONNECTION_STATE.RETRYING_HTTP_STREAM:
 			add_notification("Waiting for FEAGI!", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
+
+## They are over once FEAGI is connected.
+func _drop_connection_problems() -> void:
+	for card in get_children():
+		if card is NotificationSystemNotification and (card as NotificationSystemNotification)._label.text in CONNECTION_PROBLEMS:
+			card.queue_free()
+	for message in CONNECTION_PROBLEMS: # the next time it is news again
+		_last_notification_emit_ms.erase("%s|%d" % [message, int(NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)])
+
 
 func _genome_state_change(new_state: FeagiCore.GENOME_LOAD_STATE, _prev_state: FeagiCore.GENOME_LOAD_STATE):
 	match(new_state):

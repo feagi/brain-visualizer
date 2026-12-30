@@ -24,8 +24,5 @@ func load_mappings(mappings: Array[SingleMappingDefinition]) -> void:
 		row.load_mapping(mapping)
 		row.add_pressed.connect(_proxy_mapping_import)
 
-func export_original_mappings() -> Array[SingleMappingDefinition]:
-	return _original_mappings
-
 func _proxy_mapping_import(mapping: SingleMappingDefinition) -> void:
 	import_mapping_hint.emit(mapping)

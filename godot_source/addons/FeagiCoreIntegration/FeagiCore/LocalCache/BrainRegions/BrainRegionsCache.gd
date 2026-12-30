@@ -169,7 +169,6 @@ func FEAGI_apply_region_summary_diff(region_summary_data: Dictionary) -> Diction
 				continue
 			cortical_area_mapping[cortical_ID] = region_ID
 
-	print("FEAGI CACHE: Region diff applied (added=%d, removed=%d, parent_updates=%d)" % [added_count, removed_count, updated_parent_count])
 	return cortical_area_mapping
 
 ## True if the regions summary JSON includes a root entry (parent_region_id == null).
@@ -195,8 +194,10 @@ func FEAGI_add_region(region_ID: StringName, parent_region: BrainRegion, region_
 	var region: BrainRegion = BrainRegion.new(region_ID, region_name, coord_2D, coord_3D)
 	region.FEAGI_init_parent_relation(parent_region)
 	_available_brain_regions[region_ID] = region
+	ConnectionChain.hold()
 	for object in contained_objects:
 		object.FEAGI_change_parent_brain_region(region)
+	ConnectionChain.release()
 	# NOTE: region_added signal will be emitted after all cache data is loaded (called from FEAGIRequests)
 
 ## Emits the region_added signal for a specific region (called after all cache data is loaded)
@@ -216,7 +217,7 @@ func FEAGI_mass_update_2D_positions(IDs_to_locations: Dictionary) -> void:
 			push_error("Unable to update position of %s null bnrain region!")
 			continue
 		if !(region.region_ID in _available_brain_regions.keys()):
-			push_error("Unable to update position of %s due to this brain region missing in cache" % region.cortical_ID)
+			push_error("Unable to update position of %s due to this brain region missing in cache" % region.region_ID)
 			continue
 		region.FEAGI_change_coordinates_2D(IDs_to_locations[region])
 
@@ -242,8 +243,10 @@ func FEAGI_remove_region_and_raise_internals(region: BrainRegion) -> void:
 	if new_parent == null or not is_instance_valid(new_parent):
 		push_warning("CORE CACHE: Cannot remove region %s because parent region reference is missing. Skipping." % region.region_ID)
 		return
+	ConnectionChain.hold()
 	for object: GenomeObject in region.get_all_included_genome_objects():
 		object.FEAGI_change_parent_brain_region(new_parent)
+	ConnectionChain.release()
 	region_about_to_be_removed.emit(region)
 	region.FEAGI_delete_this_region()
 	_available_brain_regions.erase(region.region_ID)
@@ -267,12 +270,6 @@ func FEAGI_remove_emptied_region(region: BrainRegion) -> void:
 
 ## Get information about the cache state
 #region Queries
-
-func _get_configured_root_id() -> StringName:
-	var rid = ProjectSettings.get_setting("feagi/root_region_id")
-	if rid == null or String(rid) == "":
-		return BrainRegion.ROOT_REGION_ID
-	return StringName(String(rid))
 
 ## Cache the root region ID for O(1) access
 ## Called after loading all regions
@@ -377,42 +374,6 @@ func _chain_index_of_region_id(chain: Array[BrainRegion], region_id: StringName)
 			return i
 	return -1
 
-
-## Lowest common ancestor of two regions using explicit parent walks (stable when get_path() prefixes disagree).
-## If walks share no node but both reach the cached root, returns [get_root_region()].
-func get_lowest_common_ancestor_region(a: BrainRegion, b: BrainRegion) -> BrainRegion:
-	if a == null or b == null:
-		return null
-	if a.region_ID == b.region_ID:
-		return a
-	var chain_a: Array[BrainRegion] = _ancestor_chain_toward_root(a)
-	var chain_b: Array[BrainRegion] = _ancestor_chain_toward_root(b)
-	var ids_from_a: Dictionary = {}
-	for r in chain_a:
-		ids_from_a[r.region_ID] = true
-	for r in chain_b:
-		if ids_from_a.has(r.region_ID):
-			return r
-	var root: BrainRegion = get_root_region()
-	if root != null:
-		var rid: StringName = root.region_ID
-		if _chain_contains_region_id(chain_a, rid) and _chain_contains_region_id(chain_b, rid):
-			return root
-	return null
-
-
-## Gets the path of regions from root down to the lowest common ancestor of A and B (inclusive).
-## Example: if region e is in region path [a,b,e] and region d is in path [a,b,c,d], this will return [a,b]
-func get_common_path_containing_both_regions(A: BrainRegion, B: BrainRegion) -> Array[BrainRegion]:
-	if A == null or B == null:
-		push_error("CORE CACHE: Cannot calculate common path - A or B is null!")
-		return []
-	var lca: BrainRegion = get_lowest_common_ancestor_region(A, B)
-	if lca == null:
-		return []
-	var chain: Array[BrainRegion] = _ancestor_chain_toward_root(lca)
-	chain.reverse()
-	return chain
 
 ## Defines the directional path with 2 arrays (upward then downward) of the regions to transverse to get from the source to the destination
 ## Example given region layout {R{a,b{c,d{e}},f{g{h}}}, going from d -> g will return [[d,b,R],[R,f,g]]

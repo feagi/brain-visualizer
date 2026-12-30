@@ -26,7 +26,7 @@ func _ready():
 	options = initial_items
 	if not item_selected.is_connected(_user_selected_item):
 		item_selected.connect(_user_selected_item)
-	BV.UI.theme_changed.connect(_on_theme_change)
+	BV.UI.theming.theme_changed.connect(_on_theme_change)
 	_on_theme_change()
 
 func add_option(option: StringName) -> void:
@@ -35,14 +35,6 @@ func add_option(option: StringName) -> void:
 		return
 	_DropDownItems.append(option)
 	add_item(option)
-
-func remove_option(option: StringName) -> void:
-	if option not in _DropDownItems:
-		push_warning("Item %s does not exist in drop down! Skipping!")
-		return
-	var option_index: int = _DropDownItems.find(option)
-	remove_item(option_index)
-	_DropDownItems.remove_at(option_index)
 
 func set_option(option: StringName):
 	if option not in _DropDownItems:
@@ -72,4 +64,4 @@ func _user_selected_item(index: int) -> void:
 	option_changed.emit(index, _DropDownItems[index])
 
 func _on_theme_change(_new_theme: Theme = null) -> void:
-	custom_minimum_size.x = _default_width * BV.UI.loaded_theme_scale.x
+	custom_minimum_size.x = _default_width * BV.UI.theming.loaded_theme_scale.x

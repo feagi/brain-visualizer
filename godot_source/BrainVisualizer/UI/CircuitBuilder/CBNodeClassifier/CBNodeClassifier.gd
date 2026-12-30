@@ -4,7 +4,7 @@ class_name CBNodeClassifier
 ## Not a [CBNodeRegion] and not a [CBNodeCorticalArea]. Internals stay hidden;
 ## inbound mappings land on this node's input terminals.
 
-const CLASSIFIER_BOX_COLOR: Color = Color(0.12, 0.62, 0.64)
+const CLASSIFIER_BOX_COLOR: Color = UIColors.CLASSIFIER
 
 var representing_classifier: GenomeClassifier:
 	get: return _representing_classifier

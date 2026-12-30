@@ -35,7 +35,7 @@ const CORTICAL_TYPE_CUSTOM: int = 3
 static func parameter_specs() -> Array[Dictionary]:
 	return [
 		_bool_spec(&"neuron_mp_charge_accumulation", KEY_MP_ACCUMULATION, "MP charge accumulation", SECTION_FIRING, CACHE_FIRING, "neuron_mp_charge_accumulation", true, "Add incoming charge onto the current membrane potential."),
-		_number_spec(&"neuron_fire_threshold", KEY_FIRE_THRESHOLD, "Fire threshold", SECTION_FIRING, CACHE_FIRING, "neuron_fire_threshold", "float", 0.0, 20.0, 0.01, 3, false, "Membrane potential required for a neuron to fire."),
+		_number_spec(&"neuron_fire_threshold", KEY_FIRE_THRESHOLD, "Firing threshold", SECTION_FIRING, CACHE_FIRING, "neuron_fire_threshold", "float", 0.0, 20.0, 0.01, 3, false, "Membrane potential required for a neuron to fire."),
 		_number_spec(&"neuron_firing_threshold_limit", KEY_THRESHOLD_LIMIT, "Threshold limit", SECTION_FIRING, CACHE_FIRING, "neuron_firing_threshold_limit", "float", 0.0, 100.0, 0.01, 3, false, "Upper cap on the firing threshold. Fractions are allowed; 0 means no cap."),
 		_number_spec(&"neuron_excitability", KEY_EXCITABILITY, "Excitability", SECTION_FIRING, CACHE_FIRING, "neuron_excitability", "percent", 0.0, 100.0, 0.1, 1, false, "Excitability from 0 to 100. Stored and sent to FEAGI as a fraction from 0 to 1."),
 		_number_spec(&"neuron_refractory_period", KEY_REFRACTORY, "Refractory period", SECTION_FIRING, CACHE_FIRING, "neuron_refractory_period", "int", 0.0, 64.0, 1.0, 0, false, "Bursts a neuron stays silent after it fires."),

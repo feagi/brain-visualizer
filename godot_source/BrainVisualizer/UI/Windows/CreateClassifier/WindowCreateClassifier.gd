@@ -3,8 +3,9 @@ class_name WindowCreateClassifier
 
 const WINDOW_NAME: StringName = "create_classifier"
 const _Tunables = preload("res://BrainVisualizer/UI/Windows/EditClassifier/EditClassifierTunables.gd")
-const _VALIDATION_ERROR_COLOR: Color = Color(1.0, 0.35, 0.35)
+const _VALIDATION_ERROR_COLOR: Color = UIColors.ERROR
 const _VECTOR_FIELD_PREFAB: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Vectors/Vector3iSpinBoxField.tscn")
+const DRAWN_SIZE := Vector3i(26, 8, 8) ## Room for the plate it stands on, with its inputs and outputs
 var _name_input: LineEdit
 var _vector: Vector3iSpinboxField
 var _validation_label: Label
@@ -36,13 +37,15 @@ func setup_for_region(context_region: BrainRegion, coordinates_3d: Vector3i = Ve
 func _build_ui() -> void:
 	var internals: VBoxContainer = _window_internals
 	var title := Label.new()
-	title.text = "Create the classifier, then connect sample and class inputs with Quick Connect."
+	title.text = "Create the classifier, then connect sample and class inputs with Quick Connect. A new classifier forgets a pattern after a few bursts unless it sees it again. Initial Neuron Lifespan in its details sets how long it remembers."
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	internals.add_child(title)
 
 	_name_input = LineEdit.new()
 	_name_input.placeholder_text = "Classifier name"
+	_name_input.keep_editing_on_text_submit = true # else what is typed after an empty name works as shortcuts
 	_name_input.text_changed.connect(func(_text: String) -> void: _clear_validation())
+	_name_input.text_submitted.connect(func(_text: String) -> void: _on_create_pressed())
 	internals.add_child(_name_input)
 
 	_vector = _VECTOR_FIELD_PREFAB.instantiate() as Vector3iSpinboxField
@@ -88,10 +91,10 @@ func _on_position_changed(new_position: Vector3i) -> void:
 
 func _host_brain_monitor() -> UI_BrainMonitor_3DScene:
 	if _context_region != null:
-		var region_bm: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_region(_context_region)
+		var region_bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(_context_region)
 		if region_bm != null:
 			return region_bm
-	return BV.UI.get_active_brain_monitor()
+	return BV.UI.views.get_active_brain_monitor()
 
 
 func _stamp_preview_dimensions() -> Vector3i:
@@ -105,7 +108,7 @@ func _refresh_stamp_preview() -> void:
 	var position_3d: Vector3i = _placement_coordinates()
 	var dimensions: Vector3i = _stamp_preview_dimensions()
 	if _preview == null or not is_instance_valid(_preview):
-		_preview = _host_bm.create_preview(
+		_preview = _host_bm.preview_placement.create_preview(
 			position_3d,
 			dimensions,
 			false,
@@ -114,11 +117,13 @@ func _refresh_stamp_preview() -> void:
 			true,
 			true
 		)
-		if _host_bm.has_method("start_cortical_preview_relocation"):
-			_host_bm.start_cortical_preview_relocation(
+		if _host_bm.transforms.has_method("start_cortical_preview_relocation"):
+			_host_bm.transforms.start_cortical_preview_relocation(
 				_preview,
 				position_3d,
-				Callable(self, "_on_preview_moved_via_gizmo")
+				Callable(self, "_on_preview_moved_via_gizmo"),
+				_on_create_pressed,
+				close_window
 			)
 	else:
 		_preview.set_new_position(position_3d)
@@ -134,8 +139,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 
 func _cleanup_stamp_preview() -> void:
 	if _preview != null and is_instance_valid(_preview):
-		if _host_bm != null and _host_bm.has_method("stop_cortical_preview_relocation"):
-			_host_bm.stop_cortical_preview_relocation(_preview)
+		if _host_bm != null and _host_bm.transforms.has_method("stop_cortical_preview_relocation"):
+			_host_bm.transforms.stop_cortical_preview_relocation(_preview)
 		_preview.queue_free()
 	_preview = null
 	_host_bm = null
@@ -151,10 +156,7 @@ func _default_placement_coordinates() -> Vector3i:
 	if _location != Vector3i.ZERO:
 		return _location
 	if BV.UI != null:
-		var last_pos: Vector3i = BV.UI.last_created_cortical_location
-		var last_size: Vector3i = BV.UI.last_created_cortical_size
-		if last_pos != Vector3i.ZERO:
-			return Vector3i(last_pos.x + last_size.x + 8, last_pos.y, last_pos.z)
+		return WindowCloneCorticalArea.place_for_new(DRAWN_SIZE, _context_region, BV.UI.last_created_cortical_location)
 	return Vector3i.ZERO
 
 
@@ -184,13 +186,15 @@ func _on_create_pressed() -> void:
 	var classifier_name: String = _name_input.text.strip_edges()
 	if classifier_name.is_empty():
 		_show_validation("Enter a classifier name.")
+		_name_input.grab_focus()
 		return
 	if FeagiCore.feagi_local_cache.cortical_areas.exist_cortical_area_of_name(StringName(classifier_name + "_sample_mem")):
 		_show_validation("A classifier using this name already exists.")
+		_name_input.grab_focus()
 		return
 	_create_button.disabled = true
 	var coordinates_3d: Vector3i = _placement_coordinates()
-	var result: FeagiRequestOutput = await FeagiCore.requests.add_classifier_assembly(
+	var result: FeagiRequestOutput = await FeagiCore.requests.classifiers.add_classifier_assembly(
 		classifier_name,
 		coordinates_3d,
 		_context_region
@@ -218,3 +222,7 @@ func _finish_create(result: FeagiRequestOutput, coordinates_3d: Vector3i) -> voi
 	BV.UI.last_created_cortical_size = stamp_size
 	_cleanup_stamp_preview()
 	close_window()
+
+
+func _footer() -> Control:
+	return _create_button

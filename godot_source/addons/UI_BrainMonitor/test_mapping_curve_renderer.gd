@@ -147,8 +147,7 @@ func _initialize() -> void:
 			expected_pulses += pols
 		elif st.get("arc", false):
 			expected_arcs += pols
-			if st.get("assoc", false):
-				expected_pulses += pols
+			expected_pulses += pols
 		else:
 			expected_tubes += pols
 			expected_pulses += pols

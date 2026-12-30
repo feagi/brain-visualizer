@@ -9,6 +9,7 @@ func _initialize() -> void:
 	var failures: int = 0
 	failures += _test_align_uses_lowest_axis_value()
 	failures += _test_align_leaves_other_axes()
+	failures += _test_organize()
 	failures += _test_align_short_selection_is_unchanged()
 	failures += _test_distribute_spaces_between_endpoints()
 	failures += _test_distribute_preserves_input_order_and_other_axes()
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	failures += _test_quick_menu_icons_have_tooltips()
 	failures += _test_quick_menu_script_compiles()
 	failures += _test_arrange_dropdown_actions()
+	failures += _test_quick_menu_never_covers_the_click()
 	if failures == 0:
 		print("Selection arrange tests: PASS")
 		quit(0)
@@ -38,10 +40,60 @@ func _test_align_uses_lowest_axis_value() -> int:
 		push_error("Align Y must snap every area to the lowest Y")
 		return 1
 	var aligned_z: Array[Vector3i] = SelectionArrange.plan_positions(SelectionArrange.ACTION_ALIGN, positions, SelectionArrange.Axis.Z)
+	var keys: GDScript = load("res://BrainVisualizer/UI/SelectionActions.gd")
+	if keys.next_line_up("", KEY_S) != "S" or keys.next_line_up("S", KEY_Z) != "SZ" or keys.next_line_up("SZ", KEY_X) != "SX" or keys.next_line_up("SZ", KEY_KP_0) != "SZ0" \
+			or keys.next_line_up("", KEY_Z) != "" or keys.next_line_up("S", KEY_0) != "" or keys.next_line_up("SZ", KEY_ESCAPE) != "":
+		push_error("S, axis, 0 must be typed in that order")
+		return 1
 	if aligned_z[0].z != 1 or aligned_z[1].z != 1 or aligned_z[2].z != 1:
 		push_error("Align Z must snap every area to the lowest Z")
 		return 1
 	return 0
+
+
+func _test_organize() -> int:
+	var failed := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for count: int in [2, 3, 8, 9, 60, 650]:
+		var corners: Array[Vector3i] = []
+		var sizes: Array[Vector3i] = []
+		for index in count:
+			corners.append(Vector3i(rng.randi_range(-300, 300), rng.randi_range(-300, 300), rng.randi_range(-9, 9)))
+			sizes.append(Vector3i(rng.randi_range(1, 60), rng.randi_range(1, 60), rng.randi_range(1, 9)))
+		if count > 8: # far away and high up
+			corners[0] = Vector3i(90000, 50000, -70000)
+		for axes: Array in [[0], [1], [2], [0, 2], [2, 0, 1]]:
+			var placed: Array[Vector3i] = corners
+			for axis: int in axes:
+				placed = SelectionArrange.organize(placed, sizes, axis)
+			var last: int = axes[-1]
+			var low := placed[0]
+			var high := placed[0] + sizes[0]
+			for a in count:
+				low = low.min(placed[a])
+				high = high.max(placed[a] + sizes[a])
+				if placed[a][last] != placed[0][last]:
+					push_error("Organize must level the axis (%d, %s)" % [count, axes])
+					failed = 1
+				for b in a:
+					if AABB(placed[a], sizes[a]).intersects(AABB(placed[b], sizes[b])):
+						push_error("Organize must not overlap areas (%d, %s)" % [count, axes])
+						failed = 1
+			var span := high - low
+			span[last] = 0
+			if count > 8 and maxi(span.x, maxi(span.y, span.z)) > 220 * sqrt(count):
+				push_error("Organize must bring far areas in and not make a tower (%d, %s): %s" % [count, axes, span])
+				failed = 1
+			if SelectionArrange.organize(placed, sizes, last) != placed:
+				push_error("Organizing twice must change nothing (%d, %s)" % [count, axes])
+				failed = 1
+	var row: Array[Vector3i] = [Vector3i(50, 0, 3), Vector3i(0, 1, -4), Vector3i(400, 2, 9)]
+	var same: Array[Vector3i] = [Vector3i(10, 5, 1), Vector3i(10, 5, 1), Vector3i(10, 5, 1)]
+	if SelectionArrange.organize(row, same, SelectionArrange.Axis.Z) != ([Vector3i(50, 1, 3), Vector3i(20, 1, 3), Vector3i(80, 1, 3)] as Array[Vector3i]):
+		push_error("A row stays a row, in order, with even gaps: %s" % [SelectionArrange.organize(row, same, SelectionArrange.Axis.Z)])
+		failed = 1
+	return failed
 
 
 func _test_align_leaves_other_axes() -> int:
@@ -233,4 +285,43 @@ func _test_arrange_dropdown_actions() -> int:
 		dropdown.queue_free()
 		return 1
 	dropdown.queue_free()
+	return 0
+
+
+func _test_quick_menu_never_covers_the_click() -> int:
+	var menu: Script = load("res://BrainVisualizer/UI/Windows/QuickMenu/WindowQuickMenu.gd")
+	var room := Rect2(0, 31, 1920, 1018)
+	var size := Vector2(244, 100)
+	for x in range(0, 1921, 60):
+		for y in range(31, 1050, 7):
+			var at: Vector2 = menu.call("place_near", Vector2(x, y), size, room)
+			if Rect2(at, size).has_point(Vector2(x, y)) or not room.encloses(Rect2(at, size)):
+				push_error("The quick menu opens at %s for a click at %s" % [at, Vector2(x, y)])
+				return 1
+	# Between the side panels, and beside a window that is already open there.
+	var view := Rect2(260, 31, 1240, 1018)
+	var open: Array[Rect2] = [Rect2(300, 40, 400, 600)]
+	for wanted: Vector2 in [Vector2(0, 0), Vector2(320, 60), Vector2(600, 500), Vector2(1900, 1000)]:
+		var place := Rect2(WindowPlacement.free_place(size, view, open, wanted, 8.0), size)
+		if not view.encloses(place) or place.intersects(open[0]):
+			push_error("A window that wanted %s opened at %s" % [wanted, place])
+			return 1
+	var kept := WindowPlacement.free_place(size, view, open, Vector2(900, 300), 8.0)
+	if kept != Vector2(900, 300):
+		push_error("A free place was not kept: %s" % kept)
+		return 1
+	# No free place: still over the view, and as little on top as possible.
+	open = [Rect2(260, 31, 1100, 1018)]
+	var tight := Rect2(WindowPlacement.free_place(size, view, open, Vector2(500, 300), 8.0), size)
+	if not view.encloses(tight) or tight.position.x != 1500 - size.x:
+		push_error("Without a free place the window opened at %s" % tight)
+		return 1
+	# A window that may shrink is tried at its full size first and never below its least.
+	var sizes := WindowPlacement.smaller_sizes(Vector2(400, 640), Vector2(320, 280))
+	if sizes[0] != Vector2(400, 640) or sizes[-1] != Vector2(320, 280):
+		push_error("The sizes to try run from %s to %s" % [sizes[0], sizes[-1]])
+		return 1
+	if WindowPlacement.covered(Rect2(0, 0, 10, 10), [Rect2(5, 5, 10, 10), Rect2(50, 0, 10, 10)]) != 25.0:
+		push_error("The covered part is wrong")
+		return 1
 	return 0

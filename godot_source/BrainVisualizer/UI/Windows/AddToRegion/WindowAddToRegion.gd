@@ -19,8 +19,13 @@ func setup(adding: Array[GenomeObject], current_parent: BrainRegion) -> void:
 	_setup_base_window(WINDOW_NAME)
 	_objects_adding = adding
 	var config: SelectGenomeObjectSettings = SelectGenomeObjectSettings.config_for_selecting_new_parent_region(current_parent, _objects_adding)
-	_region_label.text = "Current Parent is Region " + current_parent.friendly_name
+	_titlebar.title = "Move %s" % (adding[0].friendly_name if adding.size() == 1 else "%d Objects" % adding.size())
+	_region_label.text = "It is in %s now. Pick where it goes." % current_parent.shown_name if adding.size() == 1 else "They are in %s now. Pick where they go." % current_parent.shown_name
 	_explorer.setup_from_starting_region(config)
+	for field: LineEdit in find_children("*", "LineEdit", true, false): # the filter: what is typed belongs there
+		if field.is_visible_in_tree():
+			field.grab_focus.call_deferred()
+			break
 	
 
 func _region_selected(object: GenomeObject) -> void:
@@ -29,8 +34,10 @@ func _region_selected(object: GenomeObject) -> void:
 	
 	var region: BrainRegion = (object as BrainRegion)
 	_region_to_move_to = region
-	_region_label.text = "Selected " + region.friendly_name +" as the move destination"
-	_select.disabled = false
+	_region_label.text = "Goes into %s" % region.shown_name
+	_select.disabled = _objects_adding.all(func(adding: GenomeObject) -> bool: return adding.current_parent_region == region)
+	if _select.disabled:
+		_region_label.text = "Already in %s" % region.shown_name
 
 func _add_region_pressed() -> void:
 	var top_region: BrainRegion
@@ -38,9 +45,9 @@ func _add_region_pressed() -> void:
 		top_region = _objects_adding[0].current_parent_region
 	else:
 		top_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	BV.WM.spawn_create_region(top_region , _objects_adding)
+	SelectionActions.add_circuit(top_region, _objects_adding)
 	close_window()
 
 func _move_pressed() -> void:
-	FeagiCore.requests.move_objects_to_region(_region_to_move_to, _objects_adding)
+	FeagiCore.requests.circuits.move_objects_to_region(_region_to_move_to, _objects_adding)
 	close_window()

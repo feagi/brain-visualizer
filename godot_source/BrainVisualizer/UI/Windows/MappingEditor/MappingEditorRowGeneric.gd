@@ -8,6 +8,8 @@ class_name MappingEditorRowGeneric
 ## one synaptic.reward modulator; [method get_validation_error] reports when it is missing.
 
 ## Emitted when the learning sub-row is shown or hidden so the list can refit its height.
+const SUB_ROW_INDENT: float = 24.0
+
 signal sub_row_visibility_changed()
 ## Emitted when the user flips the Learning checkbox. [param learning_on] is the requested new state.
 ## The owner sends it to FEAGI and then pushes the confirmed state back with [method set_learning_state].
@@ -24,6 +26,7 @@ const _MODE_RSTDP: int = 2
 const _MODE_INDEX_TO_STRING: Array[String] = ["off", "stdp", "rstdp"]
 
 var _restrictions: MappingRestrictionCorticalMorphology
+const USUAL_RULE: StringName = &"block_to_block" ## For a new connection, unless the kind of area asks for another
 var _defaults: MappingRestrictionDefault
 
 var _morphologies: MorphologyDropDown
@@ -33,6 +36,8 @@ var _synaptic_delay: IntInput
 var _inhibitory: ToggleButton
 var _plasticity_mode: OptionButton  # Off / STDP / R-STDP
 var _modulators: MappingEditorModulatorChips
+## Learning settings of the loaded rule that this row does not show; handed back unchanged on export.
+var _unshown_learning_settings: Dictionary = {}
 var _main_row: HBoxContainer
 var _sub_row: HBoxContainer
 var _eligibility_group: HBoxContainer
@@ -53,6 +58,13 @@ var _learning_state_label: Label
 var _learning_gap: Control
 ## True only when the owner knows the area pair (two cortical areas) and so can send the Learning request.
 var _learning_available: bool = false
+## R-STDP only: what counts as a reward and what as a punishment. Built when first needed. [member _modulators] holds all of them.
+var _reward_row: HBoxContainer = null
+var _reward_field: MappingEditorModulatorChips = null
+var _punishment_field: MappingEditorModulatorChips = null
+var _filling_rewards: bool = false
+## True while learning is on only because associative_memory needs it, not because the user or the rule chose it.
+var _learning_forced_by_rule: bool = false
 
 func _ready() -> void:
 	_main_row = $MainRow
@@ -66,19 +78,22 @@ func _ready() -> void:
 	_plasticity_mode = $MainRow/Plasticity_Mode
 	_plasticity_window = $SubRow/Panel/Fields/Plasticity_Window
 	_plasticity_window.min_value = SingleMappingDefinition.MIN_PLASTICITY_WINDOW
+	_plasticity_window.max_value = SingleMappingDefinition.MAX_PLASTICITY_WINDOW
 	_plasticity_constant = $SubRow/Panel/Fields/Plasticity_Constant
 	_LTP_multiplier = $SubRow/Panel/Fields/LTP_Multiplier
 	_LTD_multiplier = $SubRow/Panel/Fields/LTD_Multiplier
 	_eligibility_group = $SubRow/Panel/Fields/EligibilityGroup
 	_eligibility_decay = $SubRow/Panel/Fields/EligibilityGroup/Eligibility_Decay_Bursts
 	_warning = $SubRow/Panel/Fields/Warning
+	_warning.clip_text = false
+	_warning.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_edit = $MainRow/MappingDefinitionGroup/edit
 	_apply_column_layout()
-	if BV and BV.UI and not BV.UI.theme_changed.is_connected(_on_ui_theme_changed):
-		BV.UI.theme_changed.connect(_on_ui_theme_changed)
+	if BV and BV.UI and not BV.UI.theming.theme_changed.is_connected(_on_ui_theme_changed):
+		BV.UI.theming.theme_changed.connect(_on_ui_theme_changed)
 	_style_sub_row()
 	_build_sub_row_spacing()
-	_modulators.subscriptions_changed.connect(_refresh_reward_warning)
+	_modulators.subscriptions_changed.connect(_refresh_reward_fields)
 	_build_learning_check()
 
 	# Populate the plasticity-mode dropdown. We do this in code (rather than in the .tscn)
@@ -109,6 +124,7 @@ func _apply_column_layout() -> void:
 		if cell == null:
 			continue
 		var is_text_input: bool = cell is LineEdit
+		cell.set_meta(&"skip_scale_applier", true) # scaled here, once is enough
 		cell.custom_minimum_size = Vector2(GenericMappingDetailSettings.scaled_px(widths[i]), 0.0 if is_text_input else field_h)
 		if i == GenericMappingDetailSettings.COLUMN_EXPANDING_INDEX:
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -152,11 +168,8 @@ func _apply_column_layout() -> void:
 	_inhibitory.offset_bottom = 0.0
 	_inhibitory.grow_horizontal = Control.GROW_DIRECTION_END
 	_inhibitory.grow_vertical = Control.GROW_DIRECTION_BOTH
-	# Plasticity sub-row starts under the PSP column.
-	var indent: float = 0.0
-	for i in 2:
-		indent += GenericMappingDetailSettings.scaled_px(widths[i] + GenericMappingDetailSettings.COLUMN_GAP_PX)
-	$SubRow/Indent.custom_minimum_size = Vector2(indent, 0)
+	# Only a small step in: under the PSP column the row made the window so wide that the side panels had to give way
+	$SubRow/Indent.custom_minimum_size = Vector2(GenericMappingDetailSettings.scaled_px(SUB_ROW_INDENT), 0)
 	if _modulators != null:
 		_modulators.apply_field_height(field_h)
 
@@ -256,15 +269,11 @@ func _refresh_learning_visibility() -> void:
 		_learning_group.visible = _learning_available and _sub_row != null and _sub_row.visible
 		_learning_gap.visible = _learning_group.visible
 
-## Row of the editable columns that the table header aligns to (the sub-row is excluded).
-func get_main_row() -> HBoxContainer:
-	return _main_row
-
 ## Subtle tinted panel with a left accent border so the sub-row reads as part of the row above.
 func _style_sub_row() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.04)
-	style.border_color = Color(0.45, 0.65, 1.0, 0.7)
+	style.bg_color = UIColors.HOVER_WASH
+	style.border_color = UIColors.BORDER_STRONG
 	style.border_width_left = 2
 	style.content_margin_left = 8
 	style.content_margin_right = 8
@@ -296,8 +305,11 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 
 	if defaults != null:
 		_morphologies.set_selected_morphology(defaults.try_get_default_morphology())
+	elif USUAL_RULE in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
+		_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[USUAL_RULE])
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(_MODE_OFF)
 	_apply_associative_plasticity_mode(_morphologies.get_selected_morphology())
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -311,6 +323,7 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_inhibitory.set_toggle_no_signal(mapping.post_synaptic_current_multiplier < 0)
 
 	var mode_index: int = _resolve_mode_index_from_mapping(mapping)
+	_learning_forced_by_rule = false
 	_select_plasticity_mode(mode_index)
 
 	_plasticity_window.current_int = mapping.plasticity_window
@@ -319,6 +332,7 @@ func load_mapping(mapping: SingleMappingDefinition) -> void:
 	_LTD_multiplier.current_float = mapping.LTD_multiplier
 	_eligibility_decay.current_int = mapping.eligibility_decay_bursts
 	_modulators.set_ids(mapping.modulator_ids)
+	_unshown_learning_settings = mapping.unshown_learning_settings
 
 	_apply_associative_plasticity_mode(mapping.morphology_used)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
@@ -371,23 +385,29 @@ func export_mapping() -> SingleMappingDefinition:
 		eligibility_decay_bursts,
 	)
 	mapping.set_modulator_ids(_modulators.get_ids())
+	mapping.unshown_learning_settings = _unshown_learning_settings
 	return mapping
 
 ## Returns a user-facing message when this row cannot be sent to FEAGI, or "" when it is fine.
 func get_validation_error() -> String:
+	if _morphologies.get_selected_morphology_name() == &"": # deleted or undone while this window was open
+		return "Choose a connectivity rule first."
 	if _is_reward_modulator_missing():
-		return "R-STDP needs a reward modulator. Subscribe a synaptic.reward modulator in the Modulators column, or switch Plasticity Mode to STDP."
+		return "R-STDP needs a reward or a punishment to learn from. Add one under the connection, or switch Plasticity Mode to STDP."
 	return ""
 
-func _on_user_PSP(_value: float) -> void:
-	# FloatInput updates its internal value on validation; this exists to satisfy the
-	# scene-level signal connection.
-	pass
+## A strength has no sign here. Typing -3 means 3 and inhibitory.
+func _on_user_PSP(value: float) -> void:
+	if value < 0.0:
+		_PSP.current_float = -value
+		if not _inhibitory.disabled:
+			_inhibitory.button_pressed = true
 
 ## OptionButton.item_selected handler. Toggles edit-state of plasticity-related fields
 ## according to the new mode selection.
 func _on_user_select_plasticity_mode(mode_index: int) -> void:
 	var mode: int = _plasticity_mode.get_item_id(mode_index)
+	_learning_forced_by_rule = false
 	_apply_mode_field_state(mode)
 
 ## Full morphology name on hover (the dropdown ellipsizes names longer than its 240px).
@@ -399,18 +419,22 @@ func _on_morphology_selected(morphology: BaseMorphology) -> void:
 	_apply_associative_plasticity_mode(morphology)
 	_apply_mode_field_state(_get_selected_plasticity_mode())
 
-## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP.
+## Keeps associative-memory mappings plastic without constraining STDP versus R-STDP. Learning that
+## was only on for that rule goes off again with it.
 func _apply_associative_plasticity_mode(morphology: BaseMorphology) -> void:
 	if _is_associative_memory_morphology(morphology):
-		_set_off_mode_visible(false)
 		if _get_selected_plasticity_mode() == _MODE_OFF:
-			_select_plasticity_mode(_MODE_STDP)
+			_learning_forced_by_rule = true
+		_set_off_mode_visible(false)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:
 			_plasticity_mode.disabled = false
 	else:
 		_set_off_mode_visible(true)
+		if _learning_forced_by_rule:
+			_learning_forced_by_rule = false
+			_select_plasticity_mode(_MODE_OFF)
 		if _restrictions:
 			_plasticity_mode.disabled = !_restrictions.allow_changing_plasticity
 		else:
@@ -472,26 +496,74 @@ func _apply_mode_field_state(mode_index: int) -> void:
 	if _eligibility_gap != null:
 		_eligibility_gap.visible = rstdp_active
 	_eligibility_group.visible = rstdp_active
+	if rstdp_active and _reward_row == null:
+		_build_reward_row()
+	if _reward_row != null:
+		_reward_row.visible = rstdp_active
+	_modulators.rewards_elsewhere = rstdp_active
 	_refresh_learning_visibility()
-	_refresh_reward_warning()
-	if visibility_changed:
+	_refresh_reward_fields()
+	if visibility_changed or _reward_row != null: # the reward row makes it taller
 		sub_row_visibility_changed.emit()
 
-## True when the learning sub-row is currently shown under this row.
-func is_sub_row_visible() -> bool:
-	return _sub_row != null and _sub_row.visible
+## Second line of the sub-row: the reward and the punishment this connection learns from.
+func _build_reward_row() -> void:
+	var fields: HBoxContainer = $SubRow/Panel/Fields
+	var lines := VBoxContainer.new()
+	lines.name = "Lines"
+	lines.add_theme_constant_override(&"separation", 8)
+	$SubRow/Panel.add_child(lines)
+	fields.reparent(lines, false)
+	_reward_row = HBoxContainer.new()
+	_reward_row.name = "RewardRow"
+	_reward_row.add_theme_constant_override(&"separation", 6)
+	lines.add_child(_reward_row)
+	_reward_field = _add_reward_field("Reward", 1, "What strengthens this connection. Pick a reward, or make one.")
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(4, 0)
+	_reward_row.add_child(gap)
+	_punishment_field = _add_reward_field("Punishment", -1, "What weakens this connection. You can leave it empty.")
+
+
+func _add_reward_field(title: String, magnitude_sign: int, tip: String) -> MappingEditorModulatorChips:
+	var label := Label.new()
+	label.text = title
+	label.tooltip_text = tip
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_reward_row.add_child(label)
+	var field := MappingEditorModulatorChips.new()
+	field.name = title
+	field.allowed_types = [MappingEditorModulatorChips.TYPE_REWARD]
+	field.magnitude_sign = magnitude_sign
+	field.placeholder_text = "Add %s…" % title.to_lower()
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reward_row.add_child(field)
+	field.subscriptions_changed.connect(func() -> void:
+		if not _filling_rewards:
+			_modulators.take_rewards_from(field))
+	return field
+
+
+func _refresh_reward_fields() -> void:
+	if _reward_field != null and not _filling_rewards:
+		_filling_rewards = true
+		_reward_field.set_ids(_modulators.reward_ids(1))
+		_punishment_field.set_ids(_modulators.reward_ids(-1))
+		_filling_rewards = false
+	_refresh_reward_warning()
+
 
 func _is_reward_modulator_missing() -> bool:
 	return _get_selected_plasticity_mode() == _MODE_RSTDP and not _modulators.has_reward_modulator()
 
 ## Single-line warning at the end of the sub-row while R-STDP has no reward modulator.
-## Clipped with an ellipsis; the tooltip carries the full text.
+## Short, so that it is never cut off. The tooltip carries the full text.
 func _refresh_reward_warning() -> void:
 	if _warning == null:
 		return
 	if _is_reward_modulator_missing():
-		_warning.text = "R-STDP needs a reward modulator (synaptic.reward)."
-		_warning.tooltip_text = "R-STDP needs a reward modulator (synaptic.reward). Subscribe one in the Modulators column, or switch Plasticity Mode to STDP."
+		_warning.text = "No reward"
+		_warning.tooltip_text = "R-STDP needs a reward or a punishment to learn from. Add one below, or switch Plasticity Mode to STDP."
 	else:
 		_warning.text = ""
 		_warning.tooltip_text = ""

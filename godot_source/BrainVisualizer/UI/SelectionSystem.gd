@@ -1,7 +1,6 @@
 extends RefCounted
 class_name SelectionSystem
 
-const DEFAULT_OVERRIDES: Array[OVERRIDE_USECASE] = []
 
 enum ERROR{
 	NONE,
@@ -61,6 +60,9 @@ func remove_override_usecase(usecase: OVERRIDE_USECASE) -> void:
 func has_override_usecase(usecase: OVERRIDE_USECASE) -> bool:
 	return usecase in _override_use_cases
 
+func is_picking_for_a_window() -> bool:
+	return OVERRIDE_USECASE.QUICK_CONNECT in _override_use_cases or OVERRIDE_USECASE.QUICK_CONNECT_NEURON in _override_use_cases
+
 func clear_all_highlighted() -> void:
 	var objects_to_clear: Array[GenomeObject] = _highlighted_genome_objects.duplicate()
 	_highlighted_genome_objects = []
@@ -84,10 +86,45 @@ func drop_removed_area(area: AbstractCorticalArea) -> void:
 	highlighted_cortical_area_removed.emit(area)
 	highlighted_objects_changed.emit(_highlighted_genome_objects)
 
+## The same for circuits and classifiers.
+func drop_removed(objects: Array) -> void:
+	for object: GenomeObject in objects:
+		var search: int = _highlighted_genome_objects.find(object)
+		if search == -1:
+			continue
+		_highlighted_genome_objects.remove_at(search)
+		highlighted_object_removed.emit(object)
+		if object is BrainRegion:
+			highlighted_region_removed.emit(object as BrainRegion)
+		highlighted_objects_changed.emit(_highlighted_genome_objects)
+
+
+## Adds a group and tells the listeners of [signal highlighted_objects_changed] once, not once for each object.
+func add_many_to_highlighted(objects: Array) -> void:
+	var known: Dictionary = {}
+	for object in _highlighted_genome_objects:
+		known[object] = true
+	var added: bool = false
+	for object: GenomeObject in objects:
+		if not known.has(object):
+			known[object] = true
+			_add(object)
+			added = true
+	if added:
+		highlighted_objects_changed.emit(_highlighted_genome_objects)
+
+
 func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 	if genome_object in _highlighted_genome_objects:
 		push_warning("FEAGI Selection: Attempted to highlighted already highlighted object %s!" % genome_object.genome_ID)
 		return ERROR.ALREADY_HIGHLIGHTED
+	_add(genome_object)
+	highlighted_objects_changed.emit(_highlighted_genome_objects)
+	return ERROR.NONE
+
+
+func _add(genome_object: GenomeObject) -> void:
+	SelectionActions.neurons_are_newest = false
 	_highlighted_genome_objects.append(genome_object)
 	genome_object.UI_set_highlighted_state(true)
 	highlighted_object_added.emit(genome_object)
@@ -95,8 +132,6 @@ func add_to_highlighted(genome_object: GenomeObject) -> ERROR:
 		highlighted_cortical_area_added.emit(genome_object as AbstractCorticalArea)
 	elif genome_object is BrainRegion:
 		highlighted_region_added.emit(genome_object as BrainRegion)
-	highlighted_objects_changed.emit(_highlighted_genome_objects)
-	return ERROR.NONE
 
 func remove_from_highlighted(genome_object: GenomeObject) -> ERROR:
 	var search: int = _highlighted_genome_objects.find(genome_object)
@@ -116,6 +151,9 @@ func remove_from_highlighted(genome_object: GenomeObject) -> ERROR:
 func is_highlighted(genome_object: GenomeObject) -> bool:
 	return genome_object in _highlighted_genome_objects
 
+func get_highlighted() -> Array[GenomeObject]:
+	return _highlighted_genome_objects.duplicate()
+
 func has_highlighted_objects() -> bool:
 	return not _highlighted_genome_objects.is_empty()
 
@@ -124,7 +162,8 @@ func get_highlighted_cortical_areas() -> Array[AbstractCorticalArea]:
 
 ## Generic object selection function
 func select_objects(context: SOURCE_CONTEXT = SOURCE_CONTEXT.UNKNOWN, objects_to_select: Array[GenomeObject] = _highlighted_genome_objects) -> void:
-	objects_selection_event_called.emit(objects_to_select, context, _override_use_cases)
+	# Copies: whoever hears this may change the selection, and the next one still has to get what was selected
+	objects_selection_event_called.emit(objects_to_select.duplicate(), context, _override_use_cases.duplicate())
 
 func cortical_area_voxel_clicked(cortical_area_source: AbstractCorticalArea, voxel_local_coordinate: Vector3i) -> void:
 	cortical_area_voxel_selected.emit(cortical_area_source, voxel_local_coordinate)

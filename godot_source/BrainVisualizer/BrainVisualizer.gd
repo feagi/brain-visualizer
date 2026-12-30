@@ -19,8 +19,7 @@ func _ready() -> void:
 	FeagiCore.genome_load_state_changed.connect(_on_genome_state_change)
 	FeagiCore.about_to_reload_genome.connect(_on_genome_reloading)
 	
-	# Register UIManager with ShutdownManager for shutdown screen
-	ShutdownManager.register_ui_manager(_UI_manager)
+	ShutdownManager.register_screen(_UI_manager.loading)
 	
 	# First step is to load configuration for FeagiCore
 	FeagiCore.load_FEAGI_settings(FEAGI_configuration)
@@ -45,8 +44,6 @@ func _ready() -> void:
 				feagi_binary_path = OS.get_executable_path().get_base_dir() + "/bin/feagi"
 		
 		var feagi_binary_exists = FileAccess.file_exists(feagi_binary_path)
-		print("   [DEBUG] FEAGI binary path: ", feagi_binary_path)
-		print("   [DEBUG] FEAGI binary exists: ", feagi_binary_exists)
 		
 		if feagi_binary_exists:
 			# FEAGI binary exists - use subprocess (editor mode or bundled binary)
@@ -103,6 +100,7 @@ func _ready() -> void:
 	
 	# Any other connections
 	FeagiCore.feagi_local_cache.amalgamation_pending.connect(_on_amalgamation_request)
+	FeagiCore.feagi_local_cache.amalgamation_no_longer_pending.connect(func(id: StringName) -> void: _UI_manager.window_manager.import_is_over(id))
 
 ## Poll embedded FEAGI logs every frame
 ## CRITICAL: This drains the log channel from worker threads
@@ -117,7 +115,8 @@ func _notification(what: int) -> void:
 		get_tree().set_auto_accept_quit(false)
 		
 		# Start async shutdown sequence
-		_perform_shutdown_async()
+		if await _UI_manager.genome_saver.may_quit():
+			_perform_shutdown_async()
 
 ## Perform async shutdown with UI updates
 func _perform_shutdown_async() -> void:
@@ -215,12 +214,19 @@ func load_genome_from_file(path: String) -> void:
 		# TODO: Integrate with existing genome loading mechanism
 		push_warning("Genome loading from file not yet integrated for desktop mode")
 
+## The default address. In a browser the page around BV may name another one; a desktop app has no page to ask.
+func _connect_to_outside_feagi() -> void:
+	if OS.has_feature("web"):
+		FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
+	else:
+		FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+
 ## Initialize FEAGI as a subprocess (desktop mode)
 func _initialize_feagi_subprocess():
 	print("🦀 [BV] Starting FEAGI subprocess...")
 	
 	# Show loading screen
-	_UI_manager.update_loading_status("Starting FEAGI...")
+	_UI_manager.loading.update_loading_status("Starting FEAGI...")
 	
 	# Start FEAGI process
 	var started = await FeagiProcessManager.start_feagi()
@@ -228,13 +234,8 @@ func _initialize_feagi_subprocess():
 	if not started:
 		push_error("Failed to start FEAGI subprocess")
 		print("⚠️ [BV] FEAGI subprocess failed to start - falling back to remote mode...")
-		_UI_manager.update_loading_status("Connecting to external FEAGI...")
-		# In native apps, JavaScript integration doesn't work, so connect directly
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			# Native app - connect directly to default endpoint
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("Connecting to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	print("✅ [BV] FEAGI subprocess started successfully!")
@@ -243,7 +244,7 @@ func _initialize_feagi_subprocess():
 	print("   Swagger UI: http://127.0.0.1:8000/swagger-ui/")
 	
 	# Now connect to FEAGI normally (same as remote mode!)
-	_UI_manager.update_loading_status("Connecting to FEAGI...")
+	_UI_manager.loading.update_loading_status("Connecting to FEAGI...")
 	
 	var api_url = FeagiProcessManager.get_api_url()
 	var ws_url = FeagiProcessManager.get_websocket_url()
@@ -258,59 +259,42 @@ func _initialize_feagi_embedded():
 	print("🦀 [BV] Initializing FEAGI embedded extension...")
 	
 	# Show loading screen
-	_UI_manager.update_loading_status("Initializing FEAGI...")
+	_UI_manager.loading.update_loading_status("Initializing FEAGI...")
 	
 	# Check if extension is available
 	if not ClassDB.class_exists("FeagiEmbedded"):
 		push_error("FeagiEmbedded extension not available!")
-		_UI_manager.update_loading_status("FEAGI extension not available - connect to external FEAGI...")
-		# Fall back to remote mode
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("FEAGI extension not available - connect to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	# Instantiate embedded FEAGI
 	_feagi_embedded = ClassDB.instantiate("FeagiEmbedded")
 	if not _feagi_embedded:
 		push_error("Failed to instantiate FeagiEmbedded")
-		_UI_manager.update_loading_status("Failed to initialize FEAGI - connect to external FEAGI...")
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("Failed to initialize FEAGI - connect to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	# Register with ShutdownManager for cleanup
 	ShutdownManager.register_embedded_instance(_feagi_embedded)
 	
-	_UI_manager.update_loading_status("Starting FEAGI...")
+	_UI_manager.loading.update_loading_status("Starting FEAGI...")
 	
 	# Initialize with default settings
-	print("   [DEBUG] Calling initialize_default()...")
 	var init_success = _feagi_embedded.initialize_default()
-	print("   [DEBUG] initialize_default() returned: ", init_success)
 	if not init_success:
 		push_error("Failed to initialize embedded FEAGI")
-		_UI_manager.update_loading_status("FEAGI initialization failed - connect to external FEAGI...")
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("FEAGI initialization failed - connect to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	# Start FEAGI
-	print("   [DEBUG] Calling start()...")
 	var start_success = _feagi_embedded.start()
-	print("   [DEBUG] start() returned: ", start_success)
 	if not start_success:
 		push_error("Failed to start embedded FEAGI")
-		_UI_manager.update_loading_status("FEAGI failed to start - connect to external FEAGI...")
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("FEAGI failed to start - connect to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	print("✅ [BV] FEAGI embedded extension initialized and started!")
@@ -318,19 +302,16 @@ func _initialize_feagi_embedded():
 	print("   HTTP API: ", api_url)
 	
 	# Wait for HTTP server to be ready before connecting
-	_UI_manager.update_loading_status("Waiting for FEAGI HTTP server...")
+	_UI_manager.loading.update_loading_status("Waiting for FEAGI HTTP server...")
 	var http_ready = await _wait_for_embedded_http_ready(api_url)
 	if not http_ready:
 		push_error("FEAGI HTTP server not ready - falling back to remote connection")
-		_UI_manager.update_loading_status("FEAGI HTTP server timeout - connect to external FEAGI...")
-		if OS.has_feature("web"):
-			FeagiCore.attempt_connection_to_FEAGI_via_javascript_details(default_FEAGI_network_settings)
-		else:
-			FeagiCore.attempt_connection_to_FEAGI(default_FEAGI_network_settings)
+		_UI_manager.loading.update_loading_status("FEAGI HTTP server timeout - connect to external FEAGI...")
+		_connect_to_outside_feagi()
 		return
 	
 	# Now connect to FEAGI via HTTP/WebSocket (same as remote mode)
-	_UI_manager.update_loading_status("Connecting to FEAGI...")
+	_UI_manager.loading.update_loading_status("Connecting to FEAGI...")
 	
 	var endpoint_details = FeagiEndpointDetails.create_from(api_url, "ws://127.0.0.1:9050")
 	print("🔗 [BV] Connecting to embedded FEAGI...")

@@ -28,13 +28,12 @@ func setup(title: String, topic_path: String, heading: String = "", compact: boo
 ## Mark the section that is currently open.
 func set_selected(selected: bool) -> void:
 	if selected:
-		add_theme_color_override("font_color", Color("8ab4f8"))
-		add_theme_color_override("font_hover_color", Color("8ab4f8"))
-		add_theme_color_override("font_pressed_color", Color("8ab4f8"))
+		var marked := (get_theme_stylebox("normal") as StyleBox).duplicate()
+		if marked is StyleBoxFlat:
+			marked.bg_color = marked.bg_color.blend(UIColors.SELECTED_WASH)
+		add_theme_stylebox_override("normal", marked)
 	else:
-		remove_theme_color_override("font_color")
-		remove_theme_color_override("font_hover_color")
-		remove_theme_color_override("font_pressed_color")
+		remove_theme_stylebox_override("normal")
 
 ## Emit the topic selection when the button is pressed.
 func _ready() -> void:

@@ -109,7 +109,8 @@ impl FeagiAgentClient {
         }
         #[cfg(not(target_os = "emscripten"))]
         {
-            let config = match HeartbeatConfig::new(heartbeat_interval_s, max_missed_heartbeat_acks) {
+            let config = match HeartbeatConfig::new(heartbeat_interval_s, max_missed_heartbeat_acks)
+            {
                 Ok(config) => config,
                 Err(error) => return failure(error),
             };
@@ -133,7 +134,6 @@ impl FeagiAgentClient {
                 }
                 Err(error) => failure(error),
             }
-
         }
     }
 
@@ -219,11 +219,11 @@ impl FeagiAgentClient {
                 Err(_) => return false,
             };
 
-            let requester_props = match FeagiWebSocketClientRequesterProperties::new(&registration_url)
-            {
-                Ok(p) => p,
-                Err(_) => return false,
-            };
+            let requester_props =
+                match FeagiWebSocketClientRequesterProperties::new(&registration_url) {
+                    Ok(p) => p,
+                    Err(_) => return false,
+                };
             let mut requester = requester_props.as_boxed_client_requester();
             if requester.request_connect().is_err() {
                 return false;
@@ -242,7 +242,9 @@ impl FeagiAgentClient {
             }
 
             let dereg_message = FeagiMessage::AgentRegistration(
-                AgentRegistrationMessage::ClientRequestDeregistration(DeregistrationRequest::new(None)),
+                AgentRegistrationMessage::ClientRequestDeregistration(DeregistrationRequest::new(
+                    None,
+                )),
             );
             let mut request_bytes = FeagiByteContainer::new_empty();
             if dereg_message
@@ -266,7 +268,9 @@ impl FeagiAgentClient {
                             let mut container = FeagiByteContainer::new_empty();
                             if container.try_write_data_by_copy_and_verify(data).is_ok() {
                                 if let Ok(FeagiMessage::AgentRegistration(
-                                    AgentRegistrationMessage::ServerRespondsDeregistration(response),
+                                    AgentRegistrationMessage::ServerRespondsDeregistration(
+                                        response,
+                                    ),
                                 )) = FeagiMessage::try_from(&container)
                                 {
                                     let _ = requester.request_disconnect();
@@ -289,7 +293,6 @@ impl FeagiAgentClient {
             }
             let _ = requester.request_disconnect();
             false
-
         }
     }
 }

@@ -27,6 +27,8 @@ const PRIORITY_ALWAYS: int = 0
 const PRIORITY_HELD: int = 1
 const PRIORITY_FIRING: int = 2
 const PRIORITY_OTHER: int = 3
+## Never named, only counted in its group. For areas with no reason to show a name (see AreaNameLabelVisibility.name_has_reason).
+const PRIORITY_COUNT_ONLY: int = 4
 ## Group labels rank after FIRING and before OTHER names.
 const PRIORITY_GROUP: float = 2.5
 
@@ -56,8 +58,6 @@ const GAP_PX: float = 3.0
 const NEW_PAD_PX: float = 4.0
 ## A name that was visible keeps its spot while it is still free with no padding (hysteresis).
 const KEEP_PAD_PX: float = 0.0
-const CELL_PX: float = 64.0
-const _INV_CELL: float = 1.0 / 64.0
 const _HIDDEN: Dictionary = {"visible": false, "slot": SLOT_NONE, "offset_px": Vector2.ZERO, "rect_px": Rect2()}
 
 
@@ -624,7 +624,8 @@ static func _run(entries: Array, obstacles: Array, viewport_rect: Rect2, group_s
 		var size: Vector2 = ed["label_size_px"]
 		var p: float = float(int(ed["priority"]))
 		rows.keys[i] = ed["key"]
-		rows.cx[i] = center.x
+		# A count-only entry is put beyond the viewport, so no slot can ever take it and it lands in its group.
+		rows.cx[i] = center.x if p < float(PRIORITY_COUNT_ONLY) else viewport_rect.end.x + size.x + 1.0e6
 		rows.cy[i] = center.y
 		rows.w[i] = size.x
 		rows.h[i] = size.y

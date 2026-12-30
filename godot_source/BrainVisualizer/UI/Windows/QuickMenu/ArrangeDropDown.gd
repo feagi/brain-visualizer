@@ -268,28 +268,29 @@ func _anchor_screen_position() -> Vector2:
 	return anchor_pos
 
 
-func _ui_manager() -> Node:
+func _theming() -> InterfaceTheming:
 	var tree := get_tree()
 	if tree == null or tree.root == null:
 		return null
-	return tree.root.get_node_or_null("BrainVisualizer/UIManager")
+	var ui := tree.root.get_node_or_null("BrainVisualizer/UIManager") as UIManager
+	return ui.theming if ui != null else null
 
 
 func _connect_theme_listener() -> void:
-	var ui := _ui_manager()
-	if ui == null or not ui.has_signal("theme_changed"):
+	var theming := _theming()
+	if theming == null:
 		return
-	if not ui.theme_changed.is_connected(_apply_panel_theme):
-		ui.theme_changed.connect(_apply_panel_theme)
+	if not theming.theme_changed.is_connected(_apply_panel_theme):
+		theming.theme_changed.connect(_apply_panel_theme)
 
 
 func _apply_panel_theme(_theme: Theme = null) -> void:
 	if _panel == null:
 		return
-	var ui := _ui_manager()
-	if ui == null:
+	var theming := _theming()
+	if theming == null:
 		return
-	var loaded_theme: Theme = ui.get("loaded_theme") as Theme
+	var loaded_theme: Theme = theming.loaded_theme
 	if loaded_theme == null:
 		return
 	_panel.theme = loaded_theme

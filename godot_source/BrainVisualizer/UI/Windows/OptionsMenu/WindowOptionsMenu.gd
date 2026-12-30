@@ -37,10 +37,13 @@ func _ready() -> void:
 func setup() -> void:
 	_setup_base_window(WINDOW_NAME)
 
-	if not FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID("iv00_C"):
-		var vision_button: Button = _window_internals.get_node("HBoxContainer/SettingSelector/Selection/Vision")
-		vision_button.disabled = true
-		vision_button.tooltip_text = "No Vision Cortical Areas Found!"
+	var vision_button: Button = _window_internals.get_node("HBoxContainer/SettingSelector/Selection/Vision")
+	vision_button.disabled = true
+	vision_button.tooltip_text = "This FEAGI has no vision settings"
+	var answer: FeagiRequestOutput = await FeagiCore.requests.genome.retrieve_vision_tuning_parameters()
+	if is_instance_valid(vision_button) and answer != null and answer.success and not answer.decode_response_as_dict().is_empty():
+		vision_button.disabled = false
+		vision_button.tooltip_text = ""
 
 ## Buttons in the tscn have their pressed signal binded, with an added argument of the name of the section (by node name) to open
 func _select_section(section_name: String) -> void:
@@ -71,7 +74,7 @@ func _select_section(section_name: String) -> void:
 		_section_network.visible = false
 		_section_vision.visible = true
 		
-		var feagi_response: FeagiRequestOutput = await FeagiCore.requests.retrieve_vision_tuning_parameters()
+		var feagi_response: FeagiRequestOutput = await FeagiCore.requests.genome.retrieve_vision_tuning_parameters()
 		_waiting = false
 		if not feagi_response.success:
 			BV.NOTIF.add_notification("Unable to get Vision Turning Parameters", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
@@ -144,15 +147,16 @@ func _apply_pressed() -> void:
 	
 	if _section_general.visible:
 		_section_general.apply_settings()
-		BV.NOTIF.add_notification("Updated local Settings!", NotificationSystemNotification.NOTIFICATION_TYPE.INFO)
+		close_window()
 		return
 	
 	if _section_vision.visible:
 		_waiting = true
 		## Send vision data
-		var response: FeagiRequestOutput = await FeagiCore.requests.send_vision_tuning_parameters(_section_vision.export_for_FEAGI())
+		var response: FeagiRequestOutput = await FeagiCore.requests.genome.send_vision_tuning_parameters(_section_vision.export_for_FEAGI())
 		if response.success:
 			BV.NOTIF.add_notification("Updated Visual Parameters!", NotificationSystemNotification.NOTIFICATION_TYPE.INFO)
+			close_window()
 		else:
 			BV.NOTIF.add_notification("Unable to update Visual Parameters!", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 		_waiting = false

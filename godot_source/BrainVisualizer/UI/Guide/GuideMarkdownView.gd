@@ -19,11 +19,37 @@ func _ready() -> void:
 	autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	selection_enabled = true
 	meta_clicked.connect(_on_meta_clicked)
+	resized.connect(_fit_to_width)
 	# Cache the base font size once at initialization to prevent compounding
 	_base_font_size = _resolve_initial_font_size()
-	add_theme_color_override("default_color", Color(0.92, 0.94, 0.98))
+	add_theme_color_override("default_color", UIColors.TEXT)
 	# Add better line spacing for readability
 	add_theme_constant_override("line_separation", int(_base_font_size * 0.3))
+
+var _fitted_width: float = -1.0
+
+## Another width breaks the lines elsewhere, so the page gets longer or shorter. What was on top stays on top.
+func _fit_to_width() -> void:
+	if text == "" or size.x < 1.0 or absf(size.x - _fitted_width) < 1.0:
+		return
+	_fitted_width = size.x
+	var scroll := _owning_scroll()
+	var share: float = scroll.scroll_vertical / maxf(custom_minimum_size.y, 1.0) if scroll != null else 0.0
+	var generation := _load_generation
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if generation != _load_generation or not is_inside_tree():
+		return
+	var height := get_content_height()
+	if is_equal_approx(height, custom_minimum_size.y):
+		return
+	custom_minimum_size.y = height
+	size.y = height
+	queue_redraw()
+	if scroll != null and share > 0.0:
+		await get_tree().process_frame
+		if is_instance_valid(scroll) and generation == _load_generation:
+			scroll.scroll_vertical = int(share * height)
 
 ## Load and render a markdown file. `heading` scrolls the parent view to that title.
 func load_markdown(markdown_path: String, heading: String = "") -> void:
@@ -33,7 +59,8 @@ func load_markdown(markdown_path: String, heading: String = "") -> void:
 	_active_heading = heading
 	# Apply cached base font size with user scale multiplier
 	var scaled_font_size := int(_base_font_size * _font_scale)
-	add_theme_font_size_override("normal_font_size", scaled_font_size)
+	for kind in ["normal", "bold", "italics", "bold_italics", "mono"]:
+		add_theme_font_size_override(kind + "_font_size", scaled_font_size)
 	
 	var file := FileAccess.open(markdown_path, FileAccess.READ)
 	if file == null:
@@ -57,6 +84,11 @@ func load_markdown(markdown_path: String, heading: String = "") -> void:
 	var content_height := get_content_height()
 	custom_minimum_size = Vector2(0, content_height)
 	size.y = content_height
+	# Until the page around it is laid out again, it scrolls no further than the page before was long.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if generation != _load_generation:
+		return
 	if heading != "":
 		_scroll_to_heading(heading)
 	else:
@@ -119,7 +151,8 @@ func show_message(message: String) -> void:
 	_current_markdown_path = ""
 	# Use cached base font size with scale
 	var scaled_font_size := int(_base_font_size * _font_scale)
-	add_theme_font_size_override("normal_font_size", scaled_font_size)
+	for kind in ["normal", "bold", "italics", "bold_italics", "mono"]:
+		add_theme_font_size_override(kind + "_font_size", scaled_font_size)
 	text = "[i]%s[/i]" % message
 	await get_tree().process_frame
 	var content_height := get_content_height()
@@ -148,18 +181,35 @@ static func is_web_url(target_path: String) -> bool:
 
 ## Convert markdown text into BBCode for RichTextLabel rendering.
 func _convert_markdown_to_bbcode(markdown_text: String, markdown_path: String) -> String:
-	var lines := markdown_text.split("\n", true)
+	var lines := _join_wrapped(markdown_text.split("\n", true))
 	var output_lines: Array[String] = []
 	var in_list := false
 	# Markdown already leaves a blank line under a heading. Skipping that one
 	# line keeps the description against the title. A second blank line is what
 	# opened the large gap in the guide.
 	var skip_blank_after_heading := false
+	var in_code := false
+	var table: Array[PackedStringArray] = []
 	
 	for raw_line in lines:
 		var line := raw_line
 		var trimmed := line.strip_edges()
-		if trimmed.begins_with("```") or trimmed == "---":
+		if trimmed.begins_with("|") and not in_code:
+			var cells := trimmed.trim_prefix("|").trim_suffix("|").split("|")
+			if trimmed.replace("|", "").replace("-", "").replace(":", "").strip_edges() != "": # not the line under the titles
+				table.append(cells)
+			continue
+		if not table.is_empty():
+			output_lines.append(_table(table, markdown_path))
+			table.clear()
+		if trimmed.begins_with("```"):
+			in_code = not in_code
+			continue
+		if in_code:
+			skip_blank_after_heading = false
+			output_lines.append("[code]%s[/code]" % line.replace("[", "[lb]"))
+			continue
+		if trimmed == "---":
 			continue
 		
 		# Handle headings
@@ -192,25 +242,69 @@ func _convert_markdown_to_bbcode(markdown_text: String, markdown_path: String) -
 				in_list = true
 			# Extract bullet content and process inline formatting
 			var bullet_text := trimmed.substr(2).strip_edges()
-			bullet_text = _replace_images(bullet_text, markdown_path)
-			bullet_text = _replace_links(bullet_text, markdown_path)
-			bullet_text = _replace_inline_code(bullet_text)
-			bullet_text = _replace_bold(bullet_text)
-			bullet_text = _replace_italics(bullet_text)
+			bullet_text = _inline(bullet_text, markdown_path)
 			output_lines.append("  • " + bullet_text)
 		else:
 			if in_list:
 				in_list = false
 			# Process inline formatting for regular paragraphs
-			line = _replace_images(line, markdown_path)
-			line = _replace_links(line, markdown_path)
-			line = _replace_inline_code(line)
-			line = _replace_bold(line)
-			line = _replace_italics(line)
+			line = _inline(line, markdown_path)
 			output_lines.append(line)
 	
+	if not table.is_empty():
+		output_lines.append(_table(table, markdown_path))
 	var result := "\n".join(output_lines)
 	return result
+
+
+## A sentence that goes on in the next line of the file is one line on the screen, which wraps by itself.
+static func _join_wrapped(lines: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	var in_code := false
+	for line in lines:
+		var text := line.strip_edges()
+		if text.begins_with("```"):
+			in_code = not in_code
+		elif not in_code and not out.is_empty() and not text.is_empty():
+			var before := out[-1].strip_edges()
+			var goes_on := text[0] != text[0].to_upper() or before.count("**") % 2 == 1
+			if goes_on and not before.is_empty() and not before.begins_with("#") and not before.begins_with("|") and before != "---" and not before.begins_with("```"):
+				out[-1] = out[-1].strip_edges(false) + " " + text
+				continue
+		out.append(line)
+	return out
+
+
+## Code first and set aside: the stars in `[*, 0, 0]` are not marks.
+func _inline(line: String, markdown_path: String) -> String:
+	var codes := PackedStringArray()
+	var open := line.find("`")
+	while open >= 0:
+		var end := line.find("`", open + 1)
+		if end < 0:
+			break
+		codes.append(line.substr(open + 1, end - open - 1))
+		var mark := "\ue000%d\ue001" % (codes.size() - 1)
+		line = line.substr(0, open) + mark + line.substr(end + 1)
+		open = line.find("`", open + mark.length())
+	line = _replace_images(line, markdown_path)
+	line = _replace_links(line, markdown_path)
+	line = _replace_bold(line)
+	line = _replace_italics(line)
+	for index in codes.size():
+		line = line.replace("\ue000%d\ue001" % index, "[code]%s[/code]" % codes[index].replace("[", "[lb]"))
+	return line
+
+
+## The first row holds the titles.
+func _table(rows: Array[PackedStringArray], markdown_path: String) -> String:
+	var out := "[table=%d]" % rows[0].size()
+	for index in rows.size():
+		for column in rows[0].size():
+			var cell := _inline(rows[index][column].strip_edges(), markdown_path) if column < rows[index].size() else ""
+			out += "[cell padding=0,4,28,4]%s[/cell]" % ("[b]%s[/b]" % cell if index == 0 else cell)
+	return out + "[/table]"
+
 
 ## Count heading markers for a markdown heading line.
 func _count_heading_level(line: String) -> int:
@@ -231,16 +325,15 @@ func _format_heading(title: String, level: int) -> String:
 	var size: int
 	match level:
 		1:
-			size = int(base_size * 1.8)  # H1: 80% larger
+			size = int(base_size * 1.55)
 		2:
-			size = int(base_size * 1.5)  # H2: 50% larger
+			size = int(base_size * 1.3)
 		3:
-			size = int(base_size * 1.3)  # H3: 30% larger
+			size = int(base_size * 1.15)
 		_:
-			size = int(base_size * 1.15) # H4+: 15% larger
+			size = int(base_size * 1.05)
 	
-	# Add color for headings to make them stand out
-	var color := "8ab4f8"  # Light blue color
+	var color := UIColors.TEXT.to_html(false)
 	return "[font_size=%d][b][color=#%s]%s%s[/color][/b][/font_size]" % [size, color, HEADING_MARKER, title]
 
 ## Convert markdown bold markers to BBCode.
@@ -314,46 +407,15 @@ func _replace_italics(line: String) -> String:
 	
 	return result
 
-## Convert markdown inline code markers to BBCode with background.
-func _replace_inline_code(line: String) -> String:
-	var result := ""
-	var i := 0
-	
-	while i < line.length():
-		# Check for ` marker
-		if line[i] == "`":
-			# Found opening `, now find closing `
-			var end := i + 1
-			var found_end := false
-			
-			while end < line.length():
-				if line[end] == "`":
-					found_end = true
-					break
-				end += 1
-			
-			if found_end:
-				# Extract content between ` markers
-				var content := line.substr(i + 1, end - i - 1)
-				result += "[code]%s[/code]" % content
-				i = end + 1  # Skip past closing `
-				continue
-		
-		# No markdown found, just add the character
-		result += line[i]
-		i += 1
-	
-	return result
-
 ## Resolve the initial theme font size once at startup.
 ## This is only called in _ready() to cache the base font size.
 func _resolve_initial_font_size() -> int:
 	# Get the base theme size from the theme (not from any override)
 	var size := get_theme_font_size("normal_font_size", "RichTextLabel")
 	if size > 0:
-		return int(size * 2.0)
+		return int(size * 1.25)
 	# Fallback to default if no theme size found
-	return 32
+	return 20
 
 ## Convert markdown image syntax to BBCode image tags.
 func _replace_images(line: String, markdown_path: String) -> String:
@@ -382,15 +444,6 @@ func _resolve_relative_path(markdown_path: String, raw_path: String) -> String:
 	var base_dir := markdown_path.get_base_dir()
 	var joined := base_dir.path_join(raw_path)
 	return joined.simplify_path()
-
-## Replace regex matches with a fixed replacement string.
-func _replace_regex(line: String, pattern: String, replacement: String) -> String:
-	var regex := RegEx.new()
-	var err := regex.compile(pattern)
-	if err != OK:
-		push_error("GuideMarkdownView: Regex compile failed for pattern: %s" % pattern)
-		return line
-	return regex.sub(line, replacement, true)
 
 ## Replace regex matches using a callback for dynamic replacements.
 func _replace_regex_callback(line: String, pattern: String, replacer: Callable) -> String:

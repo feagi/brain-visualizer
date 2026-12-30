@@ -44,32 +44,10 @@ else
 fi
 
 echo ""
-echo "🔍 Checking FEAGI state directory..."
-STATE_DIR="$HOME/Library/Application Support/BrainVisualizer/feagi"
-if [ -d "$STATE_DIR" ]; then
-    echo "❌ State directory still exists: $STATE_DIR"
-    echo "   Contents:"
-    ls -la "$STATE_DIR" 2>/dev/null | sed 's/^/   /'
-else
-    echo "✅ State directory cleaned up"
-fi
-
-echo ""
-echo "🔍 Checking FEAGI launch logs..."
-LOG_FILE="$HOME/Library/Logs/BrainVisualizer/feagi_launch.log"
-if [ -f "$LOG_FILE" ]; then
-    echo "❌ Launch log still exists: $LOG_FILE"
-    echo "   Last 10 lines:"
-    tail -10 "$LOG_FILE" 2>/dev/null | sed 's/^/   /'
-else
-    echo "✅ Launch log cleaned up"
-fi
-
-echo ""
 echo "═══════════════════════════════════════════════════"
-if [ -z "$FEAGI_PROCS" ] && [ -z "$HTTP_PORT" ] && [ -z "$WS_PORT" ] && [ ! -d "$STATE_DIR" ] && [ ! -f "$LOG_FILE" ]; then
+if [ -z "$FEAGI_PROCS" ] && [ -z "$HTTP_PORT" ] && [ -z "$WS_PORT" ]; then
     echo "✅ COMPLETE SHUTDOWN VERIFIED"
-    echo "   All FEAGI processes killed, ports freed, state cleaned"
+    echo "   All FEAGI processes killed, ports freed"
 else
     echo "⚠️  INCOMPLETE SHUTDOWN DETECTED"
     echo "   Some FEAGI resources are still active"

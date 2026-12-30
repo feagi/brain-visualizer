@@ -8,4 +8,6 @@ static func apply(edit: GenomeEdit, forward: bool) -> Dictionary:
 		return await GenomePositionApplier.apply(edit as PositionEdit, forward)
 	if edit is DeleteAreaEdit:
 		return await DeleteAreaApplier.apply(edit as DeleteAreaEdit, forward)
+	if edit is GenomeChangeEdit:
+		return await GenomeChangeApplier.apply(edit as GenomeChangeEdit, forward)
 	return {"ok": false, "save_failed": false}

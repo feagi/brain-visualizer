@@ -14,17 +14,12 @@ var selected_objects: Array[GenomeObject]:
 var _selected_objects: Array[GenomeObject]
 var _multiselect_enabled: bool
 var _view_config: SelectGenomeObjectSettings
-var _starting_region: BrainRegion
 var _views: Array[ScrollRegionInternalsView] = []
 var _container: HBoxContainer
 
 func _ready():
 	_container = $HBoxContainer
 
-func reset_views() -> void:
-	for child in _container.get_children():
-		queue_free() # get rid of any stranglers
-	
 func setup_from_starting_region(settings: SelectGenomeObjectSettings) -> void:
 	_view_config = settings
 	_selected_objects = _view_config.preselected_objects
@@ -39,21 +34,26 @@ func setup_from_starting_region(settings: SelectGenomeObjectSettings) -> void:
 	if _view_config.starting_region != null and _view_config.starting_region.is_root_region():
 		_user_expanding_region(_view_config.starting_region, scene)
 
-#TODO improve
+var _filter: StringName = &""
+
 func apply_name_filter(filter: StringName) -> void:
+	_filter = filter
 	for view in _views:
 		view.filter_by_name(filter)
 
 func _user_expanding_region(region: BrainRegion, from_view: ScrollRegionInternalsView) -> void:
 	var index: int = _views.find(from_view)
 	if index == -1:
-		push_error("UI: Unable to find the View to selected region %s" % region.ID)
+		push_error("UI: Unable to find the View to selected region %s" % region.region_ID)
 		return
 	_close_to_the_right_of(index + 1)
 	var scene: ScrollRegionInternalsView = PREFAB_SCROLLREGIONVIEW.instantiate()
 	_container.add_child(scene)
 	_views.append(scene)
 	scene.setup_rest(region, _view_config, _selected_objects)
+	if _filter != &"" and region.contains_any_object_with_friendly_name_containing_substring_recursive(_filter.to_lower()): # else the circuit itself was looked for
+		scene.filter_by_name(_filter)
+	_scroll_view_into_sight.call_deferred(scene)
 	scene.region_expansion_attempted.connect(_user_expanding_region)
 	scene.genome_object_toggled.connect(_user_selected_object)
 

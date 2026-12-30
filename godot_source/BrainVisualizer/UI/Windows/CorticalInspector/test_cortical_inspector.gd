@@ -16,7 +16,6 @@ func _initialize() -> void:
 	failures += _test_menu_labels()
 	failures += _test_focus_pick()
 	failures += _test_live_send_coalesce()
-	failures += _test_dropdown_scene_has_entry()
 	if failures == 0:
 		print("Cortical inspector tests: PASS")
 		quit(0)
@@ -31,9 +30,6 @@ func _test_scripts_compile() -> int:
 		return 1
 	if load("res://BrainVisualizer/UI/Windows/CorticalInspector/CorticalInspectorRow.gd") == null:
 		push_error("CorticalInspectorRow.gd failed to compile")
-		return 1
-	if load("res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.gd") == null:
-		push_error("ActivityVisualizationDropDown.gd failed to compile")
 		return 1
 	return 0
 
@@ -253,15 +249,3 @@ func _test_live_send_coalesce() -> int:
 		return 1
 	return 0
 
-
-func _test_dropdown_scene_has_entry() -> int:
-	var path := "res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.tscn"
-	var text := FileAccess.get_file_as_string(path)
-	if text.find("CorticalInspector") < 0 or text.find("Cortical inspector") < 0:
-		push_error("Inspectors menu is missing the cortical inspector entry")
-		return 1
-	var dropdown: Script = load("res://BrainVisualizer/UI/Top_Bar/ActivityVisualizationDropDown/ActivityVisualizationDropDown.gd")
-	if str(dropdown.ACTION_CORTICAL_INSPECTOR) != "cortical_inspector":
-		push_error("cortical inspector action id mismatch")
-		return 1
-	return 0

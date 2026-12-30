@@ -5,7 +5,6 @@ signal drag_started(current_window_position: Vector2, current_mouse_position: Ve
 signal drag_finished(current_window_position: Vector2, current_mouse_position: Vector2)
 signal clicked()
 signal released()
-signal close_pressed()
 
 @export var mouse_normal_click_button: MouseButton = MOUSE_BUTTON_LEFT
 
@@ -57,7 +56,7 @@ func _ready() -> void:
 	_tex_button = $HBoxContainer/Close_Button
 	_left_gap = $HBoxContainer/gap
 	_on_theme_change()
-	BV.UI.theme_changed.connect(_on_theme_change)
+	BV.UI.theming.theme_changed.connect(_on_theme_change)
 	
 
 func _gui_input(event: InputEvent) -> void:
@@ -85,7 +84,7 @@ func setup_from_window(window: BaseDraggableWindow) -> void:
 ## parent window to extend past those edges without triggering snap-back.
 func is_titlebar_within_view_bounds() -> bool:
 	var self_rect: Rect2 = get_global_rect().grow(-screen_edge_buffer).abs() # Calculate bounds
-	var screen_rect: Rect2 = Rect2(Vector2(0,0), BV.UI.screen_size) # Get Screen Rect
+	var screen_rect: Rect2 = Rect2(Vector2(0,0), BV.UI.theming.screen_size) # Get Screen Rect
 	if enforce_top_bound and self_rect.position.y < screen_rect.position.y:
 		return false
 	if enforce_left_bound and self_rect.position.x < screen_rect.position.x:
@@ -95,15 +94,6 @@ func is_titlebar_within_view_bounds() -> bool:
 	if enforce_bottom_bound and self_rect.end.y > screen_rect.end.y:
 		return false
 	return true
-
-func get_minimum_width() -> int:
-	var close_width: int = int(_tex_button.custom_minimum_size.x)
-	var minimum_width: int = close_width
-	if _balance_close_button:
-		minimum_width += close_width
-	minimum_width += int(_title.get_theme_font(&"font").get_string_size(_title.text, HORIZONTAL_ALIGNMENT_CENTER, -1, _title.get_theme_font_size(&"font_size")).x)
-	return minimum_width
-
 
 ## Collapse the centering spacer so this window can match a narrower content row.
 ## Other title bars stay balanced.
@@ -119,7 +109,7 @@ func _on_theme_change(_new_theme: Theme = null) -> void:
 func _apply_title_width() -> void:
 	if _tex_button == null or _left_gap == null or _title == null:
 		return
-	var min_size: Vector2i = BV.UI.get_minimum_size_from_loaded_theme("TextureButton_WindowClose")
+	var min_size: Vector2i = BV.UI.theming.get_minimum_size_from_loaded_theme("TextureButton_WindowClose")
 	_tex_button.custom_minimum_size = min_size
 	if _balance_close_button:
 		_left_gap.visible = true
@@ -139,23 +129,32 @@ func _process_mouse_click_event(mouse_event: InputEventMouseButton) -> void:
 			_is_dragging = true
 			clicked.emit()
 			drag_started.emit(_window_parent.position, _viewport.get_mouse_position())
-			_prev_window_minus_mouse_position = _window_parent.position - _viewport.get_mouse_position()
+			_prev_window_minus_mouse_position = _window_parent.position - mouse_event.global_position
 		else:
 			_is_dragging = false
 			released.emit()
-			if !is_titlebar_within_view_bounds():
-				_window_parent.position = _window_parent.window_spawn_location
+			_pull_inside()
 			drag_finished.emit(_window_parent.position, _viewport.get_mouse_position())
 			
 
 ## Processes Mouse Dragging (mouse movement while _is_dragging is true)
-func _process_mouse_drag_event(_mouse_event: InputEventMouseMotion) -> void:
-	_window_parent.position = _prev_window_minus_mouse_position + _viewport.get_mouse_position()
+func _process_mouse_drag_event(mouse_event: InputEventMouseMotion) -> void:
+	var to: Vector2 = _prev_window_minus_mouse_position + mouse_event.global_position
+	_window_parent.moved_by_user = true
+	_window_parent.position = Vector2(to.x, maxf(to.y, BV.WM.window_room().position.y))
 
-func _close_window_from_close_button() -> void:
-	close_pressed.emit()
-	_window_parent.close_window()
-
-func set_in_bounds_with_window_size_change() -> void:
-	if !is_titlebar_within_view_bounds():
-		_window_parent.position = _window_parent.window_spawn_location
+## A window let go past an edge moves back just far enough to have its title bar in view.
+func _pull_inside() -> void:
+	if is_titlebar_within_view_bounds():
+		return
+	var bar := get_global_rect().grow(-screen_edge_buffer).abs()
+	var shift := Vector2.ZERO
+	if enforce_right_bound:
+		shift.x = minf(shift.x, BV.UI.theming.screen_size.x - bar.end.x)
+	if enforce_bottom_bound:
+		shift.y = minf(shift.y, BV.UI.theming.screen_size.y - bar.end.y)
+	if enforce_left_bound:
+		shift.x = maxf(shift.x, -bar.position.x)
+	if enforce_top_bound:
+		shift.y = maxf(shift.y, -bar.position.y)
+	_window_parent.position += shift

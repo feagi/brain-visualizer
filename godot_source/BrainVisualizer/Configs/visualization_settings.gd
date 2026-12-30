@@ -46,11 +46,6 @@ func _init():
 	# Defaults are set via @export annotations above
 	pass
 
-## Get warning threshold - there are NO hard limits!
-## This just returns when to warn the user about potential performance impacts
-func get_warning_threshold() -> int:
-	return performance_warning_threshold
-
 ## Returns true when [distance_to_cortical_center] is beyond the far threshold and **x or y**
 ## (z excluded) of [dimensions_3d] is at or below [member small_cortical_dimension_threshold].
 func should_apply_far_distance_highlight_for_dimensions(

@@ -11,12 +11,10 @@ enum WEBSOCKET_HEALTH {
 # Keep this comfortably above expected max frame size to avoid immediate disconnects.
 const DEF_SOCKET_INBOUND_BUFFER_SIZE: int = 67108864 # 64 MiB
 const DEF_SOCKET_BUFFER_SIZE: int = 67108864 # 64 MiB
-const DEF_PING_INTERVAL_SECONDS: float = 2.0
 const DEF_CONNECT_TIMEOUT_SECONDS: float = 5.0
 # FEAGI may never acknowledge a close frame; past this the socket is dropped and handled as closed.
 const DEF_CLOSE_TIMEOUT_SECONDS: float = 3.0
 const SOCKET_GENOME_UPDATE_FLAG: String = "updated" # FEAGI sends this string via websocket if genome is reloaded / changed
-const SOCKET_GENEOME_UPDATE_LATENCY: String = "ping" # TODO DELETE
 
 signal FEAGI_socket_health_changed(previous_health: WEBSOCKET_HEALTH, current_health: WEBSOCKET_HEALTH)
 signal FEAGI_socket_retrying_connection(retry_count: int, max_retry_count: int)
@@ -32,6 +30,13 @@ var retry_count: int:
 ## WebSocketPeer state as text (CONNECTING, OPEN, CLOSING, CLOSED), or "NONE" before the first connect.
 var socket_ready_state_name: String:
 	get: return "NONE" if _socket == null else ["CONNECTING", "OPEN", "CLOSING", "CLOSED"][_socket.get_ready_state()]
+
+## The agent for which FEAGI sends the stream, as each packet names it after its four byte head. Empty until a packet came.
+var stream_owner: String = ""
+var last_packet_ms: int = 0
+const OWNER_FORMAT: int = 4
+const OWNER_AT: int = 4
+const OWNER_BYTES: int = 48
 
 ## Receives every binary packet this transport delivers. Set by [FEAGINetworking].
 var visualization_sink: FEAGIVisualizationSink = null
@@ -50,10 +55,8 @@ var _last_disconnect_time: int = 0  # Track last disconnect to prevent rapid pro
 var _closing_since_ms: int = 0  # When the socket entered CLOSING; 0 when not closing
 
 const WASMDecoder = preload("res://Utils/WASMDecoder.gd")
-var _waiting_for_wasm: bool = false
 
 # Rate-limited WS backlog diagnostics (logging only)
-var _ws_last_backlog_log_ms: int = 0
 # Rate-limited retry/reconnect logs (avoid spam when FEAGI is down)
 var _ws_last_retry_log_ms: int = 0
 const _WS_RETRY_LOG_INTERVAL_MS: int = 10000
@@ -63,6 +66,7 @@ var _ws_disabled_by_shm_notice_printed: bool = false
 var _ws_last_rx_log_ms: int = 0
 const _WS_RX_LOG_INTERVAL_MS: int = 1000
 const _WS_DIAGNOSTICS_ENABLED: bool = false
+const _MAX_BURSTS_PER_FRAME: int = 128
 
 
 
@@ -112,10 +116,11 @@ func _process(_delta: float):
 			var drained_bytes := 0
 
 			# REAL-TIME SEMANTICS:
-			# Drain backlog but only decode the newest *binary* visualization packet.
-			# This prevents drift when decode/render can't keep up with publish rate.
+			# Take in every burst since the last frame, so a neuron that fired only once between two frames still shows.
+			# After a long stall only the newest _MAX_BURSTS_PER_FRAME are read, so the view never lags behind.
 			var newest_binary: PackedByteArray = PackedByteArray()
 			var newest_binary_len := 0
+			var bursts: Array[PackedByteArray] = []
 
 			while _socket.get_available_packet_count():
 				var raw_packet: PackedByteArray = _socket.get_packet()
@@ -124,7 +129,6 @@ func _process(_delta: float):
 				drained_bytes += raw_len
 				
 				# 🐛 DEBUG: Log all received packets
-				# print("🔍 [WS-DEBUG] Received packet: %d bytes, first byte: 0x%02x" % [raw_len, raw_packet[0] if raw_len > 0 else 0])
 				
 				# Detect small text frames (e.g., 'updated', 'ping') and handle without decompress to avoid errors
 				if _is_probably_text(raw_packet):
@@ -143,13 +147,12 @@ func _process(_delta: float):
 				# ARCHITECTURE: FEAGI PNS → ZMQ → Bridge PASSTHROUGH → WebSocket → BV process
 				# Data format: Raw FeagiByteContainer containing Type 11 neuron data (may be LZ4 compressed)
 				
-				# Keep only the newest binary packet; we'll decode once after draining.
 				if raw_len > 0:
+					bursts.append(raw_packet)
 					newest_binary = raw_packet
 					newest_binary_len = raw_len
 				continue
 
-			# Decode newest binary packet (if any)
 			# Rate-limited WS receive diagnostics (high-signal for "BV shows no power" debugging):
 			# - Confirms BV is receiving frames at all
 			# - Shows payload size and first byte (2 = FeagiByteContainer v2, 11 = raw Type 11)
@@ -167,8 +170,13 @@ func _process(_delta: float):
 						drained_packets, drained_bytes, backlog_start
 					])
 
-			if newest_binary_len > 0 and visualization_sink != null:
-				visualization_sink.ingest_packet(newest_binary)
+			if newest_binary_len > 0:
+				last_packet_ms = Time.get_ticks_msec()
+				if newest_binary_len >= OWNER_AT + OWNER_BYTES and newest_binary[0] == OWNER_FORMAT:
+					stream_owner = Marshalls.raw_to_base64(newest_binary.slice(OWNER_AT, OWNER_AT + OWNER_BYTES))
+			if visualization_sink != null:
+				for i in range(maxi(0, bursts.size() - _MAX_BURSTS_PER_FRAME), bursts.size()):
+					visualization_sink.ingest_packet(bursts[i])
 		WebSocketPeer.State.STATE_CLOSING:
 			# Closing connection to FEAGI, waiting for FEAGI to respond to close request.
 			# Without a deadline an unacknowledged close leaves the socket here forever: no data,
@@ -224,8 +232,7 @@ func _process(_delta: float):
 				# Don't create multiple timers
 				if _retry_timer_active:
 					return
-				# Fixed 2-second retry interval
-				var retry_delay = 2.0
+				var retry_delay: float = 0.3 if _retry_count == 0 else 2.0
 				_retry_timer_active = true
 				get_tree().create_timer(retry_delay).timeout.connect(func():
 					_retry_timer_active = false
@@ -285,13 +292,6 @@ func simulate_connection_loss(graceful: bool) -> void:
 		_socket.close(1001, "simulated connection loss")
 	else:
 		_socket.close(-1)
-
-## attempts to send data over websocket
-func websocket_send(data: Variant) -> void:
-	if _socket_health != WEBSOCKET_HEALTH.CONNECTED:
-		push_warning("FEAGI Websocket: Unable to send data to closed socket!")
-		return
-	_socket.send((data.to_ascii_buffer()).compress(1)) # for some reason, using the enum instead of the number causes this break
 
 func _get_timestamp() -> String:
 	var time = Time.get_time_dict_from_system()

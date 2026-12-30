@@ -16,10 +16,20 @@ const FPS_DEFAULT_SPEED: float = 5
 const FPS_MAX_SPEED: float = 1000
 const FPS_MIN_SPEED: float = 0.2
 
-const TANK_CAMERA_TURN_SPEED = 200
 const TANK_CAMERA_MOVEMENT_SPEED: float =  2.0
 ## Pan depth used when neither a hit under the cursor nor an orbit pivot is found.
 const PAN_FALLBACK_DEPTH: float = 50.0
+const WHEEL_ZOOM_SHARE: float = 0.2 ## of the distance to what is under the pointer, per notch, from far away
+const LEAST_ZOOM_STEP: float = 0.5 ## so that one can go on through a surface
+## Close to something the steps get finer still: this much of the usual share, once nearer than CLOSE of its size.
+const CLOSE_ZOOM: float = 0.35
+const CLOSE: float = 0.3
+const FAR: float = 2.0
+## A trackpad sends many small scrolls, and more after the fingers left it. Each covers this share of the distance per
+## unit, so a long swipe comes close to something and never shoots past it.
+const TRACKPAD_ZOOM_SHARE: float = 0.01
+const TRACKPAD_LEAST_DEPTH: float = 20.0
+const SCROLL_SPEEDS: Dictionary = {"Slow": 0.5, "Normal": 1.0, "Fast": 2.0}
 ## Mouse turns are an angle per fraction of the view height, so a drag feels the same at any view size.
 ## Orbit, tumble and roll: dragging the full view height turns a full circle.
 const ORBIT_ANGLE_PER_VIEW_HEIGHT: float = TAU
@@ -28,10 +38,6 @@ const TANK_TURN_ANGLE_PER_VIEW_HEIGHT: float = TAU / 3.0
 const TANK_CAMERA_FAST_MULTIPLIER: float = 3.0
 const TANK_CAMERA_SCROLL_FAST_MULTIPLIER: float = 2.0
 
-const CAMERA_ANIMATION_NAME: StringName = "CAMERA_PATH"
-const CAMERA_LIBRARY_NAME: StringName = "CAMERA_ANIM_LIB"
-const ANIMATION_PLAYER_NAME: NodePath = "AnimationPlayer"
-const ANIMATION_TIMER_NAME: NodePath = "AnimTimer"
 
 @export var key_to_select_neurons: Key = KEY_SHIFT
 @export var key_to_fire_selected_neurons: Key = KEY_SPACE
@@ -62,12 +68,19 @@ var FPS_sensitivity : float = 3
 var allow_tank_pan: bool = true
 
 func set_tank_pan_enabled(is_enabled: bool) -> void:
+	_drag_belongs_to_other = is_enabled and not allow_tank_pan and _left_is_down
 	allow_tank_pan = is_enabled
+
+var _left_is_down: bool = false ## Pressed in this view. One pressed on a tab or another view does not move this camera
+var _right_is_down: bool = false
+var _drag_belongs_to_other: bool = false ## Enter or Esc ended a move in the middle of its drag. The rest of that drag is no pan
 
 ## Called when an orbit drag starts. Returns {&"found": bool, &"pivot": Vector3}. The Brain Monitor scene sets this.
 var orbit_pivot_provider: Callable = Callable()
 ## Called when a pan drag starts with the cursor position in this camera's viewport. Returns {&"found": bool, &"position": Vector3}, the world point under the cursor. The Brain Monitor scene sets this.
 var pan_point_provider: Callable = Callable()
+## Given a screen position: {found, distance, size} of what zooming there goes towards.
+var zoom_target_provider: Callable = Callable()
 ## Isolated inspect view: left-drag tumbles without a pitch limit, right-drag rolls. The main brain monitor stays a turntable.
 var inspect_tumble: bool = false
 ## When true, key events are applied only through [method apply_key_input], so a parent window can forward them while the pointer is over this view.
@@ -89,7 +102,6 @@ var _fps_velocity: float = FPS_DEFAULT_SPEED
 var _is_mouse_hovering_viewport: bool = false
 
 var _mouse_position_when_any_click_started: Vector2 = Vector2(-1, -1)
-var _click_down_count: int = 0
 
 var _last_transform: Transform3D
 var _awaiting_emit: bool = false
@@ -111,9 +123,28 @@ func set_mouse_hover_state(is_hovered: bool) -> void:
 	_is_mouse_hovering_viewport = is_hovered
 
 
+## The keys that show the brain from somewhere also work when the pointer is not over any view. Then they are for the view in front.
+func _takes_view_keys() -> bool:
+	if _is_mouse_hovering_viewport:
+		return true
+	var bv: Node = get_node_or_null(^"/root/BV")
+	if bv == null or bv.UI == null or get_window().gui_get_focus_owner() != null:
+		return false
+	var under: Node = get_window().gui_get_hovered_control()
+	while under != null: # the 2D views have their own Home
+		if under is GraphEdit:
+			return false
+		under = under.get_parent()
+	for view: UI_BrainMonitor_3DScene in bv.UI.views.find_all_brain_monitors_in_scene_tree():
+		if view._pancake_cam != null and view._pancake_cam._is_mouse_hovering_viewport:
+			return false
+	var front: UI_BrainMonitor_3DScene = bv.UI.views.get_active_brain_monitor()
+	return front != null and front._pancake_cam == self
+
+
 ## T, B, F, L, and R snap this viewport to a fixed angle. Home frames the whole brain.
 func _try_emit_standard_view(key_event: InputEventKey) -> bool:
-	if key_event == null or not _is_mouse_hovering_viewport:
+	if key_event == null or not _takes_view_keys():
 		return false
 	var view_id: int = CameraStandardViewLib.view_from_key(
 		key_event.keycode,
@@ -130,7 +161,17 @@ func _try_emit_standard_view(key_event: InputEventKey) -> bool:
 	return true
 
 
+var pointer := Vector2.INF ## Where the last mouse event over this view was
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		pointer = (event as InputEventMouse).position
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_left_is_down = (event as InputEventMouseButton).pressed
+		_drag_belongs_to_other = false
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+		_right_is_down = (event as InputEventMouseButton).pressed
 	if !current:
 		return
 	
@@ -170,13 +211,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _handle_orbit_input(event as InputEventMouse):
 					return
 				if event is InputEventMouseMotion:
-					if _button_held(event as InputEventMouseMotion, key_tank_turn_button):
+					if _right_is_down and _button_held(event as InputEventMouseMotion, key_tank_turn_button):
 						var turn_scale: float = _angle_per_pixel(TANK_TURN_ANGLE_PER_VIEW_HEIGHT)
 						rotation.x += event.relative.y * -turn_scale
 						rotation.y += event.relative.x * -turn_scale
 						return
 					
-					if allow_tank_pan and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
+					if allow_tank_pan and _left_is_down and not _drag_belongs_to_other and _button_held(event as InputEventMouseMotion, key_tank_pan_button):
 						if _pan_depth < 0.0:
 							_pan_depth = _pick_pan_depth((event as InputEventMouseMotion).position - (event as InputEventMouseMotion).relative)
 						var units_per_px: float = _world_units_per_pixel(_pan_depth)
@@ -211,13 +252,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				# Dragging calculation
 				var bm_was_dragging: bool = false # we only say we are dragging for the last held mouse button released
 				if bm_pressed:
-					if _click_down_count == 0:
+					if mouse_button_event.button_mask & ~(1 << (mouse_button_event.button_index - 1)) == 0: # no other button is held
 						# potential to start dragging
 						_mouse_position_when_any_click_started = _parent_viewport.get_mouse_position()
-					_click_down_count += 1
 				else:
-					_click_down_count -= 1
-					if _click_down_count == 0 && (_parent_viewport.get_mouse_position() - _mouse_position_when_any_click_started).length() > MIN_DRAG_SQUARE_DISTANCE:
+					if mouse_button_event.button_mask == 0 && (_parent_viewport.get_mouse_position() - _mouse_position_when_any_click_started).length() > MIN_DRAG_SQUARE_DISTANCE:
 						bm_was_dragging = true
 				
 				var start_pos: Vector3 = project_ray_origin(bm_mouse_position)
@@ -252,6 +291,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		apply_key_input(event)
 		return
 
+	if event is InputEventMagnifyGesture and movement_mode == MODE.TANK and allow_tank_pan:
+		_apply_pinch(event as InputEventMagnifyGesture)
+		return
+
 	if event is InputEventPanGesture:
 		match(movement_mode):
 			MODE.ANIMATION:
@@ -276,7 +319,7 @@ static func is_camera_move_input(event: InputEvent) -> bool:
 		return button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN \
 			or button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT \
 			or button == MOUSE_BUTTON_LEFT or button == MOUSE_BUTTON_MIDDLE or button == MOUSE_BUTTON_RIGHT
-	if event is InputEventPanGesture:
+	if event is InputEventPanGesture or event is InputEventMagnifyGesture:
 		return true
 	if event is InputEventKey:
 		var key_event: InputEventKey = event as InputEventKey
@@ -289,11 +332,34 @@ static func is_camera_move_input(event: InputEvent) -> bool:
 	return false
 
 
+static var _walk_keys: Dictionary[Key, InputEventKey] = {} ## Held keys that were pressed by themselves
+
+
+## After Ctrl+S the S is often let go last. Without Ctrl it would then move the camera, so only keys pressed alone count.
+static func note_walk_key(event: InputEventKey) -> void:
+	if not event.pressed or event.ctrl_pressed or event.meta_pressed:
+		_walk_keys.erase(event.physical_keycode)
+	elif not event.echo:
+		_walk_keys[event.physical_keycode] = event
+
+
+static func _walks(action: StringName) -> bool:
+	return Input.is_action_pressed(action) and _walk_keys.values().any(func(event: InputEventKey) -> bool: return event.is_action(action))
+
+
+static func _walks_with(key: Key) -> bool:
+	return Input.is_physical_key_pressed(key) and key in _walk_keys
+
+
 ## Keyboard camera controls. The isolated inspect window forwards keys while the pointer is over that view.
 func apply_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
+	note_walk_key(key_event)
+	var bv: Node = get_node_or_null(^"/root/BV")
+	if bv != null and bv.WM != null and bv.WM.has_window_that_takes_keys():
+		return
 	match(movement_mode):
 		MODE.ANIMATION:
 			return
@@ -303,21 +369,36 @@ func apply_key_input(event: InputEvent) -> void:
 			var dir: Vector3 = Vector3(0, 0, 0)
 			if _try_emit_standard_view(key_event):
 				return
-			if Input.is_key_pressed(key_tank_reset_position):
-				if _is_mouse_hovering_viewport:
+			if key_event.keycode == key_tank_reset_position:
+				if key_event.pressed and not key_event.echo and _takes_view_keys():
 					camera_reset_requested.emit()
 				return
-			if Input.is_action_pressed("forward"):
+			if key_event.ctrl_pressed or key_event.meta_pressed: # held Ctrl+S or Ctrl+A is no movement
+				return
+			if bv != null and bv.UI != null and bv.UI.top_bar != null and bv.UI.top_bar.is_add_menu_open():
+				return
+			if key_event.shift_pressed and Input.is_physical_key_pressed(KEY_A) and not [KEY_W, KEY_S, KEY_D, KEY_Q, KEY_E].any(func(key: Key) -> bool: return Input.is_physical_key_pressed(key)):
+				return # Shift+A opens the Add window
+			if _walks(&"forward"):
 				dir += Vector3(0, 0, -1)
-			if Input.is_action_pressed("backward"):
+			if _walks(&"backward"):
 				dir += Vector3(0, 0, 1)
-			if Input.is_action_pressed("left"):
+			if _walks(&"left"):
 				dir += Vector3(-1, 0, 0)
-			if Input.is_action_pressed("right"):
+			if _walks(&"right"):
 				dir += Vector3(1, 0, 0)
+			if _walks_with(KEY_E):
+				dir += Vector3(0, 1, 0)
+			if _walks_with(KEY_Q):
+				dir += Vector3(0, -1, 0)
 			var speed: float = TANK_CAMERA_MOVEMENT_SPEED
 			if ModifierKeys.is_key_held(key_tank_fast_camera):
 				speed *= TANK_CAMERA_FAST_MULTIPLIER
+			# Several views can be open. Only the one under the pointer moves, and none while a name or number is being typed.
+			if not _is_mouse_hovering_viewport or KeybindCatalog.focus_blocks_keybinds(get_window().gui_get_focus_owner()):
+				dir = Vector3.ZERO
+			if dir != Vector3.ZERO:
+				speed *= _distance_factor(get_viewport().get_visible_rect().size * 0.5)
 			dir = dir.normalized() * speed
 			translate(dir)
 	var held_bm_buttons: Array[UI_BrainMonitor_InputEvent_Abstract.CLICK_BUTTON] = _mouse_bitmask_to_selection_array(Input.get_mouse_button_mask())
@@ -370,10 +451,15 @@ func _process(delta):
 		MODE.ANIMATION:
 			return
 		MODE.FPS:
+			if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+				return
+			var bv: Node = get_node_or_null(^"/root/BV")
+			if bv != null and bv.UI != null and bv.UI.top_bar != null and bv.UI.top_bar.is_add_menu_open(): # Shift+A opened it
+				return
 			var direction = Vector3(
-				float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-				float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)), 
-				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+				float(_walks_with(KEY_D)) - float(_walks_with(KEY_A)),
+				float(_walks_with(KEY_E)) - float(_walks_with(KEY_Q)), 
+				float(_walks_with(KEY_S)) - float(_walks_with(KEY_W))
 			).normalized()
 			
 			if ModifierKeys.shift_held(): # boost
@@ -381,8 +467,30 @@ func _process(delta):
 			else:
 				translate(direction * _fps_velocity * delta)
 
+static var _scroll_speed: float = 0.0 ## 0 is not read yet
+
+## What the user chose in the View menu.
+static func scroll_speed() -> float:
+	if _scroll_speed <= 0.0:
+		_scroll_speed = clampf(UserLayout.read("camera", "scroll_speed", 1.0), 0.1, 10.0)
+	return _scroll_speed
+
+
+static func set_scroll_speed(speed: float) -> void:
+	_scroll_speed = speed
+	UserLayout.write("camera", "scroll_speed", speed)
+
+
+## How many notches a wheel event stands for. A Mac splits one turn of the wheel into many events that are a part of a
+## notch each, and speeds them up. Counting each as a whole notch made zooming there far too fast.
+static func notches(wheel: InputEventMouseButton) -> float:
+	return (clampf(wheel.factor, 0.1, 3.0) if wheel.factor > 0.0 else 1.0) * scroll_speed()
+
+
 ## Mouse wheel notches. Shift also accepts the horizontal wheel macOS reports for Shift+scroll.
 func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
+	if not wheel_event.pressed:
+		return # every notch comes as a press and a release
 	var button := wheel_event.button_index
 	var vertical := button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN
 	var horizontal := button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT
@@ -391,23 +499,66 @@ func _apply_mouse_wheel_zoom(wheel_event: InputEventMouseButton) -> void:
 	var fast := _scroll_is_fast(wheel_event)
 	if horizontal and not fast:
 		return
-	var zoom_step: float = TANK_CAMERA_MOVEMENT_SPEED
+	var zoom_step: float = maxf(LEAST_ZOOM_STEP, _depth_ahead(wheel_event.position) * WHEEL_ZOOM_SHARE * _nearness) * notches(wheel_event)
 	if fast:
 		zoom_step *= TANK_CAMERA_SCROLL_FAST_MULTIPLIER
 	var move_away := button == MOUSE_BUTTON_WHEEL_DOWN or button == MOUSE_BUTTON_WHEEL_RIGHT
-	translate(Vector3(0, 0, zoom_step if move_away else -zoom_step))
+	_zoom(wheel_event.position, zoom_step if move_away else -zoom_step)
+
+
+## Moves back by [param step], or closer when it is negative. What is under the pointer stays under it, so zooming goes to
+## what one points at, and zooming out again goes back the same way. With nothing there it goes straight.
+func _zoom(screen_pos: Vector2, step: float) -> void:
+	_depth_ahead(screen_pos)
+	translate(zoom_offset(project_local_ray_normal(screen_pos), step) if _thing_under_pointer else Vector3(0, 0, step))
+
+
+static func zoom_offset(ray: Vector3, step: float) -> Vector3:
+	return ray * (step / ray.z)
+
+
+var _thing_under_pointer: bool = false
+var _depth_ahead_cache: float = PAN_FALLBACK_DEPTH
+var _depth_ahead_until: int = 0
+var _nearness: float = 1.0 ## share of the usual step, goes with the depth
+
+## How far away the thing at [param screen_pos] is. Steps grow with it, so a large brain and a single area zoom alike.
+func _depth_ahead(screen_pos: Vector2) -> float:
+	if Time.get_ticks_msec() > _depth_ahead_until: # looking it up for every notch of a fast wheel would cost frames
+		_depth_ahead_until = Time.get_ticks_msec() + 100
+		var target: Dictionary = zoom_target_provider.call(screen_pos) if zoom_target_provider.is_valid() else {}
+		_depth_ahead_cache = target[&"distance"] if target.get(&"found", false) else _pick_pan_depth(screen_pos)
+		_thing_under_pointer = target.get(&"under_pointer", false)
+		_nearness = nearness(target[&"distance"], target[&"size"]) if target.get(&"found", false) else 1.0
+	return _depth_ahead_cache
+
+
+## 1 far away from something of [param size], down to CLOSE_ZOOM next to it.
+static func nearness(distance: float, size: float) -> float:
+	return lerpf(CLOSE_ZOOM, 1.0, smoothstep(CLOSE, FAR, distance / maxf(size, 1.0)))
+
+
+## Moving is as quick as before up to this distance, and in proportion beyond it.
+func _distance_factor(screen_pos: Vector2) -> float:
+	return maxf(1.0, _depth_ahead(screen_pos) / PAN_FALLBACK_DEPTH)
 
 
 ## Trackpad scroll. Shift keeps the motion close or far and doubles it, including when macOS reports that scroll on X.
 func _apply_trackpad_scroll(pan_event: InputEventPanGesture) -> void:
-	var pan_delta: Vector2 = pan_event.delta
+	var share: Vector2 = pan_event.delta * TRACKPAD_ZOOM_SHARE * scroll_speed()
+	var depth: float = maxf(_depth_ahead(pan_event.position), TRACKPAD_LEAST_DEPTH)
+	share.y *= _nearness
 	if not _scroll_is_fast(pan_event):
-		translate(Vector3(pan_delta.x, 0, pan_delta.y))
+		translate(Vector3(share.x * depth, 0, 0))
+		_zoom(pan_event.position, (exp(share.y) - 1.0) * depth)
 		return
-	var along_view: float = pan_delta.y
-	if absf(pan_delta.x) > absf(pan_delta.y):
-		along_view = pan_delta.x
-	translate(Vector3(0, 0, along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER))
+	var along_view: float = share.x if absf(share.x) > absf(share.y) else share.y
+	_zoom(pan_event.position, (exp(along_view * TANK_CAMERA_SCROLL_FAST_MULTIPLIER) - 1.0) * depth)
+
+
+## Two fingers apart or together on a trackpad.
+func _apply_pinch(pinch: InputEventMagnifyGesture) -> void:
+	_zoom(pinch.position, (1.0 / clampf(pinch.factor, 0.5, 2.0) - 1.0) * maxf(_depth_ahead(pinch.position), TRACKPAD_LEAST_DEPTH))
 
 
 func _scroll_is_fast(event: InputEvent) -> bool:
@@ -494,6 +645,16 @@ func _end_orbit() -> void:
 	_orbit_button = MOUSE_BUTTON_NONE
 
 
+## Turning the scene with the voxel in the corner of the view: call the first when the drag starts, the second as it goes on.
+func begin_turn() -> void:
+	_capture_orbit_pivot()
+
+
+## [param by]: radians to the right and down.
+func turn_by(by: Vector2) -> void:
+	orbit_by_mouse_delta(by / _angle_per_pixel(ORBIT_ANGLE_PER_VIEW_HEIGHT))
+
+
 func is_orbiting() -> bool:
 	return _orbit_active
 
@@ -573,9 +734,6 @@ func world_units_per_pixel_at(world_pos: Vector3) -> float:
 	var depth: float = maxf((world_pos - global_position).dot(forward), near)
 	return _world_units_per_pixel(depth)
 
-
-func point_camera_at(position_to_look_at: Vector3) -> void:
-	look_at(position_to_look_at, Vector3.UP)
 
 func teleport_to_look_at_without_changing_angle(position_to_point_at: Vector3) -> void:
 	position = _get_endpoint_position(position_to_point_at, CAMERA_TELEPORT_FROM_DISTANCE)

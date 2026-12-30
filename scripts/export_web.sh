@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reproducible Brain Visualizer web export.
 #
-#   1. builds the three wasm GDExtensions (emscripten, no-thread) and copies them next to
+#   1. builds the four wasm GDExtensions (emscripten, no-thread) and copies them next to
 #      their .gdextension files in godot_source/addons/FeagiCoreIntegration/
 #   2. runs godot_source/export_web.sh --keep-web-extensions (headless "Web" export, from a
 #      clean temp copy of godot_source)
@@ -24,7 +24,7 @@ BV="$(cd "$HERE/.." && pwd)"
 GODOT_SRC="$BV/godot_source"
 EXT_SRC="$BV/rust_extensions"
 EXT_DST="$GODOT_SRC/addons/FeagiCoreIntegration"
-EXTENSIONS=(feagi_agent_client feagi_data_deserializer feagi_type_system)
+EXTENSIONS=(feagi_agent_client feagi_data_deserializer feagi_type_system feagi_zenoh_client)
 
 SKIP_RUST=0
 COPY_STUDIO=1
@@ -56,10 +56,13 @@ if [[ $SKIP_RUST -eq 0 ]]; then
     # Each crate's .cargo/config.toml sets the side-module link args; nightly is needed for -Z flags.
     # -Zbuild-std is required: an extension built against the prebuilt std loads but its page
     # stops heartbeating (measured: FEAGI deregistered the agent on a 30 s stale heartbeat).
-    (cd "$EXT_SRC/$ext" && cargo "+${BV_WEB_RUST_TOOLCHAIN:-nightly}" build --release --target wasm32-unknown-emscripten -Zbuild-std)
-    cp -f "$EXT_SRC/$ext/target/wasm32-unknown-emscripten/release/$ext.wasm" "$EXT_DST/$ext.wasm"
+    (cd "$EXT_SRC/$ext" && CARGO_PROFILE_RELEASE_PANIC=abort cargo "+${BV_WEB_RUST_TOOLCHAIN:-nightly}" build --release --target wasm32-unknown-emscripten -Zbuild-std)
+    cp -f "${CARGO_TARGET_DIR:-$EXT_SRC/$ext/target}/wasm32-unknown-emscripten/release/$ext.wasm" "$EXT_DST/$ext.wasm"
   done
 fi
+[[ -s "$EXT_DST/feagi_zenoh_client.wasm" ]] || { echo "ERROR: $EXT_DST/feagi_zenoh_client.wasm is missing (run without --skip-rust)" >&2; exit 1; }
+# The manifest is installed with its library: a manifest without one is dropped from the export
+cp -f "$EXT_SRC/feagi_zenoh_client/feagi_zenoh_client.gdextension" "$EXT_DST/feagi_zenoh_client.gdextension"
 
 echo "== Godot web export -> $OUT"
 rm -rf "$OUT"

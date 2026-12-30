@@ -108,7 +108,7 @@ func _wait_until_ready(view: UI_BrainMonitor_3DScene, region: BrainRegion = null
 	while true:
 		if view == null or not is_instance_valid(view):
 			return false
-		if _view_is_ready(view, region) and not view.is_startup_intro_running():
+		if _view_is_ready(view, region) and not view.framing.is_startup_intro_running():
 			return true
 		if Time.get_ticks_msec() > deadline or not is_inside_tree():
 			return false
@@ -130,11 +130,11 @@ func _view_is_ready(view: UI_BrainMonitor_3DScene, region: BrainRegion = null) -
 		return false
 	if represented.contained_cortical_areas.is_empty() and represented.contained_regions.is_empty():
 		return true
-	return view.get_content_world_aabb().size != Vector3.ZERO
+	return view.scene_bounds.get_content_world_aabb().size != Vector3.ZERO
 
 
 func _active_view() -> UI_BrainMonitor_3DScene:
-	return BV.UI.get_active_brain_monitor()
+	return BV.UI.views.get_active_brain_monitor()
 
 
 func _region_by_id(region_id: StringName) -> BrainRegion:
@@ -142,7 +142,7 @@ func _region_by_id(region_id: StringName) -> BrainRegion:
 
 
 func _find_view(region: BrainRegion) -> UI_BrainMonitor_3DScene:
-	return BV.UI.get_brain_monitor_for_region(region)
+	return BV.UI.views.get_brain_monitor_for_region(region)
 
 
 ## Brings the tab that holds the region's view to the front. The layout is not split or moved.
@@ -194,14 +194,14 @@ func frame(target: Variant, options: Dictionary = {}) -> Dictionary:
 	if _playing:
 		stop(REASON_FRAMED)
 	if target is AbstractCorticalArea:
-		view.focus_on_cortical_area(target as AbstractCorticalArea)
+		view.framing.focus_on_cortical_area(target as AbstractCorticalArea)
 	elif target is BrainRegion:
-		view.focus_on_brain_region(target as BrainRegion)
+		view.framing.focus_on_brain_region(target as BrainRegion)
 	elif target is int or target is String or target is StringName:
 		var view_id: int = _standard_view_id(target)
 		if view_id < 0:
 			return _failure("Unknown standard view.")
-		view.apply_standard_view(view_id)
+		view.framing.apply_standard_view(view_id)
 	elif target is Dictionary and (target as Dictionary).has("position") and (target as Dictionary).has("rotation"):
 		cam.position = FEAGIUtils.untyped_array_to_vector3((target as Dictionary)["position"])
 		cam.quaternion = FEAGIUtils.untyped_array_to_quaternion((target as Dictionary)["rotation"])
@@ -391,15 +391,15 @@ func target_bounds(view: UI_BrainMonitor_3DScene, target: Variant) -> AABB:
 	if target is AABB:
 		return target
 	if target is AbstractCorticalArea:
-		return view.get_area_world_aabb(target as AbstractCorticalArea)
+		return view.scene_bounds.get_area_world_aabb(target as AbstractCorticalArea)
 	if target is BrainRegion:
-		var frame_bounds: AABB = view.get_region_frame_world_aabb(target as BrainRegion)
+		var frame_bounds: AABB = view.scene_bounds.get_region_frame_world_aabb(target as BrainRegion)
 		if frame_bounds.size != Vector3.ZERO:
 			return frame_bounds
-		return view.get_content_world_aabb()
+		return view.scene_bounds.get_content_world_aabb()
 	if (target is String or target is StringName) and StringName(target) == EXTERNAL_TARGET:
-		return view.get_external_plates_world_aabb()
-	return view.get_content_world_aabb()
+		return view.scene_bounds.get_external_plates_world_aabb()
+	return view.scene_bounds.get_content_world_aabb()
 
 #endregion
 
@@ -459,7 +459,7 @@ func play(frames: Array, interpolation: Variant, source: StringName = SOURCE_ASS
 	if cam == null or not is_instance_valid(cam):
 		return _failure("No camera to play on.")
 	var owner_view: UI_BrainMonitor_3DScene = _view_of_camera(cam)
-	if owner_view != null and owner_view.is_startup_intro_running():
+	if owner_view != null and owner_view.framing.is_startup_intro_running():
 		return _failure(INTRO_MESSAGE)
 	var parsed: Array[Dictionary] = []
 	for i in frames.size():
@@ -725,7 +725,7 @@ func _view_refusal(view: UI_BrainMonitor_3DScene) -> String:
 	var cam: UI_BrainMonitor_PancakeCamera = view.get_pancake_camera()
 	if cam == null or not is_instance_valid(cam):
 		return "The circuit view is not ready."
-	if view.is_startup_intro_running():
+	if view.framing.is_startup_intro_running():
 		return INTRO_MESSAGE
 	return ""
 

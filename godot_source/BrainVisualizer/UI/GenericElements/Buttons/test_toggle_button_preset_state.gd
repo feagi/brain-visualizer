@@ -1,15 +1,14 @@
 extends SceneTree
 ## ToggleButton keeps pressed state set before it enters the tree.
-## Run: godot --headless --path godot_source -s res://BrainVisualizer/UI/GenericElements/Buttons/test_toggle_button_preset_state.gd
-
-const ToggleScript = preload("res://BrainVisualizer/UI/GenericElements/Buttons/ToggleButton.gd")
+## Run: python3 tests/run_godot_tests.py -k test_toggle_button_preset_state
 
 
 func _initialize() -> void:
-	call_deferred("_run_tests")
+	process_frame.connect(_run_tests, CONNECT_ONE_SHOT) # autoloads exist from here on
 
 
 func _run_tests() -> void:
+	var ToggleScript: GDScript = load("res://BrainVisualizer/UI/GenericElements/Buttons/ToggleButton.gd")
 	var toggle = ToggleScript.new()
 	toggle.enable_autoscaling_with_theme = false # avoids the BV autoload
 	toggle.set_toggle_no_signal(true)

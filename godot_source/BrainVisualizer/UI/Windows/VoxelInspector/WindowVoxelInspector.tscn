@@ -10,7 +10,6 @@
 [ext_resource type="Script" uid="uid://bdkrgojqbrto0" path="res://BrainVisualizer/UI/GenericElements/TextBoxes/FloatInput.gd" id="8_float_in"]
 
 [node name="WindowVoxelInspector" type="VBoxContainer"]
-custom_minimum_size = Vector2(780, 980)
 offset_right = 780.0
 offset_bottom = 760.0
 size_flags_horizontal = 0
@@ -40,12 +39,8 @@ size_flags_vertical = 3
 theme_override_constants/separation = 18
 
 [node name="HintLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals" index="0"]
-custom_minimum_size = Vector2(0, 88)
 layout_mode = 2
-text = "Pick a cortical area and voxel, then click Inspect.
-Use Previous/Next to browse synapse pages.
-Live neuron inspector shows the summary above the cursor while hovering voxels.
-Live synapse inspector draws that voxel's synapses while hovering."
+text = "Pick a cortical area and voxel, then click Inspect."
 autowrap_mode = 3
 
 [node name="InspectorControls" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
@@ -61,7 +56,9 @@ layout_mode = 2
 text = "Cortical area"
 
 [node name="CorticalAreaDropdown" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/InspectorControls/CorticalRow"]
-custom_minimum_size = Vector2(320, 0)
+clip_text = true
+fit_to_longest_item = false
+custom_minimum_size = Vector2(160, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("3_cortical")
@@ -100,6 +97,7 @@ theme_override_constants/separation = 12
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+tooltip_text = "Shows the summary above the cursor while hovering voxels."
 text = "Live neuron inspector"
 
 [node name="LiveInspectorToggle" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/InspectorControls/LiveInspectorRow"]
@@ -118,6 +116,7 @@ theme_override_constants/separation = 12
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+tooltip_text = "Draws a voxel's synapses while hovering it."
 text = "Live synapse inspector"
 
 [node name="LiveSynapseInspectorToggle" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/InspectorControls/LiveSynapseInspectorRow"]
@@ -150,7 +149,7 @@ size_flags_horizontal = 3
 text = "Neuron Count"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/NeuronCountRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("7_int_in")
@@ -165,7 +164,7 @@ size_flags_horizontal = 3
 text = "Membrane Potential"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/MembraneRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("8_float_in")
@@ -181,7 +180,7 @@ size_flags_horizontal = 3
 text = "Incoming Synapse Count"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/IncomingRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("7_int_in")
@@ -196,7 +195,7 @@ size_flags_horizontal = 3
 text = "Outgoing Synapse Count"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/OutgoingRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("7_int_in")
@@ -211,7 +210,7 @@ size_flags_horizontal = 3
 text = "Firing Threshold"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/FiringThresholdRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("8_float_in")
@@ -227,7 +226,7 @@ size_flags_horizontal = 3
 text = "Refractory Countdown"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/RefractoryCountdownRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("7_int_in")
@@ -242,7 +241,7 @@ size_flags_horizontal = 3
 text = "Consecutive Fires"
 
 [node name="Value" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/SummarySection/ConsecutiveFiresRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 editable = false
 script = ExtResource("7_int_in")
@@ -266,7 +265,10 @@ theme_override_constants/separation = 10
 
 [node name="NeuronDetailsTitleInline" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 20.0
 text = "Neuron details"
+text_overrun_behavior = 3
 
 [node name="PaginationSpacer" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
 layout_mode = 2
@@ -274,6 +276,8 @@ size_flags_horizontal = 3
 
 [node name="SynapsePageLabel" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]
 layout_mode = 2
+mouse_filter = 1
+tooltip_text = "Previous and Next browse the synapse pages."
 text = "Data page:"
 
 [node name="PagePrevButton" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/PaginationRow"]

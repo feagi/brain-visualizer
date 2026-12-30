@@ -72,6 +72,11 @@ The automated build script compiles and installs:
 2. **feagi_shared_video**: Shared memory video reader
 3. **feagi_agent_client**: FEAGI agent client bridge required by `FeagiCoreIntegration`
 
+4. **feagi_zenoh_client**: connects BV to the new FEAGI over zenoh. It uses the `feagi` crate from crates.io.
+   The build installs its `.gdextension` file together with the library.
+   For the web, `scripts/export_web.sh` builds it for `wasm32-unknown-emscripten` and installs its
+   `.wasm` and manifest next to the other web libraries.
+
 For each extension, it:
 - Builds debug and/or release versions based on flags
 - Copies libraries to Godot addon directories (`godot_source/addons/`)

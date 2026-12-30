@@ -27,6 +27,12 @@ func entry_at(index: int) -> Dictionary:
 	return _entries[index]
 
 
+func forget_areas(ids: Dictionary) -> void:
+	for index in range(_entries.size() - 1, -1, -1):
+		if int(_entries[index]["kind"]) == KIND_CORTICAL_AREA and ids.has(String(_entries[index]["id"])):
+			_entries.remove_at(index)
+
+
 ## Adds one coordinate change. Equal endpoints are not stored.
 func add_change(object_id: StringName, kind: int, space: int, before: Variant, after: Variant) -> void:
 	if object_id == &"":
@@ -93,6 +99,12 @@ static func cortical_3d_moves(move_label: String, cortical_ids: Array[StringName
 	for index in count:
 		edit.add_cortical_3d(cortical_ids[index], befores[index], afters[index])
 	return edit
+
+
+func remap_areas(ids: Dictionary) -> void:
+	for entry in _entries:
+		if entry["kind"] == KIND_CORTICAL_AREA:
+			entry["id"] = StringName(remapped(entry["id"], ids))
 
 
 func vector_at(index: int, forward: bool) -> Variant:

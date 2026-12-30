@@ -10,8 +10,6 @@ signal morphology_selected(morphology:BaseMorphology) # Mostly  proxy of item_se
 const BASE_FONT_SIZE: int = 14
 const FILTER_PLACEHOLDER: String = "Filter rules"
 
-var selected_morphology: BaseMorphology:
-	get: return _selected_morphology
 
 var _selected_morphology: BaseMorphology = NullMorphology.new()
 var _filter_line: LineEdit
@@ -34,7 +32,7 @@ func _ready() -> void:
 	_base_filter_font_size = _get_theme_font_size_safe(_filter_line)
 	_base_list_font_size = _get_theme_font_size_safe(_item_list)
 	_on_theme_change()
-	BV.UI.theme_changed.connect(_on_theme_change)
+	BV.UI.theming.theme_changed.connect(_on_theme_change)
 
 	if load_morphologies_on_load:
 		repopulate_from_cache()
@@ -87,7 +85,12 @@ func select_morphology(morphology: BaseMorphology) -> void:
 	_selected_morphology = morphology
 	_select_payload(morphology)
 	if refresh_morphology_from_FEAGI_on_select and not GenomeClassifier.is_input_rule(morphology.name):
-		FeagiCore.requests.get_morphology(morphology.name)
+		FeagiCore.requests.morphologies.get_morphology(morphology.name)
+
+## Shows [param morphology] as selected without loading it again.
+func highlight_morphology(morphology: BaseMorphology) -> void:
+	_selected_morphology = morphology
+	_select_payload(morphology)
 
 func _respond_to_deleted_morphology(morphology: BaseMorphology) -> void:
 	_remove_payload(morphology)
@@ -144,7 +147,7 @@ func _on_item_selected(index: int) -> void:
 	_selected_morphology = morphology
 	morphology_selected.emit(morphology)
 	if refresh_morphology_from_FEAGI_on_select and not GenomeClassifier.is_input_rule(morphology.name):
-		FeagiCore.requests.get_morphology(morphology.name)
+		FeagiCore.requests.morphologies.get_morphology(morphology.name)
 
 ## Only a left click selects a row; ItemList also reports the wheel and other buttons as clicks.
 func _on_item_clicked(index: int, _at_position: Vector2, mouse_button_index: int) -> void:
@@ -173,8 +176,8 @@ func _on_theme_change(_new_theme: Theme = null) -> void:
 
 func _apply_scaled_fonts() -> void:
 	var scale := 1.0
-	if BV.UI and BV.UI.loaded_theme_scale:
-		scale = BV.UI.loaded_theme_scale.x
+	if BV.UI and BV.UI.theming.loaded_theme_scale:
+		scale = BV.UI.theming.loaded_theme_scale.x
 	var filter_size := _scale_font_size(_base_filter_font_size, scale) + 2
 	var list_size := _scale_font_size(_base_list_font_size, scale) + 2
 	_filter_line.add_theme_font_size_override("font_size", filter_size)

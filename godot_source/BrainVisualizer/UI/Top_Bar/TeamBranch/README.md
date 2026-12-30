@@ -12,10 +12,9 @@ feagi-desktop is the source of truth. Brain Visualizer only displays it:
   delay come from `FEAGI_DESKTOP_EVENTS_WS_URL` and
   `FEAGI_DESKTOP_EVENTS_RECONNECT_SECONDS`, set by the desktop at launch. Without
   them (web build, standalone launch) the autoload stays idle.
-- `GenomeHistoryButton` is mounted by `TopBar.gd` immediately before Settings.
-  One chip on the bottom-right of the icon shows the combined count since the
-  history window was closed. The chip stays blue when every change is yours and
-  turns yellow when anyone else has changes. Its tooltip lists your count, then
+- The menu bar (`TopBar.gd`) shows a "new changes" button with the combined count
+  since the history window was closed. File, Change History opens the same window.
+  Its tooltip lists your count, then
   one line per other person. Opening the window clears the chip. Closing it
   starts the count again. The window lists every change from this session,
   newest first.

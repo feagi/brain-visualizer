@@ -35,7 +35,7 @@ func _ready() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.06, 0.07, 0.09)
+	env.environment.background_color = Color(0.30, 0.30, 0.30)
 	add_child(env)
 	_cam = Camera3D.new()
 	_cam.fov = 60.0

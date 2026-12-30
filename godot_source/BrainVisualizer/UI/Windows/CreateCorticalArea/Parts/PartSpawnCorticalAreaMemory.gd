@@ -4,6 +4,10 @@ class_name PartSpawnCorticalAreaMemory
 signal user_selected_back()
 signal user_request_close_window()
 
+## What the tick and the cross beside the preview do.
+var on_preview_accepted: Callable = Callable()
+var on_preview_cancelled: Callable = Callable()
+
 ## Fixed 1×1×1 for memory cortical areas (matches API usage).
 const MEMORY_PREVIEW_DIMENSIONS: Vector3i = Vector3i(1, 1, 1)
 
@@ -37,6 +41,8 @@ func _ready() -> void:
 	_line_mp_ratio_quantization = $PanelContainer/MemoryParameters/mp_ratio_quantization/mp_ratio_quantization
 	_line_memory_neuron_cap = $PanelContainer/MemoryParameters/memory_neuron_cap/memory_neuron_cap
 	_dropdown_ltm_eviction = $PanelContainer/MemoryParameters/ltm_eviction/ltm_eviction
+	for line: IntInput in [_line_initial_neuron_lifespan, _line_lifespan_growth_rate, _line_longterm_memory_threshold, _line_temporal_depth, _line_memory_neuron_cap]:
+		line.min_value = 0
 	_dropdown_mp_encoding.options = CorticalPropertyMemoryParameters.MP_ENCODING_OPTIONS
 	_dropdown_ltm_eviction.options = CorticalPropertyMemoryParameters.LTM_EVICTION_LABEL_OPTIONS
 	_line_mp_delta_quantization.set_float(CorticalPropertyMemoryParameters.DEFAULT_MP_DELTA_QUANTIZATION)
@@ -53,11 +59,11 @@ func cortical_type_selected(_cortical_type: AbstractCorticalArea.CORTICAL_AREA_T
 	_stop_preview_relocation()
 	var move_signals: Array[Signal] = [location.user_updated_vector]
 	var resize_signals: Array[Signal] = []
-	_active_brain_monitor = host_bm if host_bm != null else BV.UI.get_active_brain_monitor()
+	_active_brain_monitor = host_bm if host_bm != null else BV.UI.views.get_active_brain_monitor()
 	if _active_brain_monitor == null:
 		push_error("PartSpawnCorticalAreaMemory: No brain monitor available for preview creation!")
 		return
-	_preview = _active_brain_monitor.create_preview(
+	_preview = _active_brain_monitor.preview_placement.create_preview(
 		location.current_vector,
 		MEMORY_PREVIEW_DIMENSIONS,
 		false,
@@ -67,11 +73,13 @@ func cortical_type_selected(_cortical_type: AbstractCorticalArea.CORTICAL_AREA_T
 		false
 	)
 	_preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
-	if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-		_active_brain_monitor.start_cortical_preview_relocation(
+	if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.start_cortical_preview_relocation(
 			_preview,
 			location.current_vector,
-			Callable(self, "_on_preview_moved_via_gizmo")
+			Callable(self, "_on_preview_moved_via_gizmo"),
+			on_preview_accepted,
+			on_preview_cancelled
 		)
 	for preview_signal in preview_close_signals:
 		var stop_callable := Callable(self, "_stop_preview_relocation")
@@ -86,8 +94,8 @@ func _on_preview_moved_via_gizmo(new_coords: Vector3i) -> void:
 func _stop_preview_relocation() -> void:
 	if _preview == null:
 		return
-	if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-		_active_brain_monitor.stop_cortical_preview_relocation(_preview)
+	if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.stop_cortical_preview_relocation(_preview)
 	_preview = null
 
 

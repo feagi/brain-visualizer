@@ -158,7 +158,7 @@ layout_mode = 2
 layout_mode = 2
 
 [node name="MorphologyScroll" parent="WindowPanel/WindowMargin/WindowInternals/MorphologyInfoContainer/MorphologyInfo" instance=ExtResource("3_ftgka")]
-custom_minimum_size = Vector2(250, 300)
+custom_minimum_size = Vector2(200, 300)
 layout_mode = 2
 
 [node name="SmartMorphologyView" parent="WindowPanel/WindowMargin/WindowInternals/MorphologyInfoContainer/MorphologyInfo" instance=ExtResource("8_i85u6")]

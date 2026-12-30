@@ -44,7 +44,7 @@ layout_mode = 2
 theme_override_constants/separation = 18
 
 [node name="SettingSelector" type="ScrollContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
-custom_minimum_size = Vector2(170, 320)
+custom_minimum_size = Vector2(150, 200)
 layout_mode = 2
 size_flags_vertical = 3
 
@@ -70,7 +70,7 @@ layout_mode = 2
 text = "Vision"
 
 [node name="SpecificSettings" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
-custom_minimum_size = Vector2(520, 0)
+custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -87,12 +87,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "Version"
 
 [node name="Version" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -102,56 +102,27 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer2"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
-text = "UI Magnification"
+text = "Interface Size"
 
 [node name="OptionButton" type="OptionButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer2"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 fit_to_longest_item = false
-item_count = 6
-popup/item_0/text = "0.5 Scale"
-popup/item_1/text = "0.75 Scale"
-popup/item_1/id = 1
-popup/item_2/text = "1.0 Scale"
-popup/item_2/id = 2
-popup/item_3/text = "1.25 Scale"
-popup/item_3/id = 3
-popup/item_4/text = "1.5 Scale"
-popup/item_4/id = 4
-popup/item_5/text = "2.0 Scale"
-popup/item_5/id = 5
 
 [node name="VBoxContainer3" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General"]
 layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer3"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Advanced Mode"
 
 [node name="ToggleButton" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer3"]
-custom_minimum_size = Vector2(60, 0)
-layout_mode = 2
-ignore_texture_size = true
-stretch_mode = 0
-script = ExtResource("3_y5jb7")
-
-[node name="VBoxContainer4" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General"]
-layout_mode = 2
-theme_override_constants/separation = 14
-
-[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer4"]
-custom_minimum_size = Vector2(240, 0)
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Auto-create Inputs / Outputs"
-
-[node name="ToggleButton" type="TextureButton" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/General/VBoxContainer4"]
 custom_minimum_size = Vector2(60, 0)
 layout_mode = 2
 ignore_texture_size = true
@@ -172,12 +143,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer5"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "FEAGI API URL"
 
 [node name="APIURL" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer5"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -187,12 +158,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer6"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "FEAGI API IP / Host"
 
 [node name="APIHost" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer6"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -202,12 +173,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer7"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "FEAGI API Port"
 
 [node name="APIPort" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer7"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -217,12 +188,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer8"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "WebSocket URL"
 
 [node name="WebSocketURL" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer8"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -232,12 +203,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer9"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "WebSocket IP / Host"
 
 [node name="WebSocketHost" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer9"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -247,12 +218,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer10"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "WebSocket Port"
 
 [node name="WebSocketPort" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer10"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -262,12 +233,12 @@ layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer11"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 text = "WebSocket Health"
 
 [node name="WebSocketHealth" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Network/VBoxContainer11"]
-custom_minimum_size = Vector2(240, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -377,7 +348,7 @@ initial_label_text = &"Modulation (Y)"
 
 [node name="Enhancements" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision" instance=ExtResource("8_dx5bi")]
 layout_mode = 2
-section_text = &"Enchancements"
+section_text = &"Enhancements"
 
 [node name="Section_Title" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/HBoxContainer" index="1"]
 text = "Enhancements"
@@ -391,7 +362,7 @@ initial_label_text = &"Brightness"
 
 [node name="Contrast" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/PanelContainer/PutThingsHere/VBoxContainer" instance=ExtResource("12_gaeu8")]
 layout_mode = 2
-initial_label_text = &"Constrast"
+initial_label_text = &"Contrast"
 
 [node name="Shadows" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer/SpecificSettings/Vision/Enhancements/VerticalCollapsible/PanelContainer/PutThingsHere/VBoxContainer" instance=ExtResource("12_gaeu8")]
 layout_mode = 2

@@ -12,6 +12,9 @@ signal modulator_created(instance_id: String)
 ## Emitted with the instance id (the new one after a rename) after FEAGI accepted the update request.
 signal modulator_updated(instance_id: String)
 
+## Set by a field that takes the new modulator in by itself: there is nothing left to explain here, so the window closes.
+var closes_when_made: bool = false
+
 const _TILE_SCENE: PackedScene = preload("res://BrainVisualizer/UI/GenericElements/Buttons/PanelContainerButton/PanelContainerButton.tscn")
 const _ICON_MAPPING: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/neuron.png")
 const _ICON_AREA: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/top_bar_connectivity_rules.png")
@@ -27,6 +30,13 @@ const HEADER_CHOOSE_KIND: String = "What should it act on?"
 const HEADER_CHOOSE_MAPPING_TYPE: String = "Pick a synaptic modulator"
 const HEADER_CHOOSE_AREA_TYPE: String = "Pick a neuromodulator"
 const HEADER_DONE: String = "Modulator added"
+const DELETE_BUTTON: String = "Delete"
+const DELETE_TITLE: StringName = &"Delete modulator"
+const TRIGGER_DELETED_NOTE: String = "Its trigger area was deleted, so nothing sets it off."
+const NEW_TRIGGER_LABEL: String = "New trigger area"
+const USE_AREA_BUTTON: String = "Use this area"
+const REFUSAL_DRIVER_TAKEN: String = "That area already starts another modulator."
+const REFUSAL_LEARNING_INTO_REWARD: String = "Something learns into that area, so the brain could learn to reward itself."
 ## [scope, title, subtitle, description, examples, tooltip] per kind of modulator.
 const _KINDS: Array = [
 	["mapping", "Mappings", "Synaptic modulators", "Change how connections pass signal or learn.", "Reward \u00b7 Gain \u00b7 Gate \u00b7 Learning rate", "Synaptic modulators act on the mappings between areas."],
@@ -76,6 +86,9 @@ var _create_button: Button
 var _trigger_box: VBoxContainer
 var _usage_box: VBoxContainer
 var _edit_mode: bool = false
+var _delete_button: Button
+## Edit mode: the settings as stored, sent back with a new trigger area.
+var _loaded_definition: Dictionary = {}
 ## Id the modulator has on FEAGI right now (edit mode); a different Name triggers a rename on Save.
 var _original_id: String = ""
 ## Set once the user types a Name, so type changes stop overwriting the suggestion.
@@ -126,6 +139,8 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_build_form()
 	_edit_mode = true
 	_original_id = instance_id
+	_loaded_definition = definition.duplicate(true)
+	_delete_button.visible = true
 	var raw_type := str(definition.get("type", ""))
 	_type = raw_type
 	_type_tile_holder.add_child(_make_tile(_Effect.type_info(raw_type), false))
@@ -133,10 +148,10 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_instance_id.text = instance_id
 	_loaded_magnitude = float(definition.get("magnitude_percent", 0))
 	_set_strength_from_magnitude(_loaded_magnitude)
-	_duration.text = str(definition.get("effect_duration_bursts", 1))
-	_rest.text = str(definition.get("rest_bursts", 0))
+	_duration.text = str(int(definition.get("effect_duration_bursts", 1)))
+	_rest.text = str(int(definition.get("rest_bursts", 0)))
 	if definition.has("recency_window_bursts"):
-		_recency_window.text = str(definition["recency_window_bursts"])
+		_recency_window.text = str(int(definition["recency_window_bursts"]))
 	_recency_row.visible = raw_type == "memory.forget"
 	var graded := bool(definition.get("graded", false))
 	_graded.set_pressed_no_signal(graded)
@@ -145,6 +160,9 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_set_advanced_open(graded)
 	_create_button.text = "Save"
 	_back_button.visible = false
+	var delete_button := _big_button("Delete", func() -> void: BV.WM.ask_to_delete_modulator(instance_id, str(definition.get("driver_cortical_id", ""))); close_window())
+	delete_button.name = "Delete"
+	_back_button.add_sibling(delete_button)
 	_build_trigger_section(str(definition.get("driver_cortical_id", "")))
 	_build_usage_section(instance_id)
 	_refresh_summary()
@@ -152,8 +170,15 @@ func setup_edit(instance_id: String, definition: Dictionary) -> void:
 	_header.text = "Editing %s" % instance_id
 
 
+## Only the form has something to lose.
+func has_unsaved_changes() -> bool:
+	return _step == Step.FORM and super()
+
+
 func _show_step(step: Step) -> void:
 	_step = step
+	if step == Step.FORM:
+		track_unsaved_input.call_deferred()
 	_kind_box.visible = step == Step.PICK_KIND
 	_step1_box.visible = step == Step.PICK_TYPE
 	_step2_box.visible = step == Step.FORM
@@ -207,6 +232,9 @@ func _step_2_form() -> void:
 	_header.text = "Editing %s" % _original_id if _edit_mode else "Adding %s modulator" % str(_Effect.type_info(_type)["label"])
 	_back_button.visible = not _edit_mode and not _skip_type_step
 	_show_step(Step.FORM)
+	if not _edit_mode:
+		_instance_id.grab_focus()
+		_instance_id.select_all()
 
 
 func _on_back_pressed() -> void:
@@ -332,7 +360,7 @@ func _card_label(node_name: String, text: String, variation: StringName, align: 
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(_TILE_WIDTH - 2 * _TILE_PADDING, 0)
 	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	label.modulate = Color(1, 1, 1, alpha)
+	label.modulate = Color(UIColors.MODULATE_NONE, alpha)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
@@ -351,7 +379,8 @@ func _on_type_selected(raw_type: String) -> void:
 
 func _suggest_name_if_untyped() -> void:
 	if not _edit_mode and not _name_typed:
-		_instance_id.text = _suggest_name(str(_Effect.type_info(_type)["prefix"]))
+		var prefix: String = _Effect.type_info(_type)["prefix"]
+		_instance_id.text = _suggest_name("punishment" if prefix == "reward" and _current_magnitude() < 0.0 else prefix)
 
 
 ## First "prefix_N" (N from 1) that no existing modulator uses.
@@ -365,11 +394,14 @@ func _suggest_name(prefix: String) -> String:
 func _load_existing_ids() -> void:
 	if not FeagiCore.can_interact_with_feagi():
 		return
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	if response == null or response.has_errored or not is_instance_valid(self):
 		return
 	_existing_ids = response.decode_response_as_dict().keys()
+	var untouched := not has_unsaved_changes()
 	_suggest_name_if_untyped()
+	if untouched and _step == Step.FORM:
+		track_unsaved_input()
 	_refresh_summary()
 
 
@@ -415,6 +447,10 @@ func _build_form() -> void:
 	buttons.name = "Buttons"
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 8)
+	_delete_button = _big_button(DELETE_BUTTON, _on_delete_pressed)
+	_delete_button.name = "Delete"
+	_delete_button.visible = false
+	buttons.add_child(_delete_button)
 	_back_button = _big_button("Back", _on_back_pressed)
 	_back_button.name = "Back"
 	buttons.add_child(_back_button)
@@ -454,6 +490,10 @@ func _build_step2() -> void:
 	_step2_box.add_child(_type_tile_holder)
 	_instance_id = _line("InstanceName", "")
 	_instance_id.text_changed.connect(_on_name_typed)
+	_instance_id.keep_editing_on_text_submit = true
+	_instance_id.text_submitted.connect(func(_text: String) -> void:
+		if not _create_button.disabled:
+			_on_create())
 	var name_row := _labeled_row("Name", _instance_id, "Used to subscribe mappings and areas to this modulator")
 	name_row.name = "Name"
 	_step2_box.add_child(name_row)
@@ -492,7 +532,7 @@ func _build_step2() -> void:
 func _summary_panel(content: Control) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.06)
+	style.bg_color = UIColors.HOVER_WASH
 	style.set_corner_radius_all(4)
 	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
@@ -619,6 +659,7 @@ func _current_magnitude() -> float:
 
 func _on_strength_edited() -> void:
 	_strength_edited = true
+	_suggest_name_if_untyped() # below zero it is a punishment
 	_refresh_summary()
 
 
@@ -706,7 +747,7 @@ func _note_label(text: String) -> Label:
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(400, 0)
-	label.modulate = Color(1, 1, 1, 0.7)
+	label.modulate = UIColors.TEXT_FAINT
 	return label
 
 
@@ -735,10 +776,75 @@ func _build_trigger_section(driver_id: String) -> void:
 	var show_button := Button.new()
 	show_button.text = "Show"
 	show_button.disabled = area == null
-	show_button.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(area))
+	show_button.pressed.connect(func() -> void: BV.UI.views.focus_searched_cortical_area(area))
 	row.add_child(show_button)
 	_trigger_box.add_child(row)
-	_add_note(_trigger_box, "This modulator takes effect when this area fires. Wire your trigger into it.")
+	if not driver_id.is_empty():
+		_add_note(_trigger_box, "This modulator takes effect when this area fires. Wire your trigger into it.")
+		return
+	_add_note(_trigger_box, TRIGGER_DELETED_NOTE)
+	_build_new_trigger_row()
+
+
+## A list of areas and a button: FEAGI gives a modulator that lost its trigger area an existing one.
+func _build_new_trigger_row() -> void:
+	var list := OptionButton.new()
+	list.name = "NewTriggerArea"
+	list.clip_text = true
+	var areas: Array = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.values()
+	areas.sort_custom(func(a, b) -> bool: return String(a.friendly_name).naturalnocasecmp_to(String(b.friendly_name)) < 0)
+	for area in areas:
+		list.add_item(String(area.friendly_name))
+		list.set_item_metadata(list.item_count - 1, area.cortical_ID)
+	list.selected = -1
+	_trigger_box.add_child(_labeled_row(NEW_TRIGGER_LABEL, list))
+	var use_button := _big_button(USE_AREA_BUTTON, func() -> void: _on_use_area_pressed(str(list.get_item_metadata(list.selected))))
+	use_button.name = "UseThisArea"
+	use_button.disabled = true
+	use_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	list.item_selected.connect(func(_index: int) -> void: use_button.disabled = false)
+	_trigger_box.add_child(use_button)
+
+
+func _on_use_area_pressed(cortical_id: String) -> void:
+	var body := _loaded_definition.duplicate(true)
+	body["driver_cortical_id"] = cortical_id
+	# Godot reads every number as a float, and FEAGI takes only whole numbers for these.
+	for key in ["effect_duration_bursts", "rest_bursts", "recency_window_bursts"]:
+		if body.has(key):
+			body[key] = int(body[key])
+	_set_status("Saving...")
+	var result: FeagiRequestOutput = await FeagiCore.requests.modulators.update_modulator(_original_id, body)
+	if not is_instance_valid(self):
+		return
+	if result == null or result.has_errored or not result.success:
+		_report_failure(result, "Save failed")
+		return
+	_set_status("")
+	_loaded_definition = body
+	for child in _trigger_box.get_children():
+		_trigger_box.remove_child(child)
+		child.queue_free()
+	_build_trigger_section(cortical_id)
+	_shrink_after_layout.call_deferred()
+
+
+func _on_delete_pressed() -> void:
+	var popup := ConfigurablePopupDefinition.create_cancel_and_action_popup(
+		DELETE_TITLE, StringName("Delete %s?" % _original_id), _delete_confirmed, DELETE_BUTTON)
+	BV.WM.spawn_popup(popup)
+
+
+func _delete_confirmed() -> void:
+	_delete_button.disabled = true
+	var result: FeagiRequestOutput = await FeagiCore.requests.modulators.delete_modulator(_original_id, str(_loaded_definition.get("driver_cortical_id", "")))
+	if result == null or result.has_errored or not result.success:
+		if is_instance_valid(self):
+			_delete_button.disabled = false
+			_report_failure(result, "Delete failed")
+		return
+	if is_instance_valid(self):
+		close_window()
 
 
 func _build_usage_section(instance_id: String) -> void:
@@ -750,7 +856,7 @@ func _build_usage_section(instance_id: String) -> void:
 
 
 func _load_usage(instance_id: String) -> void:
-	var response: FeagiRequestOutput = await FeagiCore.requests.get_modulator_usage(instance_id)
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.get_modulator_usage(instance_id)
 	if not is_instance_valid(self):
 		return
 	if response == null or response.has_errored:
@@ -763,7 +869,7 @@ func _load_usage(instance_id: String) -> void:
 	for area_id in usage.get("areas", []):
 		lines.append("Area: %s" % _area_name(str(area_id)))
 	if lines.is_empty():
-		_add_note(_usage_box, "Not used yet \u2014 subscribe it from a mapping's Modulators field or an area's Modulations section.")
+		_add_note(_usage_box, "Not used yet \u2014 subscribe it from a mapping's Modulators field or an area's Modulators section.")
 		return
 	for line in lines:
 		_usage_box.add_child(_note_label(line))
@@ -780,6 +886,8 @@ func _field_error() -> String:
 		return "Strength must be >= -100%"
 	if int(_duration.text) < 1:
 		return "Lasts must be at least 1 burst"
+	if not _rest.text.strip_edges().is_valid_int() or int(_rest.text) < 0:
+		return "Cooldown must be a whole number of bursts, 0 or more"
 	if _graded.button_pressed and float(_full_scale.text) <= 0.0:
 		return "Graded modulators require full-scale charge > 0"
 	if (_type == "memory.forget" or _type == "memory.capture") and (_current_magnitude() < 1.0 or _current_magnitude() > 100.0):
@@ -823,10 +931,21 @@ func _build_body() -> Dictionary:
 
 
 func _on_create() -> void:
+	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	await _on_create_in_one_step()
+	FeagiCore.requests.changes.end(self)
+
+
+func _on_create_in_one_step() -> void:
 	var new_id := _instance_id.text.strip_edges()
 	if new_id.is_empty():
 		_set_status("Name is required")
 		return
+	if new_id in _existing_ids and not (_edit_mode and new_id == _original_id):
+		_set_status("There is another modulator called %s" % new_id)
+		return
+	if not _edit_mode or new_id != _original_id: # its trigger area gets the same name
+		SelectionActions.say_if_name_is_taken(new_id, SelectionActions.all_areas())
 	var body := _build_body()
 	if body.is_empty():
 		return
@@ -835,14 +954,17 @@ func _on_create() -> void:
 	var result: FeagiRequestOutput
 	if _edit_mode:
 		if new_id != _original_id:
-			result = await FeagiCore.requests.rename_modulator(_original_id, new_id)
+			var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(await _fetch_driver_id(_original_id)))
+			if trigger != null and trigger.friendly_name == _original_id: # it was named after its modulator
+				await FeagiCore.requests.areas.update_cortical_area(trigger.cortical_ID, {"cortical_name": new_id})
+			result = await FeagiCore.requests.modulators.rename_modulator(_original_id, new_id)
 			if result == null or result.has_errored:
 				_report_failure(result, "Rename failed")
 				return
 			_original_id = new_id
-		result = await FeagiCore.requests.update_modulator(_original_id, body)
+		result = await FeagiCore.requests.modulators.update_modulator(_original_id, body)
 	else:
-		result = await FeagiCore.requests.create_modulator(new_id, body)
+		result = await FeagiCore.requests.modulators.create_modulator(new_id, body)
 	if result == null or result.has_errored:
 		_report_failure(result, "Save failed" if _edit_mode else "Create failed")
 		return
@@ -858,12 +980,18 @@ func _on_create() -> void:
 	if not is_instance_valid(self):
 		return
 	modulator_created.emit(new_id)
+	if closes_when_made:
+		var trigger: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(driver_id))
+		if trigger != null:
+			BV.NOTIF.add_notification("%s acts when its area fires. Connect something to the area %s." % [new_id, trigger.friendly_name])
+		close_window()
+		return
 	_show_done_step(driver_id, body)
 
 
 ## Driver (trigger) area id FEAGI made for [param instance_id], or "" when it cannot be read.
 func _fetch_driver_id(instance_id: String) -> String:
-	var response: FeagiRequestOutput = await FeagiCore.requests.list_modulators()
+	var response: FeagiRequestOutput = await FeagiCore.requests.modulators.list_modulators()
 	if response == null or response.has_errored:
 		return ""
 	var all := response.decode_response_as_dict()
@@ -882,11 +1010,12 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 	if not driver_id.is_empty():
 		area = FeagiCore.feagi_local_cache.cortical_areas.try_to_get_cortical_area_by_ID(StringName(driver_id))
 	if area != null:
+		(area as AbstractCorticalArea).about_to_be_deleted.connect(close_window, CONNECT_ONE_SHOT) # undone: nothing here is true any more
 		var row := HBoxContainer.new()
 		row.name = "WireRow"
 		row.add_theme_constant_override("separation", 12)
 		var line := _note_label("1. Wire your trigger into %s \u2014 the modulator acts when that area fires." % str(area.friendly_name))
-		line.modulate = Color(1, 1, 1, 1)
+		line.modulate = UIColors.MODULATE_NONE
 		line.custom_minimum_size = Vector2(300, 0)
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(line)
@@ -894,15 +1023,15 @@ func _show_done_step(driver_id: String, body: Dictionary) -> void:
 		show_button.name = "Show"
 		show_button.text = "Show"
 		show_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		show_button.pressed.connect(func() -> void: BV.UI.focus_searched_cortical_area(area))
+		show_button.pressed.connect(func() -> void: BV.UI.views.focus_searched_cortical_area(area))
 		row.add_child(show_button)
 		_next_steps_box.add_child(row)
 	else:
 		var line := _note_label("1. FEAGI created a trigger area for it. Wire your trigger into it \u2014 the modulator acts when that area fires.")
-		line.modulate = Color(1, 1, 1, 1)
+		line.modulate = UIColors.MODULATE_NONE
 		_next_steps_box.add_child(line)
-	var subscribe := _note_label("2. Subscribe it: open a mapping's Modulators field (mappings) / an area's Modulations section (areas).")
-	subscribe.modulate = Color(1, 1, 1, 1)
+	var subscribe := _note_label("2. Subscribe it: open a mapping's Modulators field (mappings) / an area's Modulators section (areas). A reward or punishment goes into the Reward or Punishment field, which a mapping has once its Plasticity is R-STDP.")
+	subscribe.modulate = UIColors.MODULATE_NONE
 	_next_steps_box.add_child(subscribe)
 	_header.text = HEADER_DONE
 	_show_step(Step.DONE)
@@ -915,4 +1044,17 @@ func _report_failure(result: FeagiRequestOutput, fallback: String) -> void:
 	if result != null:
 		var detail := result.decode_response_as_string()
 		if not detail.is_empty():
-			_set_status(detail)
+			_set_status(describe_refusal(detail, _original_id))
+
+
+## FEAGI's refusal in words, or the reply itself if there are none for it.
+static func describe_refusal(reply: String, modulator_id: String) -> String:
+	if reply.contains("DriverTaken"):
+		return REFUSAL_DRIVER_TAKEN
+	if reply.contains("LearningIntoRewardDriver"):
+		return REFUSAL_LEARNING_INTO_REWARD
+	var parsed: Variant = JSON.parse_string(reply) if reply.begins_with("{") else null
+	if parsed is Dictionary and (parsed as Dictionary).get("ModulatorInUse") is Dictionary:
+		var users: int = int(parsed["ModulatorInUse"].get("users", 0))
+		return "%s is still used by %d %s. Take it off them first." % [modulator_id, users, "area or connection" if users == 1 else "areas or connections"]
+	return reply

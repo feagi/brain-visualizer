@@ -26,6 +26,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.00380516, 126.035, 206.128)
 script = ExtResource("2_tf547")
 
 [node name="Arrows" parent="SubViewport/Center" instance=ExtResource("3_81xhk")]
+transform = Transform3D(0.35, 0, 0, 0, 0.35, 0, 0, 0, 0.35, 0, 0, 0)
 
 [node name="UI_Canvas" type="CanvasLayer" parent="SubViewport"]
 

@@ -27,8 +27,6 @@ const LTM_EVICTION_NONE: StringName = &"none"
 const LTM_EVICTION_LABEL_LRU: StringName = &"LRU"
 const LTM_EVICTION_LABEL_NONE: StringName = &"None"
 const LTM_EVICTION_LABEL_OPTIONS: Array[StringName] = [LTM_EVICTION_LABEL_LRU, LTM_EVICTION_LABEL_NONE]
-## u32 in FEAGI.
-const MEMORY_NEURON_CAP_MAX: int = 4294967295
 
 static func ltm_eviction_label_from_key(key: StringName) -> StringName:
 	return LTM_EVICTION_LABEL_NONE if key == LTM_EVICTION_NONE else LTM_EVICTION_LABEL_LRU

@@ -12,8 +12,8 @@ var _gizmo_anchor_local: Vector3 = Vector3.ZERO
 const PREVIEW_PLATE_GAP: float = 1.0
 const PREVIEW_PLATE_HEIGHT: float = 1.0
 const PREVIEW_PLACEHOLDER_SIZE: Vector3 = Vector3(5.0, 1.0, 5.0)
-const PREVIEW_COLOR_INPUT: Color = Color(0.1, 0.6, 0.4, 0.2)
-const PREVIEW_COLOR_OUTPUT: Color = Color(0.1, 0.35, 0.65, 0.2)
+const PREVIEW_COLOR_INPUT: Color = Color(0.30, 0.66, 0.63, 0.25)
+const PREVIEW_COLOR_OUTPUT: Color = Color(0.62, 0.52, 0.84, 0.25)
 const PREVIEW_BORDER_THICKNESS: float = 0.1
 const PREVIEW_BORDER_HEIGHT: float = 0.12
 

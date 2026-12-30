@@ -14,8 +14,6 @@ enum MODE {
 const REGION_SPLIT_CIRCUIT_BUILDER_STRETCH: float = 2.0
 const REGION_SPLIT_BRAIN_MONITOR_STRETCH: float = 3.0
 
-var is_root_view: bool: ## Is this the top layer [UIView]
-	get: return _is_root_view
 var mode: MODE: ## Is this [UIView] acting as a split container holding 2 [UIView]s or holding a tab container?
 	get: return _mode
 
@@ -47,7 +45,8 @@ func setup_as_single_tab(tabs: Array[Control]) -> void:
 	new_tab.requested_view_region_as_BM.connect(show_or_create_BM_of_region)
 
 ## Sets up the UIView as a split view with secondary container visible.
-## Opening a region puts Circuit Builder in the primary pane and Brain Monitor tabs in the secondary pane.
+## The primary pane holds Circuit Builder (2D) and stays hidden until asked for, see [method show_2d_pane].
+## The secondary pane holds the Brain Monitor (3D) tabs.
 func setup_as_split() -> void:
 	_mode = MODE.SPLIT
 	_primary_container.size_flags_stretch_ratio = REGION_SPLIT_CIRCUIT_BUILDER_STRETCH
@@ -56,12 +55,61 @@ func setup_as_split() -> void:
 	_split_container.collapsed = false
 	_split_container.dragger_visibility = SplitContainer.DRAGGER_VISIBLE
 	
+	var first_tabs := _get_primary_child() as UITabContainer
+	if first_tabs != null and not first_tabs.all_tabs_removed.is_connected(_on_last_2d_tab_closed):
+		first_tabs.all_tabs_removed.connect(_on_last_2d_tab_closed)
+	
 	# Create a new tab container for the secondary view if it doesn't exist
 	if _secondary_container.get_child_count() == 0:
 		var secondary_tab: UITabContainer = PREFAB_UI_TAB_CONTAINER.instantiate()
 		_secondary_container.add_child(secondary_tab)
 		secondary_tab.requested_view_region_as_CB.connect(show_or_create_CB_of_region)
 		secondary_tab.requested_view_region_as_BM.connect(show_or_create_BM_of_region)
+		secondary_tab.all_tabs_removed.connect(_on_last_3d_tab_closed)
+		secondary_tab.child_order_changed.connect(_show_3d_pane_with_tabs)
+
+
+## Shows or hides the 2D pane of a split view. Without it the 3D tabs get the whole width, and a hidden Circuit Builder costs nothing to draw.
+func show_2d_pane(shown: bool) -> void:
+	_primary_container.visible = shown or _mode != MODE.SPLIT
+	_show_3d_pane_with_tabs()
+
+
+func is_2d_pane_shown() -> bool:
+	return _primary_container.visible
+
+
+func has_3d_tabs() -> bool:
+	var tabs := get_secondary_tab_container()
+	return tabs != null and tabs.get_tab_count() > 0
+
+
+## Without tabs the 3D pane is only an empty dark area. The 2D pane gets the whole space.
+func _show_3d_pane_with_tabs() -> void:
+	if _mode == MODE.SPLIT and is_inside_tree() and not is_queued_for_deletion():
+		_secondary_container.visible = has_3d_tabs() or not is_2d_pane_shown()
+
+
+## With the 2D pane hidden nothing would be left to see.
+func _on_last_3d_tab_closed() -> void:
+	if not is_2d_pane_shown() and BV.UI != null:
+		BV.UI.views.close_split_view()
+
+## Its last 2D tab was closed: an empty pane would only take space from the 3D tabs.
+func _on_last_2d_tab_closed() -> void:
+	if has_3d_tabs():
+		show_2d_pane(false)
+	elif BV.UI != null:
+		BV.UI.views.close_split_view()
+
+
+## A 2D pane that comes back after its tabs were closed starts with the main circuit again.
+func fill_empty_2d_pane() -> void:
+	var tabs := _get_primary_child() as UITabContainer
+	var root: BrainRegion = FeagiCore.feagi_local_cache.brain_regions.get_root_region() if FeagiCore.feagi_local_cache != null else null
+	if _mode == MODE.SPLIT and tabs != null and tabs.get_tab_count() == 0 and root != null:
+		tabs.spawn_CB_of_region(root)
+
 
 ## Gets the secondary tab container (for brain monitor tabs in split view)
 func get_secondary_tab_container() -> UITabContainer:
@@ -75,6 +123,7 @@ func show_or_create_CB_of_region(region: BrainRegion, UI_tab_to_create_in: UITab
 		if BV.NOTIF != null:
 			BV.NOTIF.add_notification(GenomeClassifier.INTEGRATED_CIRCUIT_INTERNALS_TOOLTIP)
 		return
+	get_root_UIView().show_2d_pane(true)
 	var UI_tab: UITabContainer = get_root_UIView().return_UITabContainer_holding_CB_of_given_region(region)
 	if UI_tab != null:
 		UI_tab.bring_existing_region_CB_to_top(region)

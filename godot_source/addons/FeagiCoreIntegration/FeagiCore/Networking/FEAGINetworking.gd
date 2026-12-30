@@ -1,7 +1,6 @@
 extends Node
 class_name FEAGINetworking
 ## Handles All Networking to and from FEAGI
-const TRANSPORT_DEBUG_REV: String = "ws-endpoint-resolver-rev-12"
 
 # NOTE: Code outside networking reads link state through connection_state, transport_mode and
 # visualization_link_health, never through a specific transport node.
@@ -20,7 +19,8 @@ enum TRANSPORT_MODE {
 	UNKNOWN,
 	SHARED_MEMORY,
 	WEBSOCKET,
-	ZMQ
+	ZMQ,
+	ZENOH ## feagi-core over zenoh websocket, the fallback when the legacy WebSocket agent cannot connect
 }
 
 ## Which generation of FEAGI this session talks to. Decides the agent client, the stream decoder and
@@ -54,6 +54,7 @@ signal feagi_protocol_changed(protocol: FEAGI_PROTOCOL)
 
 var http_API: FEAGIHTTPAPI = null
 var websocket_API: FEAGIWebSocketAPI = null
+var zenoh_transport: FEAGIZenohTransport = null
 var shm_transport: FEAGISharedMemoryTransport = null
 ## Transport-independent consumer of the data stream; every transport feeds it.
 var visualization_sink: FEAGIVisualizationSink = null
@@ -86,6 +87,13 @@ var _auto_reconnect_enabled: bool = true
 var _ws_recovery_in_progress: bool = false
 var _ws_retry_watchdog_generation: int = 0
 const WS_RETRY_WATCHDOG_SECONDS: float = 6.0
+## FEAGI does not send more than about this many bursts a second. [FiringHistory] reads the others.
+const ENOUGH_STREAM_HZ: float = 100.0
+## So that a burst rate that is being typed or stepped renews the stream once.
+const STREAM_RENEWAL_SECONDS: float = 1.0
+## FEAGI streams at most as many bursts a second as it ran when this BV registered.
+var _granted_stream_hz: float = 0.0
+var _stream_renewal: Timer = null
 
 ## Web only: keeps the pagehide JS callback referenced so it is not freed.
 var _pagehide_callback: JavaScriptObject = null
@@ -119,6 +127,13 @@ func _init():
 		print("[ok] NETWORKING: genome_reset_request_recieved signal emitted")
 	)
 	add_child(websocket_API)
+
+	zenoh_transport = FEAGIZenohTransport.new()
+	zenoh_transport.name = "FEAGIZenohTransport"
+	zenoh_transport.visualization_sink = visualization_sink
+	visualization_sink.bit_visualization = zenoh_transport.bit_visualization
+	zenoh_transport.zenoh_health_changed.connect(func(_prev, _cur): _refresh_visualization_link_health())
+	add_child(zenoh_transport)
 
 ## Web only, best effort: when the page is going away, deregister the live session over its open socket
 ## so FEAGI drops it now instead of waiting for the stale-heartbeat reaper.
@@ -176,6 +191,10 @@ func attempt_connection(feagi_endpoint_details: FeagiEndpointDetails) -> bool:
 		websocket_API.FEAGI_socket_health_changed.disconnect(_WS_health_changed)
 	
 	
+	if zenoh_transport.zenoh_health_changed.is_connected(_zenoh_health_changed):
+		zenoh_transport.zenoh_health_changed.disconnect(_zenoh_health_changed)
+	zenoh_transport.disconnect_zenoh()
+
 	# Check HTTP connectivity
 	_connection_state = CONNECTION_STATE.INITIAL_HTTP_PROBING
 	connection_state_changed.emit(CONNECTION_STATE.DISCONNECTED,  CONNECTION_STATE.INITIAL_HTTP_PROBING)
@@ -216,12 +235,14 @@ func attempt_connection(feagi_endpoint_details: FeagiEndpointDetails) -> bool:
 		return true
 
 	if _transport_registration_failed:
+		# The legacy agent could not register. Before giving up, try feagi-core's zenoh transport
+		if await _try_zenoh_transport(CONNECTION_STATE.INITIAL_HTTP_PROBING):
+			return true
 		_connection_state = CONNECTION_STATE.DISCONNECTED
 		connection_state_changed.emit(CONNECTION_STATE.INITIAL_HTTP_PROBING, CONNECTION_STATE.DISCONNECTED)
 		push_error("FEAGI NETWORK: Transport registration failed; refusing direct WebSocket fallback. Ensure WS registration endpoint is reachable.")
-		# Avoid a rapid reconnect storm when registration endpoint is unhealthy.
-		# Keep UI stable in DISCONNECTED so user can intervene/debug.
-		_stop_reconnect_loop()
+		# A FEAGI that is still starting answers HTTP before it accepts registrations. One attempt every few seconds is no storm.
+		_start_reconnect_loop()
 		return false
 	
 	# No SHM available or not recommended - proceed with WebSocket connection
@@ -239,6 +260,10 @@ func attempt_connection(feagi_endpoint_details: FeagiEndpointDetails) -> bool:
 			break
 	
 	if websocket_API.socket_health == websocket_API.WEBSOCKET_HEALTH.NO_CONNECTION:
+		# The legacy WebSocket stream could not connect. Before giving up, try feagi-core's zenoh transport
+		websocket_API.disconnect_websocket()
+		if await _try_zenoh_transport(CONNECTION_STATE.INITIAL_STREAM_PROBING):
+			return true
 		_connection_state = CONNECTION_STATE.DISCONNECTED
 		http_API.disconnect_http() # HTTP is active, so lets ensure its disabled
 		connection_state_changed.emit(CONNECTION_STATE.INITIAL_STREAM_PROBING, CONNECTION_STATE.DISCONNECTED)
@@ -258,6 +283,36 @@ func attempt_connection(feagi_endpoint_details: FeagiEndpointDetails) -> bool:
 	
 	return true
 
+## Connects the data stream over zenoh instead of the legacy WebSocket agent. On success the session
+## is HEALTHY (moving on from [param from_state]) and true is returned. On failure nothing changes.
+## There is no heartbeat: BV's liveliness token and the server's token keep the session alive.
+func _try_zenoh_transport(from_state: CONNECTION_STATE) -> bool:
+	if not FEAGIZenohTransport.is_available():
+		print("[FEAGI] [ZENOH] FeagiZenohClient extension unavailable - no zenoh fallback")
+		return false
+	var zenoh_address := FEAGIZenohTransport.resolve_server_address(str(_feagi_endpoint_details.full_http_address))
+	print("[FEAGI] [ZENOH] Legacy transport unavailable - trying zenoh websocket at %s" % zenoh_address)
+	if not await zenoh_transport.connect_and_wait(zenoh_address):
+		push_warning("[FEAGI] [ZENOH] Zenoh fallback failed: %s" % zenoh_transport.last_error)
+		return false
+	print("[FEAGI] [ZENOH] Connected over zenoh; FEAGI server token is present")
+	_enter_zenoh_session(from_state)
+	return true
+
+
+## Makes the connected zenoh link the session's stream and moves on from [param from_state] to HEALTHY.
+func _enter_zenoh_session(from_state: CONNECTION_STATE) -> void:
+	# A failed health probe leaves the protocol at legacy, which can't read the frames of this stream
+	_set_feagi_protocol(FEAGI_PROTOCOL.ZENOH, "connected over zenoh")
+	_transport_registration_failed = false
+	_set_transport_mode(TRANSPORT_MODE.ZENOH)
+	_connection_state = CONNECTION_STATE.HEALTHY
+	connection_state_changed.emit(from_state, CONNECTION_STATE.HEALTHY)
+	_stop_reconnect_loop()
+	http_API.FEAGI_http_health_changed.connect(_HTTP_health_changed)
+	zenoh_transport.zenoh_health_changed.connect(_zenoh_health_changed)
+
+
 func _get_feagi_burst_frequency() -> float:
 	# Query FEAGI's current burst frequency before registration
 	var addr_list = http_API.get("address_list")
@@ -275,29 +330,36 @@ func _get_feagi_burst_frequency() -> float:
 		push_warning("[FEAGI] [REG] Failed to get burst frequency")
 		return 0.0
 	
-	var timestep_str = out.decode_response_as_string()
-	var timestep = timestep_str.to_float()
-	
-	if timestep <= 0.0:
-		push_warning("[FEAGI] [REG] Invalid timestep: " + timestep_str)
+	var timestep: float = out.decode_response_as_number("simulation_timestep")
+	if is_nan(timestep) or timestep <= 0.0:
+		push_warning("[FEAGI] [REG] Invalid timestep: " + out.decode_response_as_string())
 		return 0.0
 	
 	# Convert timestep to frequency
 	var frequency = 1.0 / timestep
 	return frequency
 
-## Deprecated: REST agent registration is disabled.
-func _get_registration_auth_token_b64() -> String:
-	return ""
+const REGISTRATION_ANSWER_S: float = 30.0 ## As long as the native client waits for its own answer
 
-## Deprecated: REST agent registration is disabled.
-func _normalize_agent_descriptor_b64(b64: String) -> String:
-	return b64
+## Whether a WebSocket server answers at [param url]. Waits without stopping BV.
+static func answers_websocket(url: String, tree: SceneTree, seconds: float = REGISTRATION_ANSWER_S) -> bool:
+	var peer := WebSocketPeer.new()
+	if peer.connect_to_url(url) != OK:
+		return false
+	var until: int = Time.get_ticks_msec() + int(seconds * 1000.0)
+	while peer.get_ready_state() == WebSocketPeer.STATE_CONNECTING and Time.get_ticks_msec() < until:
+		await tree.process_frame
+		peer.poll()
+	var answers: bool = peer.get_ready_state() == WebSocketPeer.STATE_OPEN
+	peer.close()
+	peer.poll() # sends the goodbye
+	return answers
+
 
 func _register_agent_via_transport() -> bool:
 	if _feagi_protocol == FEAGI_PROTOCOL.ZENOH:
-		# The feagi-interop agent and stream do not exist yet; there is nothing to register with.
-		push_error("FEAGI NETWORK: This FEAGI uses the zenoh protocol, which this Brain Visualizer cannot stream from yet.")
+		# feagi-interop has no legacy agent registration; attempt_connection falls back to zenoh.
+		print("FEAGI NETWORK: This FEAGI uses the zenoh protocol; skipping legacy agent registration.")
 		_transport_registration_failed = true
 		return false
 	# REST registration is no longer supported. Register via transport-specific client.
@@ -357,9 +419,16 @@ func _register_agent_via_transport() -> bool:
 
 	var registration_output: Dictionary
 	var registration_started_ms: int = Time.get_ticks_msec()
+	if not is_web and not await answers_websocket(registration_ws_url, get_tree()): # the call below stops BV until FEAGI answers
+		push_error("[FEAGI] [TRANSPORT] Registration failed (nothing answers at %s)." % registration_ws_url)
+		_transport_registration_failed = true
+		return false
 	# One client per session: stop and free the previous client (worker and socket) before the new one owns the session.
 	_release_agent_client()
 	_agent_client = agent_client
+	if _session_to_end != "" and not is_web: # FEAGI answers again
+		_agent_client.deregister_via_websocket(registration_ws_url, _session_to_end)
+		_session_to_end = ""
 	if is_web:
 		add_child(agent_client)
 		registration_output = await agent_client.register(
@@ -407,6 +476,7 @@ func _register_agent_via_transport() -> bool:
 	var registered_agent_id := str(registration_output.get("agent_id_b64", "")).strip_edges()
 	if registered_agent_id != "":
 		set_meta("_registered_agent_id_b64", registered_agent_id)
+	_granted_stream_hz = feagi_hz
 	_start_heartbeat_watcher()
 
 	return false  # Return false to continue with WebSocket connection (not using SHM)
@@ -579,14 +649,9 @@ func _HTTP_health_changed(_prev_health: FEAGIHTTPAPI.HTTP_HEALTH, current_health
 		
 		FEAGIHTTPAPI.HTTP_HEALTH.CONNECTABLE:
 			# Besides during "confirm_connectivity" (which is never connected to this), this only comes from a retrying worker recovering
-			# In WebSocket transport mode, do not promote to HEALTHY unless WS is truly CONNECTED.
-			if _transport_mode == TRANSPORT_MODE.WEBSOCKET:
-				if websocket_API == null:
-					_change_connection_state(CONNECTION_STATE.RETRYING_STREAM)
-				elif websocket_API.socket_health == FEAGIWebSocketAPI.WEBSOCKET_HEALTH.CONNECTED:
-					_change_connection_state(CONNECTION_STATE.HEALTHY)
-				else:
-					_change_connection_state(CONNECTION_STATE.RETRYING_STREAM)
+			# In WebSocket / zenoh transport mode, do not promote to HEALTHY unless the stream is truly connected.
+			if _stream_required() and not _stream_connected():
+				_change_connection_state(CONNECTION_STATE.RETRYING_STREAM)
 			else:
 				_change_connection_state(CONNECTION_STATE.HEALTHY)
 		
@@ -596,8 +661,8 @@ func _HTTP_health_changed(_prev_health: FEAGIHTTPAPI.HTTP_HEALTH, current_health
 
 
 func _WS_health_changed(_previous_health: FEAGIWebSocketAPI.WEBSOCKET_HEALTH, current_health: FEAGIWebSocketAPI.WEBSOCKET_HEALTH) -> void:
-	# In SHM mode, WS connectivity is not required for neuron visualization.
-	if _transport_mode == TRANSPORT_MODE.SHARED_MEMORY:
+	# In SHM and zenoh mode, WS connectivity is not required for neuron visualization.
+	if _transport_mode == TRANSPORT_MODE.SHARED_MEMORY or _transport_mode == TRANSPORT_MODE.ZENOH:
 		return
 	# While globally disconnected, ignore WS retry/open noise.
 	# Reconnect loop owns recovery and will call attempt_connection deterministically.
@@ -643,6 +708,30 @@ func _WS_health_changed(_previous_health: FEAGIWebSocketAPI.WEBSOCKET_HEALTH, cu
 			else:
 				_invalidate_ws_retry_watchdog()
 				_change_connection_state(CONNECTION_STATE.RETRYING_HTTP_STREAM)
+
+func _zenoh_health_changed(_previous_health: FEAGIZenohTransport.ZENOH_HEALTH, current_health: FEAGIZenohTransport.ZENOH_HEALTH) -> void:
+	if _transport_mode != TRANSPORT_MODE.ZENOH:
+		return
+	# While globally disconnected, the reconnect loop owns recovery
+	if _connection_state == CONNECTION_STATE.DISCONNECTED:
+		return
+	match current_health:
+		FEAGIZenohTransport.ZENOH_HEALTH.NO_CONNECTION:
+			# The server's token stayed gone. Start over, which tries the legacy transport first again
+			print("FEAGI NETWORK: zenoh NO_CONNECTION -> Changing to DISCONNECTED")
+			_change_connection_state(CONNECTION_STATE.DISCONNECTED)
+		FEAGIZenohTransport.ZENOH_HEALTH.CONNECTED:
+			if _http_is_connectable():
+				_change_connection_state(CONNECTION_STATE.HEALTHY)
+			else:
+				_change_connection_state(CONNECTION_STATE.RETRYING_HTTP)
+		FEAGIZenohTransport.ZENOH_HEALTH.RETRYING:
+			print("FEAGI NETWORK: zenoh RETRYING (server token gone) -> Changing to RETRYING_STREAM")
+			if _http_is_connectable():
+				_change_connection_state(CONNECTION_STATE.RETRYING_STREAM)
+			else:
+				_change_connection_state(CONNECTION_STATE.RETRYING_HTTP_STREAM)
+
 
 func _invalidate_ws_retry_watchdog() -> void:
 	_ws_retry_watchdog_generation += 1
@@ -702,6 +791,11 @@ func _recover_ws_transport_after_disconnect() -> void:
 		_ws_recovery_in_progress = false
 		return
 	
+	if await _listen_to_other_viewer():
+		_ws_recovery_in_progress = false
+		_notify_feagicore_schedule_visualization_resync()
+		return
+	
 	# WebSocket-only retry can get stuck after FEAGI-side agent deregistration.
 	# Force a transport re-registration and then reconnect WebSocket using the fresh endpoint.
 	print("FEAGI NETWORK: WS dropped while HTTP is healthy - forcing transport re-registration before reconnect")
@@ -736,6 +830,63 @@ func _recover_ws_transport_after_disconnect() -> void:
 	_notify_feagicore_schedule_visualization_resync()
 
 
+## FEAGI registers one viewer at a time, and a new one takes the place of the one before. Two that both register again
+## when that happens throw each other out for ever. But FEAGI sends the stream to everyone who connects, so the one that lost
+## its place just listens, and registers only once the other is gone.
+var _is_listening: bool = false
+const LISTEN_TRIAL_SEC: float = 3.0
+
+## True when another viewer holds the place and its stream arrives here.
+func _listen_to_other_viewer() -> bool:
+	if _feagi_protocol == FEAGI_PROTOCOL.ZENOH or _transport_mode == TRANSPORT_MODE.ZENOH:
+		return false # there is no viewer registration and no WebSocket stream to share
+	var own_id := str(get_meta("_registered_agent_id_b64", ""))
+	var agents: Array = await _registered_agents()
+	if agents.is_empty() or own_id in agents:
+		return false
+	var registration_ws_url: Variant = get_meta("_registration_ws_url", "")
+	stop_heartbeat()
+	set_meta("_registration_ws_url", registration_ws_url) # still needed when it is this viewer's turn
+	websocket_API.stream_owner = ""
+	_prepare_websocket_transport()
+	websocket_API.disconnect_websocket()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	websocket_API.connect_websocket()
+	var until := Time.get_ticks_msec() + int(LISTEN_TRIAL_SEC * 1000.0)
+	while websocket_API.stream_owner in ["", own_id] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	if websocket_API.stream_owner in ["", own_id]:
+		return false
+	print("FEAGI NETWORK: another viewer is registered with FEAGI - listening to the same stream")
+	_is_listening = true
+	_start_heartbeat_watcher()
+	return true
+
+
+## The stream also stops while the brain is paused. Only when its viewer is no longer registered is the place free.
+func _check_other_viewer() -> void:
+	if _ws_recovery_in_progress or Time.get_ticks_msec() - websocket_API.last_packet_ms < _heartbeat_watcher.wait_time * 1500.0:
+		return
+	_ws_recovery_in_progress = true
+	if not _http_is_connectable() or websocket_API.stream_owner in await _registered_agents():
+		_ws_recovery_in_progress = false
+		return
+	await _recover_ws_transport_after_disconnect()
+
+
+func _registered_agents() -> Array:
+	if _feagi_protocol == FEAGI_PROTOCOL.ZENOH or _transport_mode == TRANSPORT_MODE.ZENOH:
+		return []
+	if not _http_is_connectable() or not supports_feature(FEAGI_FEATURE.AGENT_REGISTRY):
+		return []
+	var worker: APIRequestWorker = http_API.make_HTTP_call(APIRequestWorkerDefinition.define_single_GET_call(http_API.address_list.GET_agent_list))
+	await worker.worker_done
+	var answer: FeagiRequestOutput = worker.retrieve_output_and_close()
+	var agents: Variant = null if answer.has_errored or not answer.success else JSON.parse_string(answer.decode_response_as_string())
+	return agents if agents is Array else []
+
+
 func _notify_feagicore_schedule_visualization_resync() -> void:
 	var parent_fc: Node = get_parent()
 	if parent_fc != null and parent_fc.has_method("schedule_visualization_resync_after_transport"):
@@ -744,6 +895,21 @@ func _notify_feagicore_schedule_visualization_resync() -> void:
 
 func _http_is_connectable() -> bool:
 	return http_API != null and http_API.http_health == FEAGIHTTPAPI.HTTP_HEALTH.CONNECTABLE
+
+
+## Whether the current transport needs a live stream connection for the session to be HEALTHY
+func _stream_required() -> bool:
+	return _transport_mode == TRANSPORT_MODE.WEBSOCKET or _transport_mode == TRANSPORT_MODE.ZENOH
+
+
+func _stream_connected() -> bool:
+	match _transport_mode:
+		TRANSPORT_MODE.WEBSOCKET:
+			return websocket_API != null and websocket_API.socket_health == FEAGIWebSocketAPI.WEBSOCKET_HEALTH.CONNECTED
+		TRANSPORT_MODE.ZENOH:
+			return zenoh_transport != null and zenoh_transport.health == FEAGIZenohTransport.ZENOH_HEALTH.CONNECTED
+		_:
+			return true
 
 
 func _change_connection_state(new_state: CONNECTION_STATE) -> void:
@@ -760,6 +926,7 @@ func _change_connection_state(new_state: CONNECTION_STATE) -> void:
 			# NOTE: These APIs will not emit disconnection signals from this
 			# http_API.disconnect_http()  # ← KEEP HTTP ALIVE for session monitoring
 			websocket_API.disconnect_websocket()
+			zenoh_transport.disconnect_zenoh()
 			if _auto_reconnect_enabled:
 				_start_reconnect_loop()
 		CONNECTION_STATE.INITIAL_HTTP_PROBING: # not possible:
@@ -770,8 +937,8 @@ func _change_connection_state(new_state: CONNECTION_STATE) -> void:
 			_stop_reconnect_loop()
 			# HEALTHY is valid only when all required transports are actually healthy.
 			var http_ok = http_API != null and http_API.http_health == FEAGIHTTPAPI.HTTP_HEALTH.CONNECTABLE
-			var ws_required = _transport_mode == TRANSPORT_MODE.WEBSOCKET
-			var ws_ok = websocket_API != null and websocket_API.socket_health == FEAGIWebSocketAPI.WEBSOCKET_HEALTH.CONNECTED
+			var ws_required = _stream_required()
+			var ws_ok = _stream_connected()
 			if not http_ok:
 				if ws_required and not ws_ok:
 					new_state = CONNECTION_STATE.RETRYING_HTTP_STREAM
@@ -793,6 +960,8 @@ func _change_connection_state(new_state: CONNECTION_STATE) -> void:
 	connection_state_changed.emit(prev_state, new_state)
 
 
+var _session_to_end: String = "" ## A session that died before BV could sign out. Ended before the next one starts
+
 ## Stop the agent session. Deregisters from FEAGI (best effort; over the live session socket while the
 ## client's heartbeat worker is alive), stops the liveness watcher and the heartbeat worker, and clears the
 ## registration metadata so the next connect registers fresh. Name kept from the heartbeat era; the
@@ -812,7 +981,10 @@ func stop_heartbeat() -> void:
 		# Web: the link's stop_heartbeat (via _release_agent_client below) sends the deregistration frame
 		# on its open peer before closing it; there is no separate synchronous deregister call.
 		if not OS.has_feature("web"):
-			_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+			if _agent_client.is_heartbeat_alive():
+				_agent_client.deregister_via_websocket(registration_ws_url, registered_agent_id)
+			else: # it would need a new connection, and stop BV for as long as FEAGI hangs
+				_session_to_end = registered_agent_id
 
 	# Always clear registration metadata to allow fresh registration
 	if has_meta("_registered_agent_id_b64"):
@@ -826,6 +998,7 @@ func stop_heartbeat() -> void:
 
 ## Stop the liveness watcher, stop the client's heartbeat worker (drops its socket) and free the client.
 func _release_agent_client() -> void:
+	_is_listening = false
 	_stop_heartbeat_watcher()
 	if _agent_client != null:
 		_agent_client.stop_heartbeat()
@@ -863,6 +1036,9 @@ func _stop_heartbeat_watcher() -> void:
 ## When the Rust heartbeat worker reports the session dead (FEAGI dropped us or stopped answering),
 ## run the existing forced transport re-registration path.
 func _on_heartbeat_watcher_timeout() -> void:
+	if _is_listening:
+		await _check_other_viewer()
+		return
 	if _agent_client == null:
 		_stop_heartbeat_watcher()
 		return
@@ -870,6 +1046,8 @@ func _on_heartbeat_watcher_timeout() -> void:
 		return
 	if _ws_recovery_in_progress:
 		return
+	if http_API != null and http_API.is_changing_the_brain():
+		return # FEAGI is busy with what BV asked for. Look again once it has answered.
 	print("[FEAGI] [TRANSPORT] Agent heartbeat is dead: %s" % str(_agent_client.get_heartbeat_error()))
 	_ws_recovery_in_progress = true
 	await _recover_ws_transport_after_disconnect()
@@ -926,6 +1104,13 @@ func _refresh_visualization_link_health() -> void:
 	if _transport_mode == TRANSPORT_MODE.SHARED_MEMORY:
 		if shm_transport != null and shm_transport.is_active:
 			health = VISUALIZATION_LINK_HEALTH.CONNECTED
+	elif _transport_mode == TRANSPORT_MODE.ZENOH:
+		if zenoh_transport != null:
+			match zenoh_transport.health:
+				FEAGIZenohTransport.ZENOH_HEALTH.CONNECTED:
+					health = VISUALIZATION_LINK_HEALTH.CONNECTED
+				FEAGIZenohTransport.ZENOH_HEALTH.RETRYING:
+					health = VISUALIZATION_LINK_HEALTH.RETRYING
 	elif websocket_API != null:
 		match websocket_API.socket_health:
 			FEAGIWebSocketAPI.WEBSOCKET_HEALTH.CONNECTED:
@@ -968,6 +1153,9 @@ func reconnect_visualization_link_if_down() -> void:
 func ensure_visualization_link_connected() -> bool:
 	if _transport_mode == TRANSPORT_MODE.SHARED_MEMORY or websocket_API == null:
 		return true
+	if _transport_mode == TRANSPORT_MODE.ZENOH:
+		# zenoh reconnects on its own; a lost server drops the session to DISCONNECTED instead
+		return _stream_connected()
 	if websocket_API.socket_health == FEAGIWebSocketAPI.WEBSOCKET_HEALTH.CONNECTED:
 		return true
 	_prepare_websocket_transport()
@@ -1016,10 +1204,52 @@ func reregister_if_signature_changed_and_rebind(feagi_session: int, genome_num: 
 
 ## Re-register the agent, then rebind the stream to the fresh registration (genome reload, FEAGI restart).
 func reregister_and_rebind_visualization_stream() -> void:
+	# Over zenoh, BV's liveliness token is its registration; there is no legacy agent to re-register
+	if _transport_mode == TRANSPORT_MODE.ZENOH:
+		_notify_feagicore_schedule_visualization_resync()
+		return
 	# FEAGI refuses a new registration while this BV's current session is still live.
 	stop_heartbeat()
 	await _register_agent_via_transport()
 	await rebind_visualization_stream()
+
+
+## FEAGI's burst rate is now [param burst_hz], set here or by a robot. A stream granted for a slower rate would leave most bursts out.
+func burst_rate_changed(burst_hz: float) -> void:
+	if not stream_misses_bursts(_granted_stream_hz, burst_hz):
+		if _stream_renewal != null:
+			_stream_renewal.stop()
+		return
+	if _stream_renewal == null:
+		_stream_renewal = Timer.new()
+		_stream_renewal.one_shot = true
+		_stream_renewal.timeout.connect(_renew_stream)
+		add_child(_stream_renewal)
+	_stream_renewal.start(STREAM_RENEWAL_SECONDS)
+
+
+static func stream_misses_bursts(granted_hz: float, burst_hz: float) -> bool:
+	return granted_hz > 0.0 and granted_hz < ENOUGH_STREAM_HZ and burst_hz > granted_hz * 1.02
+
+
+## Longer than this and the stream is not being renewed but gone.
+const RENEWAL_TAKES_SECONDS: float = 6.0
+var _renewing_until_ms: int = 0
+
+## BV restarts the stream for a faster burst rate. FEAGI is fine meanwhile.
+func is_renewing_stream() -> bool:
+	return Time.get_ticks_msec() < _renewing_until_ms
+
+
+func _renew_stream() -> void:
+	if _agent_client == null or _is_listening or _transport_mode != TRANSPORT_MODE.WEBSOCKET:
+		return
+	if _ws_recovery_in_progress or _reconnect_in_progress or FeagiCore.genome_load_state != FeagiCore.GENOME_LOAD_STATE.GENOME_READY:
+		_stream_renewal.start(STREAM_RENEWAL_SECONDS)
+		return
+	_renewing_until_ms = Time.get_ticks_msec() + int(RENEWAL_TAKES_SECONDS * 1000.0)
+	print("[FEAGI] [TRANSPORT] The burst rate rose above the stream's %.1f Hz, renewing it" % _granted_stream_hz)
+	await reregister_and_rebind_visualization_stream()
 
 
 ## Restart the stream so FEAGI binds it to the current registration, avoiding "connected but not
@@ -1053,8 +1283,9 @@ func _prepare_websocket_transport() -> void:
 func supports_feature(feature: FEAGI_FEATURE) -> bool:
 	match _feagi_protocol:
 		FEAGI_PROTOCOL.ZENOH:
-			# feagi-interop serves no /v1/agent routes yet.
-			return false
+			# Zenoh FEAGI has no REST agent registration. The list of connected agents is still asked
+			# for: the delete guard needs it, and a FEAGI without it answers 404.
+			return feature == FEAGI_FEATURE.AGENT_REGISTRY
 		_:
 			return true
 

@@ -5,7 +5,7 @@ extends SceneTree
 
 
 func _initialize() -> void:
-	call_deferred("_run_tests")
+	process_frame.connect(_run_tests, CONNECT_ONE_SHOT) # autoloads exist from here on
 
 
 func _run_tests() -> void:
@@ -145,35 +145,36 @@ func _test_user_interacted_enables_apply_button() -> int:
 	return failed
 
 
-func _load_cortical_properties_script() -> Variant:
+func _load_role_script() -> Variant:
 	# Load after autoloads exist. A class_name reference compiles the window before BV is registered.
-	return load("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/AdvancedCorticalProperties.gd")
+	return load("res://BrainVisualizer/UI/Windows/AdvancedCorticalProperties/Parts/AreaRole.gd")
 
 
 func _test_io_preset_pick_dirties_apply() -> int:
-	var properties_script: Variant = _load_cortical_properties_script()
-	if properties_script == null:
-		push_error("AdvancedCorticalProperties.gd failed to compile")
+	var role_script: Variant = _load_role_script()
+	if role_script == null:
+		push_error("AreaRole.gd failed to compile")
 		return 1
-	var dirty_changed: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Input", false)
-	var clean_same: bool = properties_script.call("io_preset_pick_dirties_apply", &"Input", &"Input", false)
-	var clean_locked: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Output", true)
-	var clean_conflict: bool = properties_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Conflict", false)
-	if dirty_changed and not clean_same and not clean_locked and not clean_conflict:
+	var dirty_changed: bool = role_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Input", false)
+	var clean_same: bool = role_script.call("io_preset_pick_dirties_apply", &"Input", &"Input", false)
+	var clean_locked: bool = role_script.call("io_preset_pick_dirties_apply", &"Interconnect", &"Output", true)
+	var dirty_both: bool = role_script.call("io_preset_pick_dirties_apply", &"Interconnect", role_script.IO_PRESET_BOTH, false)
+	var clean_multi: bool = role_script.call("io_preset_pick_dirties_apply", &"Interconnect", role_script.IO_PRESET_MULTI, false)
+	if dirty_changed and dirty_both and not clean_same and not clean_locked and not clean_multi:
 		return 0
 	push_error("IO preset pick must dirty Apply only when the unlocked role actually changes")
 	return 1
 
 
 func _test_io_preset_apply_button_leaves_disabled_draw_mode() -> int:
-	var properties_script: Variant = _load_cortical_properties_script()
-	if properties_script == null:
-		push_error("AdvancedCorticalProperties.gd failed to compile")
+	var role_script: Variant = _load_role_script()
+	if role_script == null:
+		push_error("AreaRole.gd failed to compile")
 		return 1
 	var apply := Button.new()
 	apply.disabled = true
 	root.add_child(apply)
-	properties_script.call("set_apply_button_enabled", apply, true)
+	role_script.call("set_apply_button_enabled", apply, true)
 	var failed: int = 0
 	if apply.disabled or apply.get_draw_mode() == BaseButton.DRAW_DISABLED:
 		push_error("IO preset change must leave Summary Apply enabled and out of the disabled draw mode")

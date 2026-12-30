@@ -75,6 +75,10 @@ func _ready() -> void:
 	_step3_scroll = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/MorphologyScroll")
 	_step3_morphology_view = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/SmartMorphologyView")
 	_step3_morphology_details = _window_internals.get_node("MorphologyInfoContainer/MorphologyInfo/MorphologyGenericDetails")
+	# "Current Usage" takes the width that is left, or the window is wider than the view
+	_step3_morphology_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(_step3_morphology_details.get_node("UsageAndImage/VBoxContainer") as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(_step3_morphology_details.get_node("UsageAndImage/VBoxContainer/Usage") as Control).custom_minimum_size.x = 150.0
 	_step4_button = _window_internals.get_node("Establish")
 	_advanced_mapping = _window_internals.get_node("QuickConnectAdvancedMapping")
 	if not _advanced_mapping.layout_changed.is_connected(shrink_window):
@@ -97,6 +101,7 @@ func _ready() -> void:
 	BV.UI.selection_system.add_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
 	if not BV.UI.selection_system.objects_selection_event_called.is_connected(_on_user_selection):
 		BV.UI.selection_system.objects_selection_event_called.connect(_on_user_selection)
+		BV.UI.undo.stepped.connect(_on_undo_or_redo)
 	
 	
 	_step1_panel.theme_type_variation = "PanelContainer_QC_incomplete"
@@ -123,6 +128,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if _is_ctrl_key(key.keycode) and _current_state == POSSIBLE_STATES.DESTINATION and not _destinations.is_empty():
 			_step3_panel.visible = true
 			_setting_morphology()
+
+func _footer() -> Control:
+	return _step4_button
+
 
 func setup(cortical_source_if_picked: AbstractCorticalArea) -> void:
 	_setup_base_window(WINDOW_NAME)
@@ -166,17 +175,30 @@ func _on_user_selection(objects: Array[GenomeObject], context: SelectionSystem.S
 		_:
 			return
 
+var _is_establishing: bool = false
+
+
 func establish_connection_button() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Requesting quick connection...")
+	if _is_establishing:
+		return
+	_is_establishing = true
+	FeagiCore.requests.changes.begin("", self) # one step of undo, however many requests it takes
+	await _establish_connection_button_in_one_step()
+	FeagiCore.requests.changes.end(self)
+	_is_establishing = false
+
+
+func _establish_connection_button_in_one_step() -> void:
 	if _source == null:
 		return
 	if _destination_classifier != null:
 		if _selected_morphology == null:
 			return
-		var field_result: FeagiRequestOutput = await FeagiCore.requests.map_classifier_input(
+		var field_result: FeagiRequestOutput = await FeagiCore.requests.classifiers.map_classifier_input(
 			_destination_classifier,
 			_source,
-			_selected_morphology.name
+			_selected_morphology.name,
+			false # the window says it below
 		)
 		if field_result == null or not field_result.success:
 			_notify_classifier_mapping_failed(field_result)
@@ -187,11 +209,13 @@ func establish_connection_button() -> void:
 		return
 	if _destinations.is_empty():
 		return
-	# Await each mapping so designation-conflict popups and update_region_designated_io complete before
+	# Await each mapping so its popups and update_region_designated_io complete before
 	# the next call. Without await, the first await inside set_mappings_between_corticals would yield
 	# and this function would hit close_window() immediately — breaking confirm/cancel and causing 500s.
+	if _destinations.size() > 1:
+		FeagiCore.requests.changes.name_step("connections from %s to %d areas" % [_source.friendly_name, _destinations.size()])
 	var use_advanced: bool = _advanced_mapping != null and _advanced_mapping.visible and _advanced_mapping.is_advanced_enabled()
-	for destination_area in _destinations:
+	for destination_area in _destinations.duplicate():
 		if destination_area == null:
 			continue
 		var out: FeagiRequestOutput
@@ -199,23 +223,25 @@ func establish_connection_button() -> void:
 			var mapping: SingleMappingDefinition = _advanced_mapping.export_mapping(_selected_morphology)
 			if mapping == null:
 				return
-			out = await FeagiCore.requests.append_mapping_between_corticals(
+			out = await FeagiCore.requests.mappings.append_mapping_between_corticals(
 				_source,
 				destination_area,
 				mapping,
+				false # the window says it below
 			)
 		else:
-			out = await FeagiCore.requests.append_default_mapping_between_corticals(
+			out = await FeagiCore.requests.mappings.append_default_mapping_between_corticals(
 				_source,
 				destination_area,
 				_selected_morphology,
+				false
 			)
-		if out.failed_requirement and out.failed_requirement_key in [
-			&"USER_CANCELLED_ALL_TO_ALL",
-		]:
-			return
 		if not out.success:
+			var message: String = FeagiCore.requests.mappings.describe_unsaved_connection(out)
+			if message != "":
+				BV.NOTIF.add_notification(message)
 			return
+		_destinations.erase(destination_area) # done, also when a later one fails and this is pressed again
 	close_window()
 
 # State Machine
@@ -265,30 +291,32 @@ func _update_current_state(new_state: POSSIBLE_STATES) -> void:
 
 
 func _setting_source() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Source Area...")
 	_memory_rule_locked = false
 	_source = null
 	_step1_label.text = " Please Select A Source Area..."
 	_step1_panel.theme_type_variation = "PanelContainer_QC_waiting"
 
 func _setting_destination() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Destination Area...")
 	_memory_rule_locked = false
 	_clear_destination_highlights()
 	_destination = null
 	_destination_classifier = null
 	_destinations.clear()
-	_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+	_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 	_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
 	_step4_button.disabled = true
 	_release_quick_connect_stick()
-	# Begin live 3D guide from source center to mouse tip while picking destination.
+	_start_line()
+
+
+## The line goes from the source to the mouse while the destination is picked.
+func _start_line() -> void:
 	# Use the monitor the user is in. The root scene also contains the area and must not draw a second line.
 	if _source != null:
 		var bm: UI_BrainMonitor_3DScene = _quick_connect_scene_for(_source)
 		_stop_quick_connect_guides_outside(bm)
-		if bm != null and bm.has_method("start_quick_connect_guide"):
-			bm.start_quick_connect_guide(_source)
+		if bm != null and bm.quick_connect.has_method("start_quick_connect_guide"):
+			bm.quick_connect.start_quick_connect_guide(_source)
 			# Remember which BM started the guide; used to draw split-screen bridges later
 			BV.UI.qc_guide_source_bm = bm
 
@@ -345,8 +373,7 @@ func _apply_locked_episodic_memory_rule() -> void:
 	shrink_window()
 
 func _setting_morphology() -> void:
-	print("UI: WINDOW: QUICKCONNECT: User Picking Connectivity Rule...")
-	_stop_quick_connect_guide()
+	_hold_lines(false)
 	if _destination_classifier != null:
 		_show_classifier_input_rules()
 		return
@@ -363,6 +390,7 @@ func _setting_morphology() -> void:
 	var destination_is_memory: bool = (_destination != null and _destination.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	var source_is_memory: bool = (_source != null and _source.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 	var allow_memory_choice: bool = destination_is_memory and source_is_memory
+	var kept: BaseMorphology = _selected_morphology # chosen before another destination was added
 	_selected_morphology = null
 	_step3_label.text = " Please Select a Connectivity Rule..."
 	_step3_panel.theme_type_variation = "PanelContainer_QC_waiting"
@@ -377,6 +405,8 @@ func _setting_morphology() -> void:
 	if restrictions != null and restrictions.has_restricted_morphologies():
 		# Use restricted morphologies
 		_step3_scroll.set_morphologies(restrictions.get_morphologies_restricted_to())
+		if restrictions.get_morphologies_restricted_to().is_empty():
+			_step3_label.text = " This brain has no rule for this: %s" % ", ".join(restrictions.restricted_to_morphology_of_names)
 	else:
 		# No restrictions - populate with all available morphologies from cache
 		_step3_scroll.repopulate_from_cache()
@@ -402,7 +432,10 @@ func _setting_morphology() -> void:
 	else:
 		# Auto-select default morphology if available
 		var default_morphology: BaseMorphology = mapping_defaults.try_get_default_morphology() if mapping_defaults != null else null
-		if default_morphology != null:
+		if kept != null and (restrictions == null or not restrictions.has_restricted_morphologies() or kept in restrictions.get_morphologies_restricted_to()):
+			_step3_scroll.select_morphology(kept)
+			_set_morphology(kept) # the list only marks it
+		elif default_morphology != null:
 			_step3_scroll.select_morphology(default_morphology)
 
 ## Repopulate icons when cache updates, only if we're in morphology selection view
@@ -486,9 +519,6 @@ func _populate_core_morphology_icons(restrictions: MappingRestrictionCorticalMor
 			disallowed_names = restrictions.disallowed_morphology_names.duplicate()
 
 	# Debug logging
-	print("QC: CORE ICON BAR → populating...")
-	print("  - cache size:", FeagiCore.feagi_local_cache.morphologies.available_morphologies.size())
-	print("  - restrictions: allowed=", allowed_names, " disallowed=", disallowed_names)
 	var destination_is_memory: bool = (_destination != null and _destination.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY)
 
 	# Get and sort core morphologies by priority
@@ -504,25 +534,20 @@ func _populate_core_morphology_icons(restrictions: MappingRestrictionCorticalMor
 		if morphology.internal_class != BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CORE:
 			continue
 		total_core_seen += 1
-		print("  - CORE candidate:", morphology_name)
 		# Exclude episodic_memory morphology if destination is not a memory area
 		if not destination_is_memory and String(morphology_name).to_lower() in ["episodic_memory", "episodic_scan"]:
-			print("    > excluded '%s' for non-memory destination" % morphology_name)
 			continue
 		if len(allowed_names) > 0 and morphology_name not in allowed_names:
-			print("    > excluded by allowed list (not in allowed)")
 			continue
 		if len(disallowed_names) > 0 and morphology_name in disallowed_names:
-			print("    > excluded by disallowed list")
 			continue
 		total_core_after_filter += 1
 		var icon_widget: Control = _create_icon_widget_for_morphology(morphology_name, morphology)
 		if icon_widget != null:
 			_core_icons.add_child(icon_widget)
 			total_icons_added += 1
-			print("    > icon added for:", morphology_name)
+	_mark_card_of_rule()
 
-	print("QC: CORE ICON BAR → summary: core_seen=", total_core_seen, ", after_filter=", total_core_after_filter, ", icons_added=", total_icons_added)
 
 ## Creates an icon+label widget (VBoxContainer) for a morphology.
 ## Uses morphology ID (cache key / name string) to match icon filenames.
@@ -547,7 +572,6 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 			continue
 		var t: Texture2D = load(candidate_path)
 		if t != null:
-			print("    > using icon for:", morphology_id, " matched by '", c, "'")
 			texture = t
 			break
 	if texture == null:
@@ -555,7 +579,6 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 		if ResourceLoader.exists(default_icon_path):
 			var fallback: Texture2D = load(default_icon_path)
 			if fallback != null:
-				print("    > using default icon for:", morphology_id)
 				texture = fallback
 		else:
 			push_warning("QC: CORE ICON BAR → default icon missing at '" + String(default_icon_path) + "'")
@@ -579,15 +602,15 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 	border_style.border_width_right = 1
 	border_style.border_width_top = 1
 	border_style.border_width_bottom = 1
-	border_style.border_color = Color(0.7, 0.7, 0.7, 1)
-	border_style.bg_color = Color(0, 0, 0, 0)
+	border_style.border_color = UIColors.BORDER_STRONG
+	border_style.bg_color = UIColors.CLEAR
 	var selected_border_style := StyleBoxFlat.new()
 	selected_border_style.border_width_left = 1
 	selected_border_style.border_width_right = 1
 	selected_border_style.border_width_top = 1
 	selected_border_style.border_width_bottom = 1
-	selected_border_style.border_color = Color(0.2, 0.8, 0.45, 1)
-	selected_border_style.bg_color = Color(0, 0, 0, 0)
+	selected_border_style.border_color = UIColors.TEXT_STRONG
+	selected_border_style.bg_color = UIColors.CLEAR
 	var border_panel := PanelContainer.new()
 	border_panel.custom_minimum_size = Vector2(256, 192) # 20% smaller than the previous 320x240 tile
 	border_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -596,6 +619,7 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 	border_panel.set_meta("border_selected", selected_border_style)
 	border_panel.add_child(button)
 	button.set_meta("border_panel", border_panel)
+	button.set_meta("rule", morphology)
 	button.pressed.connect(Callable(self, "_on_core_icon_pressed").bind(morphology, button))
 	var name_label := Label.new()
 	name_label.text = GenomeClassifier.input_rule_label(morphology.name)
@@ -668,10 +692,15 @@ func _set_core_icon_hover(button: TextureButton, is_hovered: bool) -> void:
 		return
 	button.modulate = CORE_ICON_HOVER_MODULATE if is_hovered else CORE_ICON_NORMAL_MODULATE
 
+## The framed card is the chosen rule, also when it was chosen in the list. A rule without a card frames none.
+func _mark_card_of_rule() -> void:
+	var cards: Array = _core_icon_buttons.filter(func(card: TextureButton) -> bool: return card.get_meta("rule", null) == _selected_morphology)
+	_set_core_icon_selected(cards[0] if _selected_morphology != null and not cards.is_empty() else null)
+
+
 ## Keep a visible selected state for the last chosen icon.
 func _set_core_icon_selected(button: TextureButton) -> void:
-	if button == null:
-		return
+	_selected_core_icon_button = button
 	for icon_button in _core_icon_buttons:
 		if icon_button == null:
 			continue
@@ -682,6 +711,8 @@ func _set_core_icon_selected(button: TextureButton) -> void:
 				icon_panel.add_theme_stylebox_override("panel", normal_style as StyleBox)
 		icon_button.button_pressed = false
 		icon_button.modulate = CORE_ICON_NORMAL_MODULATE
+	if button == null:
+		return
 	button.button_pressed = true
 	button.modulate = CORE_ICON_SELECTED_MODULATE
 	var selected_panel: PanelContainer = button.get_meta("border_panel", null) as PanelContainer
@@ -689,7 +720,6 @@ func _set_core_icon_selected(button: TextureButton) -> void:
 		var selected_style: StyleBoxFlat = selected_panel.get_meta("border_selected", null) as StyleBoxFlat
 		if selected_style:
 			selected_panel.add_theme_stylebox_override("panel", selected_style as StyleBox)
-	_selected_core_icon_button = button
 
 func _classifier_for_mapping_destination(genome_object: GenomeObject) -> GenomeClassifier:
 	if genome_object == null or FeagiCore == null or FeagiCore.feagi_local_cache == null:
@@ -718,6 +748,29 @@ func _populate_classifier_rule_icons(rules: Array[BaseMorphology]) -> void:
 
 func offer_classifier_destination(classifier: GenomeClassifier) -> void:
 	_set_classifier_destination(classifier)
+
+
+## Undo and redo can take an end away, or make it again as another object.
+func _on_undo_or_redo() -> void:
+	if is_queued_for_deletion() or _is_establishing:
+		return
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	var gone: String = ""
+	for area: AbstractCorticalArea in [_source, _destination] + _destinations:
+		if area != null and areas.get(area.cortical_ID) != area:
+			gone = area.friendly_name
+	if _destination_classifier != null:
+		var now: GenomeClassifier = null
+		for classifier: GenomeClassifier in FeagiCore.feagi_local_cache.classifiers.values():
+			if classifier.classifier_id == _destination_classifier.classifier_id or (now == null and classifier.friendly_name == _destination_classifier.friendly_name):
+				now = classifier
+		if now == null:
+			gone = _destination_classifier.friendly_name
+		elif gone.is_empty():
+			_destination_classifier = now
+	if not gone.is_empty():
+		BV.NOTIF.add_notification("Quick Connect closed: %s changed." % gone)
+		close_window()
 
 
 func _source_can_feed_classifier(area: AbstractCorticalArea, classifier: GenomeClassifier) -> bool:
@@ -761,14 +814,23 @@ func _set_classifier_destination(classifier: GenomeClassifier) -> void:
 	shrink_window()
 
 
+## The chosen destinations keep their lines while the rule is picked.
+func _hold_lines(and_follow: bool) -> void:
+	if is_instance_valid(BV.UI.qc_guide_source_bm):
+		BV.UI.qc_guide_source_bm.quick_connect.hold(_destinations, and_follow)
+
+
 func _set_source(cortical_area: AbstractCorticalArea) -> void:
 	_source = cortical_area
 	_step1_label.text = " Selected Source Area: [" + cortical_area.friendly_name + "]"
+	_follow_name(cortical_area)
 	_step1_panel.theme_type_variation = "PanelContainer_QC_Complete"
 	if !_finished_selecting:
 		_step2_panel.visible = true
 		current_state = POSSIBLE_STATES.DESTINATION
 	else:
+		_start_line()
+		_hold_lines(false)
 		current_state = POSSIBLE_STATES.IDLE
 
 
@@ -790,7 +852,8 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
+		_hold_lines(true)
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -801,6 +864,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 		# Keep destination mode active while Ctrl is held so multi-select can continue
 		# with the live guide still visible. Transition to morphology when Ctrl is released.
 		if _is_ctrl_modifier_held():
+			_hold_lines(true)
 			_step3_panel.visible = false
 			_step3_morphology_container.visible = false
 			_set_core_bar_visibility(false)
@@ -812,7 +876,7 @@ func _toggle_destination(cortical_area: AbstractCorticalArea) -> void:
 			_step4_button.disabled = true
 	# Refresh mapping preview/default context when primary destination changes.
 	if _source != null and _destination != null and _destination != previous_primary:
-		FeagiCore.requests.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
+		FeagiCore.requests.mappings.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
 
 func _sync_destinations_from_selected_objects(objects: Array[GenomeObject]) -> void:
 	_apply_destinations_from_objects(objects, _is_ctrl_modifier_held())
@@ -836,7 +900,8 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 	_destination = _destinations[0] if not _destinations.is_empty() else null
 	if _destinations.is_empty():
 		_step2_panel.theme_type_variation = "PanelContainer_QC_waiting"
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
+		_hold_lines(true)
 		_step3_panel.visible = false
 		_step3_morphology_container.visible = false
 		_set_core_bar_visibility(false)
@@ -845,6 +910,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 		_step2_panel.theme_type_variation = "PanelContainer_QC_Complete"
 		_update_destination_label()
 		if stay_in_destination_mode:
+			_hold_lines(true)
 			_step3_panel.visible = false
 			_step3_morphology_container.visible = false
 			_set_core_bar_visibility(false)
@@ -854,7 +920,7 @@ func _apply_destinations_from_objects(objects: Array[GenomeObject], stay_in_dest
 		if not (_current_state == POSSIBLE_STATES.IDLE and _selected_morphology != null):
 			_step4_button.disabled = true
 	if _source != null and _destination != null and _destination != previous_primary:
-		FeagiCore.requests.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
+		FeagiCore.requests.mappings.get_mappings_between_2_cortical_areas(_source.cortical_ID, _destination.cortical_ID)
 
 func _cortical_explorer_owns_mouse_pick() -> bool:
 	var explorer_open: bool = BV != null and BV.WM != null and WindowSelectGenomeObject.WINDOW_NAME in BV.WM.loaded_windows
@@ -882,14 +948,25 @@ func _open_destination_explorer() -> void:
 func _on_destination_explorer_selection(genome_objects: Array[GenomeObject]) -> void:
 	_apply_destinations_from_objects(genome_objects, false)
 
+func _follow_name(area: AbstractCorticalArea) -> void:
+	if not area.friendly_name_updated.is_connected(_on_area_renamed):
+		area.friendly_name_updated.connect(_on_area_renamed)
+
+func _on_area_renamed(_new_name: StringName) -> void:
+	if _source != null:
+		_step1_label.text = " Selected Source Area: [" + _source.friendly_name + "]"
+	if not _destinations.is_empty():
+		_update_destination_label()
+
 func _update_destination_label() -> void:
 	if _destinations.is_empty():
-		_step2_label.text = " Click destination target(s), or Edit to browse all circuits."
+		_step2_label.text = " Click destination target(s), or use the pencil to choose from all circuits."
 		return
 	var target_names: PackedStringArray = []
 	for area in _destinations:
 		if area != null:
 			target_names.append(area.friendly_name)
+			_follow_name(area)
 	_step2_label.text = " Selected Destination Targets (%d):\n - %s" % [_destinations.size(), "\n - ".join(target_names)]
 
 func _set_destination_highlight_state(cortical_area: AbstractCorticalArea, is_selected: bool) -> void:
@@ -912,6 +989,7 @@ func _clear_destination_highlights() -> void:
 
 func _set_morphology(morphology: BaseMorphology) -> void:
 	_selected_morphology = morphology
+	_mark_card_of_rule()
 	var classifier_rule: bool = _destination_classifier != null or GenomeClassifier.is_input_rule(morphology.name)
 	var rule_label: String = GenomeClassifier.input_rule_label(morphology.name) if classifier_rule else morphology.name
 	_step3_label.text = " Selected Connectivity Rule: " + rule_label
@@ -936,8 +1014,8 @@ func _stop_quick_connect_guide() -> void:
 	# The line is drawn on the region view the user is in. An outside source still
 	# belongs to its parent monitor, so stopping only that parent leaves the line up.
 	var started: UI_BrainMonitor_3DScene = BV.UI.qc_guide_source_bm
-	var owner: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_cortical_area(_source) if _source != null else null
-	var visible: Array[UI_BrainMonitor_3DScene] = BV.UI.get_all_visible_brain_monitors()
+	var owner: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_cortical_area(_source) if _source != null else null
+	var visible: Array[UI_BrainMonitor_3DScene] = BV.UI.views.get_all_visible_brain_monitors()
 	var candidates: Array[UI_BrainMonitor_3DScene] = []
 	if started != null and is_instance_valid(started):
 		candidates.append(started)
@@ -954,19 +1032,14 @@ func _stop_quick_connect_guide() -> void:
 		var scene_visible: bool = visible.has(bm) or bm == BV.UI.temp_root_bm
 		if not DestinationPick.must_stop_guide_on_scene(started_this, owns_source, scene_visible):
 			continue
-		if bm.has_method("stop_quick_connect_guide"):
-			bm.stop_quick_connect_guide()
+		if bm.quick_connect.has_method("stop_quick_connect_guide"):
+			bm.quick_connect.stop_quick_connect_guide()
 	BV.UI.qc_guide_source_bm = null
 
 
 func _notify_classifier_mapping_failed(result: FeagiRequestOutput) -> void:
-	var message := "Could not map this area onto the classifier."
-	if result != null and result.has_errored:
-		var details: PackedStringArray = result.decode_response_as_generic_error_code()
-		if details.size() > 1 and details[1] != "":
-			message = details[1]
-	push_error("UI: WINDOW: QUICKCONNECT: %s" % message)
-	if BV != null and BV.NOTIF != null:
+	var message: String = FeagiCore.requests.mappings.describe_unsaved_connection(result)
+	if message != "" and BV != null and BV.NOTIF != null:
 		BV.NOTIF.add_notification(message)
 
 
@@ -974,10 +1047,10 @@ func _notify_classifier_mapping_failed(result: FeagiRequestOutput) -> void:
 func _quick_connect_scene_for(area: AbstractCorticalArea) -> UI_BrainMonitor_3DScene:
 	if area == null or BV == null or BV.UI == null:
 		return null
-	var preferred: UI_BrainMonitor_3DScene = BV.UI.get_brain_monitor_for_new_circuit_preview()
+	var preferred: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_new_circuit_preview()
 	if _scene_shows_area(preferred, area):
 		return preferred
-	return BV.UI.get_brain_monitor_for_cortical_area(area)
+	return BV.UI.views.get_brain_monitor_for_cortical_area(area)
 
 
 func _scene_shows_area(bm: UI_BrainMonitor_3DScene, area: AbstractCorticalArea) -> bool:
@@ -996,10 +1069,10 @@ func _stop_quick_connect_guides_outside(keep: UI_BrainMonitor_3DScene) -> void:
 	for bm in monitors:
 		if bm == null or bm == keep:
 			continue
-		if bm.has_method("stop_quick_connect_guide"):
-			bm.stop_quick_connect_guide()
-		if bm.has_method("release_quick_connect_end_stick"):
-			bm.release_quick_connect_end_stick()
+		if bm.quick_connect.has_method("stop_quick_connect_guide"):
+			bm.quick_connect.stop_quick_connect_guide()
+		if bm.quick_connect.has_method("release_quick_connect_end_stick"):
+			bm.quick_connect.release_quick_connect_end_stick()
 
 
 ## Lock the live guide on the classifier stamp so it stays attached after the click.
@@ -1013,14 +1086,14 @@ func _stick_quick_connect_guide_to_classifier(classifier: GenomeClassifier) -> v
 	if stamp == null:
 		return
 	var source_bm: UI_BrainMonitor_3DScene = BV.UI.qc_guide_source_bm
-	if source_bm != null and source_bm.has_method("stick_quick_connect_end_to_area") and source_bm.stick_quick_connect_end_to_area(stamp):
+	if source_bm != null and source_bm.quick_connect.has_method("stick_quick_connect_end_to_area") and source_bm.quick_connect.stick_quick_connect_end_to_area(stamp):
 		_qc_stuck_bm = source_bm
 		_stop_quick_connect_guides_outside(source_bm)
 
 
 func _release_quick_connect_stick() -> void:
-	if _qc_stuck_bm != null and is_instance_valid(_qc_stuck_bm) and _qc_stuck_bm.has_method("release_quick_connect_end_stick"):
-		_qc_stuck_bm.release_quick_connect_end_stick()
+	if _qc_stuck_bm != null and is_instance_valid(_qc_stuck_bm) and _qc_stuck_bm.quick_connect.has_method("release_quick_connect_end_stick"):
+		_qc_stuck_bm.quick_connect.release_quick_connect_end_stick()
 	_qc_stuck_bm = null
 
 func _is_ctrl_modifier_held() -> bool:
@@ -1036,24 +1109,26 @@ func _toggle_add_buttons(is_enabled: bool):
 	_step3_button.visible = is_enabled
 
 #TODO Delete?
-func _set_completion_state():
-	if _source == null:
-		_finished_selecting = false
-		_step4_button.visible = false
-		return
-	if _destinations.is_empty():
-		_finished_selecting = false
-		_step4_button.visible = false
-		return
-	if _selected_morphology == null:
-		_finished_selecting = false
-		_step4_button.visible = false
-		return	
-	_finished_selecting = true
-	_step4_button.visible = true
-		
+## Also when BV closes the window itself, for instance because another brain was loaded.
+func _exit_tree() -> void:
+	if BV.UI != null and is_instance_valid(BV.UI) and BV.UI.is_inside_tree():
+		_stop_quick_connect_guide()
+
+
+func asks_for_areas() -> bool:
+	return true
+
+
+func area_to_connect() -> AbstractCorticalArea:
+	return _source
+
+
 func close_window():
 	_stop_quick_connect_guide()
 	super()
 	BV.UI.selection_system.remove_override_usecase(SelectionSystem.OVERRIDE_USECASE.QUICK_CONNECT)
 	_clear_destination_highlights()
+	if _source != null and _source in SelectionActions.all_areas(): # the properties show it, so it is what the next key is for
+		BV.UI.selection_system.clear_all_highlighted()
+		BV.UI.selection_system.add_to_highlighted(_source)
+	BV.UI.explorer.show_selection_again() # rows clicked for this window are not selected

@@ -5,7 +5,9 @@
 //! loop on the same thread (the agent holds non-`Send` transport objects, so it never leaves the
 //! thread that created it). The Godot-facing class in `lib.rs` is a thin wrapper over this module.
 
-use crate::agent_link::{decode_agent_descriptor, decode_auth_token, endpoint_to_string, AgentLink};
+use crate::agent_link::{
+    decode_agent_descriptor, decode_auth_token, endpoint_to_string, AgentLink,
+};
 use crate::heartbeat::{
     run_heartbeat_loop, HeartbeatConfig, HeartbeatSession, HeartbeatShared, SessionLink,
 };

@@ -6,17 +6,12 @@ class_name UIMorphologyDefinition
 @export var type_enabled: bool = true
 @export var editing_allowed_from_this_window: bool = true
 
-var morphology_type_loaded: BaseMorphology.MORPHOLOGY_TYPE:
-	get:  
-		if _morphology_loaded != null:
-			return _morphology_loaded.type
-		else:
-			return BaseMorphology.MORPHOLOGY_TYPE.NULL
 
 var composite_view: ElementMorphologyCompositeView
 var vectors_view: ElementMorphologyVectorsView
 var patterns_view: ElementMorphologyPatternView
 
+var _explanation: Label ## For built-in rules that have no vectors or patterns to show
 var _header_title: LineEdit
 var _header_type: LineEdit
 var _morphology_loaded: BaseMorphology
@@ -28,6 +23,10 @@ func _ready() -> void:
 	_header_title = $Header/HBoxContainer/Title_text
 	_header_type = $Header/HBoxContainer2/Pattern_Text
 
+	_explanation = Label.new()
+	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_explanation.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_explanation)
 	composite_view = $ElementMorphologyCompositeView
 	vectors_view = $ElementMorphologyVectorsView
 	patterns_view = $ElementMorphologyPatternView
@@ -47,6 +46,7 @@ func load_morphology(morphology: BaseMorphology) -> void:
 	_morphology_loaded = morphology
 	_morphology_loaded.numerical_properties_updated.connect(_morphology_updated)
 	_header_title.text = _morphology_loaded.name
+	_explanation.text = ""
 	_header_type.text = BaseMorphology.MORPHOLOGY_TYPE.keys()[morphology.type]
 	match morphology.type:
 		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
@@ -71,40 +71,25 @@ func load_morphology(morphology: BaseMorphology) -> void:
 			composite_view.visible = false
 			vectors_view.visible = false
 			patterns_view.visible = false
+			_explanation.text = BuiltInRules.text_for(morphology.name)
 		_:
 			composite_view.visible = false
 			vectors_view.visible = false
 			patterns_view.visible = false
-			push_error("Null or unknown Morphology type loaded into UIMorphologyDefinition!")
-	print("UIMorphologyDefinition finished loading in Morphology of name " + morphology.name)
+			if not morphology is NullMorphology:
+				push_error("Unknown Morphology type loaded into UIMorphologyDefinition!")
 
-## Loads in a blank morphology of given type
-func load_blank_morphology(morphology_type: BaseMorphology.MORPHOLOGY_TYPE, morphology_internal_class: BaseMorphology.MORPHOLOGY_INTERNAL_CLASS = BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CUSTOM) -> void:
-	print("UIMorphologyDefinition is loading in a blank morphology")
-	match morphology_type:
-		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
-			var src_pattern: Array[Vector2i] = []
-			load_morphology(CompositeMorphology.new("NO_NAME", true, morphology_internal_class, Vector3i(0,0,0), src_pattern, ""))
-		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
-			var vectors: Array[Vector3i] = []
-			load_morphology(VectorMorphology.new("NO_NAME", true, morphology_internal_class, vectors))
-		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			var patterns: Array[PatternVector3Pairs] = []
-			load_morphology(PatternMorphology.new("NO_NAME", true, morphology_internal_class, patterns))
-		_:
-			load_morphology(NullMorphology.new())
-
-func request_feagi_apply_morphology_settings(morphology_name: StringName) -> FeagiRequestOutput:
+## The edited values of the loaded rule, taken now to be sent later. See the views' capture_edit().
+func capture_edit() -> Dictionary:
 	match _morphology_loaded.type:
 		BaseMorphology.MORPHOLOGY_TYPE.COMPOSITE:
-			return await composite_view.request_feag_to_set_morphology(morphology_name)
+			return composite_view.capture_edit()
 		BaseMorphology.MORPHOLOGY_TYPE.VECTORS:
-			return await vectors_view.request_feag_to_set_morphology(morphology_name)
+			return vectors_view.capture_edit()
 		BaseMorphology.MORPHOLOGY_TYPE.PATTERNS:
-			return await patterns_view.request_feag_to_set_morphology(morphology_name)
+			return patterns_view.capture_edit()
 		_:
-			push_error("Unable to send null or unknown type morphology!")
-			return FeagiRequestOutput.requirement_fail("UNKNOWN_MORPHOLOGY_TYPE")
+			return {}
 
 
 func _morphology_updated(_self_morphology: BaseMorphology) -> void:

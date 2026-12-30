@@ -20,11 +20,16 @@ func _ready() -> void:
 func setup(allow_editing_if_morphology_editable: bool) -> void:
 	_allow_editing_if_morphology_editable = allow_editing_if_morphology_editable
 	
-func request_feag_to_set_morphology(morphology_name: StringName) -> FeagiRequestOutput:
-	return await FeagiCore.requests.update_pattern_morphology(morphology_name, get_pattern_pair_array())
+## The values shown now: "send" updates the rule of a given name with them, "show" puts them back on screen.
+func capture_edit() -> Dictionary:
+	var pairs: Array[PatternVector3Pairs] = get_pattern_pair_array()
+	return {
+		"send": FeagiCore.requests.morphologies.update_pattern_morphology.bind(pairs),
+		"show": _set_pattern_pair_array.bind(pairs, true),
+	}
 
 func request_feag_to_create_morphology(morphology_name: StringName) -> void:
-	FeagiCore.requests.add_pattern_morphology(morphology_name, get_pattern_pair_array())
+	FeagiCore.requests.morphologies.add_pattern_morphology(morphology_name, get_pattern_pair_array())
 	
 ## Overwrite the current UI view with a [PatternMorphology] object
 func set_from_pattern_morphology(pattern_morphology: PatternMorphology) -> void:
@@ -99,7 +104,8 @@ func _on_raw_edit_pressed() -> void:
 		func(parsed: Variant) -> void:
 			var pairs: Array[PatternVector3Pairs] = parsed
 			var can_edit: bool = _determine_boolean_editability(_loaded_morphology.get_latest_known_editability()) if _loaded_morphology != null else true
-			_set_pattern_pair_array(pairs, can_edit)
+			_set_pattern_pair_array(pairs, can_edit),
+		self
 	)
 
 func _update_subheader_positions() -> void:

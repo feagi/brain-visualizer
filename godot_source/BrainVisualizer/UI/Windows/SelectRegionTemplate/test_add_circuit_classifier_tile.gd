@@ -9,19 +9,10 @@ func _initialize() -> void:
 	var source := FileAccess.get_file_as_string(SCRIPT_PATH)
 	var failures: int = 0
 	if source.find("const INTEGRATED_CIRCUIT_MARK") < 0 or source.find("\"IC\"") < 0:
-		push_error("Classifier tile must carry a compact IC chip")
+		push_error("The classifier row must be marked IC")
 		failures += 1
 	if source.find("A custom circuit you configure") < 0 or source.find("genomes or connectomes") < 0:
-		push_error("The IC chip tooltip must say you configure it, and that the others are genomes or connectomes")
-		failures += 1
-	if source.find("host.size.x - chip_size.x + overhang") < 0 or source.find("-overhang") < 0:
-		push_error("The IC chip must hang off the top-right corner of the circuit image")
-		failures += 1
-	if source.find("IC_CHIP_BACKGROUND: Color = Color(0.92, 0.72, 0.16, 1)") < 0 or source.find("IC_CHIP_TEXT: Color = Color(0, 0, 0, 1)") < 0:
-		push_error("The IC chip must use a gold plate and dark text")
-		failures += 1
-	if source.find("carbon.png") < 0:
-		push_error("Classifier tile must use the carbon icon")
+		push_error("The classifier row's tooltip must say you configure it, and that the others are genomes or connectomes")
 		failures += 1
 	if source.find("const HUB_URL: String = \"https://hub.brainsforrobots.com\"") < 0 or source.find("OS.shell_open(HUB_URL)") < 0:
 		push_error("Add Circuit footer must open hub.BrainsForRobots.com in the browser")
@@ -34,13 +25,13 @@ func _initialize() -> void:
 		push_error("Add Circuit footer must show hub.BrainsForRobots.com as a link")
 		failures += 1
 	if source.find(".z_index") >= 0:
-		push_error("Classifier tile must stay in the window draw order")
+		push_error("The classifier row must stay in the window draw order")
 		failures += 1
-	var populate_at: int = source.find("func _populate_grid")
-	var manifest_at: int = source.find("_add_manifest_tiles()", populate_at)
-	var classifier_at: int = source.find("_add_classifier_tile()", populate_at)
+	var populate_at: int = source.find("func _populate")
+	var manifest_at: int = source.find("_add_packaged_circuits()", populate_at)
+	var classifier_at: int = source.find("CLASSIFIER_ICON)", populate_at)
 	if populate_at < 0 or manifest_at < 0 or classifier_at < manifest_at:
-		push_error("Classifier tile must be added after the packaged circuit tiles")
+		push_error("The classifier row must be added after the packaged circuits")
 		failures += 1
 	var opener_at: int = source.find("func _open_create_classifier")
 	var next_func: int = source.find("\nfunc ", opener_at + 1)
@@ -50,14 +41,14 @@ func _initialize() -> void:
 	else:
 		var body: String = source.substr(opener_at, next_func - opener_at)
 		if body.find("spawn_create_classifier_for_region") < 0:
-			push_error("Classifier tile must open the classifier editor")
+			push_error("The classifier row must open the classifier editor")
 			failures += 1
 		if body.find("_upload_circuit") >= 0 or body.find("request_amalgamation") >= 0:
 			push_error("Classifier must not be uploaded as a packaged genome")
 			failures += 1
 	if failures == 0:
-		print("Add Circuit classifier tile tests: PASS")
+		print("Add Circuit classifier tests: PASS")
 		quit(0)
 		return
-	push_error("Add Circuit classifier tile tests: FAIL (%d)" % failures)
+	push_error("Add Circuit classifier tests: FAIL (%d)" % failures)
 	quit(1)

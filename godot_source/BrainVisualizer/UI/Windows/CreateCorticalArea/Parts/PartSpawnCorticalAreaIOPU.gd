@@ -5,6 +5,10 @@ const _IoPerDeviceDimensions = preload("res://BrainVisualizer/UI/Windows/CreateC
 
 signal calculated_dimensions_updated(new_size: Vector3i)
 signal location_changed_from_dropdown(new_location: Vector3i)
+
+## What the tick and the cross beside the preview do.
+var on_preview_accepted: Callable = Callable()
+var on_preview_cancelled: Callable = Callable()
 signal unit_id_validation_changed(is_valid: bool, message: String)
 
 var location: Vector3iSpinboxField
@@ -29,6 +33,12 @@ var _selected_data_type_config: int = 4  # Default: SignedPercentage(Absolute, L
 var _metadata_ready: bool = false  # Flag to track if template metadata has been loaded
 
 # BREAKING CHANGE (unreleased FEAGI API):
+## FEAGI's template of Pose Estimation has an empty list, although FEAGI makes such an area. Its list of output types says
+## absolute, linear or fractional: these two.
+const TYPES_WHEN_NOT_GIVEN: Array = [
+	{"variant": "Percentage", "frame_change_handling": "Absolute", "percentage_positioning": "Linear", "config_value": 1},
+	{"variant": "Percentage", "frame_change_handling": "Absolute", "percentage_positioning": "Fractional", "config_value": 513},
+]
 # `cortical_template` metadata is now per-subunit (heterogeneous subunits supported).
 var _subunit_configs_container: VBoxContainer = null
 var _subunit_rows: Dictionary = {}  # subunit_idx -> {"variant": OptionButton, "frame": OptionButton, "pos": OptionButton, "config_map": Dictionary, "dimension_spins": Array}
@@ -43,7 +53,7 @@ func _ready() -> void:
 	data_type_variant = $HBoxContainer/Fields/DataTypeVariant
 	frame_handling = $HBoxContainer/Fields/FrameHandling
 	positioning = $HBoxContainer/Fields/Positioning
-	_iopu_image = $HBoxContainer/TextureRect
+	_iopu_image = $HBoxContainer2/TextureRect
 	_device_name_label = $HBoxContainer2/TopSection/DeviceName
 	_unit_id_status_label = $UnitIDStatus
 	_ensure_subunit_configs_container()
@@ -55,7 +65,6 @@ func _ready() -> void:
 	# Fetch cortical template metadata from FEAGI API - MUST complete before user can select templates
 	await _fetch_template_metadata()
 	_metadata_ready = true
-	print("PartSpawnCorticalAreaIOPU: Template metadata loaded, ready for user interaction")
 	
 
 
@@ -69,9 +78,9 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Store brain monitor and close signals for later use (prefer root BM; never a sub-region tab by mistake).
 	_active_brain_monitor = host_bm
 	if _active_brain_monitor == null:
-		_active_brain_monitor = BV.UI.get_temp_root_bm()
+		_active_brain_monitor = BV.UI.views.get_temp_root_bm()
 	if _active_brain_monitor == null:
-		_active_brain_monitor = BV.UI.get_active_brain_monitor()
+		_active_brain_monitor = BV.UI.views.get_active_brain_monitor()
 	_preview_close_signals = preview_close_signals
 	for preview_signal in _preview_close_signals:
 		var stop_callable := Callable(self, "_stop_preview_relocation")
@@ -88,12 +97,9 @@ func cortical_type_selected(cortical_type: AbstractCorticalArea.CORTICAL_AREA_TY
 	# Create initial placeholder preview (1x1x1 at current location)
 	var move_signals: Array[Signal] = [location.user_updated_vector, location_changed_from_dropdown]
 	var resize_signals: Array[Signal] = [calculated_dimensions_updated]
-	if _is_IPU_not_OPU:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["i__inf"])
-	else:
-		_iopu_image.texture = load(UIManager.KNOWN_ICON_PATHS["o__mot"])
+	_iopu_image.texture = AreaIcons.get_icon_texture_by_ID(&"", _is_IPU_not_OPU)
 	
-	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
+	var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.preview_placement.create_preview(location.current_vector, _current_dimensions_as_per_device_count, false, cortical_type, null, false, false)
 	preview.connect_UI_signals(move_signals, resize_signals, preview_close_signals)
 	_preview_boxes.append(preview)
 	_activate_relocation_on_primary_preview()
@@ -144,13 +150,12 @@ func _create_preview_boxes_from_topology() -> void:
 		for unit_idx in sorted_unit_indices:
 			var subunit_index: int = int(unit_idx)
 			var unit_data: Dictionary = topology[unit_idx]
-			var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
 			var topology_dims: Array = unit_data.get("dimensions", [])
 			var dims := _preview_dimensions_for_subunit(subunit_index, topology_dims)
 			if dims == Vector3i.ZERO:
 				push_error("PartSpawnCorticalAreaIOPU: Subunit %d has no preview dimensions" % subunit_index)
 				continue
-			var abs_position: Vector3i = base_position + Vector3i(int(rel_pos[0]), int(rel_pos[1]), int(rel_pos[2]))
+			var abs_position: Vector3i = base_position + _from_first(unit_idx)
 			specs.append({"position": abs_position, "dimensions": dims, "subunit": subunit_index})
 	if specs.is_empty():
 		return
@@ -160,11 +165,10 @@ func _create_preview_boxes_from_topology() -> void:
 	_clear_all_previews()
 	var cortical_type = AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU if _is_IPU_not_OPU else AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU
 	for spec in specs:
-		var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.create_preview(spec["position"], spec["dimensions"], false, cortical_type, null, false, false)
+		var preview: UI_BrainMonitor_InteractivePreview = _active_brain_monitor.preview_placement.create_preview(spec["position"], spec["dimensions"], false, cortical_type, null, false, false)
 		preview.set_meta("subunit_index", int(spec["subunit"]))
 		preview.connect_UI_signals(move_signals, resize_signals, _preview_close_signals)
 		_preview_boxes.append(preview)
-	print("PartSpawnCorticalAreaIOPU: Created %d preview boxes for %s" % [_preview_boxes.size(), _selected_template.cortical_name])
 	_activate_relocation_on_primary_preview()
 
 
@@ -175,11 +179,13 @@ func _activate_relocation_on_primary_preview() -> void:
 	for preview in _preview_boxes:
 		if preview != null and is_instance_valid(preview):
 			_relocation_anchor_preview = preview
-			if _active_brain_monitor.has_method("start_cortical_preview_relocation"):
-				_active_brain_monitor.start_cortical_preview_relocation(
+			if _active_brain_monitor.transforms.has_method("start_cortical_preview_relocation"):
+				_active_brain_monitor.transforms.start_cortical_preview_relocation(
 					_relocation_anchor_preview,
 					location.current_vector,
-					Callable(self, "_on_preview_moved_via_gizmo")
+					Callable(self, "_on_preview_moved_via_gizmo"),
+					on_preview_accepted,
+					on_preview_cancelled
 				)
 			return
 
@@ -211,9 +217,7 @@ func _sync_non_anchor_previews_from_base_location(new_location: Vector3i) -> voi
 		if preview == _relocation_anchor_preview:
 			continue
 		var unit_idx = sorted_unit_indices[i]
-		var unit_data: Dictionary = topology[unit_idx]
-		var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-		var abs_position: Vector3i = new_location + Vector3i(rel_pos[0], rel_pos[1], rel_pos[2])
+		var abs_position: Vector3i = new_location + _from_first(unit_idx)
 		preview.set_new_position(abs_position)
 
 func _get_anchor_relative_offset() -> Vector3i:
@@ -230,19 +234,35 @@ func _get_anchor_relative_offset() -> Vector3i:
 	sorted_unit_indices.sort()
 	if anchor_index >= sorted_unit_indices.size():
 		return Vector3i.ZERO
-	var anchor_unit_idx = sorted_unit_indices[anchor_index]
-	var unit_data: Dictionary = topology.get(anchor_unit_idx, {})
-	var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-	if rel_pos.size() < 3:
+	return _from_first(sorted_unit_indices[anchor_index])
+
+
+## FEAGI adds an offset of its own to the location of every kind of device. The fields show where the first area really lands.
+static func _offset_in(topology: Dictionary, subunit: Variant) -> Vector3i:
+	var offset: Array = (topology.get(subunit, {}) as Dictionary).get("relative_position", [0, 0, 0])
+	return Vector3i(int(offset[0]), int(offset[1]), int(offset[2])) if offset.size() >= 3 else Vector3i.ZERO
+
+
+static func first_offset(template: CorticalTemplate) -> Vector3i:
+	if template == null or template.unit_default_topology.is_empty():
 		return Vector3i.ZERO
-	return Vector3i(int(rel_pos[0]), int(rel_pos[1]), int(rel_pos[2]))
+	return _offset_in(template.unit_default_topology, template.unit_default_topology.keys().min())
+
+
+func _from_first(subunit: Variant) -> Vector3i:
+	return _offset_in(_selected_template.unit_default_topology, subunit) - first_offset(_selected_template)
+
+
+## What to send, so that the first area lands at the location in the fields.
+func location_for_feagi() -> Vector3i:
+	return location.current_vector - first_offset(_selected_template)
 
 
 func _stop_preview_relocation() -> void:
 	if _relocation_anchor_preview == null:
 		return
-	if _active_brain_monitor != null and _active_brain_monitor.has_method("stop_cortical_preview_relocation"):
-		_active_brain_monitor.stop_cortical_preview_relocation(_relocation_anchor_preview)
+	if _active_brain_monitor != null and _active_brain_monitor.transforms.has_method("stop_cortical_preview_relocation"):
+		_active_brain_monitor.transforms.stop_cortical_preview_relocation(_relocation_anchor_preview)
 	_relocation_anchor_preview = null
 
 func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
@@ -251,41 +271,22 @@ func _get_existing_neurons_per_voxel(cortical_type_key: String) -> int:
 	var largest_unit_id: int = -1
 	var neurons_per_voxel: int = 1  # Default
 	
-	print("PartSpawnCorticalAreaIOPU: Looking for existing neurons_per_voxel for type: %s" % cortical_type_key)
 	
 	# Find the largest unit_id for this cortical type and get its neurons_per_voxel
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue
-		
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		if cortical_subtype == cortical_type_key:
-			var unit_id_val: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			var area = existing_areas[cortical_id]
-			var area_neurons_per_voxel: int = area.cortical_neuron_per_vox_count
-			
-			if unit_id_val > largest_unit_id:
-				largest_unit_id = unit_id_val
-				neurons_per_voxel = area_neurons_per_voxel
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key and area.unit_id > largest_unit_id:
+			largest_unit_id = area.unit_id
+			neurons_per_voxel = area.cortical_neuron_per_vox_count
 	
-	print("  → Using neurons_per_voxel=%d (from unit_id=%d)" % [neurons_per_voxel, largest_unit_id])
 	return neurons_per_voxel
-
-func _drop_down_changed(cortical_template: CorticalTemplate) -> void:
-	# Backward-compatibility: if invoked by legacy signal, apply selection
-	_apply_template_selection(cortical_template)
-
 
 func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 	if cortical_template == null:
 		push_warning("PartSpawnCorticalAreaIOPU: Received null cortical template")
 		return
+	location.current_vector += first_offset(cortical_template) - first_offset(_selected_template)
 	_selected_template = cortical_template
-	_iopu_image.texture = UIManager.get_icon_texture_by_ID(cortical_template.ID, _is_IPU_not_OPU)
+	_iopu_image.texture = AreaIcons.get_icon_texture_by_ID(cortical_template.ID, _is_IPU_not_OPU)
 	if _device_name_label != null:
 		_device_name_label.text = str(cortical_template.cortical_name)
 	
@@ -300,7 +301,6 @@ func _apply_template_selection(cortical_template: CorticalTemplate) -> void:
 	
 	# Subunit metadata can await. The shadow is created when that load finishes,
 	# using the location and per-device size chosen above.
-	print("PartSpawnCorticalAreaIOPU: Populating dropdowns for template ID='%s'" % cortical_template.ID)
 	_populate_subunit_dropdowns(cortical_template.ID)
 	
 
@@ -324,9 +324,7 @@ func _on_location_changed(new_location: Vector3i) -> void:
 	
 	for i in range(min(sorted_unit_indices.size(), _preview_boxes.size())):
 		var unit_idx = sorted_unit_indices[i]
-		var unit_data: Dictionary = topology[unit_idx]
-		var rel_pos: Array = unit_data.get("relative_position", [0, 0, 0])
-		var abs_position: Vector3i = new_location + Vector3i(rel_pos[0], rel_pos[1], rel_pos[2])
+		var abs_position: Vector3i = new_location + _from_first(unit_idx)
 		
 		if _preview_boxes[i] != null and is_instance_valid(_preview_boxes[i]):
 			_preview_boxes[i].set_new_position(abs_position)
@@ -357,22 +355,9 @@ func _find_first_available_unit_id(cortical_type_key: String) -> int:
 	var used_unit_ids: Array[int] = []
 	
 	# Collect all used unit IDs for this cortical type
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		
-		# Decode the base64 cortical ID
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue
-		
-		# Extract cortical_subtype (bytes 0-3)
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		# If this matches our type, record its unit_id
-		if cortical_subtype == cortical_type_key:
-			var existing_unit_id: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			used_unit_ids.append(existing_unit_id)
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key:
+			used_unit_ids.append(area.unit_id)
 	
 	# Find the first available ID (0-65535)
 	for candidate_id in range(65536):
@@ -394,35 +379,19 @@ func _validate_unit_id() -> void:
 	# Check if this cortical type + unit ID combination already exists
 	var existing_areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
 	
-	for cortical_id: StringName in existing_areas.keys():
-		var cortical_id_str: String = String(cortical_id)
-		
-		# Decode the base64 cortical ID to extract cortical_subtype and unit_id
-		var decoded_bytes: PackedByteArray = Marshalls.base64_to_raw(cortical_id_str)
-		if decoded_bytes.size() != 8:
-			continue  # Invalid cortical ID, skip
-		
-		# Extract cortical_subtype (bytes 0-3) and convert to string
-		var subtype_bytes: PackedByteArray = decoded_bytes.slice(0, 4)
-		var cortical_subtype: String = subtype_bytes.get_string_from_ascii()
-		
-		# Check if this matches our template ID
-		if cortical_subtype == cortical_type_key:
-			var existing_unit_id: int = FEAGIUtils.io_cortical_unit_index_from_id_bytes(decoded_bytes)
-			
-			if existing_unit_id == selected_unit_id:
-				# Found a match - this unit ID is already used!
-				var area_name: String = existing_areas[cortical_id].friendly_name
-				var message: String = "⚠ Unit ID %d is already in use (%s)" % [selected_unit_id, area_name]
-				_unit_id_status_label.text = message
-				_unit_id_status_label.modulate = Color(1.0, 0.5, 0.5)  # Red tint
-				unit_id_validation_changed.emit(false, message)
-				return
+	for area: AbstractCorticalArea in existing_areas.values():
+		if area.normalized_subtype() == cortical_type_key and area.unit_id == selected_unit_id:
+			# Found a match - this unit ID is already used!
+			var message: String = "⚠ Unit Index %d is already in use (%s)" % [selected_unit_id, area.friendly_name]
+			_unit_id_status_label.text = message
+			_unit_id_status_label.modulate = UIColors.ERROR
+			unit_id_validation_changed.emit(false, message)
+			return
 	
-	# Unit ID is available
-	var message: String = "✓ Unit ID %d is available" % selected_unit_id
+	# Unit Index is available
+	var message: String = "✓ Unit Index %d is available" % selected_unit_id
 	_unit_id_status_label.text = message
-	_unit_id_status_label.modulate = Color(0.5, 1.0, 0.5)  # Green tint
+	_unit_id_status_label.modulate = UIColors.GOOD
 	unit_id_validation_changed.emit(true, "")
 
 func get_selected_unit_id() -> int:
@@ -452,14 +421,11 @@ func get_per_device_dimensions_api_payload() -> Dictionary:
 
 func _fetch_template_metadata() -> void:
 	"""Fetch cortical template metadata from FEAGI API"""
-	print("PartSpawnCorticalAreaIOPU: Fetching template metadata from FEAGI...")
-	var response: FeagiRequestOutput = await FeagiCore.requests.get_cortical_template_metadata()
+	var response: FeagiRequestOutput = await FeagiCore.requests.new_areas.get_cortical_template_metadata()
 	if response.success:
 		_template_metadata = response.decode_response_as_dict()
-		print("PartSpawnCorticalAreaIOPU: ✓ Fetched template metadata for %d types" % _template_metadata.size())
-		print("PartSpawnCorticalAreaIOPU: Available template keys: %s" % str(_template_metadata.keys()))
 	else:
-		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.error)
+		push_error("PartSpawnCorticalAreaIOPU: ✗ Failed to fetch template metadata: %s" % response.decode_response_as_string())
 		_template_metadata = {}
 
 func _ensure_subunit_configs_container() -> void:
@@ -496,16 +462,32 @@ func _ensure_subunit_configs_container() -> void:
 	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header_container.add_child(header_label)
+	header_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	header_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	header_label.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			toggle_button.pressed.emit())
 	
 	# Create the actual container for subunit configs (initially hidden)
 	_subunit_configs_container = VBoxContainer.new()
 	_subunit_configs_container.name = "SubunitConfigs"
 	_subunit_configs_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_subunit_configs_container.visible = false  # Start collapsed
-	collapsible_wrapper.add_child(_subunit_configs_container)
+	var scroll := ScrollContainer.new() # a device of nine areas has more than fits on the screen
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_subunit_configs_container)
+	collapsible_wrapper.add_child(scroll)
+	var fit := func() -> void:
+		scroll.visible = _subunit_configs_container.visible
+		scroll.custom_minimum_size.y = minf(_subunit_configs_container.get_combined_minimum_size().y, BV.UI.theming.screen_size.y * 0.35) if scroll.visible else 0.0
+	_subunit_configs_container.minimum_size_changed.connect(fit)
+	_subunit_configs_container.visibility_changed.connect(fit)
+	fit.call()
 	
 	# Connect toggle button
 	toggle_button.pressed.connect(func():
+		scroll.visible = true
 		var is_open = !_subunit_configs_container.visible
 		_subunit_configs_container.visible = is_open
 		# Update triangle direction
@@ -544,7 +526,6 @@ func _hide_legacy_data_type_controls() -> void:
 
 func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 	"""Populate per-subunit dropdowns based on FEAGI template metadata (heterogeneous subunits supported)."""
-	print("PartSpawnCorticalAreaIOPU: _populate_subunit_dropdowns called with key='%s'" % cortical_type_key)
 	_hide_legacy_data_type_controls()
 	_clear_subunit_dropdowns()
 
@@ -585,9 +566,7 @@ func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 		var subunit: Dictionary = subunits.get(subunit_key, {})
 		var supported_types: Array = subunit.get("supported_data_types", [])
 		if supported_types.is_empty():
-			push_error("PartSpawnCorticalAreaIOPU: Subunit %s has no supported_data_types" % str(subunit_key))
-			dimension_bounds_failed = true
-			continue
+			supported_types = TYPES_WHEN_NOT_GIVEN
 
 		var sub_idx: int = int(subunit_key)
 		var dimension_bounds: Dictionary = _IoPerDeviceDimensions.bounds_from_subunit(subunit)
@@ -606,6 +585,11 @@ func _populate_subunit_dropdowns(cortical_type_key: String) -> void:
 		var subunit_vbox = VBoxContainer.new()
 		subunit_vbox.add_theme_constant_override("separation", 6)
 		subunit_margin.add_child(subunit_vbox)
+
+		if sorted_keys.size() > 1:
+			var number := Label.new()
+			number.text = "Area %d of %d" % [sorted_keys.find(subunit_key) + 1, sorted_keys.size()]
+			subunit_vbox.add_child(number)
 
 		var dimension_spins: Array = []
 		if dimension_bounds["ok"]:
@@ -841,115 +825,6 @@ func _update_selected_subunit_config(subunit_idx: int) -> void:
 		_selected_data_type_configs_by_subunit[subunit_idx] = 0
 
 
-func _populate_data_type_dropdowns(cortical_type_key: String) -> void:
-	"""Populate dropdowns based on selected template's supported data types"""
-	print("PartSpawnCorticalAreaIOPU: _populate_data_type_dropdowns called with key='%s'" % cortical_type_key)
-	
-	# Wait for metadata to be ready if it's still loading
-	if not _metadata_ready:
-		push_warning("PartSpawnCorticalAreaIOPU: Metadata not ready yet, waiting...")
-		while not _metadata_ready:
-			await get_tree().process_frame
-		print("PartSpawnCorticalAreaIOPU: Metadata is now ready, continuing...")
-	
-	print("PartSpawnCorticalAreaIOPU: _template_metadata has %d entries" % _template_metadata.size())
-	
-	# Clear existing options
-	data_type_variant.clear()
-	frame_handling.clear()
-	positioning.clear()
-	
-	# Check if we have metadata for this template
-	if cortical_type_key not in _template_metadata:
-		push_error("PartSpawnCorticalAreaIOPU: No metadata for template '%s'. Cannot create cortical area without API data." % cortical_type_key)
-		push_error("PartSpawnCorticalAreaIOPU: Available keys in metadata: %s" % str(_template_metadata.keys()))
-		# Show error to user
-		data_type_variant.add_item("ERROR: Template metadata not loaded")
-		frame_handling.add_item("ERROR: Restart Brain Visualizer")
-		data_type_variant.disabled = true
-		frame_handling.disabled = true
-		positioning.visible = false
-		return
-	
-	var template_data: Dictionary = _template_metadata[cortical_type_key]
-	var supported_types: Array = template_data.get("supported_data_types", [])
-	
-	if supported_types.is_empty():
-		push_error("PartSpawnCorticalAreaIOPU: Template '%s' has no supported_data_types. FEAGI API returned invalid data." % cortical_type_key)
-		data_type_variant.add_item("ERROR: No supported data types")
-		frame_handling.add_item("ERROR: Check FEAGI connection")
-		data_type_variant.disabled = true
-		frame_handling.disabled = true
-		positioning.visible = false
-		return
-	
-	# Collect unique values for each dropdown
-	var variants: Array[String] = []
-	var frames: Array[String] = []
-	var positionings: Array[String] = []
-	var config_map: Dictionary = {}  # Map (variant, frame, positioning) -> config_value
-	
-	for data_type in supported_types:
-		var variant: String = data_type.get("variant", "")
-		var frame: String = data_type.get("frame_change_handling", "")
-		var pos = data_type.get("percentage_positioning", null)
-		var config_val: int = data_type.get("config_value", 0)
-		
-		if variant not in variants:
-			variants.append(variant)
-		if frame not in frames:
-			frames.append(frame)
-		if pos != null and pos not in positionings:
-			positionings.append(pos)
-		
-		# Store config value for this combination
-		# Handle null positioning properly - use empty string instead of "null"
-		var pos_str: String = "" if pos == null else str(pos)
-		var key: String = "%s|%s|%s" % [variant, frame, pos_str]
-		config_map[key] = config_val
-	
-	# Populate dropdowns and ensure they're enabled
-	data_type_variant.disabled = false
-	frame_handling.disabled = false
-	
-	for v in variants:
-		data_type_variant.add_item(v)
-	for f in frames:
-		frame_handling.add_item(f)
-	
-	# Only populate positioning dropdown if the template has positioning options
-	# For Misc/CartesianPlane/Boolean, positioning will be empty array
-	if positionings.size() > 0:
-		for p in positionings:
-			positioning.add_item(p)
-		positioning.visible = true
-		# Find and show the label for positioning
-		var positioning_label = positioning.get_parent().get_node_or_null("Label")
-		if positioning_label:
-			positioning_label.visible = true
-	else:
-		# Hide positioning dropdown for variants that don't support it
-		positioning.visible = false
-		var positioning_label = positioning.get_parent().get_node_or_null("Label")
-		if positioning_label:
-			positioning_label.visible = false
-	
-	# Store config map for later lookup
-	data_type_variant.set_meta("config_map", config_map)
-	
-	# Select defaults (first option or SignedPercentage if available)
-	if "SignedPercentage" in variants:
-		data_type_variant.select(variants.find("SignedPercentage"))
-	
-	# CRITICAL: Select defaults for frame_handling and positioning BEFORE calling _update_selected_config_value()
-	# Otherwise the lookup will fail because frame_text and pos_text will be empty strings
-	if frames.size() > 0:
-		frame_handling.select(0)  # Default to first option (usually "Absolute")
-	if positionings.size() > 0:
-		positioning.select(0)  # Default to first option (usually "Linear")
-	
-	_update_selected_config_value()
-
 func _on_data_type_variant_changed(_index: int) -> void:
 	_update_selected_config_value()
 
@@ -987,10 +862,6 @@ func _update_selected_config_value() -> void:
 	# No config map available - cannot proceed
 	push_error("PartSpawnCorticalAreaIOPU: No config_map metadata available. Cannot determine data_type_config value.")
 	_selected_data_type_config = 0  # Invalid config - will fail at API
-
-func get_selected_data_type_config() -> int:
-	"""Get the currently selected data type configuration value"""
-	return _selected_data_type_config
 
 func get_selected_data_type_configs_by_subunit() -> Dictionary:
 	"""Get selected data_type_config values keyed by subunit index (int)."""

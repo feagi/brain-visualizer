@@ -19,7 +19,7 @@ func _run() -> void:
 
 
 func _test_freed_entry_does_not_block_live_reset() -> int:
-	var scene_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_3DScene.gd")
+	var scene_script: Script = load("res://addons/UI_BrainMonitor/UI_BrainMonitor_AreaNames.gd")
 	var failures := 0
 	var freed_label := Label3D.new()
 	freed_label.offset = Vector2(3, 4)

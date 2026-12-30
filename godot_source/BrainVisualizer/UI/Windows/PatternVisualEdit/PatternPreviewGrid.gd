@@ -136,20 +136,20 @@ func _draw() -> void:
 			var x: int = col
 			var y: int = half - 1 - row
 			var rect: Rect2 = Rect2(col * _cell_size, row * _cell_size, _cell_size, _cell_size)
-			var border: Color = Color(0.5, 0.5, 0.5, 0.8)
+			var border: Color = UIColors.CELL_BORDER
 			draw_rect(rect, border)
 			if _is_impacted(x, y):
-				var fill: Color = Color(0.2, 0.6, 0.9, 0.7)
+				var fill: Color = UIColors.CELL_ON
 				draw_rect(Rect2(rect.position + Vector2(2, 2), rect.size - Vector2(4, 4)), fill)
 			else:
-				var fill: Color = Color(0.15, 0.15, 0.15, 0.5)
+				var fill: Color = UIColors.CELL_OFF
 				draw_rect(Rect2(rect.position + Vector2(2, 2), rect.size - Vector2(4, 4)), fill)
 
 	# Draw origin marker
 	var cx: float = _cell_size / 2.0
 	var cy: float = (half - 1) * _cell_size + _cell_size / 2.0
-	draw_line(Vector2(cx - 6, cy), Vector2(cx + 6, cy), Color(1, 0.5, 0.5))
-	draw_line(Vector2(cx, cy - 6), Vector2(cx, cy + 6), Color(1, 0.5, 0.5))
+	draw_line(Vector2(cx - 6, cy), Vector2(cx + 6, cy), UIColors.CELL_ORIGIN)
+	draw_line(Vector2(cx, cy - 6), Vector2(cx, cy + 6), UIColors.CELL_ORIGIN)
 
 	# Draw reference coordinate marker if set
 	if _has_reference and _reference_coord.x < half and _reference_coord.y < half:
@@ -158,4 +158,4 @@ func _draw() -> void:
 		if ref_col >= 0 and ref_col < half and ref_row >= 0 and ref_row < half:
 			var ref_cx: float = ref_col * _cell_size + _cell_size / 2.0
 			var ref_cy: float = ref_row * _cell_size + _cell_size / 2.0
-			draw_circle(Vector2(ref_cx, ref_cy), 4.0, Color(1.0, 0.8, 0.2, 0.9))
+			draw_circle(Vector2(ref_cx, ref_cy), 4.0, UIColors.CELL_REFERENCE)

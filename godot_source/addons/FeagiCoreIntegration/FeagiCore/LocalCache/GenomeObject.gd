@@ -157,13 +157,6 @@ static func is_given_object_covered_by_makeup(given: GenomeObject, makeup: SINGL
 	return given_type == makeup
 	
 
-## Given an array of GenomeObjects, return a String Array of their Genome_IDs
-static func get_ID_array(genome_objects: Array[GenomeObject]) -> Array[StringName]:
-	var output: Array[StringName] = []
-	for object in genome_objects:
-		output.append(object.genome_ID)
-	return output
-
 ## Given an Array of GenomeObjects, return only the AbstractCorticalAreas
 static func filter_cortical_areas(genome_objects: Array[GenomeObject]) -> Array[AbstractCorticalArea]:
 	var output: Array[AbstractCorticalArea] = []
@@ -188,15 +181,6 @@ static func filter_brain_regions(genome_objects: Array[GenomeObject]) -> Array[B
 			output.append(object as BrainRegion)
 	return output
 
-## Gets average 2D location of all given [GenomeObject]s. Probably only makes sense if you use this on objects all within one subregion
-static func get_average_2D_location(objects: Array[GenomeObject]) -> Vector2i:
-	var output: Vector2i = Vector2i(0,0)
-	for object in objects:
-		output += object.coordinates_2D
-	return Vector2i( int( float(output.x) / float(len(objects) )), int( float(output.y) / float(len(objects) )) )
-	
-	
-
 #endregion
 
 #region FEAGI Interactions
@@ -207,7 +191,19 @@ func FEAGI_change_friendly_name(new_name: StringName) -> void:
 	_friendly_name = new_name
 	friendly_name_updated.emit(new_name)
 
+var _place_FEAGI_has: Variant = null ## While BV shows this object in another 2D place than FEAGI has. See [method show_in_2D_place].
+
+## Shows this object elsewhere in 2D without telling FEAGI. It stays there until FEAGI reports a place that is new.
+func show_in_2D_place(place: Vector2i) -> void:
+	var stored: Vector2i = _coordinates_2D if _place_FEAGI_has == null else _place_FEAGI_has
+	FEAGI_change_coordinates_2D(place)
+	_place_FEAGI_has = stored if place != stored else null
+
+
 func FEAGI_change_coordinates_2D(new_coord_2D: Vector2i) -> void:
+	if _place_FEAGI_has != null and new_coord_2D == _place_FEAGI_has and new_coord_2D != _coordinates_2D: # read again, nothing new
+		return
+	_place_FEAGI_has = null
 	if _coordinates_2D == new_coord_2D:
 		return
 	_coordinates_2D = new_coord_2D
@@ -275,10 +271,6 @@ func FEAGI_output_remove_link(link: ConnectionChainLink) -> void:
 	output_link_removed.emit(link)
 
 #endregion
-
-##
-func is_sibling(possible_sibling: GenomeObject) -> bool:
-	return GenomeObject.are_siblings(self, possible_sibling)
 
 func UI_set_highlighted_state(highlighted: bool) -> void:
 	if highlighted == _UI_is_highlighted:

@@ -24,31 +24,14 @@ repos:
         description: "Ensure Rust extensions can be built"
         pass_filenames: false
 
-      - id: check-godot-project-structure
-        name: Godot Project Structure
-        entry: python -c "
-import sys
-from pathlib import Path
-
-godot_project = Path('godot_source/project.godot')
-if not godot_project.exists():
-    print('❌ project.godot not found')
-    sys.exit(1)
-
-# Check critical addon structure
-addons_dir = Path('godot_source/addons')
-required_addons = ['FeagiCoreIntegration', 'UI_BrainMonitor']
-for addon in required_addons:
-    addon_path = addons_dir / addon
-    if not addon_path.exists():
-        print(f'⚠️  Warning: {addon} addon directory missing')
-        
-print('✅ Godot project structure validated')
-"
+      - id: godot-tests
+        name: Godot tests
+        entry: python tests/run_godot_tests.py
         language: system
-        files: ^godot_source/(project\.godot|addons/.*)$
-        description: "Validate Godot project and addon structure"
+        files: ^godot_source/.*\.(gd|tscn|gdshader)$
+        description: "Compile every script and run the tests"
         pass_filenames: false
+        stages: [pre-push]
 
       - id: check-wasm-artifacts
         name: WASM Artifacts Check

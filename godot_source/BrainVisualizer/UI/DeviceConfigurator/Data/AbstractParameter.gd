@@ -39,16 +39,6 @@ static func auto_create_from_template_JSON_dict(JSON_dict: Dictionary) -> Abstra
 	push_error("Unknown paramter type %s!" % JSON_dict["type"])
 	return null
 
-## Given the dictionaries for the parameter array, returns the correct objects generated and filled out
-static func auto_create_from_template_JSON_dict_array(JSON_dicts: Array[Dictionary]) -> Array[AbstractParameter]:
-	var output: Array[AbstractParameter] = []
-	for JSON_dict in JSON_dicts:
-		var result: AbstractParameter = AbstractParameter.auto_create_from_template_JSON_dict(JSON_dict)
-		if !result:
-			continue
-		output.append(result)
-	return output
-	
 func fill_in_metadata_from_template_JSON_dict(JSON_dict: Dictionary) -> void:
 	if "label" in JSON_dict:
 		label = JSON_dict["label"]

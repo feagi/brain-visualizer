@@ -17,7 +17,7 @@ script = ExtResource("1_1ef3e")
 
 [node name="TitleBar" parent="." instance=ExtResource("2_shuhl")]
 layout_mode = 2
-title = "Edit Neural Circuit"
+title = "Circuit Details"
 
 [node name="WindowPanel" type="PanelContainer" parent="."]
 layout_mode = 2
@@ -41,7 +41,7 @@ size_flags_horizontal = 0
 text = "Circuit Name"
 
 [node name="TextInput" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer3"]
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("4_x0h7e")
@@ -74,7 +74,7 @@ size_flags_horizontal = 0
 text = "Region ID"
 
 [node name="TextInput" type="LineEdit" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 editable = false
@@ -91,10 +91,10 @@ size_flags_horizontal = 0
 text = "Parent Circuit"
 
 [node name="Button" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer5"]
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "PARENT"
+text = ""
 
 [node name="HBoxContainer2" type="BoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
@@ -120,6 +120,7 @@ text = "Open Circuit"
 
 [node name="ScrollSectionGenericTemplate" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
 layout_mode = 2
+size_flags_vertical = 3
 theme_override_constants/separation = 10
 
 [node name="HBoxContainer" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate"]
@@ -129,7 +130,7 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate/HBoxContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Circuit internals"
+text = "In this circuit"
 
 [node name="PanelContainer" type="PanelContainer" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate"]
 custom_minimum_size = Vector2(0, 200)
@@ -139,26 +140,4 @@ size_flags_vertical = 3
 [node name="ScrollSectionGeneric" parent="WindowPanel/WindowMargin/WindowInternals/ScrollSectionGenericTemplate/PanelContainer" instance=ExtResource("11_fciic")]
 layout_mode = 2
 
-[node name="HBoxContainer4" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Label" type="Control" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="Button" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4"]
-custom_minimum_size = Vector2(128, 0)
-layout_mode = 2
-theme_type_variation = &"Button_big"
-text = "Cancel"
-
-[node name="Button2" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4"]
-custom_minimum_size = Vector2(128, 0)
-layout_mode = 2
-theme_type_variation = &"Button_big"
-text = "Update"
-
 [connection signal="pressed" from="WindowPanel/WindowMargin/WindowInternals/HBoxContainer6/OpenCircuit" to="." method="_on_press_open_circuit"]
-[connection signal="pressed" from="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4/Button" to="." method="_on_press_cancel"]
-[connection signal="pressed" from="WindowPanel/WindowMargin/WindowInternals/HBoxContainer4/Button2" to="." method="_on_press_update"]

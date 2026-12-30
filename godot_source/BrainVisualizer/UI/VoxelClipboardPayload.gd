@@ -8,17 +8,23 @@ static func parse_from_clipboard_text(clipboard_text: String) -> Dictionary:
 	var trimmed: String = clipboard_text.strip_edges()
 	if trimmed.is_empty():
 		return payload
-	var parsed: Variant = JSON.parse_string(trimmed)
+	var parsed: Variant = _parse(trimmed)
 	if parsed == null:
 		return payload
 	# Some tools may put a JSON string literal on clipboard; parse one extra layer.
 	if parsed is String:
-		var parsed_twice: Variant = JSON.parse_string(String(parsed))
+		var parsed_twice: Variant = _parse(String(parsed))
 		if parsed_twice != null:
 			parsed = parsed_twice
 	if parsed is not Dictionary:
 		return payload
 	return parse_payload_dict_to_voxel_map(parsed)
+
+
+## JSON.parse_string would write what it cannot read into the log, and the clipboard may hold anything, also a password.
+static func _parse(text: String) -> Variant:
+	var json := JSON.new()
+	return json.data if json.parse(text) == OK else null
 
 
 static func parse_payload_dict_to_voxel_map(parsed_dict: Dictionary) -> Dictionary:
@@ -72,6 +78,15 @@ static func union_all_voxels(payload: Dictionary) -> Array[Vector3i]:
 			if seen.has(key):
 				continue
 			seen[key] = true
+			out.append(voxel)
+	return out
+
+
+## The positions that an area of [param dimensions] has.
+static func fitting(voxels: Array, dimensions: Vector3i) -> Array[Vector3i]:
+	var out: Array[Vector3i] = []
+	for voxel: Vector3i in voxels:
+		if voxel == voxel.clamp(Vector3i.ZERO, dimensions - Vector3i.ONE):
 			out.append(voxel)
 	return out
 

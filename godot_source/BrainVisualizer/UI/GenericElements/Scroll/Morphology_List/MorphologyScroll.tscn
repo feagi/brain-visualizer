@@ -23,6 +23,6 @@ placeholder_text = "Filter rules"
 
 [node name="ItemList" type="ItemList" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-custom_minimum_size = Vector2(250, 0)
+custom_minimum_size = Vector2(200, 0)
 size_flags_horizontal = 3
 size_flags_vertical = 3

@@ -1,10 +1,10 @@
 extends RefCounted
 ## Fixed Brain Monitor camera angles for T, B, F, L, and R.
 ## Directions are Godot world axes. FEAGI +Z is Godot -Z, so top and bottom keep that axis at the top of the screen.
-## Front sits on +Z. Left sits on -X. Right sits on +X.
+## Front sits on +Z. Left sits on -X. Right sits on +X. Back has no key.
 
 
-enum VIEW { TOP, BOTTOM, FRONT, LEFT, RIGHT }
+enum VIEW { TOP, BOTTOM, FRONT, LEFT, RIGHT, BACK }
 
 const _NO_VIEW: int = -1
 
@@ -45,6 +45,8 @@ static func orientation(view_id: int) -> Dictionary:
 			return {&"view_dir": Vector3(-1, 0, 0), &"up": Vector3.UP}
 		VIEW.RIGHT:
 			return {&"view_dir": Vector3(1, 0, 0), &"up": Vector3.UP}
+		VIEW.BACK:
+			return {&"view_dir": Vector3(0, 0, -1), &"up": Vector3.UP}
 		_:
 			return {}
 

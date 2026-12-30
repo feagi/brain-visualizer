@@ -1,6 +1,6 @@
 extends SceneTree
 ## Change-history window opens wide enough for a four-column table and can be dragged.
-## Run: godot --headless --path godot_source --script res://BrainVisualizer/UI/Windows/GenomeChangeHistory/test_genome_change_history_window.gd
+## Run: python3 tests/run_godot_tests.py -k test_genome_change_history_window
 
 
 func _initialize() -> void:
@@ -38,15 +38,15 @@ func _test_opening_size_fits_a_table() -> int:
 func _test_resize_can_grow_and_shrink() -> int:
 	var viewport := Vector2(1920, 1080)
 	var start := WindowGenomeChangeHistory.opening_window_size(viewport)
-	var grown := WindowGenomeChangeHistory.resized_window_size(start, Vector2(200, 80), "corner", viewport)
+	var grown := ResizeEdges.size_after(start, Vector2(200, 80), "corner", WindowGenomeChangeHistory.MIN_WINDOW_SIZE, viewport)
 	if grown.x <= start.x or grown.y <= start.y:
 		push_error("corner drag should grow the history window, got %s from %s" % [grown, start])
 		return 1
-	var shrunk := WindowGenomeChangeHistory.resized_window_size(start, Vector2(-800, -800), "corner", viewport)
+	var shrunk := ResizeEdges.size_after(start, Vector2(-800, -800), "corner", WindowGenomeChangeHistory.MIN_WINDOW_SIZE, viewport)
 	if shrunk.x != WindowGenomeChangeHistory.MIN_WINDOW_SIZE.x or shrunk.y != WindowGenomeChangeHistory.MIN_WINDOW_SIZE.y:
 		push_error("corner drag should stop at the floor, got %s" % shrunk)
 		return 1
-	var wider := WindowGenomeChangeHistory.resized_window_size(start, Vector2(40, 0), "right", viewport)
+	var wider := ResizeEdges.size_after(start, Vector2(40, 0), "right", WindowGenomeChangeHistory.MIN_WINDOW_SIZE, viewport)
 	if wider.x <= start.x or wider.y != start.y:
 		push_error("the right edge should change width only, got %s" % wider)
 		return 1

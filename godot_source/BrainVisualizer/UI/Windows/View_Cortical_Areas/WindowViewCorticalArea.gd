@@ -76,7 +76,7 @@ func _button_update_visabilities() -> void:
 		var checkbox: CheckBox = item.get_control().get_node("CheckBox")
 		if !checkbox.button_pressed:
 			visible_cortical_areas.append(cortical_area)
-	FeagiCore.requests.set_cortical_areas_that_are_invisible(visible_cortical_areas)
+	FeagiCore.requests.areas.set_cortical_areas_that_are_invisible(visible_cortical_areas)
 	close_window()
 
 func _press_cortical(cortical_area: AbstractCorticalArea) -> void:

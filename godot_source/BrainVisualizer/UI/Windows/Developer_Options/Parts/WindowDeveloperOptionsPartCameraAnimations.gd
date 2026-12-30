@@ -7,6 +7,7 @@ const _PERSISTED_JSON_META_KEY: StringName = &"camera_animation_json_cache"
 static var _persisted_animation_json_cache: String = ""
 
 var _camera: Camera3D
+var _last_seen: Dictionary = {} ## camera -> where it was one frame ago
 var _stored_positions: Array[Vector3] = []
 var _stored_rotations: Array[Quaternion] = []
 var _stored_times: Array[float] = []
@@ -35,6 +36,7 @@ func _ready() -> void:
 		var restored_json: String = _load_persisted_animation_json_cache()
 		if not restored_json.is_empty():
 			_animation_save.text = restored_json
+	_read_positions_from_text()
 	if _animation_save != null and not _animation_save.text_changed.is_connected(_on_animation_save_text_changed):
 		_animation_save.text_changed.connect(_on_animation_save_text_changed)
 	# [method WindowCameraAnimations.setup] may set the camera after this; only fall back to the active monitor if unset.
@@ -45,7 +47,23 @@ func _ready() -> void:
 func _ensure_default_camera_if_unset() -> void:
 	if _camera != null:
 		return
-	configure_from_brain_monitor(BV.UI.get_active_brain_monitor())
+	configure_from_brain_monitor(BV.UI.views.get_active_brain_monitor())
+
+
+## The view that the user moves is the one to record and to play in.
+func _process(_delta: float) -> void:
+	if _presentation_mode_active or BV.UI == null:
+		return
+	var seen: Dictionary = {}
+	for view: UI_BrainMonitor_3DScene in BV.UI.views.find_all_brain_monitors_in_scene_tree():
+		var camera := view.get_node_or_null("SubViewport/Center/PancakeCam") as Camera3D
+		if camera == null or not view.is_visible_in_tree():
+			continue
+		seen[camera] = camera.transform
+		if _last_seen.has(camera) and _last_seen[camera] != camera.transform and camera != _camera:
+			_camera = camera
+			_sync_action_button_states()
+	_last_seen = seen
 
 
 func _exit_tree() -> void:
@@ -61,7 +79,28 @@ func configure_from_brain_monitor(bm: UI_BrainMonitor_3DScene) -> void:
 		_camera = null
 	_sync_action_button_states()
 
+## The text is what gets played and kept, so the saved positions follow it. Text that can't be read leaves none.
+func _read_positions_from_text() -> void:
+	_stored_positions = []
+	_stored_rotations = []
+	_stored_times = []
+	var reader := JSON.new()
+	if _animation_save != null and reader.parse(_animation_save.text) == OK and reader.data is Array:
+		for frame: Variant in reader.data:
+			if not (frame is Dictionary and _is_numbers(frame.get("position"), 3) and _is_numbers(frame.get("rotation"), 4)):
+				continue
+			_stored_positions.append(FEAGIUtils.untyped_array_to_vector3(frame["position"]))
+			_stored_rotations.append(FEAGIUtils.untyped_array_to_quaternion(frame["rotation"]))
+			_stored_times.append(float(str(frame.get("time", 1.0))))
+	($HBoxContainer/num_animation_points as IntInput).current_int = _stored_positions.size()
+
+
+static func _is_numbers(value: Variant, count: int) -> bool:
+	return value is Array and value.size() == count and value.all(func(n: Variant) -> bool: return n is float or n is int)
+
+
 func _on_animation_save_text_changed() -> void:
+	_read_positions_from_text()
 	_persist_animation_json_cache()
 	_sync_action_button_states()
 
@@ -120,7 +159,10 @@ func _refresh_exported_animation_json() -> void:
 
 	for i in len(_stored_positions):
 		output_arr.append(_export_index_as_dict(i))
-	_animation_save.text = JSON.stringify(output_arr)
+	_animation_save.text = JSON.stringify(output_arr) if not output_arr.is_empty() else ""
+	_persisted_animation_json_cache = _animation_save.text
+	if BV != null and BV.UI != null:
+		BV.UI.set_meta(_PERSISTED_JSON_META_KEY, _animation_save.text)
 
 func execute_json() -> void:
 	var text_node: TextEdit = $AnimationSave
@@ -137,17 +179,17 @@ func execute_json() -> void:
 	var parsed_frames: Array[Dictionary] = []
 	for i in input_frames.size():
 		if not (input_frames[i] is Dictionary):
-			BV.NOTIF.add_notification("Invalid frame format at index %i!" % i)
+			BV.NOTIF.add_notification("Invalid frame format at index %d!" % i)
 			return
 		var frame: Dictionary = input_frames[i]
 		if "position" not in frame:
-			BV.NOTIF.add_notification("Missing 'position' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'position' in frame %d!" % i)
 			return
 		if "rotation" not in frame:
-			BV.NOTIF.add_notification("Missing 'rotation' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'rotation' in frame %d!" % i)
 			return
 		if "time" not in frame:
-			BV.NOTIF.add_notification("Missing 'time' in frame %i!" % i)
+			BV.NOTIF.add_notification("Missing 'time' in frame %d!" % i)
 			return
 		parsed_frames.append(frame.duplicate())
 	if parsed_frames.is_empty():
@@ -196,7 +238,7 @@ func _find_named_option_button(container_name: String, option_name: String) -> O
 
 
 func _camera_shot() -> CameraShotLib:
-	return BV.UI.get_camera_shot()
+	return BV.UI.camera_bar.get_camera_shot()
 
 
 ## Stops the service playback if the window started it. The camera stays where it stopped.
@@ -224,7 +266,7 @@ func _enter_presentation_mode(frames: Array[Dictionary]) -> void:
 	_timed_playback_start_index = 0
 	_presentation_is_playing_timed = false
 	_apply_presentation_frame(0)
-	BV.UI.show_camera_presentation_overlay(self)
+	BV.UI.camera_bar.show_camera_presentation_overlay(self)
 	_update_presentation_overlay_state()
 	_close_host_camera_animation_window()
 
@@ -256,7 +298,7 @@ func _update_presentation_overlay_state() -> void:
 	var can_step: bool = not _presentation_is_playing_timed
 	var can_step_prev: bool = can_step and _presentation_current_index > 0
 	var can_step_next: bool = can_step and _presentation_current_index < _presentation_frames.size() - 1
-	BV.UI.set_camera_presentation_overlay_state(_presentation_is_playing_timed, can_step_prev, can_step_next)
+	BV.UI.camera_bar.set_camera_presentation_overlay_state(_presentation_is_playing_timed, can_step_prev, can_step_next)
 
 
 func _on_playback_finished(source: StringName) -> void:
@@ -364,7 +406,7 @@ func presentation_close() -> void:
 		else:
 			host_to_close.queue_free()
 	if BV != null and BV.UI != null:
-		BV.UI.hide_camera_presentation_overlay()
+		BV.UI.camera_bar.hide_camera_presentation_overlay()
 	# Re-apply on the next frame to guard against any late camera updates from animation teardown.
 	call_deferred("_restore_initial_camera_pose_if_available")
 	_presentation_close_in_progress = false

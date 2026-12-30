@@ -13,6 +13,14 @@ const DEFAULT_LTD_MULTIPLIER: float = 1.0
 const DEFAULT_PLASTICITY_WINDOW: int = 3
 ## Smallest plasticity window the editors may store. FEAGI rejects 0.
 const MIN_PLASTICITY_WINDOW: int = 1
+## Largest plasticity window FEAGI stores.
+const MAX_PLASTICITY_WINDOW: int = 32767
+## Range FEAGI stores for the LTP and LTD multipliers. They and the plasticity constant are whole numbers.
+const MIN_LTP_LTD_MULTIPLIER: int = -128
+const MAX_LTP_LTD_MULTIPLIER: int = 127
+## Learning settings FEAGI stores that no editor shows. FEAGI resets the ones a save leaves out,
+## so they travel with the rule unchanged.
+const UNSHOWN_LEARNING_KEYS: Array[String] = ["plasticity_eta", "max_weight", "one_sided_firing"]
 ## Whole bursts from presynaptic fire until PSP is applied (minimum 1; genome / API key: synaptic_delay_bursts).
 const DEFAULT_SYNAPTIC_DELAY_BURSTS: int = 1
 
@@ -64,6 +72,10 @@ var eligibility_decay_bursts: int:
 ## Gate, reward and punishment effects are all expressed this way; there are no per-rule source areas.
 var modulator_ids: Array[String]:
 	get: return _modulator_ids
+## Values of [constant UNSHOWN_LEARNING_KEYS] as FEAGI sent them; keys FEAGI left out are absent.
+var unshown_learning_settings: Dictionary:
+	get: return _unshown_learning_settings
+	set(v): _unshown_learning_settings = v.duplicate()
 
 var _morphology_used: BaseMorphology
 var _scalar: Vector3i # must all be non-zero positive
@@ -77,6 +89,7 @@ var _synaptic_delay_bursts: int
 var _plasticity_mode: String = ""
 var _eligibility_decay_bursts: int = 0
 var _modulator_ids: Array[String] = []
+var _unshown_learning_settings: Dictionary = {}
 
 ## Creates a mapping with default settings (given a morphology)
 static func create_default_mapping(morphology: BaseMorphology) -> SingleMappingDefinition:
@@ -90,29 +103,6 @@ static func create_default_mapping(morphology: BaseMorphology) -> SingleMappingD
 		plasticity_enabled
 	)
 
-## Helper function to safely convert dimensions data that might be Array or Dictionary
-static func _safe_convert_to_vector3i(data: Variant, field_name: String = "") -> Vector3i:
-	if data is int:
-		return Vector3i(int(data), int(data), int(data))
-	if data is float:
-		var s := int(data)
-		return Vector3i(s, s, s)
-	if data is Array:
-		return FEAGIUtils.array_to_vector3i(data)
-	elif data is Dictionary:
-		var dict_data: Dictionary = data as Dictionary
-		# Handle common dictionary formats for 3D coordinates
-		if dict_data.has("x") and dict_data.has("y") and dict_data.has("z"):
-			return Vector3i(int(dict_data["x"]), int(dict_data["y"]), int(dict_data["z"]))
-		elif dict_data.has("width") and dict_data.has("height") and dict_data.has("depth"):
-			return Vector3i(int(dict_data["width"]), int(dict_data["height"]), int(dict_data["depth"]))
-		else:
-			push_error("SINGLE MAPPING DEFINITION: Unsupported dictionary format for %s: %s" % [field_name, str(dict_data)])
-			return Vector3i(1, 1, 1)  # Default fallback
-	else:
-		push_error("SINGLE MAPPING DEFINITION: Unsupported data type for %s: %s" % [field_name, str(type_string(typeof(data)))])
-		return Vector3i(1, 1, 1)  # Default fallback
-
 ## Legacy row format from connectome / cortical_map_detailed (matches feagi-api cortical_mapping normalization):
 ## [morphology_id, morphology_scalar, postSynapticCurrent_multiplier, plasticity_flag,
 ##  plasticity_constant, ltp_multiplier, ltd_multiplier, plasticity_window, synaptic_delay_bursts]
@@ -123,7 +113,7 @@ static func _from_FEAGI_JSON_array_rule(rule: Array) -> SingleMappingDefinition:
 	var morphology_cached: BaseMorphology = _get_cached_morphology_for_mapping_rule(rule[0])
 	if morphology_cached == null:
 		return null
-	var scalar_used: Vector3i = _safe_convert_to_vector3i(rule[1], "morphology_scalar")
+	var scalar_used: Vector3i = _scalar_from(rule[1])
 	var psp_multiplier: float = float(rule[2])
 	var plasticity: bool = bool(rule[3])
 	if morphology_cached.name == &"associative_memory":
@@ -180,14 +170,18 @@ static func _from_FEAGI_JSON_dict_rule(mapping_property: Dictionary) -> SingleMa
 	if raw_scalar == null:
 		scalar_used = DEFAULT_POSITIVE_SCALAR
 	else:
-		scalar_used = _safe_convert_to_vector3i(raw_scalar, "morphology_scalar")
+		scalar_used = _scalar_from(raw_scalar)
 	# Genome / API may omit keys; align with connectome defaults (e.g. plasticity_flag unwrap_or(false))
 	var psp_multiplier: float = float(mapping_property.get("postSynapticCurrent_multiplier", DEFAULT_PSP_MULTIPLIER))
 	var plasticity: bool = bool(mapping_property.get("plasticity_flag", DEFAULT_PLASTICITY))
 	if morphology_cached.name == &"associative_memory":
 		plasticity = true
 	var delay_parsed: int = maxi(1, int(mapping_property.get("synaptic_delay_bursts", DEFAULT_SYNAPTIC_DELAY_BURSTS)))
-	if !plasticity:
+	# A learning rule that is switched off arrives as mode "off" with its stored settings, which the window
+	# needs when learning is switched on again. A rule that never learned has no window (0 or absent).
+	var switched_off: bool = !plasticity and str(mapping_property.get("plasticity_mode", "")).to_lower() == "off" \
+		and int(mapping_property.get("plasticity_window", 0)) >= MIN_PLASTICITY_WINDOW
+	if !plasticity and !switched_off:
 		var static_defn := SingleMappingDefinition.new(
 			morphology_cached,
 			scalar_used,
@@ -223,6 +217,9 @@ static func _from_FEAGI_JSON_dict_rule(mapping_property: Dictionary) -> SingleMa
 	)
 	defn._plasticity_mode = plasticity_mode_used
 	defn._eligibility_decay_bursts = eligibility_decay_used
+	for key in UNSHOWN_LEARNING_KEYS:
+		if mapping_property.get(key) != null:
+			defn._unshown_learning_settings[key] = mapping_property[key]
 	defn.set_modulator_ids(mapping_property.get("modulators", []))
 	return defn
 
@@ -256,15 +253,6 @@ static func to_FEAGI_JSON_array(input_mappings: Array[SingleMappingDefinition]) 
 		else:
 			push_error("Exporting SingleMappingDefinition that has a null morphology. These placeholders will be skipped in the export in an attempt at stability, but this should never happen!")
 	return output
-
-## Returns an array with no duplicates of all morphologies within an array of [SingleMappingDefinition]
-static func get_involved_morphologies(input_mappings: Array[SingleMappingDefinition]) -> Array[ BaseMorphology]:
-	var morphologies_involved: Array[BaseMorphology] = []
-	for mapping: SingleMappingDefinition in input_mappings:
-		if !(mapping.morphology_used in morphologies_involved):
-			morphologies_involved.append(mapping.morphology_used)
-	return morphologies_involved
-
 
 ## Create Object
 ##
@@ -342,6 +330,7 @@ func to_FEAGI_JSON() -> Dictionary:
 			out["plasticity_mode"] = _plasticity_mode
 		if _eligibility_decay_bursts > 0:
 			out["eligibility_decay_bursts"] = _eligibility_decay_bursts
+		out.merge(_unshown_learning_settings)
 		if not _modulator_ids.is_empty():
 			out["modulators"] = _modulator_ids
 		return out
@@ -355,14 +344,12 @@ func is_morphology_valid() -> bool:
 		return true
 	return _morphology_used.name in FeagiCore.feagi_local_cache.morphologies.available_morphologies.keys()
 
-## Is this a memory mapping (does it use the episodic_memory morphology)
-func is_memory_mapping() -> bool:
-	if _morphology_used == null:
-		return false
-	return _morphology_used.name == &"episodic_memory" # TODO this needs to be a reference
-
 ## Episodic write, scan, or a classifier sample/class encode. Drawn yellow.
 func is_episodic_mapping() -> bool:
 	if _morphology_used == null:
 		return false
 	return _morphology_used.name == &"episodic_memory" or _morphology_used.name == &"episodic_scan" or GenomeClassifier.is_input_rule(_morphology_used.name)
+
+## A scalar may also come as one number for all three directions.
+static func _scalar_from(data: Variant) -> Vector3i:
+	return Vector3i.ONE * int(data) if data is int or data is float else FEAGIUtils.to_vector3i(data, "morphology_scalar")

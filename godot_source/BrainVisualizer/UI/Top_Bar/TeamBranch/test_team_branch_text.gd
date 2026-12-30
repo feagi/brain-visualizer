@@ -1,6 +1,6 @@
 extends SceneTree
 ## Unit tests for the team branch badge text and desktop message dispatch.
-## Run: godot --headless --path godot_source --script res://BrainVisualizer/UI/Top_Bar/TeamBranch/test_team_branch_text.gd
+## Run: python3 tests/run_godot_tests.py -k test_team_branch_text
 
 const TeamBranchTextScript = preload("res://BrainVisualizer/UI/Top_Bar/TeamBranch/TeamBranchText.gd")
 const DesktopTeamEventsScript = preload("res://Autoload/DesktopTeamEvents.gd")
@@ -16,7 +16,9 @@ func _initialize() -> void:
 	failures += _test_message_dispatch()
 	failures += _test_live_health_poll_refreshes_change_chip()
 	failures += _test_layout_moves_fold_into_one_row()
+	failures += _test_one_row_for_one_action()
 	failures += _test_teammate_names()
+	failures += _test_changes_without_an_author()
 	if failures == 0:
 		print("TeamBranchText tests: PASS")
 		quit(0)
@@ -124,6 +126,10 @@ func _test_history_line() -> int:
 	failures += _expect(str(ledger[0].get("actor_display_name")) == "You", "local ledger row is you")
 	failures += _expect(str(ledger[0].get("target_id")) == "Analog GPIO Sensor Unit 0", "created input name")
 	failures += _expect(str(ledger[1].get("actor_display_name")) == "bob-nuid", "replayed author kept")
+	var device := TeamBranchTextScript.events_from_ledger([
+		{"replayable": true, "origin": "local", "source": "device_registration", "operation": {"kind": "create_cortical_areas", "params": []}, "targets": [{"id": "aWFncAEAAAA="}]},
+	], "")
+	failures += _expect(TeamBranchTextScript.actor_name(device[0], {}) == "A device", "a robot's own areas are not yours")
 	var named := TeamBranchTextScript.events_from_ledger([
 		{
 			"replayable": true,
@@ -150,6 +156,23 @@ func _test_history_line() -> int:
 	failures += _expect(not str(named[0].get("target_id")).contains("="), "update does not show the cortical id")
 	failures += _expect(str(named[1].get("target_id")) == "Motor", "delete uses the area name")
 	failures += _expect(str(named[2].get("target_id")) == "a cortical area", "an id alone is not shown")
+	var rate := TeamBranchTextScript.events_from_ledger([{"replayable": true, "origin": "local", "operation": {"kind": "set_simulation_timestep"}, "targets": []}], "")
+	failures += _expect(str(rate[0].get("target_id")) == "Neural step rate", "the step rate is named")
+	var wire := func(before: Array, rules: Array) -> Dictionary:
+		var entry := {"replayable": true, "origin": "local", "operation": {"kind": "update_cortical_mapping", "mapping_data": rules}, "targets": []}
+		if not before.is_empty():
+			entry["before"] = before
+		return entry
+	var wired := TeamBranchTextScript.events_from_ledger([wire.call([], [{}]), wire.call([{}], [{}]), wire.call([{}], [])], "")
+	failures += _expect(wired.map(func(event: Dictionary) -> String: return event["detail"]) == ["connected", "connection changed", "disconnected"], "a connection says what happened to it")
+	var ruled := TeamBranchTextScript.events_from_ledger([
+		{"replayable": true, "origin": "local", "operation": {"kind": "create_morphology", "morphology_id": "to_reverse", "morphology": {}}, "targets": []},
+		{"replayable": true, "origin": "local", "operation": {"kind": "update_brain_region", "properties": {"designated_outputs": ["Y0NydWlzZXI="]}}, "targets": []},
+		{"replayable": true, "origin": "local", "operation": {"kind": "delete_cortical_area"}, "before": {"area": {"cortical_id": "Y0JyYWtlX7w=", "name": "Brake"}}, "targets": []},
+	], "")
+	failures += _expect(str(ruled[0]["target_id"]) == "Rule to_reverse", "a new rule is not an area")
+	failures += _expect(str(ruled[1]["detail"]) == "Outputs changed", "no ids in a list of outputs")
+	failures += _expect(TeamBranchTextScript.past_name("Y0JyYWtlX7w=") == "Brake", "a deleted area keeps its name in the history")
 	var columns := TeamBranchTextScript.history_columns(named[0])
 	failures += _expect(str(columns["who"]) == "You", "table who column")
 	failures += _expect(str(columns["action"]) == "Name Image Vision IPU", "a rename says the new name")
@@ -177,7 +200,7 @@ func _test_history_line() -> int:
 		},
 	], "")
 	failures += _expect(
-		str(detailed[0].get("detail")) == "Fire threshold 1 → 2, Leak 0.1 → 0.2, Position (0, 0, 0) → (4, 8, 1)",
+		str(detailed[0].get("detail")) == "Firing threshold 1 → 2, Leak 0.1 → 0.2, Position (0, 0, 0) → (4, 8, 1)",
 		"an update lists each property and its old and new value"
 	)
 	failures += _expect(not str(detailed[0].get("detail")).contains("="), "an update does not print the cortical id")
@@ -256,6 +279,25 @@ func _test_message_dispatch() -> int:
 		TeamBranchTextScript.change_breakdown_tooltip(events.unseen_by_actor) == "You made 1 change",
 		"tooltip follows the unseen people"
 	)
+	events.start_over()
+	failures += _expect(events.change_history.is_empty() and events.unseen_own_count == 0, "another brain starts with an empty history")
+	events.append_ledger_events([{"kind": "genome_change", "mine": true, "actor_display_name": "You", "target_id": "vision"}], 8)
+	failures += _expect(events.unseen_own_count == 1, "changes to the new brain are counted")
+	events.count_own_step(1, false)
+	events.count_own_step(-1, true)
+	events.append_ledger_events([{"kind": "genome_change", "mine": true, "actor_display_name": "You", "target_id": "motor"}], 9)
+	failures += _expect(events.unseen_change_count == 0, "a change that was undone is not new, even when FEAGI lists the undo later")
+	events.count_own_step(1, true)
+	failures += _expect(events.unseen_change_count == 1, "redone, it is")
+	events.mark_change_history_seen()
+	events.mark_history_window_closed()
+	events.count_own_step(-1, true)
+	failures += _expect(events.unseen_change_count == 1, "undoing what was seen is a new change")
+	events.count_own_step(-1, true)
+	events.count_own_step(1, false)
+	failures += _expect(events.unseen_change_count == 3, "an edit after two of those counts up, not down")
+	events.count_own_step(-1, true)
+	failures += _expect(events.unseen_change_count == 2, "and is not new once it is undone")
 	events.free()
 	return failures
 
@@ -318,6 +360,78 @@ func _test_layout_moves_fold_into_one_row() -> int:
 	failures += _expect(str(rows[3].get("agent_id", "")) == "NU-2", "another person's move is its own row")
 	failures += _expect(not rows[4].has("group_count"), "a move in the next second is a new row")
 	failures += _expect(not bool(rows[5].get("position_only", true)), "a move with a parameter edit is an edit")
+	return failures
+
+
+## Making an area, and what BV writes to it right after, is one row. A rename says the old name.
+func _test_one_row_for_one_action() -> int:
+	var failures := 0
+	var whole := {}
+	for number in 10:
+		whole["setting_%d" % number] = number
+	var ledger := [
+		{"origin": "local", "timestamp_ms": 10_000, "targets": [{"id": "aWQx"}], "after": {"name": "Alpha"}, "operation": {"kind": "create_cortical_areas"}},
+		{"origin": "local", "timestamp_ms": 10_300, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"coordinate_2d": [1, 2]}}},
+		{"origin": "local", "timestamp_ms": 10_400, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"neuron_post_synaptic_potential_max": 10000.0}}},
+		{"origin": "local", "timestamp_ms": 12_900, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"origin": "local", "timestamp_ms": 13_000, "targets": [{"id": "aWQx"}], "before": {"name": "Alpha"}, "after": {"name": "Beta"}, "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "Beta"}}},
+		{"origin": "local", "timestamp_ms": 13_100, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": whole}},
+		{"origin": "local", "timestamp_ms": 13_200, "targets": [{"id": "aWQx"}], "before": {"firing_threshold": 1.0, "leak_coefficient": 0.0}, "operation": {"kind": "update_cortical_area", "changes": {"neuron_fire_threshold": 5, "neuron_leak_coefficient": 0}}},
+	]
+	var events: Array = TeamBranchTextScript.events_from_ledger(ledger, "")
+	var rows: Array = TeamBranchTextScript.grouped_history(events)
+	failures += _expect(rows.size() == 4, "four actions, four rows: got %d" % rows.size())
+	failures += _expect(rows[1]["target_id"] == "Beta" and rows[1]["detail"] == "renamed from Alpha", "a rename: %s, %s" % [rows[1]["target_id"], rows[1]["detail"]])
+	failures += _expect(str(rows[3]["detail"]).contains("1 → 5") and not str(rows[3]["detail"]).contains(","), "only what changed: %s" % rows[3]["detail"])
+	var renamed := [
+		{"timestamp_ms": 20_000, "targets": [{"id": "r"}], "operation": {"kind": "update_brain_region", "properties": {"title": "scorer", "coordinate_3d": [0, 0, 0]}}},
+		{"timestamp_ms": 20_100, "targets": [{"id": "aWQx"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "scorer error"}}},
+		{"timestamp_ms": 20_200, "targets": [{"id": "aWQy"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "scorer_class_mem"}}},
+		{"timestamp_ms": 20_300, "targets": [{"id": "aWQz"}], "operation": {"kind": "update_cortical_area", "changes": {"cortical_name": "other"}}},
+	]
+	var renamed_rows: Array = TeamBranchTextScript.grouped_history(TeamBranchTextScript.events_from_ledger(renamed, ""))
+	failures += _expect(renamed_rows.size() == 2, "a classifier and its parts are one rename: got %d" % renamed_rows.size())
+	var made := [
+		{"timestamp_ms": 30_000, "targets": [{"id": "r"}], "operation": {"kind": "create_brain_region", "params": {"region_id": "r", "name": "scorer"}}},
+		{"timestamp_ms": 30_001, "targets": [{"id": "aWQx"}], "after": {"name": "scorer_sample_mem"}, "operation": {"kind": "create_cortical_areas"}},
+		{"timestamp_ms": 30_001, "targets": [{"id": "m"}], "operation": {"kind": "create_modulator", "modulator_id": "scorer error"}},
+		{"timestamp_ms": 30_002, "targets": [{"kind": "classifier", "id": "c"}], "operation": {"kind": "upsert_classifier", "classifier": {"classifier_id": "c", "name": "scorer"}}},
+		{"timestamp_ms": 30_900, "targets": [{"id": "aWQy"}], "after": {"name": "other"}, "operation": {"kind": "create_cortical_areas"}},
+	]
+	var made_rows: Array = TeamBranchTextScript.grouped_history(TeamBranchTextScript.events_from_ledger(made, ""))
+	failures += _expect(made_rows.size() == 2, "a new classifier with its parts is one row, an area made later another: got %d" % made_rows.size())
+	var store: Node = DesktopTeamEventsScript.new()
+	store.append_ledger_events(events.slice(0, 1), 1)
+	store.append_ledger_events(events.slice(1), 6)
+	failures += _expect(store.unseen_own_count == 4, "the counter counts rows: got %d" % store.unseen_own_count)
+	store.free()
+	return failures
+
+
+## The new core records an author only if the caller gave one.
+func _test_changes_without_an_author() -> int:
+	var failures := 0
+	var unnamed := func(origin: String, sequence: int, request: String) -> Dictionary:
+		var entry := _move("", sequence, 5_000 + sequence, "a%d" % sequence)
+		entry.erase("agent_id")
+		entry["origin"] = origin
+		entry["group_id"] = request
+		return entry
+	var events: Array = TeamBranchTextScript.events_from_ledger([
+		unnamed.call("local", 1, "r1"),
+		unnamed.call("replayed", 2, "r2"),
+		unnamed.call("replayed", 3, "r2"),
+		unnamed.call("replayed", 4, "r3"),
+	], "NU-0")
+	failures += _expect(str(events[0]["actor_display_name"]) == "You", "an unnamed change made here is yours")
+	failures += _expect(str(events[1]["actor_display_name"]) == "A teammate" and not bool(events[1]["mine"]), "an unnamed change from elsewhere is a teammate's")
+	failures += _expect(TeamBranchTextScript.actor_name(events[1], {}) == "A teammate", "the table says so too")
+	var mine := _move("NU-0", 5, 6_000, "b")
+	mine["origin"] = "replayed"
+	failures += _expect(str(TeamBranchTextScript.events_from_ledger([mine], "NU-0")[0]["actor_display_name"]) == "You", "your own id is you, from elsewhere too")
+	var rows: Array = TeamBranchTextScript.grouped_history(events)
+	failures += _expect(rows.size() == 3, "moves of unnamed teammates fold only within one request: got %d rows" % rows.size())
+	failures += _expect(int(rows[1].get("group_count", 0)) == 2, "the moves of one request are one row")
 	return failures
 
 

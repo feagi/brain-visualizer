@@ -6,9 +6,9 @@ signal object_selected(object: GenomeObject)
 const TEXTURE_CORTICAL_DEFAULT: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/top_bar_cortical_area.png")
 const TEXTURE_INTERCONNECT: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/interconnected.png")
 const TEXTURE_MEMORY: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/ButtonIcons/memory-game.png")
-## System core areas (same assets as cortical icon pack / brain-monitor billboards).
 const TEXTURE_CORE_POWER: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_power.png")
-const TEXTURE_CORE_DEATH: Texture2D = preload("res://addons/UI_BrainMonitor/Interactable_Volumes/Cortical_Areas/Renderer_DirectPoints/Icons/_death.png")
+const TEXTURE_CORE_DEATH: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_death.png")
+const TEXTURE_CORE: Texture2D = preload("res://BrainVisualizer/UI/GenericResources/CorticalAreaIcons/knowns/_core.png")
 
 var current_selected: GenomeObject:
 	get: return _current_selected
@@ -29,31 +29,30 @@ func _ready() -> void:
 #NOTE: Yes you can init with a type not allowed for the user to select
 func setup(genome_object: GenomeObject, restricted_to: GenomeObject.SINGLE_MAKEUP, custom_region_to_start_explorer_at: BrainRegion = null) -> void:
 	_selection_allowed = restricted_to
-	_current_selected = genome_object
 	if custom_region_to_start_explorer_at != null:
 		_explorer_start_region = custom_region_to_start_explorer_at
 	else:
 		_explorer_start_region = FeagiCore.feagi_local_cache.brain_regions.get_root_region()
-	_switch_button_visuals(genome_object)
+	_show(genome_object)
 	pressed.connect(_button_pressed)
 
-func update_selection_with_signal(genome_object: GenomeObject) -> void:
-	if !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
-		push_error("UI: Invalid GenomeObject type selected for button given restriction! Ignoring!")
-		return
-	update_selection_no_signal(genome_object)
-	object_selected.emit(_current_selected)
-
 func update_selection_no_signal(genome_object: GenomeObject) -> void:
-	if !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
+	if genome_object != null and !GenomeObject.is_given_object_covered_by_makeup(genome_object, _selection_allowed):
 		push_error("UI: Invalid GenomeObject type selected for button given restriction! Ignoring!")
 		return
+	_show(genome_object)
+
+## It can be renamed while it is shown here.
+func _show(genome_object: GenomeObject) -> void:
+	if is_instance_valid(_current_selected) and _current_selected.friendly_name_updated.is_connected(_on_renamed):
+		_current_selected.friendly_name_updated.disconnect(_on_renamed)
 	_current_selected = genome_object
+	if genome_object != null and not genome_object.friendly_name_updated.is_connected(_on_renamed):
+		genome_object.friendly_name_updated.connect(_on_renamed)
 	_switch_button_visuals(genome_object)
 
-## Change at what region the explorer starts when the button is pressed
-func change_starting_exploring_region(start_region: BrainRegion) -> void:
-	_explorer_start_region = start_region
+func _on_renamed(_new_name: StringName) -> void:
+	_switch_button_visuals(_current_selected)
 
 func _button_pressed() -> void:
 	var config: SelectGenomeObjectSettings
@@ -86,7 +85,7 @@ func _switch_button_visuals(selected: GenomeObject) -> void:
 	if type == GenomeObject.SINGLE_MAKEUP.UNKNOWN:
 		_text.text = "None Selected"
 	else:
-		_text.text = selected.friendly_name
+		_text.text = selected.shown_name if selected is BrainRegion else selected.friendly_name
 	_apply_cortical_name_label_style(type)
 
 
@@ -100,7 +99,7 @@ func _apply_cortical_name_label_style(makeup: GenomeObject.SINGLE_MAKEUP) -> voi
 		_text.theme_type_variation = StringName()
 
 
-## Icons match brain-monitor / create-area conventions: IPU/OPU use [UIManager.get_icon_texture_by_ID], interconnect uses the same asset as custom interconnect areas, memory uses the memory-game icon. Reserved cores (power/death/fatigue/pain/pleasure) use dedicated textures or [UIManager] lookup.
+## Icons match brain-monitor / create-area conventions: IPU/OPU use [AreaIcons.get_icon_texture_by_ID], the other kinds have one icon each.
 func _apply_cortical_area_icon(area: AbstractCorticalArea) -> void:
 	if area is MemoryCorticalArea:
 		_cortical_icon.texture = TEXTURE_MEMORY
@@ -111,25 +110,17 @@ func _apply_cortical_area_icon(area: AbstractCorticalArea) -> void:
 	if AbstractCorticalArea.is_death_area(area.cortical_ID):
 		_cortical_icon.texture = TEXTURE_CORE_DEATH
 		return
-	if AbstractCorticalArea.is_fatigue_area(area.cortical_ID) \
-			or AbstractCorticalArea.is_pain_area(area.cortical_ID) \
-			or AbstractCorticalArea.is_pleasure_area(area.cortical_ID) \
-			or AbstractCorticalArea.is_fear_area(area.cortical_ID) \
-			or AbstractCorticalArea.is_hope_area(area.cortical_ID):
-		# No dedicated 2D asset for fatigue/pain/pleasure/fear/hope in BV yet; use per-ID lookup or unknown-output fallback.
-		_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, false) as Texture2D
-		return
 	match area.cortical_type:
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.IPU:
-			_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, true) as Texture2D
+			_cortical_icon.texture = AreaIcons.get_icon_texture_by_ID(area.cortical_ID, true) as Texture2D
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.OPU:
-			_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, false) as Texture2D
+			_cortical_icon.texture = AreaIcons.get_icon_texture_by_ID(area.cortical_ID, false) as Texture2D
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.INTERCONNECT, AbstractCorticalArea.CORTICAL_AREA_TYPE.CUSTOM:
 			_cortical_icon.texture = TEXTURE_INTERCONNECT
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY:
 			_cortical_icon.texture = TEXTURE_MEMORY
 		AbstractCorticalArea.CORTICAL_AREA_TYPE.CORE:
-			_cortical_icon.texture = UIManager.get_icon_texture_by_ID(area.cortical_ID, true) as Texture2D
+			_cortical_icon.texture = TEXTURE_CORE
 		_:
 			_cortical_icon.texture = TEXTURE_CORTICAL_DEFAULT
 

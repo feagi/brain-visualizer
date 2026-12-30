@@ -1,30 +1,22 @@
-extends BaseDraggableWindow
+extends ReadingWindow
 class_name WindowKeybinds
 ## Table of keyboard shortcuts. K opens and closes it. Escape closes it.
 
 
 const WINDOW_NAME: StringName = "keybinds"
-const OPENING_PREFERRED: Vector2 = Vector2(860, 640)
-const OPENING_MAX: Vector2 = Vector2(1100, 820)
-const MIN_WINDOW_SIZE: Vector2 = Vector2(640, 360)
-const VIEWPORT_MARGIN: float = 48.0
+const OPENING_PREFERRED: Vector2 = Vector2(720, 560)
+const OPENING_MAX: Vector2 = Vector2(900, 760)
+const MIN_WINDOW_SIZE: Vector2 = Vector2(480, 300)
 const VERTICAL_BIAS: float = 0.18
 
-const _SHORTCUT_WIDTH: float = 230.0
-const _CONTEXT_WIDTH: float = 240.0
-const _HEADER_COLOR := Color(0.62, 0.66, 0.72)
-const _SHORTCUT_COLOR := Color(0.93, 0.94, 0.96)
-const _ACTION_COLOR := Color(0.9, 0.91, 0.93)
-const _CONTEXT_COLOR := Color(0.75, 0.78, 0.82)
-const _SECTION_COLOR := Color(0.55, 0.72, 0.9)
-const _RESIZE_EDGE: float = 14.0
-
-var _chosen_size: Vector2 = Vector2.ZERO
-var _opening_applied: bool = false
-var _resizing: bool = false
-var _resize_start_mouse: Vector2 = Vector2.ZERO
-var _resize_start_size: Vector2 = Vector2.ZERO
-var _resize_edge: String = ""
+const _SHORTCUT_SHARE: float = 0.32 ## of the width
+const _ACTION_SHARE: float = 0.4
+const _CONTEXT_SHARE: float = 0.28
+const _HEADER_COLOR := UIColors.TEXT_FAINT
+const _SHORTCUT_COLOR := UIColors.TEXT
+const _ACTION_COLOR := UIColors.TEXT
+const _CONTEXT_COLOR := UIColors.TEXT_DIM
+const _SECTION_COLOR := UIColors.TEXT_STRONG
 
 
 func setup() -> void:
@@ -32,18 +24,27 @@ func setup() -> void:
 	_titlebar.title = "Keyboard shortcuts"
 	_build_table()
 	_apply_opening_size()
-	_setup_resize_handle()
+	_add_resize_edges()
 
 
-## Preferred size for a viewport. Stays inside the screen.
-static func opening_window_size(viewport_size: Vector2) -> Vector2:
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return OPENING_PREFERRED
-	var width := minf(OPENING_PREFERRED.x, maxf(viewport_size.x - VIEWPORT_MARGIN, 1.0))
-	var height := minf(OPENING_PREFERRED.y, maxf(viewport_size.y - VIEWPORT_MARGIN, 1.0))
-	width = minf(width, OPENING_MAX.x)
-	height = minf(height, OPENING_MAX.y)
-	return Vector2(width, height)
+func _least_reading_size() -> Vector2:
+	return MIN_WINDOW_SIZE
+
+
+func _opening_size_in(room: Vector2) -> Vector2:
+	return opening_window_size(room)
+
+
+static func opening_window_size(room: Vector2) -> Vector2:
+	return opening_size(room, OPENING_PREFERRED, OPENING_MAX)
+
+
+func _apply_opening_size() -> void:
+	if _opening_applied:
+		return
+	super._apply_opening_size()
+	var room: Rect2 = BV.WM.opening_room()
+	position = (room.position + centered_top_left(room.size, _chosen_size)).round()
 
 
 ## Top-left that places the window in the upper center of [param viewport_size].
@@ -54,40 +55,18 @@ static func centered_top_left(viewport_size: Vector2, window_size: Vector2) -> V
 	)
 
 
-## Size after a drag. `edge` is "right", "bottom", or "corner".
-static func resized_window_size(start: Vector2, delta: Vector2, edge: String, viewport_size: Vector2) -> Vector2:
-	var new_size := start
-	if edge == "right" or edge == "corner":
-		new_size.x += delta.x
-	if edge == "bottom" or edge == "corner":
-		new_size.y += delta.y
-	var max_width := viewport_size.x if viewport_size.x > 0.0 else new_size.x
-	var max_height := viewport_size.y if viewport_size.y > 0.0 else new_size.y
-	new_size.x = clampf(new_size.x, minf(MIN_WINDOW_SIZE.x, max_width), max_width)
-	new_size.y = clampf(new_size.y, minf(MIN_WINDOW_SIZE.y, max_height), max_height)
-	return new_size
-
-
-## Keep the size chosen for this open. The base window would otherwise collapse it.
-func _delay_shrink_window() -> void:
-	if _chosen_size.x <= 0.0 or _chosen_size.y <= 0.0:
-		_apply_opening_size()
-		return
-	_apply_window_size(_chosen_size)
-
-
 func _build_table() -> void:
 	if _window_internals.get_node_or_null("ShortcutHeader") != null:
 		return
 	_window_internals.add_theme_constant_override("separation", 6)
 	var header := _column_row()
 	header.name = "ShortcutHeader"
-	header.add_child(_cell("Shortcut", _SHORTCUT_WIDTH, false, true, _HEADER_COLOR))
-	header.add_child(_cell("Action", 0.0, true, true, _HEADER_COLOR))
-	header.add_child(_cell("Where", _CONTEXT_WIDTH, false, true, _HEADER_COLOR))
+	header.add_child(_cell("Shortcut", _SHORTCUT_SHARE, true, _HEADER_COLOR))
+	header.add_child(_cell("Action", _ACTION_SHARE, true, _HEADER_COLOR))
+	header.add_child(_cell("Where", _CONTEXT_SHARE, true, _HEADER_COLOR))
 	_window_internals.add_child(header)
 	var rule := ColorRect.new()
-	rule.color = Color(1, 1, 1, 0.16)
+	rule.color = UIColors.BORDER_FAINT
 	rule.custom_minimum_size = Vector2(0, 1)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_window_internals.add_child(rule)
@@ -109,9 +88,9 @@ func _build_table() -> void:
 			current_section = section
 			rows.add_child(_section_label(section))
 		var row := _column_row()
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_WIDTH, false, true, _SHORTCUT_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), 0.0, true, false, _ACTION_COLOR))
-		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_WIDTH, false, false, _CONTEXT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_KEYS]), _SHORTCUT_SHARE, true, _SHORTCUT_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_ACTION]), _ACTION_SHARE, false, _ACTION_COLOR))
+		row.add_child(_cell(String(entry[KeybindCatalog.KEY_CONTEXT]), _CONTEXT_SHARE, false, _CONTEXT_COLOR))
 		rows.add_child(row)
 
 
@@ -159,14 +138,14 @@ func _column_row() -> HBoxContainer:
 	return row
 
 
-func _cell(text: String, min_width: float, expand: bool, bold: bool, color: Color) -> Label:
+func _cell(text: String, share: float, bold: bool, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_SHRINK_BEGIN
-	label.custom_minimum_size = Vector2(min_width, 0)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_stretch_ratio = share
 	label.add_theme_color_override("font_color", color)
 	if bold:
 		var base := get_theme_font("font", "Label")
@@ -179,108 +158,28 @@ func _cell(text: String, min_width: float, expand: bool, bold: bool, color: Colo
 
 
 func _input(event: InputEvent) -> void:
-	if _resizing:
-		if event is InputEventMouseMotion:
-			_apply_resize_drag()
-			accept_event()
-			return
-		if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
-			_resizing = false
-			_resize_edge = ""
+	var key := event as InputEventKey
+	if key != null and key.pressed and is_visible_in_tree():
+		var scroll := _window_internals.get_node("ShortcutScroll") as ScrollContainer
+		var to: int = scroll_position(key.keycode, scroll.scroll_vertical, int(scroll.size.y), int(scroll.get_v_scroll_bar().max_value))
+		if to >= 0:
+			scroll.scroll_vertical = to
 			accept_event()
 			return
 	super._input(event)
 
 
-func _setup_resize_handle() -> void:
-	if _window_panel.get_node_or_null("ResizeOverlay") != null:
-		return
-	var overlay := Control.new()
-	overlay.name = "ResizeOverlay"
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.z_index = 20
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_window_panel.add_child(overlay)
-	_add_resize_edge(overlay, "ResizeHandleRight", "right", Control.CURSOR_HSIZE, Control.PRESET_RIGHT_WIDE, Vector2(-_RESIZE_EDGE, 0), Vector2(0, -_RESIZE_EDGE))
-	_add_resize_edge(overlay, "ResizeHandleBottom", "bottom", Control.CURSOR_VSIZE, Control.PRESET_BOTTOM_WIDE, Vector2(0, -_RESIZE_EDGE), Vector2(-_RESIZE_EDGE, 0))
-	var corner := _add_resize_edge(overlay, "ResizeHandleCorner", "corner", Control.CURSOR_FDIAGSIZE, Control.PRESET_BOTTOM_RIGHT, Vector2(-_RESIZE_EDGE, -_RESIZE_EDGE), Vector2.ZERO)
-	var grip := Control.new()
-	grip.name = "GripIconCorner"
-	grip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grip.set_anchors_preset(Control.PRESET_FULL_RECT)
-	grip.draw.connect(_draw_resize_grip_corner.bind(grip))
-	corner.add_child(grip)
+## Where Page Up, Page Down, Home and End lead. -1 for every other key.
+static func scroll_position(key: Key, now: int, page: int, length: int) -> int:
+	match key:
+		KEY_PAGEDOWN:
+			return mini(now + page, maxi(length - page, 0))
+		KEY_PAGEUP:
+			return maxi(now - page, 0)
+		KEY_HOME:
+			return 0
+		KEY_END:
+			return maxi(length - page, 0)
+	return -1
 
 
-func _add_resize_edge(overlay: Control, edge_name: String, edge: String, cursor: Control.CursorShape, preset: Control.LayoutPreset, offset_min: Vector2, offset_max: Vector2) -> Control:
-	var handle := Control.new()
-	handle.name = edge_name
-	handle.mouse_filter = Control.MOUSE_FILTER_STOP
-	handle.mouse_default_cursor_shape = cursor
-	overlay.add_child(handle)
-	handle.set_anchors_preset(preset)
-	handle.offset_left = offset_min.x
-	handle.offset_top = offset_min.y
-	handle.offset_right = offset_max.x
-	handle.offset_bottom = offset_max.y
-	handle.gui_input.connect(_on_resize_edge_gui_input.bind(edge))
-	return handle
-
-
-func _on_resize_edge_gui_input(event: InputEvent, edge: String) -> void:
-	if not (event is InputEventMouseButton):
-		return
-	var mouse_event := event as InputEventMouseButton
-	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if mouse_event.pressed:
-		_resizing = true
-		_resize_edge = edge
-		_resize_start_mouse = get_global_mouse_position()
-		_resize_start_size = size
-		accept_event()
-		return
-	_resizing = false
-	_resize_edge = ""
-	accept_event()
-
-
-func _apply_resize_drag() -> void:
-	var delta := get_global_mouse_position() - _resize_start_mouse
-	_apply_window_size(resized_window_size(_resize_start_size, delta, _resize_edge, _viewport_size()))
-
-
-func _draw_resize_grip_corner(control: Control) -> void:
-	var grip_color := Color(0.75, 0.78, 0.82, 0.9)
-	var inset := 3.0
-	control.draw_line(Vector2(inset, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset), grip_color, 1.5)
-	control.draw_line(Vector2(inset + 4.0, _RESIZE_EDGE - inset), Vector2(_RESIZE_EDGE - inset, inset + 4.0), grip_color, 1.5)
-
-
-func _apply_opening_size() -> void:
-	if _resizing or _opening_applied:
-		return
-	var viewport_size := _viewport_size()
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return
-	var target := opening_window_size(viewport_size)
-	_apply_window_size(target)
-	var top_left := centered_top_left(viewport_size, target)
-	position = Vector2i(roundi(top_left.x), roundi(top_left.y))
-	_opening_applied = true
-
-
-func _apply_window_size(new_size: Vector2) -> void:
-	_chosen_size = new_size
-	custom_minimum_size = Vector2(
-		minf(MIN_WINDOW_SIZE.x, new_size.x),
-		minf(MIN_WINDOW_SIZE.y, new_size.y),
-	)
-	size = new_size
-
-
-func _viewport_size() -> Vector2:
-	var viewport := get_viewport()
-	if viewport == null:
-		return Vector2.ZERO
-	return viewport.get_visible_rect().size

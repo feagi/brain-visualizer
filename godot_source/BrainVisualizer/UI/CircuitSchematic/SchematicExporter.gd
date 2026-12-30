@@ -65,6 +65,8 @@ static func render(source: CircuitSchematic) -> Image:
 	var tree: SceneTree = source.get_tree()
 	await tree.process_frame
 	await tree.process_frame
+	for bar: Node in copy.find_children("*", "ScrollBar", true, false):
+		(bar as ScrollBar).modulate.a = 0.0 # GraphEdit shows and hides them itself
 	copy.scroll_offset = canvas.position * scale - Vector2(SchematicImageFile.MARGIN_PX, SchematicImageFile.MARGIN_PX)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw

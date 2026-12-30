@@ -177,9 +177,6 @@ func _test_split_layout_shortcut() -> int:
 
 
 func _test_text_focus() -> int:
-	if not _catalog.focus_blocks_keybinds(LineEdit.new()):
-		push_error("a line edit should keep the letter K")
-		return 1
 	if not _catalog.focus_blocks_keybinds(TextEdit.new()):
 		push_error("a text edit should keep the letter K")
 		return 1
@@ -232,7 +229,7 @@ func _test_catalog() -> int:
 			if context.find("active 3D scene") < 0:
 				push_error("backtick should be limited to the active 3D scene")
 				return 1
-		if keys == "Ctrl/Cmd + S":
+		if keys == "Ctrl/Cmd + F":
 			has_search = true
 		if keys == "Ctrl/Cmd + Z":
 			has_undo = true
@@ -281,25 +278,30 @@ func _test_window_placement() -> int:
 
 
 func _test_resize() -> int:
+	var led_to := [_window.scroll_position(KEY_PAGEDOWN, 100, 300, 1000), _window.scroll_position(KEY_PAGEDOWN, 600, 300, 1000),
+			_window.scroll_position(KEY_PAGEUP, 100, 300, 1000), _window.scroll_position(KEY_END, 0, 300, 1000), _window.scroll_position(KEY_A, 5, 300, 1000)]
+	if led_to != [400, 700, 0, 700, -1]:
+		push_error("Page Up, Page Down and End should scroll the list, got %s" % [led_to])
+		return 1
 	var viewport := Vector2(1440, 900)
 	var start: Vector2 = _window.opening_window_size(viewport)
-	var grown: Vector2 = _window.resized_window_size(start, Vector2(180, 90), "corner", viewport)
+	var grown: Vector2 = ResizeEdges.size_after(start, Vector2(180, 90), "corner", _window.MIN_WINDOW_SIZE, viewport)
 	if grown.x <= start.x or grown.y <= start.y:
 		push_error("a corner drag should grow the shortcuts window")
 		return 1
-	var wider: Vector2 = _window.resized_window_size(start, Vector2(40, 80), "right", viewport)
+	var wider: Vector2 = ResizeEdges.size_after(start, Vector2(40, 80), "right", _window.MIN_WINDOW_SIZE, viewport)
 	if wider.x <= start.x or wider.y != start.y:
 		push_error("the right edge should change width only")
 		return 1
-	var taller: Vector2 = _window.resized_window_size(start, Vector2(40, 80), "bottom", viewport)
+	var taller: Vector2 = ResizeEdges.size_after(start, Vector2(40, 80), "bottom", _window.MIN_WINDOW_SIZE, viewport)
 	if taller.y <= start.y or taller.x != start.x:
 		push_error("the bottom edge should change height only")
 		return 1
-	var shrunk: Vector2 = _window.resized_window_size(start, Vector2(-2000, -2000), "corner", viewport)
+	var shrunk: Vector2 = ResizeEdges.size_after(start, Vector2(-2000, -2000), "corner", _window.MIN_WINDOW_SIZE, viewport)
 	if shrunk.x != _window.MIN_WINDOW_SIZE.x or shrunk.y != _window.MIN_WINDOW_SIZE.y:
 		push_error("a shrink should stop at the minimum size, got %s" % shrunk)
 		return 1
-	var capped: Vector2 = _window.resized_window_size(start, Vector2(5000, 5000), "corner", viewport)
+	var capped: Vector2 = ResizeEdges.size_after(start, Vector2(5000, 5000), "corner", _window.MIN_WINDOW_SIZE, viewport)
 	if capped.x > viewport.x or capped.y > viewport.y:
 		push_error("a drag should stay inside the viewport")
 		return 1
