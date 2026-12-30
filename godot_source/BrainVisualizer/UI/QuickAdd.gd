@@ -100,9 +100,8 @@ static func _area_names() -> Array:
 	return SelectionActions.all_areas().map(func(one: AbstractCorticalArea) -> String: return String(one.friendly_name))
 
 
-static func _has_room(neurons: float = 1.0) -> bool:
-	var cache := FeagiCore.feagi_local_cache
-	if neurons + cache.neuron_count_current <= cache.neuron_count_max:
+static func _has_room(neurons: int = 1) -> bool:
+	if not FeagiCore.feagi_local_cache.would_exceed_neuron_capacity(neurons):
 		return true
 	BV.NOTIF.add_notification("FEAGI has no room for that many neurons.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 	return false
