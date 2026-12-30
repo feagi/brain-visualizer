@@ -60,7 +60,10 @@ func remove_left_over(modulator_ids: Array[String]) -> void:
 		var untraced: bool = not log.is_open() and log.forget_creation.is_valid() and log.forget_creation.call(GenomeChangeLog.MODULATOR_CREATED, StringName(id))
 		if untraced:
 			log.pause()
+		var was_paused: bool = BV.UI.news.area_news_paused
+		BV.UI.news.area_news_paused = true # the message below says it
 		var output: FeagiRequestOutput = await delete_modulator(id, trigger_id)
+		BV.UI.news.area_news_paused = was_paused
 		if untraced:
 			log.resume()
 		if output != null and output.success:

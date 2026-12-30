@@ -106,6 +106,7 @@ func setup() -> void:
 	if _live_synapse_inspector_toggle != null:
 		_live_synapse_inspector_toggle.toggled.connect(_on_live_synapse_inspector_toggle_toggled)
 	tree_exiting.connect(_on_live_inspector_window_closing)
+	BV.UI.selection_system.highlighted_objects_changed.connect(_follow_selection.unbind(1), CONNECT_DEFERRED)
 	set_empty_state()
 	# IntInput/FloatInput _ready() runs after setup and applies initial_int/initial_float; re-apply empty placeholders.
 	call_deferred("_clear_summary_display")
@@ -143,6 +144,17 @@ func _refresh_cortical_list_and_selection() -> void:
 			_cortical_dropdown.set_selected_cortical_area(selected[0])
 		if _cortical_dropdown.selected < 0:
 			_cortical_dropdown.select(0)
+
+
+## What stands in the window is about the area that was chosen before, so it goes.
+func _follow_selection() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or is_live_inspector_enabled() or is_live_synapse_inspector_enabled():
+		return
+	var selected: Array[AbstractCorticalArea] = BV.UI.selection_system.get_highlighted_cortical_areas()
+	if selected.size() != 1 or selected[0] == _cortical_dropdown.get_selected_cortical_area():
+		return
+	_cortical_dropdown.set_selected_cortical_area(selected[0])
+	set_empty_state()
 
 
 func _on_inspect_pressed() -> void:

@@ -651,7 +651,12 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	dialog.file_selected.connect(_close_dialog)
 	dialog.canceled.connect(_close_dialog.bind(""))
 	add_child(dialog)
-	dialog.popup_centered_ratio(0.6)
+	var view := Rect2i(BV.WM.opening_room().grow(-16.0))
+	if get_viewport().gui_embed_subwindows and not use_native_dialog and view.has_area(): # over the view, like every window
+		var room := view.size.min(Vector2i(960, 640))
+		dialog.popup(Rect2i(view.position + (view.size - room) / 2, room))
+	else:
+		dialog.popup_centered_ratio(0.6)
 	if mode == FileDialog.FILE_MODE_SAVE_FILE:
 		_pick_save_type.bind(dialog).call_deferred()
 	else:

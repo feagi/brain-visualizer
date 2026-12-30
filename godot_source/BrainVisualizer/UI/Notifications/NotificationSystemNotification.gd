@@ -4,8 +4,8 @@ class_name NotificationSystemNotification
 const ERROR_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/NotificationIcons/error.png"
 const WARNING_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/NotificationIcons/warning.png"
 const INFO_ICON_PATH: StringName = "res://BrainVisualizer/UI/GenericResources/NotificationIcons/info.png"
-const MAX_DISPLAY_MESSAGE_CHARS: int = 180
-const MAX_LINES: int = 5
+const MAX_DISPLAY_MESSAGE_CHARS: int = 280
+const MAX_LINES: int = 8
 
 
 enum NOTIFICATION_TYPE {

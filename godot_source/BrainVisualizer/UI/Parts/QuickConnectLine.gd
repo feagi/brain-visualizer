@@ -14,6 +14,7 @@ const EDGE: Color = Color(0.0, 0.0, 0.0, 0.45)
 const LOOSE: float = 0.6 ## how strong the line is while it ends on nothing
 
 var _scene: UI_BrainMonitor_3DScene = null
+var _start: Dictionary = {} ## See [method _seen_source]
 
 
 func _ready() -> void:
@@ -42,8 +43,11 @@ func _draw() -> void:
 	var boxes := _boxes_under_pointer()
 	if boxes != null and _draw_between_boxes(boxes):
 		return
+	_start = _seen_source()
+	if _start.is_empty(): # the area is only in a tab that is not in front
+		return
 	for area: AbstractCorticalArea in _scene.quick_connect.held:
-		for scene: UI_BrainMonitor_3DScene in [_scene] + BV.UI.views.get_all_visible_brain_monitors():
+		for scene: UI_BrainMonitor_3DScene in [_start["scene"]] + BV.UI.views.get_all_visible_brain_monitors():
 			var drawn: UI_BrainMonitor_CorticalArea = scene.get_cortical_area_visualization(area.cortical_ID) if is_instance_valid(area) else null
 			if drawn != null:
 				_connect_to(scene, drawn)
@@ -53,7 +57,18 @@ func _draw() -> void:
 		if under != null and is_instance_valid(under.quick_connect.pointed_at):
 			_connect_to(under, under.quick_connect.pointed_at)
 		else:
-			_draw_line(arc(_on_screen(_scene, _scene.quick_connect.source()).get_center(), get_global_mouse_position()), LOOSE)
+			_draw_line(arc(_on_screen(_start["scene"], _start["area"]).get_center(), get_global_mouse_position()), LOOSE)
+
+
+## {"scene", "area"}: the source in a view that can be seen. Empty when it is in none.
+func _seen_source() -> Dictionary:
+	var source: AbstractCorticalArea = _scene.quick_connect.source().cortical_area
+	for scene: UI_BrainMonitor_3DScene in [_scene] + BV.UI.views.get_all_visible_brain_monitors():
+		if is_instance_valid(scene) and scene.is_visible_in_tree():
+			var drawn: UI_BrainMonitor_CorticalArea = scene.get_cortical_area_visualization(source.cortical_ID)
+			if drawn != null:
+				return {"scene": scene, "area": drawn}
+	return {}
 
 
 ## In the Circuit Builder the line goes from box to box. False when the source has none in view there.
@@ -86,7 +101,7 @@ func _boxes_under_pointer() -> CircuitBuilder:
 
 
 func _connect_to(scene: UI_BrainMonitor_3DScene, area: UI_BrainMonitor_CorticalArea) -> void:
-	var from: Rect2 = _on_screen(_scene, _scene.quick_connect.source())
+	var from: Rect2 = _on_screen(_start["scene"], _start["area"])
 	if area.cortical_area == _scene.quick_connect.source().cortical_area:
 		_draw_line(loop(from.grow(GAP)), 1.0)
 		return

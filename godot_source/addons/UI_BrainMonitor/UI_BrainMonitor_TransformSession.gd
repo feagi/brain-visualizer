@@ -10,7 +10,11 @@ const DirectPointsRendererLib = preload("res://addons/UI_BrainMonitor/Interactab
 ## Match brain-region preview gizmo placement below titles.
 const CLASSIFIER_STAMP_GIZMO_CLEARANCE_BELOW_LABEL: float = 0.75
 const CLASSIFIER_STAMP_GIZMO_AXIS_VERTICAL_INSET: float = 0.35
-var _manipulation_active: bool = false
+var _manipulation_active: bool = false:
+	set(active):
+		_manipulation_active = active
+		if BV.UI != null:
+			BV.UI.connection_inspector.make_way_for_move()
 var _manipulation_mode: MANIPULATION_MODE = MANIPULATION_MODE.MOVE
 var _manipulation_area: AbstractCorticalArea = null
 var _manipulation_region: BrainRegion = null
