@@ -89,21 +89,31 @@ static func describe_refused_change(source_name: StringName, destination_name: S
 
 
 ## What to tell the user when a connection wasn't saved. Empty if there is nothing to add: it was saved or the
-## user cancelled. FEAGI's own error text only goes to the log.
+## user cancelled. A reason without words of BV's own is given as FEAGI said it.
 static func describe_unsaved_connection(output: FeagiRequestOutput) -> String:
 	if output == null:
 		return "FEAGI didn't save this connection. Your changes are still in this window."
 	if output.success or output.failed_requirement_key == &"USER_CANCELLED_ALL_TO_ALL":
 		return ""
 	var reply: String = output.decode_response_as_string()
-	var reason: String = "Your changes are still in this window."
-	if "UnsupportedMorphologyScalar" in reply:
-		reason = "This version of FEAGI only supports a scalar of 1, 1, 1."
-	elif "UnsupportedRewardGatedPlasticity" in reply:
-		reason = "This version of FEAGI doesn't support R-STDP yet."
-	elif "UnsupportedModulators" in reply:
-		reason = "This version of FEAGI doesn't support modulators on connections yet."
-	return "FEAGI didn't save this connection. " + reason
+	for sign: String in REFUSAL_REASONS:
+		if sign in reply:
+			return "FEAGI didn't save this connection. " + REFUSAL_REASONS[sign]
+	var message: Variant = output.decode_response_as_dict().get("message")
+	if message is String and message != "":
+		return "FEAGI didn't save this connection: %s. Your changes are still in this window." % message.trim_suffix(".")
+	return "FEAGI didn't save this connection. Your changes are still in this window."
+
+
+## Why FEAGI refuses a connection, by what its reply has in it: a name before FEAGI 3.0, a sentence since
+const REFUSAL_REASONS: Dictionary = {
+	"UnsupportedMorphologyScalar": "This version of FEAGI only supports a scalar of 1, 1, 1.",
+	"morphology_scalar must be [1, 1, 1]": "This version of FEAGI only supports a scalar of 1, 1, 1.",
+	"UnsupportedRewardGatedPlasticity": "This version of FEAGI doesn't support R-STDP yet.",
+	"plasticity_mode must not be rstdp": "This version of FEAGI doesn't support R-STDP yet.",
+	"UnsupportedModulators": "This version of FEAGI doesn't support modulators on connections yet.",
+	"modulators has a name that no modulator": "FEAGI doesn't have one of its modulators any more. Choose others.",
+}
 
 
 ## Get mappings between 2 cortical areas. Can also be used to get mappings froma  cortical area to itself
