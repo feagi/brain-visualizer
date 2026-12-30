@@ -252,7 +252,7 @@ func _test_restrictions_disable_fields() -> int:
 
 
 func _test_episodic_memory_and_classifier_hide_advanced() -> int:
-	var block: BaseMorphology = BaseMorphology.new(&"block_to_block", true, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CORE)
+	var block: BaseMorphology = BaseMorphology.new(&"Projector", true, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CORE)
 	var episodic: BaseMorphology = BaseMorphology.new(&"episodic_memory", true, BaseMorphology.MORPHOLOGY_INTERNAL_CLASS.CORE)
 	if not WindowQuickConnect.shows_advanced_mapping(block, false):
 		push_error("a normal connectivity rule must show Advanced")

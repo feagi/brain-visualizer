@@ -30,6 +30,7 @@ func _run() -> void:
 
 	var picture: GDScript = load(RULE_PICTURE)
 	_check(picture.picture_of(&"projector") is Texture2D, "A rule with a picture gets it")
+	_check(picture.picture_of(&"All to All") is Texture2D, "Also under the name that FEAGI 3.0 gives it")
 	_check(picture.picture_of(&"no such rule") == null, "A rule without a picture gets none")
 
 	var presets := ConfigFile.new()

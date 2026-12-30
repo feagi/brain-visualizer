@@ -6,22 +6,22 @@ A connectivity rule says which neurons of one area connect to which neurons of a
 
 | Rule | What it does |
 |---|---|
-| `block_to_block` | Joins each neuron to the one at the same place |
-| `projector` | Stretches or shrinks the source area over the destination, for areas of different size |
-| `all_to_0-0-0` | Joins every neuron to the neuron at 0, 0, 0 |
-| `0-0-0_to_all` | Joins the neuron at 0, 0, 0 to every neuron |
-| `all_to_all` | Joins every neuron to every neuron. For small areas only |
-| `lateral_+x`, `lateral_-x` and so on | Joins each neuron to its neighbor one step along that axis |
-| `transpose_xy`, `transpose_xz`, `transpose_yz` | Swaps two axes |
+| `Projector` | Joins each neuron to the one at the same place. If the areas differ in size, it stretches or shrinks the source over the destination |
+| `All to All` | Joins every neuron to every neuron. For small areas only |
+| `Transpose XY`, `Transpose XZ`, `Transpose YZ` | Like `Projector`, with two axes swapped |
+| `First to Last`, `Last to First` | One synapse, from one corner of the source to the opposite corner of the destination |
+| `Sweeper` | Joins each neuron to the next place along X, then Y, then Z |
+| `Tile` | Repeats a small source across a larger destination |
+| `Rotator Z` | Turns the source by another angle for each layer of the destination |
 | `episodic_memory` | Feeds a memory area. BV chooses it for you |
 
-![block_to_block](../UI/GenericResources/MorphologyIcons/block_to_block.png)
+For anything else, [make a rule](#make-a-rule). `[1, 0, 0]` as a vector joins each neuron to its neighbor one step along X. The pattern `[*, *, *] -> [0, 0, 0]` joins every neuron to the one at 0, 0, 0, and `[0, 0, 0] -> [*, *, *]` joins that one to every neuron.
 
-![lateral_+x](../UI/GenericResources/MorphologyIcons/lateral_+x.png)
+![Projector](../UI/GenericResources/MorphologyIcons/projector.png)
 
 ![All to all](../UI/GenericResources/MorphologyIcons/all_to_all.png)
 
-The third picture shows every neuron joined to every other. It makes source neurons times destination neurons synapses, so use it for small areas only: 1,000 to 1,000 is a million.
+The second picture shows every neuron joined to every other. It makes source neurons times destination neurons synapses, so use it for small areas only: 1,000 to 1,000 is a million.
 
 ## Kinds of Rule
 

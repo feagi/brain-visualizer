@@ -479,7 +479,7 @@ func _set_core_bar_visibility(visible: bool) -> void:
 	if _core_bar_label != null:
 		_core_bar_label.visible = visible
 
-## Priority order for core morphologies (user-defined)
+## Priority order for core morphologies (user-defined), as BuiltInRules.key_of() gives their names
 const CORE_MORPHOLOGY_PRIORITY = [
 	"projector",
 	"block_to_block",
@@ -560,7 +560,8 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 	candidates.append(morphology_id)
 	if morphology.name != morphology_id:
 		candidates.append(morphology.name)
-	var tmp: String = String(morphology_id)
+	var tmp: String = BuiltInRules.key_of(morphology_id)
+	candidates.append(StringName(tmp))
 	while tmp.find("_") != -1:
 		tmp = tmp.left(tmp.rfind("_"))
 		if tmp.length() == 0:
@@ -646,8 +647,8 @@ func _create_icon_widget_for_morphology(morphology_id: StringName, morphology: B
 func _sort_morphologies_by_priority(names: Array) -> Array:
 	var sorted = names.duplicate()
 	sorted.sort_custom(func(a, b):
-		var a_priority = CORE_MORPHOLOGY_PRIORITY.find(String(a))
-		var b_priority = CORE_MORPHOLOGY_PRIORITY.find(String(b))
+		var a_priority = CORE_MORPHOLOGY_PRIORITY.find(BuiltInRules.key_of(a))
+		var b_priority = CORE_MORPHOLOGY_PRIORITY.find(BuiltInRules.key_of(b))
 		
 		# Both in priority list - sort by priority index
 		if a_priority != -1 and b_priority != -1:

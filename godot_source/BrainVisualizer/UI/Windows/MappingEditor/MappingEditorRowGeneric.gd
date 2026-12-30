@@ -26,7 +26,8 @@ const _MODE_RSTDP: int = 2
 const _MODE_INDEX_TO_STRING: Array[String] = ["off", "stdp", "rstdp"]
 
 var _restrictions: MappingRestrictionCorticalMorphology
-const USUAL_RULE: StringName = &"block_to_block" ## For a new connection, unless the kind of area asks for another
+## For a new connection, unless the kind of area asks for another: the first that FEAGI has. FEAGI 3.0 has no block_to_block.
+const USUAL_RULES: Array[StringName] = [&"block_to_block", &"Projector", &"projector"]
 var _defaults: MappingRestrictionDefault
 
 var _morphologies: MorphologyDropDown
@@ -305,8 +306,10 @@ func load_settings(restrictions: MappingRestrictionCorticalMorphology, defaults:
 
 	if defaults != null:
 		_morphologies.set_selected_morphology(defaults.try_get_default_morphology())
-	elif USUAL_RULE in FeagiCore.feagi_local_cache.morphologies.available_morphologies:
-		_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[USUAL_RULE])
+	else:
+		var usual: StringName = usual_rule_of(FeagiCore.feagi_local_cache.morphologies.available_morphologies)
+		if usual != &"":
+			_morphologies.set_selected_morphology(FeagiCore.feagi_local_cache.morphologies.available_morphologies[usual])
 
 	# Normal mappings default to Off. Associative-memory mappings require STDP or R-STDP.
 	_learning_forced_by_rule = false
@@ -591,3 +594,11 @@ func _on_edit_pressed() -> void:
 
 func _on_mapping_delete_press() -> void:
 	get_parent().delete_this()
+
+
+## The rule that a new connection starts with, out of [param known], or empty if FEAGI has none of them.
+static func usual_rule_of(known: Dictionary) -> StringName:
+	for rule_name: StringName in USUAL_RULES:
+		if rule_name in known:
+			return rule_name
+	return &""
