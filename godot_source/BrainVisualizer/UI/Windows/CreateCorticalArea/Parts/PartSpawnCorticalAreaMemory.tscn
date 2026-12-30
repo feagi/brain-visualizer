@@ -82,7 +82,7 @@ text = "Lifespan Growth Rate"
 layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
-initial_int = 50
+initial_int = 250
 
 [node name="longterm_memory_threshold" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]
 layout_mode = 2
@@ -97,7 +97,7 @@ text = "Longterm Memory Threshold"
 layout_mode = 2
 alignment = 2
 script = ExtResource("5_int")
-initial_int = 200
+initial_int = 400
 
 [node name="temporal_depth" type="HBoxContainer" parent="PanelContainer/MemoryParameters"]
 layout_mode = 2
