@@ -14,6 +14,7 @@ signal float_confirmed(new_float: float)
 @export var initial_float: float = 0
 @export var max_value: float = 9999999999.0
 @export var min_value: float = -9999999999.0
+@export var refuses_below_min: bool = false ## A typed number below [member min_value] is refused and the old one stays, instead of the lowest being used
 @export var number_decimal_places: int = 3 ## 0: only whole numbers, others are rounded
 
 var current_float: float:
@@ -29,17 +30,28 @@ func _ready():
 func set_float(val: float) -> void: # used for signals
 	current_float = val
 
+## OVERRIDDEN: Only what is typed gets refused. A value that BV sets is shown as it is, also below the lowest that may be typed.
+func set_value_from_text(input: String) -> void:
+	if refuses_below_min and input.is_valid_float():
+		_accept_text_change(_as_text(minf(input.to_float(), max_value)))
+	else:
+		super(input)
+
 ## OVERRIDDEN: Formats the input to something acceptable for the use, or returns an empty string if this isn't possible
 func _set_input_text_valid(input_text: String) -> String:
 	if input_text.is_valid_float():
 		var full_float: float = input_text.to_float()
-		full_float = clampf(full_float, min_value, max_value)
-		if number_decimal_places == 0:
-			return str(roundi(full_float))
-		return str(full_float).pad_decimals(number_decimal_places)
+		if refuses_below_min and full_float < min_value:
+			return ""
+		return _as_text(clampf(full_float, min_value, max_value))
 	return ""
 
+func _as_text(value: float) -> String:
+	return str(roundi(value)) if number_decimal_places == 0 else str(value).pad_decimals(number_decimal_places)
+
 func _note_for(typed: String, used: String) -> String:
+	if used == "" and typed.is_valid_float():
+		return "%s is the lowest value allowed here. The old value stays." % String.num(min_value)
 	if used == "":
 		return "\"%s\" is not a number. The old value stays." % typed.left(20)
 	if typed.to_float() < min_value or typed.to_float() > max_value:
