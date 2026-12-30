@@ -102,7 +102,7 @@ static func _area_names() -> Array:
 
 static func _has_room(neurons: float = 1.0) -> bool:
 	var cache := FeagiCore.feagi_local_cache
-	if neurons + cache.neuron_count_current <= cache.neuron_count_max:
+	if not cache.would_exceed_neuron_capacity(ceili(neurons)): # a maximum of 0 means that FEAGI has no limit
 		return true
 	BV.NOTIF.add_notification("FEAGI has no room for that many neurons.", NotificationSystemNotification.NOTIFICATION_TYPE.ERROR)
 	return false
