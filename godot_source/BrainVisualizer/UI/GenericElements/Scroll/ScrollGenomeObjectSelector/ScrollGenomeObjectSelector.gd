@@ -40,6 +40,22 @@ func apply_name_filter(filter: StringName) -> void:
 	_filter = filter
 	for view in _views:
 		view.filter_by_name(filter)
+	if filter != &"":
+		_open_the_only_match()
+
+
+## What was looked for may be in a circuit inside a circuit. Opens them as long as there is only one to choose.
+func _open_the_only_match() -> void:
+	var index: int = 0
+	while index < _views.size():
+		var region: BrainRegion = _views[index].only_circuit_to_open(_filter)
+		if region == null:
+			if index + 1 < _views.size() and not _views[index].is_shown(_views[index + 1].representing_region):
+				_close_to_the_right_of(index + 1)
+			return
+		if index + 1 == _views.size() or not _same_region(_views[index + 1].representing_region, region):
+			_user_expanding_region(region, _views[index])
+		index += 1
 
 func _user_expanding_region(region: BrainRegion, from_view: ScrollRegionInternalsView) -> void:
 	var index: int = _views.find(from_view)
@@ -51,7 +67,7 @@ func _user_expanding_region(region: BrainRegion, from_view: ScrollRegionInternal
 	_container.add_child(scene)
 	_views.append(scene)
 	scene.setup_rest(region, _view_config, _selected_objects)
-	if _filter != &"" and region.contains_any_object_with_friendly_name_containing_substring_recursive(_filter.to_lower()): # else the circuit itself was looked for
+	if _filter != &"" and scene.has_match(region, _filter.to_lower()): # else the circuit itself was looked for
 		scene.filter_by_name(_filter)
 	_scroll_view_into_sight.call_deferred(scene)
 	scene.region_expansion_attempted.connect(_user_expanding_region)

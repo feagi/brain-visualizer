@@ -367,9 +367,9 @@ func _CACHE_remove_subregion(subregion: BrainRegion) -> void:
 ## The name of the region this instance of CB has changed. Updating the Node name causes the tab name to update too
 func _CACHE_this_region_name_update(new_name: StringName) -> void:
 	name = new_name # Godot adds a number when another tab has the name, so the title is set as well
-	var tabs := get_parent() as TabContainer
+	var tabs := get_parent() as UITabContainer
 	if tabs != null:
-		tabs.set_tab_title(tabs.get_tab_idx_from_control(self), _representing_region.shown_name)
+		tabs.name_tabs()
 
 func _CACHE_link_bridge_added(link: ConnectionChainLink) -> void:
 	if link.parent_region != representing_region:
@@ -1445,6 +1445,12 @@ func _center_on_graph_element(element: GraphElement) -> void:
 	var viewport_center_px: Vector2 = viewport_px * 0.5
 	scroll_offset = (node_center_graph * zoom_value) - viewport_center_px
 
+## The view the user had set was for a wide pane, and a tall one now would cut it off, or the other way round.
+func fit_to_new_shape() -> void:
+	_nav.was_used = false
+	request_initial_fit()
+
+
 ## Home shows everything again, as in the 3D views.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_HOME and is_visible_in_tree() \
@@ -1474,18 +1480,39 @@ func _fit_circuit_to_viewport() -> void:
 		min_pos.y = min(min_pos.y, element.position_offset.y)
 		max_pos.x = max(max_pos.x, element.position_offset.x + element.size.x)
 		max_pos.y = max(max_pos.y, element.position_offset.y + element.size.y)
-	var bounds_size: Vector2 = max_pos - min_pos
-	var viewport_px: Vector2 = view_px
-	var padded_size: Vector2 = bounds_size + initial_fit_padding
-	var fit_zoom_x: float = viewport_px.x / max(padded_size.x, 1.0)
-	var fit_zoom_y: float = viewport_px.y / max(padded_size.y, 1.0)
-	var target_zoom: float = minf(minf(fit_zoom_x, fit_zoom_y), 1.0) # never larger than drawn
-	target_zoom = clamp(target_zoom, zoom_min, zoom_max)
-	self.zoom = target_zoom
-	var bounds_center: Vector2 = min_pos + (bounds_size * 0.5)
-	var zoom_value: float = max(self.zoom, 0.0001)
-	var viewport_center_px: Vector2 = viewport_px * 0.5
-	scroll_offset = (bounds_center * zoom_value) - viewport_center_px
+	var boxes: Array[Rect2] = []
+	for element in elements:
+		boxes.append(Rect2(element.position_offset, element.size))
+	var fitted: Dictionary = fit_beside_map(boxes, Rect2(min_pos, max_pos - min_pos), view_px, minimap_size if minimap_enabled else Vector2.ZERO, initial_fit_padding, Vector2(zoom_min, minf(zoom_max, 1.0))) # never larger than drawn
+	self.zoom = fitted["zoom"]
+	scroll_offset = fitted["scroll"]
+
+
+## Zoom and scroll that show [param bounds] whole, with no box under the small map in the lower right corner. The circuit moves
+## aside for it only when it has to, to the side where it stays larger.
+static func fit_beside_map(boxes: Array[Rect2], bounds: Rect2, view: Vector2, map: Vector2, padding: Vector2, zooms: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var corner := Rect2(view - map - MAP_GAP, map + MAP_GAP)
+	for room: Vector2 in [view, Vector2(view.x - corner.size.x, view.y), Vector2(view.x, view.y - corner.size.y)]:
+		if room.x < view.x * 0.3 or room.y < view.y * 0.3:
+			continue
+		var across := (room / (bounds.size + padding).max(Vector2.ONE))
+		var at: float = clampf(minf(across.x, across.y), zooms.x, zooms.y)
+		var scroll: Vector2 = bounds.get_center() * at - room * 0.5
+		var hides := func(box: Rect2) -> bool: return corner.intersects(Rect2(box.position * at - scroll, box.size * at))
+		if map == Vector2.ZERO or not boxes.any(hides):
+			if best.is_empty() or room == view or at > best["zoom"]:
+				best = {"zoom": at, "scroll": scroll}
+			if room == view:
+				break
+	if best.is_empty():
+		var whole := view / (bounds.size + padding).max(Vector2.ONE)
+		var at: float = clampf(minf(whole.x, whole.y), zooms.x, zooms.y)
+		best = {"zoom": at, "scroll": bounds.get_center() * at - view * 0.5}
+	return best
+
+
+const MAP_GAP: Vector2 = Vector2(16.0, 16.0) ## Between the small map and the edge
 
 ## Sizes the built-in GraphEdit minimap to a fraction of the CircuitBuilder size,
 ## clamped to a usable minimum so it stays visible at small CB dimensions.

@@ -1032,26 +1032,51 @@ func _arrange_windows() -> void:
 			fixed.append(window)
 	var room := opening_room()
 	var gap: float = WINDOW_GAP * BV.UI.theming.loaded_theme_scale.x
+	var in_turn: Array[BaseDraggableWindow] = fixed + flexible
+	var orders: Array[Array] = [in_turn]
+	for measure: Callable in [func(size: Vector2) -> float: return size.x * size.y, func(size: Vector2) -> float: return size.y, func(size: Vector2) -> float: return size.x]:
+		var order := in_turn.duplicate()
+		order.sort_custom(func(a: BaseDraggableWindow, b: BaseDraggableWindow) -> bool: return measure.call(_size_at(a, 0.0, room)) > measure.call(_size_at(b, 0.0, room)))
+		orders.append(order)
 	var places: Dictionary = {}
+	var least := INF
 	for step in WindowPlacement.STEPS + 1:
-		places.clear()
-		var taken: Array[Rect2] = kept.duplicate()
-		var over := 0.0
-		for window in fixed + flexible:
-			var drawn: Vector2 = window.size * window.scale
-			if window.is_resizable():
-				drawn = window.chosen_size().lerp(window.least_size(), float(step) / WindowPlacement.STEPS).min(room.size)
-			# from the corner on, so that no gap is left that is too small for the next one
-			var at := WindowPlacement.free_place(drawn, room, taken, room.position, gap)
-			places[window] = Rect2(at, drawn)
-			over += WindowPlacement.covered(places[window], taken)
-			taken.append(places[window])
-		if over <= 1.0:
+		for order in orders: # which one goes first decides whether the last one still fits
+			var here: Dictionary = {}
+			var taken: Array[Rect2] = kept.duplicate()
+			var over := 0.0
+			for window: BaseDraggableWindow in order:
+				var drawn := _size_at(window, float(step) / WindowPlacement.STEPS, room)
+				# from the corner on, so that no gap is left that is too small for the next one
+				here[window] = Rect2(WindowPlacement.free_place(drawn, room, taken, room.position, gap), drawn)
+				over += WindowPlacement.covered(here[window], taken)
+				taken.append(here[window])
+			if over < least - 1.0:
+				least = over
+				places = here
+			if least <= 1.0:
+				break
+		if least <= 1.0:
 			break
 	for window: BaseDraggableWindow in places:
+		var drawn: Vector2 = places[window].size
 		if window.is_resizable():
-			window.squeeze(Vector2.ZERO if places[window].size.is_equal_approx(window.chosen_size()) else places[window].size)
+			window.squeeze(Vector2.ZERO if drawn.is_equal_approx(window.chosen_size()) else drawn)
+		elif drawn.y < window.full_height() * window.scale.y - 1.0:
+			window.shorten(drawn.y / window.scale.y, room.size.y / window.scale.y)
+		elif window.squeezed_size != Vector2.ZERO:
+			window.shorten(0.0, room.size.y / window.scale.y)
 		window.position = places[window].position
+
+
+const LEAST_HEIGHT: float = 260.0 ## Of a window that scrolls to make room for others
+
+## How large [param window] is drawn when it gives way: 0 not at all, 1 as far as it can.
+func _size_at(window: BaseDraggableWindow, gives_way: float, room: Rect2) -> Vector2:
+	if window.is_resizable():
+		return window.chosen_size().lerp(window.least_size(), gives_way).min(room.size)
+	var full := Vector2(window.size.x, minf(window.full_height() * window.scale.y, room.size.y))
+	return Vector2(full.x * window.scale.x, lerpf(full.y, minf(full.y, LEAST_HEIGHT * BV.UI.theming.loaded_theme_scale.x), gives_way))
 
 
 ## Whether a window lies on another without the user having put it there, or is smaller than it could be.

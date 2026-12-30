@@ -8,7 +8,7 @@ The fastest way, in 3D or 2D.
 
 1. Right-click the source area and choose **Quick Connect**
 2. Click the destination. **Ctrl** and click adds more. The pencil opens a list with the areas of all circuits
-3. Choose a rule. **block_to_block** joins neurons at the same place and is a good first choice
+3. Choose a rule. **Projector** joins neurons at the same place and is a good first choice
 4. Open **Advanced** if you want to change the strength (**PSP multiplier**), **Inhibitory**, delay or learning. It goes for every destination you chose. **R-STDP** is only in the Mapping Editor. Memory areas and classifiers as destination have no **Advanced**
 5. Click **Establish the Connection**
 
@@ -79,5 +79,5 @@ A weight never goes below 0, so an excitatory connection cannot turn into an inh
 1. Does the source fire? Pick a neuron in it and press **Space**
 2. Is the direction right? Look at the arrow
 3. Select the neuron that should fire. The panel says how much each source adds, and why it stays silent
-4. Does the rule reach that neuron? **block_to_block** only reaches places that exist in both areas
+4. Does the rule reach that neuron? A rule made of vectors or patterns only reaches places that exist in the destination
 5. An inhibitory connection does nothing? Turn **MP Accumulation** off in the area that receives it

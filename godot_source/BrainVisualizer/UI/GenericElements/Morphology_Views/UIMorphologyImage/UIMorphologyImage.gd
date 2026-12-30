@@ -10,8 +10,11 @@ var _loaded_morphology: BaseMorphology
 ## The picture of a connection rule, or null if it has none.
 ## Asks the loader and not the folder: an exported BV does not list the .png files.
 static func picture_of(morphology_name: StringName) -> Texture2D:
-	var path: String = String(MORPHOLOGY_ICON_PATH) + String(morphology_name) + ".png"
-	return load(path) if ResourceLoader.exists(path) else null
+	for file: String in [String(morphology_name), BuiltInRules.key_of(morphology_name)]:
+		var path: String = String(MORPHOLOGY_ICON_PATH) + file + ".png"
+		if ResourceLoader.exists(path):
+			return load(path)
+	return null
 
 func load_morphology(morphology: BaseMorphology) -> void:
 	_loaded_morphology = morphology

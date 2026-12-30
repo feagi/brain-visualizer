@@ -322,7 +322,7 @@ func is_fitting() -> bool:
 ## for [param room] scrolls.
 func fit_height(room: float) -> void:
 	_room_height = room
-	if is_resizable():
+	if is_resizable() or squeezed_size != Vector2.ZERO: # it gave way to other windows
 		room = minf(room, _wanted_size().y)
 	size = Vector2(size.x, minf(_wanted_size().y, room))
 	var scroll := _window_margin.find_child("WindowInternalsScroll", true, false) as ScrollContainer
@@ -430,6 +430,19 @@ func squeeze(to: Vector2) -> void:
 	squeezed_size = to
 	size = _wanted_size()
 	fit_height(_room_height)
+
+
+## The height it takes when nothing in it has to scroll.
+func full_height() -> float:
+	var scroll := _window_margin.find_child("WindowInternalsScroll", true, false) as ScrollContainer
+	var hidden_part: float = _window_internals.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y if scroll != null else 0.0
+	return get_combined_minimum_size().y + maxf(hidden_part, 0.0)
+
+
+## Makes a window without a size of its own lower than its content, which scrolls then. 0 gives it its full height again.
+func shorten(to: float, room: float) -> void:
+	squeezed_size = Vector2(size.x, to) if to > 0.0 else Vector2.ZERO
+	fit_height(to if to > 0.0 else room)
 
 
 func _wanted_size() -> Vector2:

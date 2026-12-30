@@ -428,20 +428,14 @@ func forward_key_to_camera(event: InputEvent) -> void:
 
 
 func _update_tab_title_after_setup() -> void:
-	if _representing_region and get_parent() is TabContainer:
-		var tab_container = get_parent() as TabContainer
-		var tab_index = tab_container.get_tab_idx_from_control(self)
-		if tab_index >= 0:
-			tab_container.set_tab_title(tab_index, _representing_region.shown_name)
+	if _representing_region and get_parent() is UITabContainer:
+		get_parent().name_tabs()
 
 
 ## Keeps the owning TabContainer's tab label in sync when the represented region is renamed.
 func _on_representing_region_friendly_name_updated(new_name: StringName) -> void:
-	if get_parent() is TabContainer:
-		var tab_container = get_parent() as TabContainer
-		var tab_index = tab_container.get_tab_idx_from_control(self)
-		if tab_index >= 0:
-			tab_container.set_tab_title(tab_index, _representing_region.shown_name)
+	if get_parent() is UITabContainer:
+		get_parent().name_tabs()
 
 
 func clear_all_selected_cortical_area_neurons() -> void:
@@ -836,9 +830,7 @@ func has_cortical_area_visualization(cortical_id: String) -> bool:
 
 
 func _remove_cortical_area(area: AbstractCorticalArea) -> void:
-	if area == null or area.cortical_ID not in _cortical_visualizations_by_ID:
-		if area != null:
-			push_warning("Unable to remove from BM nonexistant cortical area of ID %s!" % area.cortical_ID)
+	if area == null or area.cortical_ID not in _cortical_visualizations_by_ID: # not every view draws every area
 		return
 	var rendering_area: UI_BrainMonitor_CorticalArea = _read_cortical_visualization(area.cortical_ID)
 	if rendering_area != null:

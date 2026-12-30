@@ -98,13 +98,37 @@ func filter_by_name(friendly_name: StringName) -> void:
 		if !_view_config.is_region_shown(item.target as BrainRegion):
 			item.visible = false
 			continue
-		item.visible = (item.target as BrainRegion).contains_any_object_with_friendly_name_containing_substring_recursive(name_lower) or item.target.friendly_name.to_lower() == name_lower
+		item.visible = has_match(item.target as BrainRegion, name_lower) or item.target.friendly_name.to_lower().contains(name_lower)
 	
 	for item: ScrollRegionInternalsViewItem  in _internal_cortical_areas.values():
 		if !_view_config.is_cortical_area_shown(item.target as AbstractCorticalArea):
 			item.visible = false
 			continue
 		item.visible = item.target.friendly_name.to_lower().contains(name_lower)
+
+## True when something in [param region], however deep, is listed here and has [param name_lower] in its name.
+func has_match(region: BrainRegion, name_lower: String) -> bool:
+	for inner: BrainRegion in region.contained_regions:
+		if _view_config.is_region_shown(inner) and (inner.friendly_name.to_lower().contains(name_lower) or has_match(inner, name_lower)):
+			return true
+	for area: AbstractCorticalArea in region.contained_cortical_areas:
+		if _view_config.is_cortical_area_shown(area) and area.friendly_name.to_lower().contains(name_lower):
+			return true
+	return false
+
+
+func is_shown(region: BrainRegion) -> bool:
+	var item: ScrollRegionInternalsViewItem = _item_for(region)
+	return item != null and item.visible
+
+
+## The circuit to look into for [param filter], when it is all that is left in this column.
+func only_circuit_to_open(filter: String) -> BrainRegion:
+	var left: Array = (_internal_regions.values() + _internal_cortical_areas.values()).filter(func(item: ScrollRegionInternalsViewItem) -> bool: return item.visible)
+	if left.size() != 1 or not left[0].target is BrainRegion or not has_match(left[0].target, filter.to_lower()):
+		return null
+	return left[0].target
+
 
 func _add_region(region: BrainRegion, is_preselected: bool = false) -> void:
 	if region.region_ID in _internal_regions:

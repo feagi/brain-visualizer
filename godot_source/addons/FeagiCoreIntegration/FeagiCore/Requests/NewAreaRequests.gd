@@ -73,11 +73,12 @@ func add_custom_cortical_area(cortical_name: StringName, coordinates_3D: Vector3
 
 ## FEAGI moves a new area aside when one of any circuit has the same coordinates, and it leaves PSP Max out of the genome, so
 ## that 0 comes back as 35 when the file is opened. Both are set right here, as part of the creation.
-func _settle_new_area(id: StringName, wanted: Vector3i) -> void:
+func _settle_new_area(id: StringName, wanted: Vector3i, first_values: Dictionary = {}) -> void:
 	var area: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(id, null)
 	if area == null:
 		return
 	var fields := {"cortical_id": id}
+	fields.merge(first_values)
 	fields["neuron_post_synaptic_potential_max"] = area.post_synaptic_potential_paramamters.neuron_post_synaptic_potential_max
 	var in_the_way: bool = area.current_parent_region != null and area.current_parent_region.contained_cortical_areas.any(
 		func(other: AbstractCorticalArea) -> bool: return other != area and other.coordinates_3D == wanted)
@@ -91,6 +92,17 @@ func _settle_new_area(id: StringName, wanted: Vector3i) -> void:
 	if worker.retrieve_output_and_close().has_errored:
 		push_warning("FEAGI Requests: could not settle the new area %s" % id)
 	await FeagiCore.requests.areas.get_cortical_area(id)
+
+
+## With these a pattern stays for good after it came back twice, as the guide says, when each return is within 100 bursts.
+## FEAGI compares the threshold with the lifespan that is left, which shrinks between the returns. So the growth has to be
+## larger than two waits: 100 + 2 * 250 - 200 = 400, while one return gives 350 at most.
+## The window that creates a memory area starts with the same numbers.
+const FIRST_MEMORY_VALUES: Dictionary = {
+	"neuron_init_lifespan": 100,
+	"neuron_lifespan_growth_rate": 250,
+	"neuron_longterm_mem_threshold": 400,
+}
 
 
 func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: Vector3i, dimensions: Vector3i, parent_region: BrainRegion, is_coordinate_2D_defined: bool, coordinates_2D: Vector2i = Vector2(0,0)) -> FeagiRequestOutput:
@@ -134,7 +146,7 @@ func add_custom_memory_cortical_area(cortical_name: StringName, coordinates_3D: 
 	
 	# Automatically fetch detailed properties for the newly created cortical area
 	await FeagiCore.requests.areas.get_cortical_area(response["cortical_id"])
-	await _settle_new_area(StringName(response["cortical_id"]), coordinates_3D)
+	await _settle_new_area(StringName(response["cortical_id"]), coordinates_3D, FIRST_MEMORY_VALUES)
 	# Ensure the created area appears in the correct region's 3D view immediately
 	if parent_region != null:
 		var bm: UI_BrainMonitor_3DScene = BV.UI.views.get_brain_monitor_for_region(parent_region)

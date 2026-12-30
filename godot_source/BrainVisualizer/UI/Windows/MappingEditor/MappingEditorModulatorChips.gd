@@ -456,9 +456,7 @@ func _open_create_window() -> void:
 		window.modulator_created.connect(_on_modulator_created)
 		var asks_for_it := _window_above()
 		if asks_for_it != null: # a modulator made after it closed would belong to nothing
-			asks_for_it.tree_exited.connect(func() -> void:
-				if is_instance_valid(window) and not window.is_queued_for_deletion():
-					window.close_window(), CONNECT_ONE_SHOT)
+			asks_for_it.tree_exited.connect(window.close_with_its_opener, CONNECT_ONE_SHOT)
 
 ## The window this field is in. Null in the properties panel, which uses a new modulator at once.
 func _window_above() -> BaseDraggableWindow:

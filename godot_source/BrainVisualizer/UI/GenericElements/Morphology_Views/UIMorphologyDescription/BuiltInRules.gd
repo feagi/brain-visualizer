@@ -5,6 +5,7 @@ class_name BuiltInRules
 const NOT_IN_FEAGI: String = "FEAGI lists this rule but does not carry it out yet. A connection with it makes no synapses."
 
 const TEXTS: Dictionary = {
+	"all_to_all": "Connects every neuron of the source to every neuron of the destination.",
 	"projector": "Copies the picture in the source onto the destination and stretches or shrinks it to fit.",
 	"centered_projector": "Copies the source onto the middle of the destination at the same size. What does not fit is left out.",
 	"transpose_xy": "Like projector, with X and Y swapped.",
@@ -34,4 +35,9 @@ const TEXTS: Dictionary = {
 
 
 static func text_for(rule_name: StringName) -> String:
-	return TEXTS.get(String(rule_name), "")
+	return TEXTS.get(key_of(rule_name), "")
+
+
+## The name that BV knows a built-in rule by. FEAGI 3.0 calls it "Transpose XY", the one before "transpose_xy".
+static func key_of(rule_name: StringName) -> String:
+	return String(rule_name).to_lower().replace(" ", "_")

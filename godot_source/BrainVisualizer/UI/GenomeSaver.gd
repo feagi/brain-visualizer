@@ -638,8 +638,7 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	if mode == FileDialog.FILE_MODE_OPEN_FILE:
 		dialog.filters = PackedStringArray(["*.genome, *.connectome ; Brains"])
 	if path == "" and not OS.has_feature("web"): # else it starts in BV's own folder
-		var last: String = UserLayout.read("files", "folder", "")
-		dialog.current_dir = last if DirAccess.dir_exists_absolute(last) else OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+		dialog.current_dir = first_folder(UserLayout.read("files", "folder", ""))
 	if path != "" and mode == FileDialog.FILE_MODE_OPEN_FILE:
 		dialog.current_dir = path.get_base_dir() # with the name already in File, a typed path would land behind it
 	elif path != "":
@@ -651,12 +650,22 @@ func _pick_file(mode: FileDialog.FileMode) -> String:
 	dialog.file_selected.connect(_close_dialog)
 	dialog.canceled.connect(_close_dialog.bind(""))
 	add_child(dialog)
-	dialog.popup_centered_ratio(0.6)
+	var view := Rect2i(BV.WM.opening_room().grow(-16.0))
+	if get_viewport().gui_embed_subwindows and not use_native_dialog and view.has_area(): # over the view, like every window
+		var room := view.size.min(Vector2i(960, 640))
+		dialog.popup(Rect2i(view.position + (view.size - room) / 2, room))
+	else:
+		dialog.popup_centered_ratio(0.6)
 	if mode == FileDialog.FILE_MODE_SAVE_FILE:
 		_pick_save_type.bind(dialog).call_deferred()
 	else:
 		_type_a_path.bind(dialog).call_deferred()
 	return await _dialog_done
+
+
+## The folder used last, or Documents. Godot says that a folder named "" exists, and opens BV's own folder for it.
+static func first_folder(last: String) -> String:
+	return last if last != "" and DirAccess.dir_exists_absolute(last) else OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 
 
 ## A path can be typed at once, and a file that is not there is not met with silence.

@@ -55,6 +55,7 @@ func _init() -> void:
 	_burst_rate.name = "BurstRate"
 	_burst_rate.number_decimal_places = 2
 	_burst_rate.min_value = 0.1 # FEAGI finishes a pause before it takes another rate: 100 seconds at 0.01 Hz
+	_burst_rate.refuses_below_min = true # 0 or -5 is a slip. Almost stopping FEAGI is not what was meant
 	_burst_rate.max_value = 1000.0 # above it BV loses FEAGI
 	_burst_rate.tooltip_text = RATE_FIELD_TOOLTIP
 	row.add_child(_burst_rate)
@@ -178,10 +179,7 @@ static func is_too_slow(real: float, wanted: float) -> bool:
 
 
 func _on_burst_rate_entered(hz: float) -> void:
-	if hz <= 0.0:
-		_show_burst_rate(FeagiCore.delay_between_bursts)
-		BV.NOTIF.add_notification("The neural step rate has to be above 0 Hz. The old value stays.", NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
-	elif FeagiCore.requests != null:
+	if FeagiCore.requests != null: # the field lets no rate through that is 0 or below
 		FeagiCore.requests.genome.update_burst_delay(1.0 / hz)
 
 

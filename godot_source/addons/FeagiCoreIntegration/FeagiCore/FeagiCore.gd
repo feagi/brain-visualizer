@@ -206,7 +206,8 @@ func _process_health_check_output(polled_result: FeagiRequestOutput) -> void:
 
 ## Pull newly recorded genome edits into the history chip when the ledger cursor moves.
 func _maybe_refresh_change_history(health: Dictionary) -> void:
-	if not health.has("genome_change_sequence"):
+	if not health.has("genome_change_sequence"): # FEAGI 3.0 does not send it. It only answers with what is newer than the cursor
+		_fetch_change_history()
 		return
 	var sequence := int(health["genome_change_sequence"])
 	if _change_history_fetching:
