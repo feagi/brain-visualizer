@@ -6,14 +6,14 @@ What is in the menus, the panels, the status bar and the settings.
 
 | Menu | What is in it |
 |---|---|
-| **File** | New Project, Open..., Open Example, Save, Save As..., Change History, Settings... |
+| **File** | New Project, Open..., Open Example, Download..., Change History, Settings... |
 | **Edit** | Undo, Redo, Find, Select All, Duplicate, Rename..., Delete..., Organize Selection, Apply Compact Layout (gray when nothing would move), Connectivity Rules..., Modulators |
 | **Add** | Circuit, Ready-Made Circuit..., Input Area..., Output Area..., Interconnect Area, Memory Area, Core Area, Classifier, Connectivity Rule..., Modulator... |
 | **View** | Camera views, split, Circuit Builder, panels, All Area Names, Circuit Schematic, Camera Animations..., Interface Size, Scroll Speed |
 | **Inspect** | The inspectors, Voxel Selection Capture, and Area Firing Recorder |
 | **Help** | This guide, and Keyboard Shortcuts |
 
-Beside the menus are undo, redo and save, and the name of the project. Click the name to change it. A `*` means there are changes that are in no file yet.
+Beside the menus are undo and redo, and the name of the project. Click the name to change it. A `*` means there are changes that are in no file yet.
 
 **N new changes** at the right end appears when something changed the brain and you have not looked yet. It opens **Change History**: when, who and what, for this session.
 

@@ -6,7 +6,7 @@ BV needs a running FEAGI. When you open BV from Neurorobotics Studio, FEAGI is a
 
 ## The Window
 
-- **Menu bar** at the top: File, Edit, Add, View, Inspect and Help. Beside it are undo, redo and save buttons and the name of the project
+- **Menu bar** at the top: File, Edit, Add, View, Inspect and Help. Beside it are undo and redo buttons and the name of the project
 - **Explorer** on the left (**O**): every circuit and area, with a search field
 - **Views** in the middle: the 3D view of the whole brain, and beside it tabs for single circuits
 - **Properties** on the right (**N**): the settings of the selected area
@@ -30,20 +30,21 @@ It replaces the brain that is running in FEAGI. If that brain has unsaved change
 
 **4. Make it fire.** Select `first`. In the **Neurons** section on the right, click a cell of the grid. Press **Space**. The neuron fires, and its signal reaches the neuron at the same place in `second` one step later.
 
-**5. Save.** Press **Ctrl+S** and choose a file.
+**5. Download.** Press **Ctrl+S** and choose a kind of file.
 
 If nothing fires in `second`, keep `first` firing with **Shift+Space** and rest the pointer on the neuron in `second`. The Neurons section then says why it stayed silent. Usually the signal is too weak. Raise **Post-Synaptic Potential (PSP)** of `first`, or lower **Firing Threshold** of `second`.
 
 ## Saving
 
-**Ctrl+S** saves to a file. The first time it asks where, and which kind:
+**Ctrl+S**, or **File > Download...**, saves to a file. It asks which kind, then where:
 
-- **genome**: the design of the brain
-- **connectome**: the design plus every neuron and what it has learned
+- **Genome**: the design only: areas, circuits and connections. Nothing the brain has learned
+- **Genome+**: the design, plus what the brain has learned
+- **Connectome**: the design, what was learned, and every neuron and synapse as built. The largest file
 
-BV does not notice learning as an unsaved change. Save a **connectome** when you want to keep what the brain learned.
+BV does not notice learning as an unsaved change. Save a **Genome+** or **connectome** when you want to keep what the brain learned.
 
-A `*` beside the project name means there are changes that are not in a file. Click the name to change it. The next save then suggests it as the new file name, and the old file stays.
+A `*` beside the project name means there are changes that are not in a file. Click the name to change it. The next download then suggests it as the new file name, and the old file stays.
 
 BV keeps a copy of unsaved work. If FEAGI restarts, BV offers **Open again**.
 

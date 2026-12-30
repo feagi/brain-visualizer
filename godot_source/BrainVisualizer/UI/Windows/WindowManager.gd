@@ -18,6 +18,7 @@ const _PREFAB_QUICK_MENU: PackedScene = preload("res://BrainVisualizer/UI/Window
 const _PREFAB_CLONE_CORTICAL: PackedScene = preload("res://BrainVisualizer/UI/Windows/CloneCorticalArea/WindowCloneCorticalArea.tscn")
 const _PREFAB_IMPORT_AMALGAMATION: PackedScene = preload("res://BrainVisualizer/UI/Windows/AmalgamationRequest/WindowAmalgamationRequest.tscn")
 const _PREFAB_CONFIGURABLE_POPUP: PackedScene = preload("res://BrainVisualizer/UI/Windows/ConfigurablePopup/WindowConfigurablePopup.tscn")
+const _PREFAB_DOWNLOAD_BRAIN: PackedScene = preload("res://BrainVisualizer/UI/Windows/DownloadBrain/WindowDownloadBrain.tscn")
 const _PREFAB_RAW_CONNECTIVITY_EDIT: PackedScene = preload("res://BrainVisualizer/UI/Windows/RawConnectivityEdit/WindowRawConnectivityEdit.tscn")
 const _PREFAB_VISUAL_VECTOR_EDIT: PackedScene = preload("res://BrainVisualizer/UI/Windows/VisualVectorEdit/WindowVisualVectorEdit.tscn")
 const _PREFAB_PATTERN_VISUAL_EDIT: PackedScene = preload("res://BrainVisualizer/UI/Windows/PatternVisualEdit/WindowPatternVisualEdit.tscn")
@@ -436,6 +437,11 @@ func spawn_popup(popup_definition: ConfigurablePopupDefinition) -> WindowConfigu
 	if focused != null and not configurable_popup.is_ancestor_of(focused): # Enter would still act on a list behind the question
 		focused.release_focus()
 	return configurable_popup
+
+func spawn_download_brain(preset: String) -> WindowDownloadBrain:
+	var window: WindowDownloadBrain = _default_spawn_window(_PREFAB_DOWNLOAD_BRAIN, WindowDownloadBrain.WINDOW_NAME) as WindowDownloadBrain
+	window.setup_download(preset)
+	return window
 
 func spawn_raw_connectivity_edit(mode: WindowRawConnectivityEdit.MODE, initial_json: String, on_save: Callable, opened_in: Control = null) -> WindowRawConnectivityEdit:
 	if _hold_for_unsaved_changes(WindowRawConnectivityEdit.WINDOW_NAME, spawn_raw_connectivity_edit.bind(mode, initial_json, on_save, opened_in)):

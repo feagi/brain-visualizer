@@ -32,4 +32,4 @@ Motors 1 and 2 are on the left, 3 and 4 on the right. If your robot turns the wr
 
 - Change the firing threshold of the vision areas. At 180 only bright things count. Lower it for a dark room.
 - Delete `backward` if the robot should never reverse.
-- **File > Save** asks where to keep your copy. The example itself does not change.
+- **File > Download** asks where to keep your copy. The example itself does not change.

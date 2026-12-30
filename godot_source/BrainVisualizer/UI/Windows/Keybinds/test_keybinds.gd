@@ -29,6 +29,7 @@ func _initialize() -> void:
 	failures += _test_split_layout_shortcut()
 	failures += _test_text_focus()
 	failures += _test_catalog()
+	failures += _test_download_row()
 	failures += _test_window_placement()
 	failures += _test_resize()
 	if failures == 0:
@@ -249,6 +250,21 @@ func _test_catalog() -> int:
 		return 1
 	if sections != ["App", "Selection", "Camera"]:
 		push_error("shortcut sections are out of order: %s" % str(sections))
+		return 1
+	return 0
+
+
+func _test_download_row() -> int:
+	var download := false
+	for entry: Dictionary in _catalog.entries():
+		var keys: String = entry[_catalog.KEY_KEYS]
+		if keys == "Shift + Ctrl/Cmd + S":
+			push_error("Shift+Ctrl/Cmd+S does nothing and should not be listed")
+			return 1
+		if keys == "Ctrl/Cmd + S":
+			download = String(entry[_catalog.KEY_ACTION]).begins_with("Download the brain")
+	if not download:
+		push_error("Ctrl/Cmd+S should be listed as downloading the brain")
 		return 1
 	return 0
 

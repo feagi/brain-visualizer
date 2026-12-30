@@ -7,20 +7,37 @@ func _initialize() -> void:
 	await process_frame # GenomeSaver uses the autoloads
 	var saver: GDScript = load("res://BrainVisualizer/UI/GenomeSaver.gd")
 	var ok: bool = saver.file_shortcut(KEY_S, true, false, false) == &"save" \
-		and saver.file_shortcut(KEY_S, true, true, false) == &"save_as" \
+		and saver.file_shortcut(KEY_S, true, true, false) == &"" \
 		and saver.file_shortcut(KEY_S, false, false, false) == &"" \
 		and saver.file_shortcut(KEY_S, true, false, true) == &"" \
-		and saver.file_shortcut(KEY_F, true, false, false) == &"" \
-		and saver.with_extension("C:/a/b.genome") == "C:/a/b.genome" \
-		and saver.with_extension("C:/a/b.CONNECTOME") == "C:/a/b.CONNECTOME" \
-		and saver.with_extension("C:/a/v1.2") == "C:/a/v1.2.genome"
-	ok = ok and saver.with_extension("C:/a/new.connectome.genome", "genome") == "C:/a/new.connectome" \
-		and saver.with_extension("C:/a/old.connectome.genome", "connectome") == "C:/a/old.genome"
+		and saver.file_shortcut(KEY_F, true, false, false) == &""
+	ok = ok and saver.with_extension("C:/a/b.genome") == "C:/a/b.genome" \
+		and saver.with_extension("C:/a/b.CONNECTOME", "connectome") == "C:/a/b.CONNECTOME" \
+		and saver.with_extension("C:/a/v1.2") == "C:/a/v1.2.genome" \
+		and saver.with_extension("C:/a/b", "genomeplus") == "C:/a/b.genomeplus" \
+		and saver.with_extension("C:/a/b", "connectome") == "C:/a/b.connectome" \
+		and saver.with_extension("C:/a/b.genome", "genomeplus") == "C:/a/b.genomeplus" \
+		and saver.with_extension("C:/a/new.connectome.genome", "genome") == "C:/a/new.genome" \
+		and saver.with_extension("C:/a/old.connectome.genomeplus", "genomeplus") == "C:/a/old.genomeplus"
+	var addresses := FEAGIHTTPAddressList.new("http://x")
+	var marked := "FEAGIGEN\u0001".to_utf8_buffer()
+	ok = ok and saver.download_address("a.genome", addresses).ends_with("/v1/genome/download") \
+		and saver.download_address("a.genomeplus", addresses).ends_with("/v1/genome/download_genome_plus") \
+		and saver.download_address("a.CONNECTOME", addresses).ends_with("/v1/genome/download_connectome")
+	ok = ok and saver.has_marker(marked) and not saver.has_marker("FEAGI".to_utf8_buffer()) and not saver.has_marker("{}".to_utf8_buffer())
+	for extension: String in ["genome", "genomeplus", "connectome"]:
+		ok = ok and saver.upload_address("a." + extension, marked, addresses).ends_with("/v1/genome/upload/file")
+	ok = ok and saver.upload_address("a.connectome", "FEAGI old".to_utf8_buffer(), addresses).ends_with("/v1/connectome/upload")
+	ok = ok and saver.holds_learning("a.genomeplus") and saver.holds_learning("a.Connectome") and not saver.holds_learning("a.genome") and not saver.holds_learning("")
+	var chooser: Node = saver.new()
+	for preset: Array in [["", "genome"], ["C:/a/b.genomeplus", "genomeplus"], ["C:/a/b.connectome", "connectome"], ["C:/a/b.genome", "genome"]]:
+		chooser.path = preset[0]
+		ok = ok and chooser.preset_kind() == preset[1]
+	chooser.free()
 	ok = ok and saver.kept_name({"title": "mine", "copied": "14:05", "day": "2026-12-27"}, "2026-12-27") == "mine, 14:05" \
 		and saver.kept_name({"path": "C:/a/rover.genome", "copied": "14:05", "day": "2026-12-26"}, "2026-12-27") == "rover, 2026-12-26 14:05" \
 		and saver.kept_name({"copied": "9:00"}, "2026-12-27") == "Untitled, 9:00"
 	ok = ok and saver.file_shortcut(KEY_N, true, false, false) == &"new" and saver.file_shortcut(KEY_N, false, false, false) == &""
-	ok = ok and saver.saves_connectome("C:/a/b.connectome", "genome") and saver.saves_connectome("", "connectome") and not saver.saves_connectome("C:/a/b.genome", "connectome")
 	var documents := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	ok = ok and saver.first_folder("") == documents and saver.first_folder("/no/such/folder") == documents \
 		and saver.first_folder(OS.get_user_data_dir()) == OS.get_user_data_dir()

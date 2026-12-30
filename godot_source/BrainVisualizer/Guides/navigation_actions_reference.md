@@ -2,7 +2,7 @@
 
 All keys and mouse actions. **K** shows the shortcuts inside BV. On macOS use **Cmd** for **Ctrl** and **Option** for **Alt**.
 
-While you type in a text field, only **Escape**, **Ctrl+F** and the keys for New, Open and Save do something in BV.
+While you type in a text field, only **Escape**, **Ctrl+F** and the keys for New, Open and Download do something in BV.
 
 ## Files and Editing
 
@@ -10,7 +10,7 @@ While you type in a text field, only **Escape**, **Ctrl+F** and the keys for New
 |---|---|
 | New project | **Ctrl+N** |
 | Open a file | **Ctrl+O** |
-| Save / save to another file | **Ctrl+S** / **Shift+Ctrl+S** |
+| Download | **Ctrl+S** |
 | Undo | **Ctrl+Z** |
 | Redo | **Ctrl+Y** or **Shift+Ctrl+Z** |
 | Open the Add menu at the pointer | **Shift+A** |

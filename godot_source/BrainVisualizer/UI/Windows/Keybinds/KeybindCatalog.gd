@@ -123,10 +123,9 @@ static func focus_blocks_keybinds(focus_owner: Control) -> bool:
 static func entries() -> Array[Dictionary]:
 	return [
 		_row("App", "K", "Open or close this shortcuts window", "Anywhere except a text field"),
-		_row("App", "Ctrl/Cmd + S", "Save the brain. The first time asks for a file: a genome, or a connectome with what it learned", "Anywhere"),
-		_row("App", "Shift + Ctrl/Cmd + S", "Save to another file", "Anywhere"),
+		_row("App", "Ctrl/Cmd + S", "Download the brain: a genome, or a Genome+ or connectome with what it learned", "Anywhere"),
 		_row("App", "Ctrl/Cmd + N", "Start an empty project", "Anywhere"),
-		_row("App", "Ctrl/Cmd + O", "Open a genome or connectome in place of the running brain", "Anywhere"),
+		_row("App", "Ctrl/Cmd + O", "Open a genome, Genome+ or connectome in place of the running brain", "Anywhere"),
 		_row("App", "Shift + A", "Open the Add menu under the pointer", "Anywhere except a text field"),
 		_row("App", "Ctrl/Cmd + Shift + R", "Make a new connectivity rule", "Anywhere except a text field"),
 		_row("App", "Ctrl/Cmd + F", "Go to the search field above the explorer, or back", "Anywhere"),

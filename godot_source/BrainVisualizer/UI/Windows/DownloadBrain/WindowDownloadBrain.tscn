@@ -1,0 +1,152 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://BrainVisualizer/UI/Windows/DownloadBrain/WindowDownloadBrain.gd" id="1"]
+[ext_resource type="PackedScene" uid="uid://c10sw6pgpfy48" path="res://BrainVisualizer/UI/GenericElements/TitleBar/TitleBar.tscn" id="2"]
+
+[node name="DownloadBrain" type="VBoxContainer"]
+offset_right = 480.0
+offset_bottom = 40.0
+size_flags_horizontal = 0
+size_flags_vertical = 0
+theme_override_constants/separation = 0
+script = ExtResource("1")
+window_spawn_location = null
+
+[node name="TitleBar" parent="." instance=ExtResource("2")]
+layout_mode = 2
+title = "Download Brain"
+
+[node name="WindowPanel" type="PanelContainer" parent="."]
+layout_mode = 2
+
+[node name="WindowMargin" type="MarginContainer" parent="WindowPanel"]
+layout_mode = 2
+theme_type_variation = &"MarginContainer_WindowBorder"
+
+[node name="WindowInternals" type="VBoxContainer" parent="WindowPanel/WindowMargin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Message" type="RichTextLabel" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+custom_minimum_size = Vector2(440, 0)
+text = "Choose what the file should hold."
+fit_content = true
+scroll_active = false
+
+[node name="GenomeGroup" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Genome" type="CheckBox" parent="WindowPanel/WindowMargin/WindowInternals/GenomeGroup"]
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "Put this in the file"
+text = "Genome"
+
+[node name="GenomeText" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/GenomeGroup"]
+layout_mode = 2
+theme_override_constants/margin_left = 32
+
+[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/GenomeGroup/GenomeText"]
+layout_mode = 2
+custom_minimum_size = Vector2(408, 0)
+mouse_filter = 0
+tooltip_text = "Put this in the file"
+text = "The design only: areas, circuits and connections. Nothing the brain has learned."
+autowrap_mode = 3
+
+[node name="GenomePlusGroup" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="GenomePlus" type="CheckBox" parent="WindowPanel/WindowMargin/WindowInternals/GenomePlusGroup"]
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "Put this in the file"
+text = "Genome+"
+
+[node name="GenomePlusText" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/GenomePlusGroup"]
+layout_mode = 2
+theme_override_constants/margin_left = 32
+
+[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/GenomePlusGroup/GenomePlusText"]
+layout_mode = 2
+custom_minimum_size = Vector2(408, 0)
+mouse_filter = 0
+tooltip_text = "Put this in the file"
+text = "The design, plus what the brain has learned."
+autowrap_mode = 3
+
+[node name="ConnectomeGroup" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Connectome" type="CheckBox" parent="WindowPanel/WindowMargin/WindowInternals/ConnectomeGroup"]
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "Put this in the file"
+text = "Connectome"
+
+[node name="ConnectomeText" type="MarginContainer" parent="WindowPanel/WindowMargin/WindowInternals/ConnectomeGroup"]
+layout_mode = 2
+theme_override_constants/margin_left = 32
+
+[node name="Label" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/ConnectomeGroup/ConnectomeText"]
+layout_mode = 2
+custom_minimum_size = Vector2(408, 0)
+mouse_filter = 0
+tooltip_text = "Put this in the file"
+text = "The design, what was learned, and every neuron and synapse as built. The largest file."
+autowrap_mode = 3
+
+[node name="HelpToggle" type="Button" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+size_flags_horizontal = 0
+toggle_mode = true
+tooltip_text = "Show what each kind of file is for"
+text = "Which one should I choose?"
+
+[node name="Help" type="VBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+visible = false
+theme_override_constants/separation = 8
+
+[node name="Line1" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Help"]
+layout_mode = 2
+custom_minimum_size = Vector2(440, 0)
+text = "Genome: to share a design, or to start fresh without any learning."
+autowrap_mode = 3
+
+[node name="Line2" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Help"]
+layout_mode = 2
+custom_minimum_size = Vector2(440, 0)
+text = "Genome+: to keep a trained brain and continue with it later."
+autowrap_mode = 3
+
+[node name="Line3" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Help"]
+layout_mode = 2
+custom_minimum_size = Vector2(440, 0)
+text = "Connectome: to keep or study an exact record of the built brain."
+autowrap_mode = 3
+
+[node name="Line4" type="Label" parent="WindowPanel/WindowMargin/WindowInternals/Help"]
+layout_mode = 2
+custom_minimum_size = Vector2(440, 0)
+text = "No file keeps the activity happening right now, or what is needed to replay memories."
+autowrap_mode = 3
+
+[node name="HBoxContainer" type="HBoxContainer" parent="WindowPanel/WindowMargin/WindowInternals"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="Cancel" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
+layout_mode = 2
+tooltip_text = "Close without downloading"
+text = "Cancel"
+
+[node name="Download" type="Button" parent="WindowPanel/WindowMargin/WindowInternals/HBoxContainer"]
+layout_mode = 2
+tooltip_text = "Choose where to put the file"
+text = "Download..."

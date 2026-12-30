@@ -1,6 +1,6 @@
 extends PanelContainer
 class_name TopBar
-## The menu bar: File, Edit, Add, View, Inspect and Help, then undo, redo and download, and the title of the brain.
+## The menu bar: File, Edit, Add, View, Inspect and Help, then undo and redo, and the title of the brain.
 ## The menus show the shortcuts. [UIManager] and the 3D views handle the keys.
 
 const CameraStandardView = preload("res://addons/UI_BrainMonitor/CameraStandardView.gd")
@@ -17,7 +17,7 @@ var _only_in_circuit: Array[int] = [] ## rows of the Add menu
 var _core_menu: PopupMenu ## the cores in the Add menu
 var _menus: Dictionary = {} ## title -> PopupMenu
 var _actions: Dictionary = {} ## PopupMenu -> Array of Callable, one for each row
-var _file_buttons: Dictionary = {} ## "undo", "redo" and "save" -> Button
+var _file_buttons: Dictionary = {} ## "undo" and "redo" -> Button
 var _file_name: LineEdit
 var _unsaved_mark: Label
 var _changes: Button ## Changes in the genome's history that the user has not looked at
@@ -34,7 +34,7 @@ func _init() -> void:
 	for title: String in ["File", "Edit", "Add", "View", "Inspect", "Help"]:
 		row.add_child(_make_menu(title))
 	row.add_child(VSeparator.new())
-	for action: String in ["undo", "redo", "save"]:
+	for action: String in ["undo", "redo"]:
 		var button := Button.new()
 		button.name = action.capitalize() + "Button"
 		button.theme_type_variation = &"FlatButton"
@@ -85,7 +85,6 @@ func _ready() -> void:
 	_fill_menus()
 	_file_buttons["undo"].pressed.connect(func() -> void: BV.UI.undo.undo_or_redo(false))
 	_file_buttons["redo"].pressed.connect(func() -> void: BV.UI.undo.undo_or_redo(true))
-	_file_buttons["save"].pressed.connect(func() -> void: BV.UI.genome_saver.save())
 	_changes.pressed.connect(func() -> void: BV.WM.spawn_genome_change_history())
 	BV.UI.genome_history.changed.connect(_update_file_buttons)
 	BV.UI.theming.theme_changed.connect(_theme_updated)
@@ -108,9 +107,6 @@ func _ready() -> void:
 ## [param pressable] is false until FEAGI has a brain to work on.
 func toggle_buttons_interactability(pressable: bool) -> void:
 	_has_brain = pressable
-	_file_buttons["save"].disabled = not pressable
-	if BV.UI != null and BV.UI.genome_history != null:
-		_update_file_buttons() # the picture shows it too
 
 
 func show_split_view_state(state: TempSplit.STATES) -> void:
@@ -199,14 +195,13 @@ func _fill_menus() -> void:
 	_add(file, "Open Example", func() -> void: BV.UI.genome_saver.open_example())
 	var kept := _add_submenu(file, "Open Unsaved Project")
 	var kept_item := file.item_count - 1
-	_add(file, "Save", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
-	_add(file, "Save As...", func() -> void: BV.UI.genome_saver.save(true), COMMAND | SHIFT | KEY_S)
+	_add(file, "Download...", func() -> void: BV.UI.genome_saver.save(), COMMAND | KEY_S)
 	_add_line(file)
 	_add(file, "Change History", func() -> void: BV.WM.spawn_genome_change_history())
 	_add_line(file)
 	_add(file, "Settings...", func() -> void: BV.WM.spawn_options())
 	file.about_to_popup.connect(func() -> void:
-		for item: int in [2, 4, 5]: # Open Example, Save, Save As
+		for item: int in [2, 4]: # Open Example, Download
 			file.set_item_disabled(item, not _has_brain)
 		var projects := BV.UI.genome_saver.kept_projects()
 		kept.clear()
@@ -588,10 +583,9 @@ func _update_file_buttons() -> void:
 	_file_buttons["redo"].disabled = redo == null
 	_file_buttons["undo"].tooltip_text = "Nothing to undo" if undo == null else ("Undo %s (%s+Z)" if undo.can_undo() else "Skip %s, which can't be undone (%s+Z)") % [undo.label, command]
 	_file_buttons["redo"].tooltip_text = "Nothing to redo" if redo == null else "Redo %s (%s+Y)" % [redo.label, command]
-	_file_buttons["save"].tooltip_text = "Download this brain to a file (%s+S)" % command
 	for action: String in _file_buttons:
 		var button: Button = _file_buttons[action]
-		button.icon = load(ICONS + ("download" if action == "save" else action) + ("_D.png" if button.disabled else "_S.png"))
+		button.icon = load(ICONS + action + ("_D.png" if button.disabled else "_S.png"))
 
 
 ## The name of the file, with a star while there are changes that are not in it.
