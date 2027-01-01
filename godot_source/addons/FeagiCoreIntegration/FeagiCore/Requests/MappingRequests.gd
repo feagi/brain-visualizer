@@ -196,7 +196,9 @@ func _mapping_creates_memory_twin(source_area: AbstractCorticalArea, destination
 	return destination_area.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MEMORY and not mappings.is_empty()
 
 
-func restore_mapping_rules(source_id: StringName, destination_id: StringName, rules: Array) -> FeagiRequestOutput:
+## Writes rules as they were read. With a FEAGI older than 3.0, [param rebuild] builds the connection anew when only its
+## modulators change, which forgets what it learned. FEAGI 3.0 never needs that.
+func restore_mapping_rules(source_id: StringName, destination_id: StringName, rules: Array, rebuild: bool = true) -> FeagiRequestOutput:
 	if !FeagiCore.can_interact_with_feagi():
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
@@ -207,7 +209,8 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 	var source_area: AbstractCorticalArea = areas[source_id]
 	var destination_area: AbstractCorticalArea = areas[destination_id]
 	var rules_now: Variant = await read_mapping_rules(source_id, destination_id, false)
-	rules = MappingRuleMath.with_stored_numbers(await _with_modulators_that_exist(rules, source_area, destination_area), _rules_text)
+	# Read replies hold every number as a float, and FEAGI takes a count only as a whole number
+	rules = MappingRuleMath.with_stored_numbers(GenomeChangeLog.whole_numbers(await _with_modulators_that_exist(rules, source_area, destination_area)), _rules_text)
 	# FEAGI takes an area off the edge of a circuit with its last connection there.
 	var opened: Array[Dictionary] = []
 	var refused: FeagiRequestOutput = await FeagiCore.requests.ports.open_ports(PortRequests.ports_needed(source_area, destination_area), opened) if not rules.is_empty() else null
@@ -224,7 +227,8 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 		await FeagiCore.requests.ports.close_ports(opened)
 		push_error("FEAGI Requests: Unable to restore mappings of %s toward %s" % [source_id, destination_id])
 		return FEAGI_response_data
-	await _apply_modulator_change(source_area, destination_area, rules_now, rules, FEAGI_response_data)
+	if rebuild:
+		await _apply_modulator_change(source_area, destination_area, rules_now, rules, FEAGI_response_data)
 	if source_id not in areas or destination_id not in areas:
 		push_error("FEAGI Requests: Restored mapping refers to a cortical area no longer in the cache")
 		return FeagiRequestOutput.requirement_fail("AREA_NO_LONGER_EXIST")
@@ -249,9 +253,17 @@ func restore_mapping_rules(source_id: StringName, destination_id: StringName, ru
 	return FEAGI_response_data
 
 
-## FEAGI stores a changed list of modulators, but the synapses that exist already go on with the old one: a new gate
-## does nothing and a removed one still shuts. Building the connection anew, by way of another delay, puts that right.
+## FEAGI 3.0 or newer, the one spoken to over zenoh.
+static func is_feagi_3() -> bool:
+	return FeagiCore.network.feagi_protocol == FEAGINetworking.FEAGI_PROTOCOL.ZENOH
+
+
+## A FEAGI older than 3.0 stores a changed list of modulators, but the synapses that exist already go on with the old one:
+## a new gate does nothing and a removed one still shuts. Building the connection anew, by way of another delay, puts that
+## right. FEAGI 3.0 sets modulators in place and keeps what was learned, while a changed delay would lose it.
 func _apply_modulator_change(source: AbstractCorticalArea, destination: AbstractCorticalArea, before: Variant, after: Array, answer: FeagiRequestOutput) -> void:
+	if is_feagi_3():
+		return
 	if not before is Array or answer.decode_response_as_dict().get("apply_mode", "") != "in_place" or MappingRuleMath.modulators_of(before) == MappingRuleMath.modulators_of(after):
 		return
 	var other: Array = after.duplicate(true)
@@ -496,11 +508,16 @@ func _with_modulators_that_exist(rules: Array, source: AbstractCorticalArea, des
 	if listing.has_errored or not listing.success:
 		return rules
 	var left: Array = MappingRuleMath.without_deleted_modulators(rules, listing.decode_response_as_dict())
+	say_if_reward_gone(rules, left, source, destination)
+	return left
+
+
+## [param left] is [param rules] without the modulators that are gone.
+func say_if_reward_gone(rules: Array, left: Array, source: AbstractCorticalArea, destination: AbstractCorticalArea) -> void:
 	for i in rules.size():
 		if rules[i].get("plasticity_flag", false) == true and left[i].get("plasticity_flag", false) == false:
 			BV.NOTIF.add_notification("%s to %s no longer learns, because its reward was deleted." % [source.friendly_name, destination.friendly_name])
-			break
-	return left
+			return
 
 
 ## Null when it cannot be read.

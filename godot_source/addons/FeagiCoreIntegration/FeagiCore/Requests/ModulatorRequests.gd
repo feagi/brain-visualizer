@@ -155,12 +155,22 @@ func delete_modulator(modulator_id: String, driver_id: String = "") -> FeagiRequ
 		push_error("FEAGI Requests: Not ready for requests!")
 		return FeagiRequestOutput.requirement_fail("NOT_READY")
 	var before: Variant = await ModulatorSnapshot.take(modulator_id) if FeagiCore.requests.changes.active else null
+	# FEAGI refuses to delete a modulator that something uses, so it comes off its users first
+	var taken: Dictionary = await ModulatorSnapshot.take_off_users(modulator_id)
+	if not taken["complete"]:
+		await ModulatorSnapshot.put_back(modulator_id, taken)
+		return FeagiRequestOutput.requirement_fail("MODULATOR_STILL_IN_USE")
 	var address := StringName(str(FeagiCore.network.http_API.address_list.DELETE_modulator_modulator) + "?modulator_id=" + modulator_id.uri_encode() + "&force=true")
 	var output: FeagiRequestOutput = await _call_feagi(APIRequestWorkerDefinition.define_single_DELETE_call(address, {"modulator_id": modulator_id})) # the new core reads the body, the older one the query
 	if _return_if_HTTP_failed_and_automatically_handle(output):
 		push_error("FEAGI Requests: Unable to delete modulator %s" % modulator_id)
+		await ModulatorSnapshot.put_back(modulator_id, taken)
 		return output
 	_report_whole(GenomeChangeLog.MODULATOR_CREATED, modulator_id, "deletion of modulator %s" % modulator_id, before, null)
+	var areas: Dictionary = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas
+	for entry: Dictionary in taken["mappings"]:
+		if areas.has(entry["source"]) and areas.has(entry["destination"]):
+			FeagiCore.requests.mappings.say_if_reward_gone(entry["rules"], entry["without"], areas[entry["source"]], areas[entry["destination"]])
 	var driver: AbstractCorticalArea = FeagiCore.feagi_local_cache.cortical_areas.available_cortical_areas.get(StringName(driver_id))
 	if driver is CustomCorticalArea or (driver != null and driver.cortical_type == AbstractCorticalArea.CORTICAL_AREA_TYPE.MODULATOR):
 		FeagiCore.feagi_local_cache.expect_gone([driver])

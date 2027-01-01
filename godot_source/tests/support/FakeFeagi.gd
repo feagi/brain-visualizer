@@ -3,14 +3,20 @@ extends Node
 ## answers the few calls the tests make; anything else gets an empty object.
 
 var requests: Array = [] ## [method, path, body] of every request since the last clear()
+var texts: PackedStringArray = [] ## Their bodies as they were sent
 var delay: float = 0.05 ## Seconds before an answer, so a test can act while a request is in flight
 var morphologies: Dictionary = {} ## name -> {"type", "class", "parameters"}
 var usage: Array = [] ## Mappings reported as using any morphology
 var classifiers: Array = [] ## Records listed by the classifier endpoint
+var modulators: Dictionary = {} ## id -> definition
+var modulator_usage: Dictionary = {} ## What every modulator's usage reports
+var mapping_rules: Array = [] ## The rules of every connection
 var regions: Dictionary = {} ## The circuit list
 var geometry: Dictionary = {} ## cortical ID -> summary of the area geometry
 var area_properties: Dictionary = {} ## cortical ID -> properties to report for it, on top of a CUSTOM area's
 var failing: Dictionary = {} ## "METHOD /path" -> HTTP status to answer with
+var newer: bool = false ## Plays FEAGI 3.0, which refuses a connection that learns with R-STDP
+var lost: Dictionary = {} ## "METHOD /path" -> HTTP status to answer once, after the change was made
 var last_traffic_msec: int = 0
 
 var _server := TCPServer.new()
@@ -30,6 +36,7 @@ func busy() -> bool:
 
 func clear() -> void:
 	requests.clear()
+	texts.clear()
 
 
 ## Requests that change something, as "METHOD /path body".
@@ -91,9 +98,20 @@ func _read_request(peer: Dictionary) -> void:
 	var path: String = head[0].get_slice(" ", 1).get_slice("?", 0)
 	var body: Variant = JSON.parse_string(body_text) if not body_text.is_empty() else null
 	requests.append([method, path, body])
+	texts.append(body_text)
 	last_traffic_msec = Time.get_ticks_msec()
 	var status: int = failing.get("%s %s" % [method, path], 200)
+	var refused: bool = newer and method == "PUT" and path == "/v1/cortical_mapping/mapping_properties" and body["mapping_string"].any(
+			func(rule: Dictionary) -> bool: return rule.get("plasticity_flag") == true and str(rule.get("plasticity_mode")).to_lower() in ["rstdp", "r-stdp"])
+	if refused:
+		status = 400
 	var reply: Variant = _answer(method, path, body) if status == 200 else {"code": "NOT_IMPLEMENTED", "message": "not implemented"}
+	if refused:
+		reply = {"code": 400, "message": "plasticity_mode must not be rstdp: the genome can't hold reward gated learning yet"}
+	if lost.has("%s %s" % [method, path]):
+		status = lost["%s %s" % [method, path]]
+		lost.erase("%s %s" % [method, path])
+		reply = {"code": "INTERNAL", "message": "the answer was lost"}
 	var payload: PackedByteArray = JSON.stringify(reply).to_utf8_buffer()
 	var answer: PackedByteArray = ("HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % [status, payload.size()]).to_utf8_buffer()
 	answer.append_array(payload)
@@ -102,10 +120,20 @@ func _read_request(peer: Dictionary) -> void:
 
 
 func _answer(method: String, path: String, body: Variant) -> Variant:
+	if path.begins_with("/v1/modulator/usage/"):
+		return modulator_usage
 	if method == "DELETE" and path.begins_with("/v1/cortical_area/classifier/"):
 		var deleted: String = path.get_file()
 		classifiers = classifiers.filter(func(record: Dictionary) -> bool: return record["classifier_id"] != deleted)
 	match path:
+		"/v1/modulator/modulators":
+			return modulators
+		"/v1/cortical_mapping/mapping_properties":
+			if method == "POST":
+				return {"rules": mapping_rules}
+			if not mapping_rules.is_empty(): # as FEAGI answers when only settings and modulators change
+				mapping_rules = body["mapping_string"]
+				return {"apply_mode": "in_place"}
 		"/v1/morphology/morphology_usage":
 			return usage
 		"/v1/morphology/rename":
@@ -121,6 +149,9 @@ func _answer(method: String, path: String, body: Variant) -> Variant:
 			if entry.is_empty():
 				return {}
 			return entry.merged({"morphology_name": body["morphology_name"]})
+		"/v1/cortical_area/cortical_area":
+			if method == "PUT" and body.has("modulators"):
+				area_properties.get_or_add(body["cortical_id"], {})["modulators"] = body["modulators"]
 		"/v1/cortical_area/multi/cortical_area":
 			if method == "PUT" and body.has("group_id"): # the unit number, which the records then carry
 				for area_id: String in body["cortical_id_list"]:
