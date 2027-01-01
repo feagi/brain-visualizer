@@ -150,7 +150,6 @@ func FEAGI_genome_object_register_as_child(genome_object: GenomeObject) -> void:
 			push_error("CORE CACHE: Cannot add classifier %s to region %s that already contains it! Skipping!" % [classifier.classifier_id, _genome_ID])
 			return
 		_contained_classifiers.append(classifier)
-		FEAGI_set_classifier_circuit(true)
 		classifier_added_to_region.emit(classifier)
 		return
 	push_error("CORE CACHE: Unknown GenomeObject type tried to be added to region %s!" % _genome_ID)

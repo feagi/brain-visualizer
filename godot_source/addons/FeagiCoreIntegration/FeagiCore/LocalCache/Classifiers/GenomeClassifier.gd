@@ -552,6 +552,24 @@ static func of_circuit(object: GenomeObject) -> GenomeObject:
 		return circuit.contained_classifiers[0]
 	return object
 
+
+## True when [param circuit] or a circuit inside it holds a classifier.
+static func circuit_holds_classifier(circuit: BrainRegion) -> bool:
+	return ([circuit] + circuit.get_all_subregions_recursive()).any(func(part: BrainRegion) -> bool: return not part.contained_classifiers.is_empty())
+
+
+## What a delete of [param object] is a question about. FEAGI deletes a classifier's circuit with the classifier, so when
+## that circuit holds anything else it is asked about as a circuit, which lists what is in it.
+static func of_circuit_to_delete(object: GenomeObject) -> GenomeObject:
+	var classifier := of_circuit(object) as GenomeClassifier
+	var circuit := classifier.own_circuit() if classifier != null else null
+	if circuit == null:
+		return classifier if classifier != null else object
+	var owned := classifier.owned_area_ids()
+	var holds_only_the_classifier: bool = circuit.contained_classifiers.size() == 1 and circuit.contained_regions.is_empty() \
+		and circuit.contained_cortical_areas.all(func(area: AbstractCorticalArea) -> bool: return area.cortical_ID in owned)
+	return classifier if holds_only_the_classifier else circuit
+
 ## The open-interior control stays disabled on a classifier circuit.
 static func circuit_interior_button_enabled(is_classifier_circuit: bool) -> bool:
 	return not is_classifier_circuit

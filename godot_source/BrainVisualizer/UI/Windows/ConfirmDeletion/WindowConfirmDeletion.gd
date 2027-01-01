@@ -74,7 +74,7 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 			set_process_unhandled_key_input(true)
 			return
 		selection = split["others"]
-	selection.assign(selection.map(GenomeClassifier.of_circuit))
+	selection.assign(selection.map(GenomeClassifier.of_circuit_to_delete))
 	for index in range(selection.size() - 1, -1, -1): # a circuit and its classifier are one thing to delete
 		if selection.find(selection[index]) != index:
 			selection.remove_at(index)
@@ -90,9 +90,14 @@ func setup(selection: Array[GenomeObject], region_deleting_internals: bool = fal
 			_label.text = "Are you sure you wish to delete classifier %s and everything that belongs to it?" % selection[0].friendly_name
 			_scroll.visible = false
 		GenomeObject.ARRAY_MAKEUP.SINGLE_BRAIN_REGION:
-			var internals: Array[GenomeObject] = (selection[0] as BrainRegion).get_all_included_genome_objects()
+			var region := selection[0] as BrainRegion
+			var internals: Array[GenomeObject] = region.get_all_included_genome_objects()
 			if internals.is_empty():
 				_scroll.visible = false
+			elif region.is_classifier_circuit and not region.contained_classifiers.is_empty():
+				# A classifier's record names its circuit and stays when the contents are moved out, so they are not offered to be
+				_scroll_show_objects(internals)
+				_is_deleting_internals = true
 			else:
 				_scroll_show_objects(internals)
 				var toggle: CheckBox = _window_internals.get_node("DeleteInternalsToggle")

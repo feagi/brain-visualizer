@@ -1,6 +1,7 @@
 extends "res://tests/support/FakeFeagiTest.gd"
 ## Classifiers are deleted from a mixed selection and from a selection of several, one awaited request each,
-## and the quick menu for several classifiers offers Delete.
+## and the quick menu for several classifiers offers Delete. A classifier's circuit that holds anything else is asked
+## about as a circuit.
 
 const CLASSIFIER := "/v1/cortical_area/classifier/"
 
@@ -12,6 +13,8 @@ func _ready() -> void:
 		await _area_and_classifier()
 		await _circuit_and_classifiers()
 		await _circuit_of_one_classifier()
+		await _circuit_with_another_area()
+		await _classifier_in_ordinary_circuit()
 		await _several()
 		await _several_refused()
 		await _quick_menu()
@@ -103,7 +106,9 @@ func _circuit_of_one_classifier() -> void:
 	var cache := FeagiCore.feagi_local_cache.brain_regions
 	cache.FEAGI_add_region(&"plate", root, "Plate", Vector2i.ZERO, Vector3i.ZERO)
 	var circuit: BrainRegion = cache.available_brain_regions[&"plate"]
+	circuit.FEAGI_set_classifier_circuit(true)
 	var only: GenomeClassifier = add_classifier(&"only", "Only", circuit)
+	_add_part(only, &"cBBBBBBB4", circuit)
 	var window: Variant = await _open([circuit, only] as Array[GenomeObject])
 	check("circuit of one classifier: asked as one classifier", window != null and window._label.text.begins_with("Are you sure you wish to delete classifier "), "no window" if window == null else window._label.text)
 	if window == null:
@@ -111,6 +116,66 @@ func _circuit_of_one_classifier() -> void:
 	_confirm()
 	await settle()
 	check("circuit of one classifier: the classifier is deleted, once", _deleted_classifiers() == ["only"] and _window() == null, feagi.writes())
+	await _close()
+
+
+## An area of the classifier itself, in its circuit.
+func _add_part(classifier: GenomeClassifier, id: StringName, circuit: BrainRegion) -> void:
+	add_area(id, "Error").FEAGI_change_parent_brain_region(circuit)
+	classifier.apply_feagi_dict({"name": classifier.friendly_name, "error_area_id": String(id)})
+
+
+## FEAGI deletes a classifier's circuit with the classifier, so what was moved into it has to be named. Its contents are
+## not offered to be moved out: the classifier's record would go on naming the deleted circuit.
+func _circuit_with_another_area() -> void:
+	var what := "circuit with another area"
+	var cache := FeagiCore.feagi_local_cache.brain_regions
+	cache.FEAGI_add_region(&"mixed_circuit", root, "Mixed circuit", Vector2i.ZERO, Vector3i.ZERO)
+	var circuit: BrainRegion = cache.available_brain_regions[&"mixed_circuit"]
+	circuit.FEAGI_set_classifier_circuit(true)
+	var owner: GenomeClassifier = add_classifier(&"owner", "Owner", circuit)
+	_add_part(owner, &"cBBBBBBB5", circuit)
+	add_area(&"cBBBBBBB7", "Moved in").FEAGI_change_parent_brain_region(circuit)
+	# Picked as the classifier, as from its row or its node, and as the circuit
+	var window: Variant = await _open([owner, circuit] as Array[GenomeObject])
+	var asked: String = "no window" if window == null else window._label.text
+	check(what + ": asked as a circuit, with everything in it", asked.begins_with("Are you sure you wish to delete circuit Mixed circuit and the 3 items in it?"), asked)
+	if window == null:
+		return
+	check(what + ": says it can't be undone", asked.ends_with("This can't be undone."), asked)
+	var toggle: CheckBox = window._window_internals.get_node("DeleteInternalsToggle")
+	check(what + ": listed, with no choice to move out", window._scroll.visible and not toggle.visible)
+	feagi.classifiers = feagi.classifiers.filter(func(record: Dictionary) -> bool: return record["classifier_id"] != String(owner.classifier_id))
+	_confirm()
+	await settle()
+	var writes: Array = feagi.writes()
+	check(what + ": the circuit is deleted with its contents, not the classifier", _deleted_classifiers().is_empty() and writes.any(func(line: String) -> bool: return line.contains("/v1/region/region_and_members")), writes)
+	check(what + ": window closed", _window() == null, notices())
+	await _close()
+
+
+## A circuit that the user made stays theirs when a classifier is in it.
+func _classifier_in_ordinary_circuit() -> void:
+	var cache := FeagiCore.feagi_local_cache.brain_regions
+	cache.FEAGI_add_region(&"mine", root, "Mine", Vector2i.ZERO, Vector3i.ZERO)
+	var circuit: BrainRegion = cache.available_brain_regions[&"mine"]
+	var guest: GenomeClassifier = add_classifier(&"guest", "Guest", circuit)
+	add_area(&"cBBBBBBB9", "Beside").FEAGI_change_parent_brain_region(circuit)
+	check("ordinary circuit: not taken for a classifier circuit", not circuit.is_classifier_circuit and not root.is_classifier_circuit)
+	# A copy of it, or of a circuit around it, says that its classifiers have not learned anything yet
+	cache.FEAGI_add_region(&"around", root, "Around", Vector2i.ZERO, Vector3i.ZERO)
+	var around: BrainRegion = cache.available_brain_regions[&"around"]
+	check("ordinary circuit: holds no classifier when empty", not GenomeClassifier.circuit_holds_classifier(around))
+	circuit.FEAGI_change_parent_brain_region(around)
+	check("ordinary circuit: holds a classifier, itself and from around", GenomeClassifier.circuit_holds_classifier(circuit) and GenomeClassifier.circuit_holds_classifier(around))
+	var window: Variant = await _open([guest] as Array[GenomeObject])
+	var asked: String = "no window" if window == null else window._label.text
+	check("ordinary circuit: its classifier is asked about alone", asked.begins_with("Are you sure you wish to delete classifier Guest "), asked)
+	await _close()
+	window = await _open([circuit] as Array[GenomeObject])
+	asked = "no window" if window == null else window._label.text
+	check("ordinary circuit: asked as a circuit", asked.begins_with("Are you sure you wish to delete circuit Mine "), asked)
+	check("ordinary circuit: its contents can be moved out", window != null and window._window_internals.get_node("DeleteInternalsToggle").visible)
 	await _close()
 
 

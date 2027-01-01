@@ -269,8 +269,8 @@ func _finish_import(known_circuits: Array, origin: Vector3i, copy_of: BrainRegio
 	if refused > 0:
 		BV.NOTIF.add_notification("%d connections of %s could not be copied." % [refused, copy_of.friendly_name], NotificationSystemNotification.NOTIFICATION_TYPE.WARNING)
 	else:
-		var holds_classifier: bool = GenomeClassifier.of_circuit(added) is GenomeClassifier or added.get_all_subregions_recursive().any(func(inner: BrainRegion) -> bool: return GenomeClassifier.of_circuit(inner) is GenomeClassifier)
-		BV.NOTIF.add_notification("Added the circuit %s.%s" % [added.friendly_name, " Its classifiers have not learned anything yet." if copy_of != null and holds_classifier else ""])
+		var learned_nothing: bool = copy_of != null and GenomeClassifier.circuit_holds_classifier(added)
+		BV.NOTIF.add_notification("Added the circuit %s.%s" % [added.friendly_name, " Its classifiers have not learned anything yet." if learned_nothing else ""])
 	
 
 
