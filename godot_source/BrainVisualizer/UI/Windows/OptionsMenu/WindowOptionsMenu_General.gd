@@ -54,4 +54,4 @@ func _add_scale(label: String, scale: float) -> void:
 
 
 func _shown_scale() -> float:
-	return AUTOMATIC if BV.UI.theming.is_scale_automatic() else BV.UI.theming.loaded_theme_scale.x
+	return AUTOMATIC if BV.UI.theming.is_scale_automatic() else BV.UI.theming.loaded_size

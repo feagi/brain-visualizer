@@ -571,6 +571,17 @@ func _input(event):
 				get_viewport().set_input_as_handled()
 				genome_saver.run(save_shortcut)
 				return
+			var size_shortcut := KeybindCatalog.interface_size_shortcut(keyboard_event.keycode, keyboard_event.physical_keycode, keyboard_event.ctrl_pressed or keyboard_event.meta_pressed, keyboard_event.shift_pressed, keyboard_event.alt_pressed, true, false)
+			if size_shortcut != &"":
+				get_viewport().set_input_as_handled()
+				match size_shortcut:
+					&"larger":
+						theming.step_user_theme_scale(1)
+					&"smaller":
+						theming.step_user_theme_scale(-1)
+					&"automatic":
+						theming.use_automatic_scale()
+				return
 			var selection_action := SelectionActions.shortcut(keyboard_event.keycode, keyboard_event.ctrl_pressed or keyboard_event.meta_pressed, keyboard_event.shift_pressed, keyboard_event.alt_pressed)
 			if selection_action != &"" and SelectionActions.run(selection_action):
 				get_viewport().set_input_as_handled()

@@ -523,11 +523,16 @@ func _set_split(state: TempSplit.STATES) -> void:
 func _list_sizes(into: PopupMenu) -> void:
 	into.clear()
 	_actions[into] = []
-	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.theming.get_automatic_scale() * 100), func() -> void: BV.UI.theming.use_automatic_scale()), BV.UI.theming.is_scale_automatic())
+	var larger := _add(into, "Larger", func() -> void: BV.UI.theming.step_user_theme_scale(1), COMMAND | KEY_PLUS)
+	into.set_item_disabled(larger, not BV.UI.theming.can_step_theme_scale(1))
+	var smaller := _add(into, "Smaller", func() -> void: BV.UI.theming.step_user_theme_scale(-1), COMMAND | KEY_MINUS)
+	into.set_item_disabled(smaller, not BV.UI.theming.can_step_theme_scale(-1))
+	_add_line(into)
+	into.set_item_checked(_add_check(into, "Automatic (%d%%)" % roundi(BV.UI.theming.get_automatic_scale() * 100), func() -> void: BV.UI.theming.use_automatic_scale(), COMMAND | KEY_0), BV.UI.theming.is_scale_automatic())
 	for size_to_pick in BV.UI.theming.possible_UI_scales:
 		var row := _add_check(into, "%d%%" % roundi(size_to_pick * 100), func() -> void:
 			BV.UI.theming.request_user_theme_scale(size_to_pick, InterfaceTheming.THEME_COLORS.DARK))
-		into.set_item_checked(row, not BV.UI.theming.is_scale_automatic() and is_equal_approx(size_to_pick, BV.UI.theming.loaded_theme_scale.x))
+		into.set_item_checked(row, not BV.UI.theming.is_scale_automatic() and is_equal_approx(size_to_pick, BV.UI.theming.loaded_size))
 
 
 func _fill_inspect(inspect: PopupMenu) -> void:

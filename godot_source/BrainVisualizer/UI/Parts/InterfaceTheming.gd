@@ -56,10 +56,14 @@ var possible_UI_scales: Array[float]:
 	get: return _possible_UI_scales
 var loaded_theme_scale: Vector2:
 	get: return _loaded_theme_scale
+## The size of the loaded theme file. [member loaded_theme_scale] is rounded to quarters, so 0.625 reads as 0.5 there.
+var loaded_size: float:
+	get: return _loaded_size
 var _screen_size: Vector2
 var _loaded_theme: Theme
 var _loaded_theme_scale: Vector2 = Vector2(1.0, 1.0)
 var _possible_UI_scales: Array[float] = []
+var _loaded_size: float = 1.0
 
 # Split handle textures (generated at runtime to avoid SVG import sizing quirks)
 var _split_handle_v: Texture2D = null ## @cursor:critical-path - UI affordance must be deterministic across platforms
@@ -141,6 +145,7 @@ func request_switch_to_theme(requested_scale: float, color: THEME_COLORS) -> voi
 	var theme_file: Theme = load_theme_resource(requested_scale, color)
 	if theme_file == null:
 		return
+	_loaded_size = requested_scale
 	_load_new_theme(theme_file)
 
 
@@ -151,12 +156,26 @@ func request_user_theme_scale(requested_scale: float, color: THEME_COLORS) -> vo
 	request_switch_to_theme(requested_scale, color)
 
 
+## One size up ([param direction] 1) or down (-1), picked by hand. Does nothing at either end.
+func step_user_theme_scale(direction: int) -> void:
+	if can_step_theme_scale(direction):
+		request_user_theme_scale(InterfaceScale.next_step(_loaded_size, direction, _possible_UI_scales), THEME_COLORS.DARK)
+
+
+func can_step_theme_scale(direction: int) -> bool:
+	return not is_equal_approx(InterfaceScale.next_step(_loaded_size, direction, _possible_UI_scales), _loaded_size)
+
+
 ## Goes back to following the monitor.
 func use_automatic_scale() -> void:
+	var was_picked := not is_scale_automatic()
+	var size_before := _loaded_size
 	user_scale_factor = 0.0
 	startup_scale_locked_by_endpoint = false
 	UserLayout.write("interface", "scale_factor", 0.0)
 	_apply_interface_scale()
+	if was_picked and is_equal_approx(size_before, _loaded_size):
+		theme_changed.emit(_loaded_theme) # nothing reloaded, yet an open Settings window has to show Automatic
 
 
 func is_scale_automatic() -> bool:
@@ -186,7 +205,7 @@ func _apply_interface_scale() -> void:
 	var target: float = get_automatic_scale()
 	if not is_scale_automatic():
 		target = InterfaceScale.nearest(_system_scale() * user_scale_factor, _possible_UI_scales)
-	if _loaded_theme == null or not is_equal_approx(target, _loaded_theme_scale.x):
+	if _loaded_theme == null or not is_equal_approx(target, _loaded_size):
 		request_switch_to_theme(target, THEME_COLORS.DARK)
 
 

@@ -96,6 +96,30 @@ static func split_layout_digit(
 	return 0
 
 
+## Ctrl/Cmd with +, - or 0: &"larger", &"smaller" or &"automatic", else &"".
+## = counts as + because + is Shift and = on a US keyboard.
+static func interface_size_shortcut(
+	keycode: Key,
+	physical_keycode: Key,
+	with_command: bool,
+	shift_pressed: bool,
+	alt_pressed: bool,
+	pressed: bool,
+	echo: bool,
+) -> StringName:
+	if not pressed or echo or not with_command or alt_pressed:
+		return &""
+	if keycode in [KEY_PLUS, KEY_EQUAL, KEY_KP_ADD]:
+		return &"larger"
+	if shift_pressed:
+		return &""
+	if keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
+		return &"smaller"
+	if _is_digit_key(keycode, physical_keycode, KEY_0, KEY_KP_0):
+		return &"automatic"
+	return &""
+
+
 ## Layout for a split digit. 1 hides the split, 2 is side by side, 3 is stacked.
 ## Returns -1 when [param digit] is not 1, 2, or 3.
 static func split_state_for_digit(digit: int) -> int:
@@ -128,6 +152,9 @@ static func entries() -> Array[Dictionary]:
 		_row("App", "Ctrl/Cmd + O", "Open a genome, Genome+ or connectome in place of the running brain", "Anywhere"),
 		_row("App", "Shift + A", "Open the Add menu under the pointer", "Anywhere except a text field"),
 		_row("App", "Ctrl/Cmd + Shift + R", "Make a new connectivity rule", "Anywhere except a text field"),
+		_row("App", "Ctrl/Cmd + +", "Make the interface larger", "Anywhere"),
+		_row("App", "Ctrl/Cmd + -", "Make the interface smaller", "Anywhere"),
+		_row("App", "Ctrl/Cmd + 0", "Set the interface size back to automatic", "Anywhere"),
 		_row("App", "Ctrl/Cmd + F", "Go to the search field above the explorer, or back", "Anywhere"),
 		_row("App", "O", "Show or hide the explorer on the left", "Anywhere except a text field"),
 		_row("App", "N", "Show or hide the properties on the right", "Anywhere except a text field"),

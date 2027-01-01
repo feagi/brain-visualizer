@@ -51,6 +51,18 @@ static func automatic(system: float, room: float, web: bool, available: Array[fl
 	return nearest(system * room * (1.0 if web else DESKTOP_DENSITY), steps)
 
 
+## The next available scale above ([param direction] 1) or below (-1) [param current], or [param current] at either end.
+## [param available] is sorted, smallest first.
+static func next_step(current: float, direction: int, available: Array[float]) -> float:
+	var steps: Array[float] = available.duplicate()
+	if direction < 0:
+		steps.reverse()
+	for scale in steps:
+		if (scale - current) * direction > 0.0001:
+			return scale
+	return current
+
+
 ## The available scale nearest to [param wanted]. Between two equally near ones, the larger.
 static func nearest(wanted: float, available: Array[float]) -> float:
 	var best: float = 1.0

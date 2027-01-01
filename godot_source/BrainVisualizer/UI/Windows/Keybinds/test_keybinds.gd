@@ -27,6 +27,7 @@ func _initialize() -> void:
 	failures += _test_connection_inspector_shortcut()
 	failures += _test_connection_inspector_target()
 	failures += _test_split_layout_shortcut()
+	failures += _test_interface_size_shortcut()
 	failures += _test_text_focus()
 	failures += _test_catalog()
 	failures += _test_download_row()
@@ -173,6 +174,55 @@ func _test_split_layout_shortcut() -> int:
 		return 1
 	if _catalog.split_state_for_digit(0) != -1:
 		push_error("an unknown digit should not select a split")
+		return 1
+	return 0
+
+
+func _test_interface_size_shortcut() -> int:
+	# keycode, physical keycode, Ctrl/Cmd, Shift, Alt, pressed, echo, expected
+	var cases: Array = [
+		[KEY_PLUS, KEY_NONE, true, false, false, true, false, &"larger"],
+		[KEY_EQUAL, KEY_EQUAL, true, false, false, true, false, &"larger"],
+		[KEY_EQUAL, KEY_EQUAL, true, true, false, true, false, &"larger"],
+		[KEY_PLUS, KEY_EQUAL, true, true, false, true, false, &"larger"],
+		[KEY_KP_ADD, KEY_KP_ADD, true, false, false, true, false, &"larger"],
+		[KEY_KP_ADD, KEY_KP_ADD, true, true, false, true, false, &"larger"],
+		[KEY_MINUS, KEY_MINUS, true, false, false, true, false, &"smaller"],
+		[KEY_KP_SUBTRACT, KEY_NONE, true, false, false, true, false, &"smaller"],
+		[KEY_MINUS, KEY_MINUS, true, true, false, true, false, &""],
+		[KEY_0, KEY_NONE, true, false, false, true, false, &"automatic"],
+		[KEY_NONE, KEY_0, true, false, false, true, false, &"automatic"],
+		[KEY_KP_0, KEY_NONE, true, false, false, true, false, &"automatic"],
+		[KEY_NONE, KEY_KP_0, true, false, false, true, false, &"automatic"],
+		[KEY_0, KEY_0, true, true, false, true, false, &""],
+		[KEY_PLUS, KEY_NONE, false, false, false, true, false, &""],
+		[KEY_MINUS, KEY_MINUS, false, false, false, true, false, &""],
+		[KEY_0, KEY_0, false, false, false, true, false, &""],
+		[KEY_PLUS, KEY_NONE, true, false, true, true, false, &""],
+		[KEY_MINUS, KEY_MINUS, true, false, true, true, false, &""],
+		[KEY_0, KEY_0, true, false, true, true, false, &""],
+		[KEY_PLUS, KEY_NONE, true, false, false, true, true, &""],
+		[KEY_MINUS, KEY_MINUS, true, false, false, true, true, &""],
+		[KEY_0, KEY_0, true, false, false, true, true, &""],
+		[KEY_PLUS, KEY_NONE, true, false, false, false, false, &""],
+		[KEY_1, KEY_1, true, false, false, true, false, &""],
+	]
+	for case: Array in cases:
+		var got: StringName = _catalog.interface_size_shortcut(case[0], case[1], case[2], case[3], case[4], case[5], case[6])
+		if got != case[7]:
+			push_error("interface size shortcut %s gave '%s'" % [case, got])
+			return 1
+	var wanted := {
+		"Ctrl/Cmd + +": "Make the interface larger",
+		"Ctrl/Cmd + -": "Make the interface smaller",
+		"Ctrl/Cmd + 0": "Set the interface size back to automatic",
+	}
+	for entry: Dictionary in _catalog.entries():
+		var keys: String = entry[_catalog.KEY_KEYS]
+		if wanted.get(keys, "") == entry[_catalog.KEY_ACTION] and entry[_catalog.KEY_SECTION] == "App" and entry[_catalog.KEY_CONTEXT] == "Anywhere":
+			wanted.erase(keys)
+	if not wanted.is_empty():
+		push_error("the table is missing %s" % [wanted.keys()])
 		return 1
 	return 0
 
