@@ -58,6 +58,8 @@ impl ClientState {
 #[derive(Default)]
 struct SharedState {
     connecting: bool,
+    /// Set when the client left while still connecting: what connecting opens is closed again
+    cancelled: bool,
     error: Option<String>,
     /// Set once the connecting thread is done, and taken by `disconnect_zenoh`
     connection: Option<ZenohConnection>,
@@ -189,6 +191,7 @@ impl FeagiZenohClient {
                 return false;
             }
             shared.connecting = true;
+            shared.cancelled = false;
             shared.error = None;
             shared.clear_network();
             shared.received_packet_count = 0;
@@ -200,12 +203,7 @@ impl FeagiZenohClient {
             .name("bv-feagi-zenoh-connect".to_string())
             .spawn(move || {
                 let result = open_connection(address, &shared);
-                let mut state = shared.lock().unwrap();
-                state.connecting = false;
-                match result {
-                    Ok(connection) => state.connection = Some(connection),
-                    Err(error) => state.error = Some(error),
-                }
+                finish_connecting(&shared, result);
             });
         if spawned.is_err() {
             let mut shared = self.shared.lock().unwrap();
@@ -220,15 +218,7 @@ impl FeagiZenohClient {
     /// until done. A connection still being made is closed once it is made
     #[func]
     pub fn disconnect_zenoh(&self) {
-        let connection = {
-            let mut shared = self.shared.lock().unwrap();
-            shared.error = None;
-            shared.clear_network();
-            shared.connection.take()
-        };
-        if let Some(connection) = connection {
-            connection.close();
-        }
+        leave_network(&self.shared);
     }
 
     /// Returns a Dictionary with: state (String: idle, connecting, waiting_for_server,
@@ -266,6 +256,48 @@ impl Drop for FeagiZenohClient {
 //endregion
 
 //region Connecting
+
+/// Closes the connection that is up, and marks one still being made to be closed
+fn leave_network(shared: &Mutex<SharedState>) {
+    let connection = {
+        let mut state = shared.lock().unwrap();
+        state.cancelled = state.connecting;
+        state.error = None;
+        state.clear_network();
+        state.connection.take()
+    };
+    if let Some(connection) = connection {
+        connection.close();
+    }
+}
+
+/// Keeps what connecting gave, unless the client left meanwhile
+fn finish_connecting(shared: &Mutex<SharedState>, result: Result<ZenohConnection, String>) {
+    let unwanted = {
+        let mut state = shared.lock().unwrap();
+        state.connecting = false;
+        match result {
+            Ok(connection) if state.cancelled => {
+                state.clear_network();
+                Some(connection)
+            }
+            Ok(connection) => {
+                state.connection = Some(connection);
+                None
+            }
+            Err(error) => {
+                if !state.cancelled {
+                    state.error = Some(error);
+                }
+                None
+            }
+        }
+    };
+    // Outside the lock, as closing runs Zenoh's callbacks
+    if let Some(connection) = unwanted {
+        connection.close();
+    }
+}
 
 /// Accepts `host:port`, `ws/host:port` and `ws://host:port`, resolving host names
 fn parse_server_address(text: &str) -> Result<SocketAddr, String> {
@@ -560,6 +592,50 @@ mod tests {
             times[packets / 2],
             times[packets * 95 / 100]
         );
+    }
+
+    /// Whether FEAGI comes to see Brain Visualizer's token as `present` within 5 seconds
+    fn sees_brain_visualizer(server: &Server, present: bool) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            let replies = server
+                .session
+                .liveliness()
+                .get(format!("{FEAGI_KEY_ROOT}/**"))
+                .wait()
+                .expect("a liveliness query");
+            let mut seen = false;
+            while let Ok(reply) = replies.recv() {
+                if let Ok(sample) = reply.result() {
+                    seen |= !is_brain_liveliness_key(sample.key_expr().as_str());
+                }
+            }
+            if seen == present {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn leaving_while_connecting_leaves_no_token_behind() {
+        let (server, address) = Server::start(false);
+        for leaves in [false, true] {
+            let shared = Arc::new(Mutex::new(SharedState {
+                connecting: true,
+                ..SharedState::default()
+            }));
+            if leaves {
+                leave_network(&shared);
+            }
+            let result = open_connection(address, &shared);
+            assert!(result.is_ok() && sees_brain_visualizer(&server, true));
+            finish_connecting(&shared, result);
+            assert_eq!(shared.lock().unwrap().connection.is_some(), !leaves);
+            leave_network(&shared);
+            assert!(sees_brain_visualizer(&server, false), "leaves={leaves}");
+        }
     }
 
     #[test]
